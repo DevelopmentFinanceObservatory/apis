@@ -23,7 +23,8 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     to_parsed,
 )
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
-from search.engine.entry.parsed_fields import extracted_dates, forecast_reading
+from search.engine.entry.operations import forecast_reading
+from search.engine.entry.parsed_fields import extracted_dates
 
 AID = TargetPart(measure="aid")
 
@@ -423,7 +424,7 @@ def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates
     read = extracted_dates(posted.dates, current_year=2026)
     asked = extracted_dates([ParsedDate.model_validate(e) for e in unfolded], current_year=2026)
     assert dates_to_request(read) == dates_to_request(asked)
-    read_dates, read_forecast = forecast_reading(read, (), today_year=2026)
-    asked_dates, asked_forecast = forecast_reading(asked, (), today_year=2026)
+    read_dates, read_forecast = forecast_reading(read, stated=None, today_year=2026)
+    asked_dates, asked_forecast = forecast_reading(asked, stated=None, today_year=2026)
     assert read_forecast == asked_forecast
     assert dates_to_request(read_dates) == dates_to_request(asked_dates)

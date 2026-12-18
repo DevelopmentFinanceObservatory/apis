@@ -600,7 +600,7 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
     range from their earliest start to their latest end, and the latest ones stay as posted,
     as many as the cap leaves room for: the window the door reads from them
     (`dates.dates_to_request`) is the same, and a wholly future year stays a separate entry, so
-    the forecast it asks for (`parsed_fields.forecast_reading`) survives the fold. A latest
+    the forecast it asks for (`operations.forecast_reading`) survives the fold. A latest
     entry leaves, since the door reads latest only when no date has a year. Recent spans
     stay. With no point or range, repeated entries leave.
     """

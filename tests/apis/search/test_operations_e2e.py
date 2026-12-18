@@ -205,16 +205,46 @@ class OpenFlowAndSectorBindLLM(ScriptedLLM):
         return result, usage
 
 
-@pytest.mark.parametrize("phrase", ["Which sectors got the most", "Which got the most"])
-def test_a_rank_over_sectors_of_aid_keeps_the_oda_default_and_the_sector_slot_open(phrase):
-    """Both readings of "Which sectors got the most aid in Kenya in 2022?", posted as a
-    rank over category: the phrase names the sector slot or no slot, never the flow slot,
-    so "aid" still defaults the flow to ODA and the sector slot stays open for the
-    rank."""
+_SECTORS_QUERY = "Which sectors got the most aid in Kenya in 2022?"
+
+
+def _read_sector_rank(
+    qualifier: str, breakdowns: Sequence[str] = ()
+) -> tuple[ResolveRequest, dict]:
+    """The raw_text request for `_SECTORS_QUERY` and a reading of "aid" at Kenya with the
+    rank `qualifier` and `breakdowns`."""
+    part = {"measure": "aid", "qualifiers": [qualifier], "breakdowns": list(breakdowns)}
+    return make_request(_SECTORS_QUERY), target(
+        measures=[part], entities=[entity("Kenya", "destination")]
+    )
+
+
+@pytest.mark.parametrize(
+    ("read", "phrase", "breakdowns"),
+    [
+        pytest.param(False, "Which sectors got the most", (), id="posted-naming-the-sector"),
+        pytest.param(False, "Which got the most", (), id="posted-naming-no-slot"),
+        pytest.param(True, "Which sectors got the most", (), id="read-naming-the-sector"),
+        pytest.param(True, "most", ("sector",), id="read-beside-a-breakdown"),
+    ],
+)
+def test_a_rank_over_sectors_of_aid_keeps_the_oda_default_and_the_sector_slot_open(
+    read, phrase, breakdowns
+):
+    """The readings of "Which sectors got the most aid in Kenya in 2022?" as a rank over
+    category, posted by a client or read from a reader's qualifier
+    (`operations.read_operations`): the phrase names the sector slot or no slot, never the
+    flow slot, so "aid" still defaults the flow to ODA and the sector slot stays open for
+    the rank."""
+    request, target_reading = (
+        _read_sector_rank(phrase, breakdowns)
+        if read
+        else (_posted_rank(_SECTORS_QUERY, "aid", phrase), reading("aid"))
+    )
     response = offline_resolve(
-        _posted_rank("Which sectors got the most aid in Kenya in 2022?", "aid", phrase),
+        request,
         graph=e2e_graph_for("aid"),
-        llm=OpenFlowAndSectorBindLLM(reading("aid")),
+        llm=OpenFlowAndSectorBindLLM(target_reading),
         sdmx=EMPTY_SDMX,
     )
 
@@ -609,7 +639,7 @@ def test_a_reposted_forecast_part_keeps_its_target_year(door):
 @pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
 def test_a_reposted_reader_forecast_keeps_its_target_year(door):
     """A reader reads the future year of "standard grants in Kenya in 2050" as a forecast
-    (`parsed._time_for_part`). Its restatement states the forecast, the year out of its
+    (`operations.read_operations`). Its restatement states the forecast, the year out of its
     dates, so the part posted back by a client on either door still forecasts to 2050."""
     posted = ParsedPart(
         variable_text=QUERY,

@@ -398,7 +398,7 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
         ("top 5 recipients", _JAPAN, "destination"),
         ("the largest donor countries", _SRI_LANKA, "origin"),
         ("top ten creditors.", _SRI_LANKA, "origin"),
-        ("top 5 sectors", _SRI_LANKA, None),
+        ("top 5 sectors", _SRI_LANKA, "category"),
         ("donors", _SRI_LANKA, None),
         ("top 5 donantes", _SRI_LANKA, "origin"),
         ("los cinco principales receptores", _JAPAN, "destination"),
@@ -414,7 +414,7 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
         "top-recipients",
         "largest-donor-countries",
         "number-word",
-        "sectors",
+        "sectors-rank-a-category",
         "no-cue",
         "es-top-donors",
         "es-main-recipients",
@@ -427,8 +427,9 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
 )
 def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -> None:
     """A rank cue beside a side's party nouns, in English or another language the parser
-    serves, reads as the raw-text door's extraction reads it, a rank over that side, which opens the side and leaves the bind's unread phrases.
-    Any other qualifier stays a phrase the bind reads."""
+    serves, reads as a rank over that side, which opens the side and leaves the bind's
+    unread phrases; beside a category slot's name ("sectors") it ranks over the category
+    (`operations.read_operations`). Any other qualifier stays a phrase the bind reads."""
     (read,) = interpret_parts(
         [ParsedPart(variable_text="ODA", entities=[entity], qualifiers=[qualifier])],
         pointer_prefixes=["/p"],
@@ -441,7 +442,7 @@ def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -
         assert read.bind_phrases == (qualifier,)
     else:
         assert read.operations == (Operation(verb="rank", phrase=qualifier, over=side),)
-        assert opened == {side}
+        assert opened == {side} - {"category"}
         assert read.bind_phrases == ()
 
 

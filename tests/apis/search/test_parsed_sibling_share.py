@@ -1,5 +1,5 @@
 """Pins the parsed door's reading of a share or rate whose base names another part's
-measure (`parsed_fields.sibling_share_operations`)."""
+measure (`operations.sibling_share_operations`)."""
 
 from __future__ import annotations
 

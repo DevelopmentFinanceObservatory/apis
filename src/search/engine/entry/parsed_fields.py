@@ -16,10 +16,9 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from dfo_apis.search.models.doors.request import (
-    Operation,
     ParsedDate,
     ParsedEntity,
     ParsedPart,
@@ -38,24 +37,15 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
     QualifierMatch,
     QualifierSpan,
-    declared_measures_named,
     is_coded_only_phrase,
     label_runs,
 )
-from dfo_apis.search.reading.matches.quantity import SHARE_FORMS
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
-from dfo_apis.search.reading.words.dates import (
-    date_target_year,
-    is_forecast_target,
-    without_forecast_targets,
-)
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
 from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
-    fold_word,
-    party_nouns_axis,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
@@ -189,90 +179,11 @@ def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
     return " ".join([variable_text, *unit_words])
 
 
-def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
-    """For each of `parts`, the `share_of` its posted share or rate asks for when no
-    published series has that form and the base is another part over the same scope:
-    "health aid" posted as a share of "total aid" beside a part "aid" with the qualifier
-    "total", both about Kenya. Search computes no such share, so the operation spans the
-    part's variable (`quantity.share_spans_variable`): the part binds as its plain amount,
-    the posted form and base are set aside, and the answer says the share was not computed
-    (`operation_not_applied`).
-
-    A base naming a declared measure (`declared_measures_named`: "GDP", "GNI") is one
-    published ratios divide by, so the published series wins and "debt to GDP" beside
-    "GDP" asks for none. The base names a sibling by its measure, alone or with its
-    qualifiers (`scope_text`), casefolded. The sibling must have the share's places,
-    dates and sources (`_part_scope`), since a share of an amount about another place or
-    year divides by nothing the share is about. A share whose base names no other part,
-    as "% of GNI", asks for none and reads the published share."""
-    return [
-        (Operation(verb="share_of", phrase=part.variable_text),)
-        if _shares_a_sibling(part, [other for j, other in enumerate(parts) if j != i])
-        else ()
-        for i, part in enumerate(parts)
-    ]
-
-
-def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
-    quantity = part.quantity
-    if quantity is None or quantity.base is None or quantity.form not in SHARE_FORMS:
-        return False
-    if declared_measures_named(quantity.base):
-        return False
-    base = _folded(quantity.base)
-    return any(
-        base in {_folded(other.variable_text), _folded(scope_text(other))}
-        and _part_scope(other) == _part_scope(part)
-        for other in others
-    )
-
-
 def scope_text(part: ParsedPart) -> str:
     """`part`'s measure with its qualifiers before it, as a query writes "total aid": the
     words a part of a request of several states its scope in
     (`stated_scope.part_scope_intakes`)."""
     return " ".join([*part.qualifiers, part.variable_text])
-
-
-def _part_scope(part: ParsedPart) -> tuple[object, ...]:
-    """The places, dates and sources `part` is posted with, equal for two parts exactly
-    when they post the same ones."""
-    return (
-        [entity.model_dump() for entity in part.entities or ()],
-        [date.model_dump() for date in part.dates or ()],
-        part.time_text,
-        [source.model_dump() for source in part.sources],
-        part.source_text,
-        part.provenance,
-        part.source_code,
-    )
-
-
-def _folded(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
-def forecast_reading(
-    dates: Sequence[ExtractedDate], operations: Sequence[Operation], *, today_year: int
-) -> tuple[list[ExtractedDate], tuple[Operation, ...]]:
-    """A part's dates and the forecast it asks for.
-
-    A part that posts no forecast and dates a forecast can target, lying wholly after
-    `today_year` (`dates.is_forecast_target`), asks for one: "aid to Ethiopia in 2030". The
-    forecast targets the latest year its dates give (`dates.date_target_year`); its phrase
-    is that year, and its target years leave the dates (`dates.without_forecast_targets`),
-    so the part resolves over the years with data. A posted forecast is taken as given with
-    its dates, and a part with no such date asks for none: both return `dates` and no
-    operation."""
-    if any(op.verb == "forecast" for op in operations) or not any(
-        is_forecast_target(d, today_year=today_year) for d in dates
-    ):
-        return list(dates), ()
-    target = max(
-        year for d in dates if (year := date_target_year(d, today_year=today_year)) is not None
-    )
-    forecast = Operation(verb="forecast", phrase=str(target), target_year=target)
-    return without_forecast_targets(dates, today_year=today_year), (forecast,)
 
 
 def without_excluded(part: ParsedPart) -> tuple[ParsedPart, list[Warning]]:
@@ -524,15 +435,14 @@ class QualifierReading:
     `coded`, the phrases the code index reads as codes alone (`is_coded_only_phrase`),
     which ride beside the variable; `dropped`, every other phrase, which the bind reads;
     `open_axes`, the flow axes a breakdown phrase among them asks one value per member of
-    (`role_text.breakdown_axis`); `operations`, a rank over the side a ranked party
-    phrase names (`rank_axis`); and `negated`, the phrases that open with a negation cue
+    (`role_text.breakdown_axis`); and `negated`, the phrases that open with a negation cue
     (`negated_words`), which leave out what they name and so neither narrow the measure
-    nor reach the bind (`parsed_exclusions`). The last three leave `dropped`."""
+    nor reach the bind (`parsed_exclusions`). Both leave `dropped`, as does each phrase an
+    operation states (`operations.read_operations`)."""
 
     coded: tuple[CodedQualifier, ...] = ()
     dropped: tuple[str, ...] = ()
     open_axes: frozenset[RoleAxis] = frozenset()
-    operations: tuple[Operation, ...] = ()
     negated: tuple[str, ...] = ()
 
 
@@ -561,66 +471,6 @@ def purpose_qualifier(code: str, index: CodeIndex) -> CodedQualifier | None:
     return CodedQualifier(phrase=code, spans=(span,), matches=(match,))
 
 
-# The words that rank a party phrase ("top 10 donors", "largest creditors", "los 5
-# principales donantes", "wafadhili 5 wakuu"), in English and the other languages the
-# parser serves, kept folded (`role_text.fold_word`).
-_RANK_CUES: frozenset[str] = frozenset(
-    fold_word(word)
-    for word in (
-        "top", "largest", "biggest", "main", "leading", "most", "highest", "major", "bottom",
-        # Spanish
-        "principal", "principales", "mayor", "mayores", "primeros", "grandes",
-        # French
-        "principaux", "premiers", "grands", "importants",
-        # Portuguese
-        "principais", "maiores", "primeiros",
-        # German
-        "größten", "größte", "wichtigsten", "wichtigste", "führenden", "führende",
-        # Swahili
-        "wakuu", "wakubwa",
-    )
-)  # fmt: skip
-# Words a ranked party phrase may hold beside its cue, count and nouns: articles, and the
-# comparative words of a superlative ("les plus grands", "los más grandes").
-_RANK_FILLERS: frozenset[str] = frozenset(
-    fold_word(word)
-    for word in (
-        "the", "los", "las", "el", "la", "les", "le", "os", "as", "o", "a", "die", "der",
-        "den", "de", "des", "du", "del", "más", "plus", "mais", "am",
-    )
-)  # fmt: skip
-# The number words a ranked party phrase may count with, in the same languages.
-_NUMBER_WORDS: frozenset[str] = frozenset(
-    fold_word(word)
-    for word in (
-        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-        "eleven", "twelve", "fifteen", "twenty", "fifty", "hundred",
-        "tres", "cinco", "diez", "veinte", "trois", "cinq", "dix", "vingt", "três", "dez",
-        "drei", "fünf", "zehn", "zwanzig", "tatu", "watatu", "tano", "watano", "kumi",
-    )
-)  # fmt: skip
-
-
-def rank_axis(phrase: str) -> RoleAxis | None:
-    """The flow side a ranked party phrase ranks: a rank cue (`_RANK_CUES`), nouns naming
-    one side's parties (`role_text.party_nouns_axis`, the role lexicon's nouns and those of
-    the other languages the parser serves), and at most articles, comparative words and a
-    count beside them, in any order, since the languages order them differently: "top 10
-    donors", "the largest donor countries", "los 5 principales donantes" and "wafadhili 5
-    wakuu" rank origin, "top five recipients" destination. Any other shape, such as "top 5
-    sectors", "most generous donors" or "donors" alone, ranks none."""
-    words = [fold_word(word) for word in folded_words(phrase)]
-    words = [word for word in words if word not in _RANK_FILLERS]
-    if not any(word in _RANK_CUES for word in words):
-        return None
-    nouns = [
-        word
-        for word in words
-        if word not in _RANK_CUES and not word[0].isdigit() and word not in _NUMBER_WORDS
-    ]
-    return party_nouns_axis(nouns) if nouns else None
-
-
 def qualifier_phrases(part: ParsedPart) -> list[str]:
     """`part`'s qualifiers, then each of its breakdowns as the phrase 'by <breakdown>',
     which the raw-text door's extraction leaves among its dropped phrases."""
@@ -628,36 +478,34 @@ def qualifier_phrases(part: ParsedPart) -> list[str]:
 
 
 def read_qualifiers(
-    part: ParsedPart, *, query: str, index: CodeIndex, measure_index: MeasureIndex
+    part: ParsedPart,
+    *,
+    query: str,
+    index: CodeIndex,
+    measure_index: MeasureIndex,
+    consumed: Collection[str] = (),
 ) -> QualifierReading:
     """Read `part`'s qualifiers and breakdowns (`qualifier_phrases`).
 
-    A ranked party phrase ("top 10 donors", `rank_axis`) reads as the operation the raw-text
-    door's extraction gives it: a rank over that side, with the phrase as its wording,
-    which opens the side at intake as a posted `ParsedPart.operations` entry does
-    (`request.asked_open_axes`). One the part already posts, a rank over the same side, is
-    not added twice. A breakdown phrase opens its axis. Either opens its side only where no
+    A phrase an operation states (`consumed`, `operations.read_operations`) is that
+    operation's wording and none of these. A breakdown phrase opens its axis where no
     entity of the part binds that side through role text, as `open_roles` may not. A
     negated phrase is none of these (`QualifierReading.negated`). Each posted purpose code
     reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose does not hold
     as the dropped phrase "purpose code <number>", which warns."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
-    ranked = {op.over for op in part.operations if op.verb == "rank"}
     coded: list[CodedQualifier] = []
     dropped: list[str] = []
     axes: set[RoleAxis] = set()
-    operations: list[Operation] = []
     negated: list[str] = []
     for phrase in qualifier_phrases(part):
+        if phrase in consumed:
+            continue
         if negated_words(phrase) is not None:
             negated.append(phrase)
         elif (matched := is_coded_only_phrase(phrase, index, measure_index)) is not None:
             spans, matches = matched
             coded.append(CodedQualifier(phrase=phrase, spans=spans, matches=matches))
-        elif (side := rank_axis(phrase)) is not None and side not in bound:
-            if side not in ranked:
-                operations.append(Operation(verb="rank", phrase=phrase, over=side))
-                ranked.add(side)
         elif (axis := breakdown_axis(phrase, query=query)) is not None and axis not in bound:
             axes.add(axis)
         else:
@@ -671,6 +519,5 @@ def read_qualifiers(
         coded=tuple(coded),
         dropped=tuple(dropped),
         open_axes=frozenset(axes),
-        operations=tuple(operations),
         negated=tuple(negated),
     )

@@ -120,18 +120,17 @@ from search.engine.entry.interpreted import (
     InterpretedRequest,
 )
 from search.engine.entry.multi import _stream_combined_regions
+from search.engine.entry.operations import read_operations
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
     ParsedExclusions,
     UnitReading,
     extracted_dates,
-    forecast_reading,
     measure_text,
     parsed_exclusions,
     qualifier_phrases,
     read_qualifiers,
     scope_text,
-    sibling_share_operations,
     unit_text,
     with_currency_qualifier,
     with_excluded_sources,
@@ -179,29 +178,20 @@ from search.engine.sources.wire import listed_sources
 logger = logging.getLogger(__name__)
 
 
-def _time_for_part(
-    part: ParsedPart, *, read: bool
-) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
+def _time_for_part(part: ParsedPart, *, read: bool) -> tuple[list[ExtractedDate], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text. Under `read`, a part a reader read on the parser contract, also the forecast a
-    future year among them asks for (`parsed_fields.forecast_reading`), whose target years
-    leave the dates; a client's posted time is the window it fetches.
+    text.
 
-    A client's part with neither warns `time_window_defaulted`. A reader's does not, as the
-    raw-text door does not for a query that asks for no years. Unparsed text gets its
-    parser warning. `current_year()` keeps date parsing pure and testable.
+    A client's part with neither warns `time_window_defaulted`. A reader's (`read`) does
+    not, as the raw-text door does not for a query that asks for no years. Unparsed text
+    gets its parser warning. `current_year()` keeps date parsing pure and testable.
     """
     year = current_year()
     if part.dates:
-        dates, warning = extracted_dates(part.dates, current_year=year), None
-    elif part.time_text:
-        dates, warning = parse_time_text(part.time_text, current_year=year)
-    else:
-        return [], (), None if read else time_window_defaulted_warning()
-    if not read:
-        return dates, (), warning
-    dates, forecast = forecast_reading(dates, part.operations, today_year=year)
-    return dates, forecast, warning
+        return extracted_dates(part.dates, current_year=year), None
+    if part.time_text:
+        return parse_time_text(part.time_text, current_year=year)
+    return [], None if read else time_window_defaulted_warning()
 
 
 def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
@@ -334,7 +324,7 @@ def _entity_text_warning(part: ParsedPart) -> Warning | None:
 
 def _per_part_warnings(
     parts: list[ParsedPart],
-    times: list[tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]],
+    times: list[tuple[list[ExtractedDate], Warning | None]],
     role_queries_and_warnings: list[tuple[str, list[Warning]]],
 ) -> list[list[Warning]]:
     """Build one ordered warning list per part.
@@ -344,7 +334,7 @@ def _per_part_warnings(
     Warnings cover time, role text, and entity-like variable text. Helper results
     are passed in to avoid recomputation.
     """
-    per_part: list[list[Warning]] = [[w] if w is not None else [] for _, _, w in times]
+    per_part: list[list[Warning]] = [[w] if w is not None else [] for _, w in times]
     for i, (_, warnings) in enumerate(role_queries_and_warnings):
         per_part[i].extend(warnings)
     for i, part in enumerate(parts):
@@ -402,7 +392,7 @@ def interpret_parts(
     stretches of `parser_query` no field claims, from which a posted currency the query
     writes as the measure's qualifier joins its part's qualifiers
     (`parsed_fields.with_currency_qualifier`). A reader's wholly future year reads as a
-    forecast, as the raw-text door reads it (`_time_for_part`). `scope_intakes`, each
+    forecast, as the raw-text door reads it (`operations.read_operations`). `scope_intakes`, each
     part's stated scope, read from each part's own words when None, as a client's post with no
     message reads it (`stated_scope.part_scope_intakes`), takes the phrases stating a
     provider scope out of the words judged as narrowing its measure
@@ -444,8 +434,19 @@ def interpret_parts(
         for i, part in enumerate(parts):
             parts[i], unmatched_sources[i] = without_unmatched_sources(part)
     index, measure_index = get_index(), get_measure_index()
+    times = [_time_for_part(p, read=read_by_parser) for p in parts]
+    derived = read_operations(
+        parts,
+        [dates for dates, _ in times],
+        query=query,
+        read=read_by_parser,
+        today_year=current_year(),
+    )
     qualifier_readings = [
-        read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts
+        read_qualifiers(
+            p, query=query, index=index, measure_index=measure_index, consumed=read.consumed
+        )
+        for p, read in zip(parts, derived, strict=True)
     ]
     unit_readings = [
         unit_text(p.unit) if p.unit is not None else UnitReading(p.unit_text) for p in parts
@@ -507,7 +508,6 @@ def interpret_parts(
         if parser_query is not None
         else ()
     )
-    times = [_time_for_part(p, read=parser_query is not None) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
@@ -537,15 +537,13 @@ def interpret_parts(
             qualifier_readings, unmatched_sources, intakes, strict=True
         )
     ]
-    operations = [
-        (*p.operations, *forecasts, *reading.operations, *shares)
-        for p, (_, forecasts, _), reading, shares in zip(
-            parts, times, qualifier_readings, sibling_share_operations(parts), strict=True
-        )
-    ]
+    operations = [(*p.operations, *read.operations) for p, read in zip(parts, derived, strict=True)]
     restatements = [
-        _part_restatement(_with_read_forecast(p, forecast), variable_text=v)
-        for p, v, (_, forecast, _) in zip(posted, variable_texts, times, strict=True)
+        _part_restatement(
+            _with_read_forecast(p, tuple(op for op in read.operations if op.verb == "forecast")),
+            variable_text=v,
+        )
+        for p, v, read in zip(posted, variable_texts, derived, strict=True)
     ]
     part_pins = pins if pins is not None else [{} for _ in parts]
     part_table_words = table_words if table_words is not None else [None] * len(parts)
@@ -565,8 +563,8 @@ def interpret_parts(
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
             pins=part_pins[i],
-            dates=tuple(times[i][0]),
-            date_request=dates_to_request(times[i][0]),
+            dates=tuple(derived[i].dates),
+            date_request=dates_to_request(derived[i].dates),
             unit_text=unit_readings[i].text,
             unit_best_effort=unit_best_effort,
             source_scope=source_scopes[i],
@@ -643,10 +641,10 @@ def _unread_sources(
 
 
 def _with_read_forecast(part: ParsedPart, forecast: tuple[Operation, ...]) -> ParsedPart:
-    """`part` stating the forecast its future year read as (`_time_for_part`), as the
+    """`part` stating the forecast its future year read as (`operations.read_operations`), as the
     raw-text door's restatement states its extraction's forecast: the forecast joins its
     operations and the dates it targets leave its dates and time text. Posted back on
-    either door, a posted forecast is read as given (`parsed_fields.forecast_reading`),
+    either door, a posted forecast is read as given (`operations.read_operations`),
     so the repost asks for the same forecast over the same years without the reader's
     forecast reading. `part` itself when it read no forecast."""
     if not forecast:
