@@ -1706,7 +1706,7 @@ def search_surface(
 
     `stated_scope_admits` registers the first-party stated-scope read at
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
-    does not exist.
+    does not exist. This route can run with the legacy doors disabled.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
@@ -1795,15 +1795,6 @@ def search_surface(
         router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(
             read_stated_scopes
         )
-        if stated_scope_admits is not None:
-            router.add_api_route(
-                STATED_SCOPE_FIRST_PARTY_PATH,
-                read_stated_scopes_first_party,
-                methods=["POST"],
-                response_model=StatedScopeResponse,
-                include_in_schema=False,
-                route_class_override=_stated_scope_route_class(stated_scope_admits),
-            )
         router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
         router.get(
             "/api/search/json-schema",
@@ -1815,6 +1806,16 @@ def search_surface(
         )(get_json_schema)
         router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
         router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
+
+    if stated_scope_admits is not None:
+        router.add_api_route(
+            STATED_SCOPE_FIRST_PARTY_PATH,
+            read_stated_scopes_first_party,
+            methods=["POST"],
+            response_model=StatedScopeResponse,
+            include_in_schema=False,
+            route_class_override=_stated_scope_route_class(stated_scope_admits),
+        )
 
     return Surface(
         name="search",

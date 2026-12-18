@@ -14,6 +14,7 @@ import dfo_apis.datasets.doors.surface as datasets
 import dfo_apis.graph.app as graph
 import dfo_apis.skills.app as skills
 import dfo_apis.v2.mount as mount
+import tests.apis.stores.database.live_database as live_store
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -37,9 +38,12 @@ from tests.fixtures import FakeGraph, make_resolver
 from tests.search_catalogue.support import origin_snapshot
 
 store = versions.store
+_CHILD_DATABASE = "DFO_TEST_V2_WITHOUT_V1_DATABASE"
+_CHILD_TIMEOUT_SECONDS = 120
 
 
 def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
     for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
     surfaces = entry.deployed_surfaces(with_doors=False)
@@ -51,42 +55,101 @@ def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
         "skills",
     }
     for surface in surfaces:
-        assert surface.lifespan is not None
+        assert surface.capability_version
         assert not surface.router.routes
         assert not surface.registry_endpoints
         assert not surface.public_paths
 
 
-@pytest.mark.live
-@pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN for the v2 journey")
-def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
-    # Search selects the identity models when it is imported.
-    if os.environ.get("DFO_V2_IDENTITY") != "true":
+@pytest.mark.parametrize("mount_search", [False, True])
+def test_first_party_scope_follows_v2_search_when_legacy_doors_are_disabled(
+    monkeypatch, mount_search
+):
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", str(mount_search).lower())
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "secret")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", "scope-test")
+    client = TestClient(entry.create_app(with_doors=False))
+    path = "/api/search/stated-scope-read"
+    body = {"texts": ["total US ODA"]}
+    accepted = {"x-dfo-principal": "scope-test"}
+    control = client.post(path, json=body, headers=accepted)
+    if not mount_search:
+        assert control.status_code == 404
+        return
+
+    assert control.status_code == 200, control.text
+    (reading,) = control.json()["readings"]
+    assert reading["total"] is True
+    assert control.headers["cache-control"] == "no-store"
+    denied = client.post(path, content=b"invalid JSON")
+    assert (denied.status_code, denied.json()["code"]) == (403, "forbidden")
+    assert path not in client.get("/openapi.json").json()["paths"]
+    assert client.post("/api/search/stated-scope", json=body, headers=accepted).status_code == 404
+
+
+def _run_v2_child(test_name: str, database: str) -> None:
+    try:
         result = subprocess.run(
             [
                 sys.executable,
+                "-u",
                 "-m",
                 "pytest",
                 "-o",
                 "addopts=",
                 "-q",
+                "-s",
                 "--tb=short",
                 "-p",
                 "no:xdist",
                 "-p",
                 "no:testmon",
-                f"{__file__}::{request.node.name}",
+                f"{__file__}::{test_name}",
             ],
-            env={**os.environ, "DFO_V2_IDENTITY": "true"},
-            timeout=120,
+            env={**os.environ, "DFO_V2_IDENTITY": "true", _CHILD_DATABASE: database},
+            timeout=_CHILD_TIMEOUT_SECONDS,
             capture_output=True,
             text=True,
             check=False,
         )
-        assert result.returncode == 0 and "1 passed" in result.stdout, result.stdout + result.stderr
-        return
+    except subprocess.TimeoutExpired as exc:
+        output = "\n".join(
+            part.decode(errors="replace") if isinstance(part, bytes) else part
+            for part in (exc.stdout, exc.stderr)
+            if part
+        )
+        pytest.fail(f"The v2 journey timed out after {exc.timeout}s.\n{output}", pytrace=False)
+    assert result.returncode == 0 and "1 passed" in result.stdout, result.stdout + result.stderr
+
+
+def test_child_timeout_reports_both_output_streams(monkeypatch):
+    def time_out(args, *, env, timeout, **_kwargs):
+        assert env[_CHILD_DATABASE] == "test_database"
+        assert timeout == _CHILD_TIMEOUT_SECONDS
+        raise subprocess.TimeoutExpired(
+            args, timeout, output=b"child stdout", stderr=b"child stderr"
+        )
+
+    monkeypatch.setattr(subprocess, "run", time_out)
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)timed out.*child stdout.*child stderr"):
+        _run_v2_child("test_v2_without_v1_doors", "test_database")
+
+
+@pytest.mark.live
+@pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN for the v2 journey")
+def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
+    child_database = os.environ.get(_CHILD_DATABASE)
+    if child_database is not None:
+        monkeypatch.setattr(live_store, "database_name", lambda: child_database)
+    else:
+        # The parent owns the clone so fixture teardown drops it even if the child times out.
+        database_name = request.getfixturevalue("live_database")
+        # Search selects the identity models when it is imported.
+        if os.environ.get("DFO_V2_IDENTITY") != "true":
+            _run_v2_child(request.node.name, database_name)
+            return
     request.getfixturevalue("_shared_resolvekit_pack")
-    request.getfixturevalue("live_database")
     database = request.getfixturevalue("store")
     _enable_v2_identity(monkeypatch, request)
     dataset, definition = _promotable()

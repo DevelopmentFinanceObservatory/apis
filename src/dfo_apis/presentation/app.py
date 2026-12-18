@@ -97,6 +97,8 @@ def presentation_surface(
 ) -> Surface:
     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
     are shared across doors. The pinned release supplies the surface capability version.
+    With `with_doors=False`, the surface keeps that capability version. The lifespan starts the
+    lifespans of installed doors, so it has no door resources to open in this mode.
 
     `live_refresh` is the caller the render routes admit. `None`, the default, refuses every
     call to them, as an empty principal does. `snapshot_reader` and `recipe_reader` are the

@@ -229,9 +229,11 @@ def datasets_surface(
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.
 
-    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads `get_index()`,
-    which can change between requests. The index is read here, under the served release as a
-    request reads it, so a release without one fails construction. `coverage` defaults to the
+    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
+    `get_index()`, which can change between requests. When `with_doors` is enabled, construction
+    reads the index under the served release and fails if that release lacks one. With
+    `with_doors=False`, the Datasets lifespan still publishes the dependencies for v2 callers.
+    `coverage` defaults to the
     bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
 
