@@ -16,9 +16,9 @@ Generated from `openapi.yaml` by `policy.py`.
 | `GET /v2/datasets/{id}/versions/{cv}/data` | [{'class': 'no-store', 'when': 'a file (the 302)'}, {'class': 'short', 'when': 'format=json'}] | An anonymous caller's file redirects are counted per day, by number and by bytes. | request_invalid, allowance_exhausted, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error |
 | `POST /v2/datasets/{id}/versions/{cv}/data` | no-store | — | method_not_allowed |
 | `GET /v2/jobs/{id}` | no-store | — | not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable |
-| `GET /v2/graph/node` | short | — | request_invalid, internal_error, service_unavailable |
-| `GET /v2/graph/node/detail` | short | — | request_invalid, not_found, internal_error, service_unavailable |
-| `GET /v2/graph/node/members` | short | — | request_invalid, not_found, internal_error, service_unavailable |
+| `GET /v2/graph/node` | short | — | request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /v2/graph/node/detail` | short | — | request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
+| `GET /v2/graph/node/members` | short | — | request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded |
 | `POST /v2/components` | no-store | — | request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted |
 | `GET /v2/components` | [{'class': 'no-store', 'when': 'owner=me'}, {'class': 'short', 'when': 'listed=true'}] | — | request_invalid, unauthenticated, invalid_api_key, internal_error, service_unavailable |
 | `GET /v2/components/{id}` | [{'class': 'no-store', 'when': 'unpublished'}, {'class': 'stored', 'when': 'published and revision= given'}, {'class': 'short', 'when': 'published and no revision='}] | — | request_invalid, invalid_api_key, not_found, component_withdrawn, version_withdrawn, internal_error, service_unavailable, version_expired |

@@ -665,7 +665,12 @@ async def holds_node(runtime: GraphRuntime, dcid: str) -> bool:
 
 
 async def _read(
-    runtime: GraphRuntime, dcids: list[str], tables: _Tables, *, as_of: date | None
+    runtime: GraphRuntime,
+    dcids: list[str],
+    tables: _Tables,
+    *,
+    as_of: date | None,
+    with_availability: bool,
 ) -> tuple[_Read, _NodeBuilder]:
     """The result of `_read_held` for the batch and a builder for it."""
     deps = runtime.deps
@@ -678,7 +683,11 @@ async def _read(
         admission=runtime.admission,
         role_properties=_role_properties(code_index),
         as_of=as_of,
-        availability=await availability(deps, read.stat_vars, tables, deadline=answer_deadline),
+        availability=(
+            await availability(deps, read.stat_vars, tables, deadline=answer_deadline)
+            if with_availability
+            else Availability(reads=dict.fromkeys(read.stat_vars, NOT_SERVED))
+        ),
         deadline=answer_deadline,
     )
     return read, builder
@@ -727,7 +736,7 @@ def _lookup_keys(deps: GraphDeps, tables: _Tables, dcids: list[str]) -> dict[str
 
 
 async def build_node_response(
-    runtime: GraphRuntime, dcid: str, as_of: date | None
+    runtime: GraphRuntime, dcid: str, as_of: date | None, *, with_availability: bool = True
 ) -> tuple[NodeResponse, bool]:
     """Build `dcid`'s envelope and whether it has a transient gap. Without `as_of` the read
     goes through `deps.node_entries` as the batch's does. A dated read always reads."""
@@ -736,16 +745,20 @@ async def build_node_response(
     key = _lookup_keys(deps, tables, [dcid])[dcid] if as_of is None else None
     if key is not None and (held := deps.node_entries.get(key)) is not None:
         return held, False
-    read, builder = await _read(runtime, [dcid], tables, as_of=as_of)
+    read, builder = await _read(
+        runtime, [dcid], tables, as_of=as_of, with_availability=with_availability
+    )
     if dcid not in read.kinds:
         raise NodeNotHeld(dcid)
     node, transient = await builder.build(dcid)
-    if key is not None and not transient:
+    if key is not None and not transient and (with_availability or node.kind != "stat_var"):
         deps.node_entries.put(key, node)
     return node, transient
 
 
-async def build_node_batch(runtime: GraphRuntime, dcids: list[str]) -> tuple[NodesResponse, bool]:
+async def build_node_batch(
+    runtime: GraphRuntime, dcids: list[str], *, with_availability: bool = True
+) -> tuple[NodesResponse, bool]:
     """Serve envelopes cached in `deps.node_entries`, read only the rest, and store each one
     built with no transient gap. The batch does not take any `as_of`, so every envelope it builds is
     one the cache can have."""
@@ -761,7 +774,9 @@ async def build_node_batch(runtime: GraphRuntime, dcids: list[str]) -> tuple[Nod
     misses = [dcid for dcid in unique if dcid not in entries]
     cut = False
     if misses:
-        read, builder = await _read(runtime, misses, tables, as_of=None)
+        read, builder = await _read(
+            runtime, misses, tables, as_of=None, with_availability=with_availability
+        )
         for dcid in misses:
             if dcid not in read.kinds:
                 entries[dcid] = NotHeldEntry(ref=dcid)
@@ -769,7 +784,7 @@ async def build_node_batch(runtime: GraphRuntime, dcids: list[str]) -> tuple[Nod
             node, transient = await builder.build(dcid)
             entries[dcid] = node
             cut |= transient
-            if not transient:
+            if not transient and (with_availability or node.kind != "stat_var"):
                 deps.node_entries.put(keys[dcid], node)
     return NodesResponse(nodes=[entries[dcid] for dcid in dcids]), cut
 
