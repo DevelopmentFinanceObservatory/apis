@@ -62,6 +62,7 @@ class ReadPageItem(BaseModel):
     item_revision: int | None
     frame_spec_id: str | None
     frame_content_version: str | None
+    available: bool = True
 
 
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
@@ -127,6 +128,53 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
             (component_id, revision),
         )
     ]
+
+
+def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPageItem]:
+    """Use the frozen members when a projected live page is no longer the head."""
+    if page.current:
+        return page_items(tx, page.id, page.revision)
+    saved = page.editing_state.get("legacy_saved_items")
+    if isinstance(saved, list):
+        return [ReadPageItem.model_validate(item) for item in saved]
+
+    items = page_items(tx, page.id, page.revision)
+    old_id = page.editing_state.get("legacy_share_id")
+    old_revision = page.editing_state.get("legacy_share_revision")
+    if not isinstance(old_id, str) or not isinstance(old_revision, int):
+        return items
+    if all(item.item_revision is not None for item in items):
+        return items
+
+    # Earlier mappers recorded only the moving slot id. Recover its saved pair
+    # from the append-only v1 slots and the canonical card's immutable revision.
+    rows = tx.fetch_all(
+        """
+        SELECT frozen.comp_id AS item_id, frozen.revision AS item_revision,
+               s.frame_spec_id, s.frame_content_version
+        FROM presentation.share_slot s
+        LEFT JOIN LATERAL (
+            SELECT m.comp_id, r.revision
+            FROM presentation.v2_component_map m
+            JOIN presentation.v2_component_revision r ON r.component_id = m.comp_id
+            WHERE m.old_id = s.component_id AND m.kind = 'component'
+              AND r.editing_state->>'legacy_component_id' = s.component_id
+              AND r.editing_state->>'legacy_revision' = s.component_revision::text
+            ORDER BY r.revision LIMIT 1
+        ) frozen ON true
+        WHERE s.share_id = %s AND s.revision = %s AND s.component_id IS NOT NULL
+        ORDER BY s.slot
+        """,
+        (old_id, old_revision),
+    )
+    recovered = []
+    for index, item in enumerate(items):
+        row = rows[index] if index < len(rows) else None
+        if row is not None and row["item_id"] is not None:
+            recovered.append(ReadPageItem.model_validate(row))
+        else:
+            recovered.append(item.model_copy(update={"available": False}))
+    return recovered
 
 
 def list_components(

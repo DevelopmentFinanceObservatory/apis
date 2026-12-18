@@ -287,7 +287,7 @@ class _Mapper:
             revision = min(source.head, source.mapped_revision + 1)
             row, slots = self.read_share_revision(old_id, revision)
             live = row["mode"] == "live" and revision == source.head and source.deleted_at is None
-            items, versions = self.page_items(source, slots, live=live)
+            items, saved_items, versions = self.page_items(source, slots, live=live)
             state: dict[str, object] = {
                 "kind": "page",
                 "items": [item.id for item in items],
@@ -295,6 +295,16 @@ class _Mapper:
                 "legacy_share_id": old_id,
                 "legacy_share_revision": revision,
             }
+            if live:
+                state["legacy_saved_items"] = [
+                    {
+                        "item_id": item.id,
+                        "item_revision": item.revision,
+                        "frame_spec_id": item.frame_spec_id,
+                        "frame_content_version": item.frame_content_version,
+                    }
+                    for item in saved_items
+                ]
             if row["title"] is not None:
                 state["title"] = row["title"]
             self.commit(
@@ -303,7 +313,7 @@ class _Mapper:
                 revision=revision,
                 created_at=cast(datetime, row["created_at"]),
                 items=items,
-                versions=versions,
+                versions=tuple(sorted(versions | self.retained_page_versions(source))),
                 retain_existing=True,
             )
             updated = self.source(old_id, kind="share")
@@ -333,8 +343,9 @@ class _Mapper:
 
     def page_items(
         self, source: _Source, slots: Sequence[Row], *, live: bool
-    ) -> tuple[tuple[PageItem, ...], tuple[str, ...]]:
+    ) -> tuple[tuple[PageItem, ...], tuple[PageItem, ...], set[str]]:
         items = []
+        saved_items = []
         versions = set()
         for slot in slots:
             card_id = cast(str | None, slot["component_id"])
@@ -345,22 +356,38 @@ class _Mapper:
                 continue
             card_revision = cast(int, slot["component_revision"])
             saved = _frame(slot)
+            fixed = PageItem(
+                id=self.card(card_id, through=card_revision),
+                revision=card_revision,
+                frame_spec_id=saved[0] if saved else None,
+                frame_content_version=saved[1] if saved else None,
+            )
+            saved_items.append(fixed)
             if live:
-                mapped = self.slot(old_slot, source.head, card_id, card_revision, slot)
-                items.append(PageItem(id=mapped))
-            else:
-                mapped = self.card(card_id, through=card_revision)
                 items.append(
-                    PageItem(
-                        id=mapped,
-                        revision=card_revision,
-                        frame_spec_id=saved[0] if saved else None,
-                        frame_content_version=saved[1] if saved else None,
-                    )
+                    PageItem(id=self.slot(old_slot, source.head, card_id, card_revision, slot))
                 )
-                if saved and source.deleted_at is None:
-                    versions.add(self.resolve(saved).version_id)
-        return tuple(items), tuple(sorted(versions))
+            else:
+                items.append(fixed)
+            if saved and source.deleted_at is None:
+                versions.add(self.resolve(saved).version_id)
+        return tuple(items), tuple(saved_items), versions
+
+    def retained_page_versions(self, source: _Source) -> set[str]:
+        if source.mapped_id is None or source.deleted_at is not None:
+            return set()
+        # A legacy edit replaces the live slots while earlier page revisions still
+        # draw their saved frames under the same page id.
+        with self.datasets.transaction() as tx:
+            return {
+                cast(str, row["version_id"])
+                for row in tx.fetch_all(
+                    "SELECT h.version_id FROM datasets.hold h "
+                    "WHERE h.holder_kind = 'component' AND h.holder_id = %s AND h.released_at IS NULL "
+                    "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = h.version_id)",
+                    (source.mapped_id,),
+                )
+            }
 
     def slot(self, old_slot: str, revision: int, card_id: str, card_revision: int, row: Row) -> str:
         source = self.source(old_slot, kind="slot")

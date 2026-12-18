@@ -27,8 +27,8 @@ from dfo_apis.presentation.store.v2_component_reads import (
     list_components,
     listing_details,
     mapped_revision,
-    page_items,
     revision_entries,
+    revision_page_items,
     sample_components,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
@@ -112,7 +112,7 @@ def _read(tx: Transaction, revision: ComponentRevision) -> _Read:
     return _Read(
         revision=revision,
         entries=revision_entries(tx, revision),
-        items=page_items(tx, revision.id, revision.revision) if revision.kind == "page" else [],
+        items=revision_page_items(tx, revision) if revision.kind == "page" else [],
     )
 
 
@@ -329,6 +329,9 @@ def _get(
         expanded: list[tuple[ReadPageItem, _Read | None]] = []
         if expand and selected.kind == "page":
             for item in read.items:
+                if not item.available:
+                    expanded.append((item, None))
+                    continue
                 member = component_revision(tx, item.item_id, revision=item.item_revision)
                 if member is None or member.withdrawn_at or not member.public:
                     expanded.append((item, None))
