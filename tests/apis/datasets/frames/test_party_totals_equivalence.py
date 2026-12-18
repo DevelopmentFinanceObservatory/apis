@@ -1,17 +1,21 @@
 """The party-totals cut's kernel (`cut_party_totals`) gives what its frozen reference copy
 (`_reference_party_totals`) gives on seeded random frames: one or two open roles, groups
-holding only totals, whole totals, two datasets, two units, two measurement methods, years with
-gaps, monthly periods beside annual ones, null parties and null periods."""
+holding only totals, whole totals, two datasets, three units (two references and one unit
+request), two measurement methods, years with gaps, monthly periods beside annual ones, null
+parties and null periods. Each seed runs with row ids read as mixed-radix numbers and again as
+row ranks (`_row_ids`)."""
 
 from __future__ import annotations
 
 import random
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_apis.datasets.frames import party_totals
 from dfo_apis.datasets.frames.party_totals import cut_party_totals
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from tests.apis.datasets.frames._reference_party_totals import reference_cut_party_totals
@@ -34,6 +38,12 @@ _PARTIES = {
     **{dcid: PartyRow(dcid=dcid, kind="party", published=_PUBLISHED) for dcid in _MEMBERS},
 }
 _PARTY_POOL = (*_TOTALS, _WHOLE, *_MEMBERS)
+_UNITS: dict[str, object] = {
+    "USDollar": "USDollar",
+    "Euro": "Euro",
+    "USD-2021": {"currency": "USD", "prices": "constant", "base_year": 2021},
+}
+"""`unit` cells by a hashable key: two unit references and one unit request."""
 _NULL = "null"
 _NULL_PERIOD = "1900"
 """The party and period cells `_random_frame` writes as null, which `Frame.build` refuses."""
@@ -46,7 +56,7 @@ def _random_frame(rng: random.Random) -> Frame:
         provider = rng.choice((*_PARTY_POOL, _NULL))
         recipient = rng.choice((*_PARTY_POOL, _NULL))
         provenance = rng.choice((_P, _Q))
-        unit = rng.choice(("USDollar", "Euro"))
+        unit = rng.choice(tuple(_UNITS))
         stat_var = rng.choice(("dcid:ODA", "dcid:OOF"))
         method = rng.choice(("OECD_Disbursement", "OECD_Commitment"))
         for year in rng.sample(range(2015, 2025), rng.randint(1, 4)):
@@ -65,7 +75,7 @@ def _random_frame(rng: random.Random) -> Frame:
                 "recipient": recipient,
                 "time_period": period,
                 "value": 1.0,
-                "unit": unit,
+                "unit": _UNITS[unit],
                 "measurementMethod": method,
                 "provenance": provenance,
             }
@@ -80,8 +90,12 @@ def _random_frame(rng: random.Random) -> Frame:
     return Frame(columns=frame.columns, table=table)
 
 
+@pytest.mark.parametrize("row_ids", ["mixed_radix", "rank"])
 @pytest.mark.parametrize("seed", range(300))
-def test_the_kernel_cuts_as_its_reference(seed):
+def test_the_kernel_cuts_as_its_reference(seed, row_ids, monkeypatch):
+    if row_ids == "rank":
+        # Every product of key widths reads as past 63 bits, so `_row_ids` ranks rows.
+        monkeypatch.setattr(party_totals, "math", SimpleNamespace(prod=lambda _widths: 1 << 62))
     rng = random.Random(seed)
     frame = _random_frame(rng)
     roles = rng.choice((("provider",), ("recipient",), ("provider", "recipient")))

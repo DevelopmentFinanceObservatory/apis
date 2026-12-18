@@ -110,11 +110,13 @@ class RollingAnchor:
 
     `rule` names the anchor rule that chose `period`, `dfo_frame_grammar.rolling.ANCHOR_RULE`
     when the recipe was written. `left_out` lists the observation group that rule left without a row at
-    `period`, in the recipe's order."""
+    `period`, in the recipe's order, and is empty when the recipe left none out. `left_out` is `None`
+    when the period comes from a record that names no left-out groups, such as a v2 version's
+    resolved periods; `latest` then names the selected groups with no row at `period`."""
 
     period: str
     rule: str
-    left_out: tuple[LeftOutSeries, ...] = ()
+    left_out: tuple[LeftOutSeries, ...] | None = ()
 
 
 @dataclass(frozen=True)

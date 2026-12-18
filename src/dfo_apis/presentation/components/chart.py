@@ -326,7 +326,7 @@ def _read_frame(
         manifest=manifest,
         labels=labels,
         retrieved_on=version.built_at.astimezone(UTC).date(),
-        anchor=RollingAnchor(period=period, rule=rule)
+        anchor=RollingAnchor(period=period, rule=rule, left_out=None)
         if isinstance(period, str) and isinstance(rule, str)
         else None,
         continuation=continuation,
