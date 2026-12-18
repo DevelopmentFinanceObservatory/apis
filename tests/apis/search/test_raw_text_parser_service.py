@@ -15,6 +15,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, Reso
 from dfo_apis.search.models.doors.response import CatalogueAnswer, ResolveResponse
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
+from dfo_apis.search.runtime.clients.llm_clients import parse
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -70,8 +71,9 @@ def _ok(target: dict, *, model: str = _MODEL) -> httpx.Response:
 
 
 class _ReadingLLM(FakeLLM):
-    """The recorded bank, with the contract prompt answered by `target` for every query.
-    `reads` lists the fallback's user messages."""
+    """The recorded bank, with the contract prompt answered by `target` for every query,
+    parsed as a live client parses its reply (`llm_clients.parse`). `reads` lists the
+    fallback's user messages."""
 
     def __init__(self, target: dict | None = None) -> None:
         super().__init__()
@@ -82,7 +84,7 @@ class _ReadingLLM(FakeLLM):
         if schema is Target:
             self.reads.append(prompt)
             usage = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
-            return Target.model_validate(self.target), usage
+            return parse(json.dumps(self.target), Target, model=_FALLBACK_MODEL, usage=usage), usage
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -272,26 +274,51 @@ def test_the_fallback_reads_what_the_service_does_not(
     assert not any("European Union" in m for m in logged)
 
 
+@pytest.mark.parametrize(
+    ("reading", "refused_by"),
+    [
+        (
+            {
+                "kind": "resolution",
+                "parts": [{"measure": "ODA"}],
+                "entities": [
+                    # Past the door's 128-character cap on an entity's text.
+                    {"text": "European Union " * 10, "role": "origin"},
+                ],
+            },
+            "the parsed door",
+        ),
+        (
+            {
+                "kind": "resolution",
+                "parts": [{"measure": "ODA"}],
+                "entities": [{"text": "European Union"}],
+                # A range that ends before it starts.
+                "dates": [{"kind": "range", "start": "2019", "end": "2009"}],
+            },
+            "the contract",
+        ),
+    ],
+    ids=["door", "contract"],
+)
 def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
-    monkeypatch, caplog
+    monkeypatch, caplog, reading, refused_by
 ) -> None:
+    """A fallback reading the parsed door refuses, or one the contract's own rules refuse
+    (`parser_contract.Target`), answers as a query naming no measure. The log names the
+    reader and where the reading failed, never the user's words in it, and the refused
+    call's tokens reach the answer's usage."""
     sent = _serve(monkeypatch, url="")
-    llm = _ReadingLLM(
-        {
-            "kind": "resolution",
-            "parts": [{"measure": "ODA"}],
-            "entities": [
-                # Past the door's 128-character cap on an entity's text.
-                {"text": "European Union " * 10, "role": "origin"},
-            ],
-        }
-    )
+    llm = _ReadingLLM(reading)
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         response = _resolve(llm=llm)
     assert sent == []
     logged = [r.getMessage() for r in caplog.records]
-    assert any("fallback reading refused by the parsed door" in m for m in logged)
+    assert any(
+        f"fallback reading refused by {refused_by}" in m and _FALLBACK_READER in m for m in logged
+    )
     assert not any("European Union" in m for m in logged)
+    assert (response.diagnostics.llm_usage or {}).get("input_tokens", 0) >= 7
     (part,) = response.parts
     assert part.status == "no_data"
     assert part.no_data.reason == "variable_not_resolved"

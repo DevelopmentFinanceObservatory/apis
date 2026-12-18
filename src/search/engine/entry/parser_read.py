@@ -47,7 +47,7 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.clients.parser_contract import Target, door_request
 from dfo_apis.search.runtime.clients.parser_fallback import fallback_reader, read_with_gemini
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputRefused
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
@@ -206,8 +206,12 @@ async def read_query(
     the request's monotonic deadline, comes first. The fallback runs within `deadline`.
     `ReadRecord.ms` is the read's wall time, a failed parser call before the fallback included.
 
+    A fallback reading the contract's rules refuse (`LLMOutputRefused`) or the parsed door
+    refuses gives no request, and the door answers it as naming no measure.
+
     Raises:
-        LLMInfraError: The fallback's call failed, or its answer is not a valid `Target`.
+        LLMInfraError: The fallback's call failed, or its answer does not fit the `Target`
+            schema.
         TimeoutError: The deadline passed before the fallback answered.
     """
     t0 = time.monotonic()
@@ -242,16 +246,26 @@ async def read_query(
                 by = ReadRecord(reader=reader, step="parser_read", ms=ms, warnings=warnings)
                 return QueryRead(request=request, by=by)
 
-    read = await await_bounded(read_with_gemini(query, year=year, llm=llm), deadline=deadline)
-    reader = f"fallback:{read.reader}"
-    fallback_request: ParsedInput | None
+    reader = fallback_reader_id()
+    fallback_request: ParsedInput | None = None
+    warnings: tuple[Warning, ...] = ()
     try:
-        fallback_request, warnings = _request(
-            read.target, query=query, routing=routing, route_record=route_record
-        )
-    except (ValidationError, EngineInputError) as exc:
-        fallback_request, warnings = None, ()
-        logger.warning("fallback reading refused by the parsed door: %s", _refusal(exc))
+        read = await await_bounded(read_with_gemini(query, year=year, llm=llm), deadline=deadline)
+    except LLMOutputRefused as exc:
+        usage = exc.usage
+        cause = exc.__cause__
+        where = _refusal(cause) if isinstance(cause, ValidationError) else "no detail"
+        logger.warning("fallback reading refused by the contract (%s): %s", reader, where)
+    else:
+        usage = read.usage
+        try:
+            fallback_request, warnings = _request(
+                read.target, query=query, routing=routing, route_record=route_record
+            )
+        except (ValidationError, EngineInputError) as exc:
+            logger.warning(
+                "fallback reading refused by the parsed door (%s): %s", reader, _refusal(exc)
+            )
     ms = _elapsed_ms(t0)
     logger.info(
         "raw_text read by %s (parser %s): %d ms, %s",
@@ -260,7 +274,7 @@ async def read_query(
         ms,
         fallback_request.target_kind if fallback_request is not None else "refused",
     )
-    by = ReadRecord(reader=reader, step="fallback_read", ms=ms, warnings=warnings, usage=read.usage)
+    by = ReadRecord(reader=reader, step="fallback_read", ms=ms, warnings=warnings, usage=usage)
     return QueryRead(request=fallback_request, by=by, fallback_reason=reason)
 
 

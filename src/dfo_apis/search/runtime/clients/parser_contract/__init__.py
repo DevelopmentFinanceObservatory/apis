@@ -19,8 +19,10 @@ from importlib import resources
 from typing import Annotated, Any, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedInput
+from dfo_apis.search.runtime.clients.llm_clients import SCHEMA_REFUSAL
 
 SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"
@@ -53,6 +55,12 @@ CODE_MIN_LENGTH = 2
 CODE_MAX_LENGTH = 64
 # An OECD CRS purpose code: three digits for a sector, five for a purpose.
 PURPOSE_PATTERN = r"^\d{3}(\d{2})?$"
+
+
+def _refused(reason: str) -> PydanticCustomError:
+    """A reading the contract's rules refuse, as a `SCHEMA_REFUSAL` error: the model's
+    answer, which a live client raises as `LLMOutputRefused` (`llm_clients.parse`)."""
+    return PydanticCustomError(SCHEMA_REFUSAL, "{reason}", {"reason": reason})
 
 
 class TargetEntity(BaseModel):
@@ -137,7 +145,7 @@ class TargetDate(BaseModel):
     def _range_runs_forward(self) -> Self:
         if self.start is not None and self.end is not None and self.end < self.start:
             msg = f"the range ends in {self.end}, before its start in {self.start}"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
 
@@ -205,10 +213,10 @@ class TargetQuantity(BaseModel):
     def _fields_fit_form(self) -> Self:
         if self.base is not None and self.form not in BASE_FORMS:
             msg = f"a base belongs to {' or '.join(BASE_FORMS)}, not {self.form}"
-            raise ValueError(msg)
+            raise _refused(msg)
         if self.scale is not None and self.form not in SCALE_FORMS:
             msg = f"a scale belongs to {' or '.join(SCALE_FORMS)}, not {self.form}"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
 
@@ -363,14 +371,14 @@ class TargetPart(BaseModel):
     def _phrases_hold_text(cls, phrases: list[str]) -> list[str]:
         if any(not phrase for phrase in phrases):
             msg = "a qualifier or breakdown is empty"
-            raise ValueError(msg)
+            raise _refused(msg)
         return phrases
 
     @model_validator(mode="after")
     def _names_measure_or_code(self) -> Self:
         if self.measure is None and self.code is None:
             msg = "a part names a measure, a code or both"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
 
@@ -486,24 +494,24 @@ class Target(BaseModel):
     def _analysis_fits_kind(self) -> Self:
         if self.kind == "requires_analysis" and self.analysis != "needed":
             msg = f"a requires_analysis answer needs analysis, not {self.analysis}"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
     @model_validator(mode="after")
     def _parts_match_kind(self) -> Self:
         if self.kind == "resolution" and not self.parts:
             msg = "a resolution names at least one part"
-            raise ValueError(msg)
+            raise _refused(msg)
         if self.kind not in PART_KINDS and self.parts:
             msg = f"a {self.kind} answer has no parts"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
     @model_validator(mode="after")
     def _catalogue_lists_no_members(self) -> Self:
         if self.kind == "catalogue" and any(part.members for part in self.parts):
             msg = "a catalogue part lists no members"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
     @model_validator(mode="after")
@@ -545,16 +553,16 @@ class Target(BaseModel):
         for part in self.parts:
             if repeated := sorted(places & {entity.text for entity in part.entities}):
                 msg = f"part {part.measure!r} repeats top-level entities {repeated}"
-                raise ValueError(msg)
+                raise _refused(msg)
             if any(date in self.dates for date in part.dates):
                 msg = f"part {part.measure!r} repeats a top-level date"
-                raise ValueError(msg)
+                raise _refused(msg)
         if self.parts and self.entities and all(p.entities for p in self.parts):
             msg = "every part has its own entities, so the top-level ones apply to none"
-            raise ValueError(msg)
+            raise _refused(msg)
         if self.parts and self.dates and all(p.dates for p in self.parts):
             msg = "every part has its own dates, so the top-level ones apply to none"
-            raise ValueError(msg)
+            raise _refused(msg)
         return self
 
 
