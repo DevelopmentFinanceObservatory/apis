@@ -60,6 +60,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -240,7 +241,8 @@ class Budget:
     """The live calls a harvest may make: at most `max_calls`, and at most `max_cost` US
     dollars at `price_in` and `price_out` per million input and output tokens (thinking
     tokens bill as output). `calls`, `input_tokens` and `output_tokens` count what the run
-    has spent so far."""
+    has spent so far. `cost` is an estimate: a failed call's input is guessed from its text,
+    and the API's own spend page is the record of what was billed."""
 
     max_calls: int | None = None
     max_cost: float | None = None
@@ -275,8 +277,29 @@ class Budget:
     def line(self) -> str:
         return (
             f"{self.calls} call(s), {self.input_tokens} input and {self.output_tokens} output "
-            f"token(s), ${self.cost:.2f}"
+            f"token(s), estimated ${self.cost:.2f}"
         )
+
+
+_MAX_FAILURES_IN_A_ROW = 20
+"""Failed calls in a row, with no answer between them, that stop a harvest. A key the
+schema refuses is retried under new seeds, but a run of refusals this long across keys
+means every call fails the same way, and further calls only spend."""
+
+_FATAL_STATUS_CODES = frozenset({400, 401, 403, 429})
+"""HTTP codes that refuse every request alike: a bad request or schema, a bad key, a
+denied project, or an exhausted quota or spending cap."""
+
+
+def _fatal_api_error(exc: BaseException) -> str | None:
+    """The API's code and message when `exc` was caused by a refusal that every request
+    would meet (`_FATAL_STATUS_CODES`), else None."""
+    from google.genai.errors import ClientError
+
+    cause = exc.__cause__
+    if isinstance(cause, ClientError) and cause.code in _FATAL_STATUS_CODES:
+        return f"{cause.code} {cause.status}: {cause.message}"
+    return None
 
 
 def _stage_llm(llm: SupportsLLM, stage: Stage) -> SupportsLLM:
@@ -340,8 +363,11 @@ async def harvest(
     LLM. A spent `budget` starts no further call: the answers already paid for are written,
     and `HarvestError` reports the spend. An answer the schema refuses (`LLMInfraError`) is
     asked again under the next seed, up to `attempts` calls in all; a key refused every time
-    is set aside as unanswerable and not asked again. The bank is also written after every
-    hundred answers, so a failure later in a pass keeps what was paid for.
+    is set aside as unanswerable and not asked again. A refusal every request would meet
+    (`_FATAL_STATUS_CODES`), or `_MAX_FAILURES_IN_A_ROW` failed calls with no answer between
+    them, raises `HarvestError` at once; the answers already paid for are written first. The
+    bank is also written after every hundred answers, so a failure later in a pass keeps
+    what was paid for.
     """
     from dfo_apis.search.runtime.clients.llm import reseeded
     from dfo_apis.search.runtime.errors import LLMInfraError
@@ -352,6 +378,8 @@ async def harvest(
     added_per_pass: list[int] = []
     newly_recorded: set[str] = set()
     unanswerable: dict[str, str] = {}
+    failures_in_a_row = 0
+    halted = False
     for pass_num in range(1, max_passes + 1):
         # The collector runs a subprocess, so it leaves the event loop free.
         obs = await asyncio.to_thread(collect_pass)
@@ -380,11 +408,14 @@ async def harvest(
         resolved: dict[str, object] = {}
 
         async def resolve(key: str, miss: Miss, resolved: dict[str, object]) -> None:
+            nonlocal failures_in_a_row, halted
             async with gate:
                 schema, stage = _schema_and_stage(miss.schema_name)
                 caller = _stage_llm(llm, stage)
                 for _ in range(attempts):
-                    if budget.spent():
+                    # A call queued behind a halting one may start before the group
+                    # cancels it, so the flag stops it at the point of call.
+                    if budget.spent() or halted:
                         return
                     try:
                         parsed, usage = await caller.generate_structured(
@@ -392,9 +423,25 @@ async def harvest(
                         )
                     except LLMInfraError as exc:
                         budget.charge_failed(miss)
+                        if refusal := _fatal_api_error(exc):
+                            halted = True
+                            raise HarvestError(
+                                f"the API refused the call with {refusal}. Every request "
+                                "would meet the same refusal, so the harvest stops "
+                                f"({budget.line()})."
+                            ) from exc
+                        failures_in_a_row += 1
                         unanswerable[key] = f"{exc}: {exc.__cause__}"
+                        if failures_in_a_row >= _MAX_FAILURES_IN_A_ROW:
+                            halted = True
+                            raise HarvestError(
+                                f"{failures_in_a_row} calls in a row failed with no answer "
+                                f"between them; the last: {unanswerable[key]} "
+                                f"({budget.line()})."
+                            ) from exc
                         caller = reseeded(caller)
                         continue
+                    failures_in_a_row = 0
                     budget.charge(usage)
                     unanswerable.pop(key, None)
                     resolved[key] = parsed.model_dump(mode="json")
@@ -409,7 +456,10 @@ async def harvest(
                     group.create_task(resolve(key, miss, resolved))
         except ExceptionGroup as failed:
             # The first failure stands for the pass, as it did when calls ran one at a time.
-            raise failed.exceptions[0] from None
+            first = failed.exceptions[0]
+            if isinstance(first, HarvestError) and resolved:
+                write_bank({**bank, **resolved})
+            raise first from None
         bank.update(resolved)
         newly_recorded.update(resolved)
         write_bank(bank)
@@ -418,6 +468,9 @@ async def harvest(
             f"pass {pass_num}: resolved {len(resolved)}/{len(new)} new key(s), "
             f"{len(unanswerable)} unanswerable so far; {budget.line()}"
         )
+        reasons = Counter(unanswerable[key] for key in new if key in unanswerable)
+        for reason, count in reasons.most_common():
+            print(f"  unanswerable this pass, {count} key(s): {reason}")
         if len(resolved) + sum(key in unanswerable for key in new) < len(new):
             raise HarvestError(
                 f"budget spent on pass {pass_num} ({budget.line()}); {len(new) - len(resolved)} "

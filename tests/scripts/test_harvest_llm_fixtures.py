@@ -435,6 +435,59 @@ def test_a_key_refused_on_every_attempt_is_set_aside_and_the_rest_converge():
     assert result.passes_run == 2
 
 
+def _client_error(code: int, status: str) -> Exception:
+    from google.genai.errors import ClientError
+
+    return ClientError(code, {"error": {"code": code, "message": "refused", "status": status}})
+
+
+@pytest.mark.parametrize(
+    ("cause", "calls"),
+    [
+        pytest.param((400, "INVALID_ARGUMENT"), 1, id="bad-request"),
+        pytest.param((401, "UNAUTHENTICATED"), 1, id="bad-key"),
+        pytest.param((403, "PERMISSION_DENIED"), 1, id="denied"),
+        pytest.param((429, "RESOURCE_EXHAUSTED"), 1, id="spend-cap"),
+        pytest.param(None, m._MAX_FAILURES_IN_A_ROW, id="failures-in-a-row"),
+    ],
+)
+def test_a_call_failing_for_every_key_stops_the_harvest(cause, calls):
+    """A refusal every request would meet stops the harvest on its first call, and a run of
+    failed calls with no answer between them stops it at the bound, before the remaining
+    keys are asked."""
+    from dfo_apis.search.runtime.errors import LLMInfraError
+
+    misses = {
+        miss.key: miss
+        for miss in (_miss(StatedWordsOutput, "sys", f"prompt {n}") for n in range(30))
+    }
+
+    class _Failing(_FakeCaller):
+        async def generate_structured(self, *, prompt: str, system: str, schema):
+            self.calls.append(fixture_key(schema, system, prompt))
+            error = LLMInfraError("Gemini API error")
+            if cause is None:
+                raise error
+            raise error from _client_error(*cause)
+
+    caller = _Failing(results={})
+
+    with pytest.raises(m.HarvestError) as raised:
+        asyncio.run(
+            m.harvest(
+                existing={},
+                llm=caller,
+                collect_pass=lambda: _obs(misses),
+                write_bank=lambda bank: None,
+                attempts=3,
+            )
+        )
+
+    assert len(caller.calls) == calls
+    if cause is not None:
+        assert f"{cause[0]} {cause[1]}" in str(raised.value)
+
+
 def test_harvest_bound_exceeded_fails_loudly_without_writing():
     """A new key on every pass raises at `--max-passes` without a call or write."""
     caller = _FakeCaller(results={})
