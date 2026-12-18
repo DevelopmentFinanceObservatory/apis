@@ -1226,6 +1226,12 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
         (c.part, c.role) for c in calls
     ]
     bank.check()
+    # By default v1 asks for the observations route 4 reads and the counts route 7 gives.
+    asked = asyncio.run(replay(CaseBank(recording.path), {"long": long}))["long"]["request"]
+    assert asked["response_options"] == {
+        "include_observations": True,
+        "include_option_coverage": True,
+    }
 
     result = report(pairs, load_approved())
     assert result["http"]["long"] == {"v1": 422, "v2": 400}

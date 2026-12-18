@@ -1200,8 +1200,9 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     coverage finds none is left out of the menu. Each entity action must replace, add or
     remove the named member on the part's dataset. A truncated v1 menu must be the start of
     the page. For `conversion`, the `currency` and `base_year` pages must state the part's
-    unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
-    of one, is `different`. A part route 4 answered with no dataset is not judged here.
+    unit conversion and the edits to each unit (`_conversion_equal`). A page missing for a
+    menu, or a problem in place of one, is `different`. A part route 4 answered with no
+    dataset is not judged here.
 
     A `200` page is complete evidence only when route 7 marked it `partial: false`: a menu
     or conversion judged on a page that is partial, or that states no `partial`, is
@@ -1274,7 +1275,15 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                 outcomes.add("equal" if served == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
             partial.clear()
-            equal = _conversion_equal(conversion, items)
+            walk = pages.get((index, "currency", None)) or {}
+            equal = _conversion_equal(
+                conversion,
+                items,
+                dataset=_v2_dataset(pair.v2["parts"], index),
+                base=_public_base(
+                    walk.get("definition") or (raw["spec"].get("definition") or {}).get("identity")
+                ),
+            )
             outcomes.add("not_evidenced" if any(partial) else "equal" if equal else "different")
     if "different" in outcomes:
         return "different"
@@ -1295,7 +1304,6 @@ def _entity_actions_match(
     Older replays only have the v1 identity. Route 7 supplies years for every
     provider and recipient, even when v1 did not. Place coverage can be unknown."""
     from dfo_apis.stores.specs.runtime import runtime_rules
-    from dfo_apis.v2.answer.edits import public_of
     from dfo_apis.v2.edits import edited_definition
     from dfo_apis.v2.problems import ProblemError
 
@@ -1313,11 +1321,7 @@ def _entity_actions_match(
         for option in menu.get("options") or []
         if (option.get("coverage") or {}).get("has_data")
     }
-    # Route 4 already stored the canonical public definition. Revalidating it
-    # through the live registry would depend on the mint switch during replay.
-    base = identity
-    if identity and identity.get("identity_version") != 2:
-        base = public_of(identity)
+    base = _public_base(identity)
     if not base or not dataset or not role:
         return all(
             (partial or (item.get("id") not in covered and "coverage" not in item))
@@ -1362,6 +1366,17 @@ def _entity_actions_match(
     return True
 
 
+def _public_base(identity: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The public definition an edit of the dataset `identity` defines applies to."""
+    from dfo_apis.v2.answer.edits import public_of
+
+    # Route 4 already stored the canonical public definition. Revalidating it
+    # through the live registry would depend on the mint switch during replay.
+    if not identity or identity.get("identity_version") == 2:
+        return identity
+    return public_of(identity)
+
+
 def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:
     """The route 7 role of a v1 menu of `kind`."""
     from dfo_apis.stores.specs.definition import ROLES
@@ -1402,12 +1417,18 @@ def _stated_item(option: Mapping[str, Any], *, with_counts: bool) -> dict[str, A
 
 
 def _conversion_equal(
-    conversion: Mapping[str, Any], items: Callable[..., Sequence[Mapping[str, Any]] | None]
+    conversion: Mapping[str, Any],
+    items: Callable[..., Sequence[Mapping[str, Any]] | None],
+    *,
+    dataset: str | None,
+    base: Mapping[str, Any] | None,
 ) -> bool:
     """Whether route 7's `currency` page lists each currency of the v1 part's
     `unit_conversion` in order, with its noun as label, its current and constant years as
     coverage, its base years, the default base year within them, and the roles whose national
     currency it is, and whether each currency's `base_year` page lists its base years.
+    v1 states no edits, so each price basis and base year is held to the edit of `dataset`,
+    whose public definition is `base`, that states its unit (`_unit_edit_matches`).
     `items(role, currency)` gives a page's items, or None where route 7 served none."""
     from dfo_apis.stores.specs.definition import ROLES
 
@@ -1441,21 +1462,57 @@ def _conversion_equal(
             "current": {"coverage": current} if current else None,
             "constant": constant,
         }
-        # v1 states no unit in force, so the comparison leaves out route 7's `active`.
-        served = {key: _without_active(item.get(key)) for key in stated}
+        # v1 states neither the unit in force nor an edit: `active` is left out, and each
+        # `edit` is judged below.
+        served = {key: _v1_members(item.get(key)) for key in stated}
         if served != stated:
             return False
         years = items("base_year", currency["code"])
         expected = [] if low is None or high is None else list(range(low, high + 1))
         if years is None or [int(year["id"]) for year in years] != expected:
             return False
+        at_constant = {"currency": currency["code"], "prices": "constant"}
+        offers = [(year, at_constant | {"base_year": int(year["id"])}) for year in years]
+        if current:
+            offers.append((item["current"], {"currency": currency["code"], "prices": "current"}))
+        if constant:
+            base_year = {"base_year": constant["base_year"]}
+            offers.append((item["constant"], at_constant | base_year))
+        if not all(_unit_edit_matches(o, unit, dataset=dataset, base=base) for o, unit in offers):
+            return False
     return True
 
 
-def _without_active(value: Any) -> Any:
-    """`value` without its `active` member where it is a mapping."""
+def _unit_edit_matches(
+    offer: Mapping[str, Any],
+    unit: Mapping[str, Any],
+    *,
+    dataset: str | None,
+    base: Mapping[str, Any] | None,
+) -> bool:
+    """Whether `offer` has the edit of `dataset` that states `unit`, or rightly has none: with
+    no public definition `base`, for the unit `base` states, or where route 5 refuses it."""
+    from dfo_apis.stores.specs.runtime import runtime_rules
+    from dfo_apis.v2.edits import edited_definition
+    from dfo_apis.v2.problems import ProblemError
+
+    stated = base is not None and base.get("unit") == unit
+    edit = {"base": dataset, "set": {"unit": unit}}
+    if "edit" in offer:
+        return offer["edit"] == edit and not stated
+    if base is None or dataset is None or stated:
+        return True
+    try:
+        edited_id, _ = edited_definition(base, edit, base_id=dataset, rules=runtime_rules())
+    except ProblemError:
+        return True
+    return edited_id == dataset
+
+
+def _v1_members(value: Any) -> Any:
+    """`value` without `active` and `edit`, which v1 does not state, where it is a mapping."""
     if isinstance(value, Mapping):
-        return {key: member for key, member in value.items() if key != "active"}
+        return {key: member for key, member in value.items() if key not in ("active", "edit")}
     return value
 
 

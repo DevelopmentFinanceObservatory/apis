@@ -3,7 +3,8 @@
 Each eligible corpus case posts to both HTTP entry points of one app, over the same recorded
 reads and with neither leg's response cache or part memo: its v1 body to Search's v1 route,
 `POST /api/search/resolve`, with `include_observations` set, so the departures and warnings
-that need the observation read are inside the answer, and the route 4 body that asks the
+that need the observation read are inside the answer, and `include_option_coverage` set, so its
+option menus are counted as route 7 counts them, and the route 4 body that asks the
 same question (`route_4_body`) to `POST /v2/search/resolve`. Route 4 runs whole: the request
 mapping, the engine run under its own `RequestSpend`, the readings of ambiguous names, the
 projection, and the emit step that writes each named dataset's definition row. Its
@@ -14,7 +15,8 @@ definition rows and spend ledger are in-memory doubles (`tests/apis/v2/answer/do
         [--case-id ID ...] [--recorded-options] [--out report.json] [--pairs pairs.json]
 
 `--recorded-options` keeps each case's recorded v1 options, so only the cases that asked for
-observations read them on v1; route 4 always reads them. `--judge <pairs.json> --bank
+observations or option coverage read them on v1; route 4 always reads observations and route 7
+always counts options. `--judge <pairs.json> --bank
 <extracted bank>` judges the pairs an earlier full run wrote again, without replaying, after
 an edit to the approved list.
 
@@ -2052,8 +2054,9 @@ async def replay(
     progress: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[str, Any]]:
     """Each case's v1 and v2 HTTP replies, or the reads it missed. With `observations` every
-    v1 request asks for observations; without, each keeps its recorded options. Route 4
-    always asks for them.
+    v1 request asks for observations and option coverage; without, each keeps its recorded
+    options. Route 4 always asks for observations, and route 7 always describes with option
+    coverage.
 
     Each case posts its v1 body to v1's route and its route 4 body (`route_4_body`) to
     `/v2/search/resolve` on the same app, over the same recorded reads, with neither leg's
@@ -2086,6 +2089,7 @@ async def replay(
                     body["response_options"] = {
                         **request.get("response_options", {}),
                         "include_observations": True,
+                        "include_option_coverage": True,
                     }
                 row: dict[str, Any] = {"status": "unreplayable"}
                 try:
@@ -2219,7 +2223,7 @@ async def _route_7_pages(
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
         # The actions apply to the stored dataset, even if v1 selected different members.
-        if case is not None and call.role in {"provider", "recipient", "place"}:
+        if case is not None and call.role in {"provider", "recipient", "place", "currency"}:
             case.node_types.clear()
             if call.dataset in case.definitions.rows:
                 page["definition"] = case.definitions.rows[call.dataset]["definition"]
@@ -2920,7 +2924,8 @@ def main() -> None:
     parser.add_argument(
         "--recorded-options",
         action="store_true",
-        help="keep each case's recorded options instead of asking every case for observations",
+        help="keep each case's recorded options instead of asking every case for observations "
+        "and option coverage",
     )
     parser.add_argument(
         "--allow-unreplayable",
