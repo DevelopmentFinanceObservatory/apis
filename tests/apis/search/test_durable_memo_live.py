@@ -36,6 +36,8 @@ def test_cross_instance_model_pin_change(monkeypatch: pytest.MonkeyPatch) -> Non
     def serve(query: str, revision: str):
         monkeypatch.setattr(settings(), "engine_model", revision)
         cache = ResponseCache()
+        # As a process that mounts `/v2` sets it: the entry keeps the source rows' identities.
+        cache.row_identities = True
         llm = PinnedReader()
         adapter = AnswerMemo()
         cache.durable = Memo(adapter)
