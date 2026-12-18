@@ -43,6 +43,7 @@ from dfo_apis.datasets.runtime.config import (
     WorkerFoldBelowAsyncRows,
     stored_render_rows_fitting,
 )
+from dfo_apis.datasets.serving.builds.expiry import PinnedDeletes
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
@@ -605,6 +606,34 @@ def test_sweep_runs_from_the_job_environment_alone(monkeypatch, capsys):
         "pinned",
     }
     assert opened == [{Tier.working: "working-bucket", Tier.pinned: "pinned-bucket"}]
+
+
+@pytest.mark.usefixtures("job_env")
+@pytest.mark.parametrize(
+    ("outcome", "status", "severity"),
+    [
+        (PinnedDeletes(deferred=["cv_busy"]), 1, "WARNING"),
+        (PinnedDeletes(failed=["cv_failed/"]), 1, "ERROR"),
+        (PinnedDeletes(deferred=["cv_busy"], failed=["cv_failed/"]), 1, "ERROR"),
+        (PinnedDeletes(versions=["cv_busy"]), 0, "INFO"),
+    ],
+)
+def test_delete_expired_pinned_reports_work_left_for_a_rerun(
+    monkeypatch, capsys, outcome, status, severity
+):
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.stores.artifacts.store.storage.Client", FakeGCSClient)
+    monkeypatch.setattr(upkeep, "delete_marked", lambda store, pinned: outcome)
+
+    assert maintenance.main(["admin", "delete-expired-pinned"]) == status
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["event"] == "datasets_expired_pinned_deleted"
+    assert report["severity"] == severity
+    assert report["versions"] == outcome.versions
+    assert report["deferred_versions"] == outcome.deferred
+    assert report["failed_deletes"] == outcome.failed
 
 
 class _RecordingStore:

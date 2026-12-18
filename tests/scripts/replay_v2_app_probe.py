@@ -22,8 +22,11 @@ from unittest.mock import Mock, patch
 # so `search_app` builds Search's own app.
 from tests.apis.search.support._search_app import search_app
 
-PROBE_CASE = "std-02"
-"""The recorded corpus case the probe posts to route 4."""
+PROBE_REQUEST = {
+    "input": {"kind": "raw_text", "query": "GDP India"},
+    "response_options": {"include_skills": True},
+}
+"""The recorded question the probe posts to route 4."""
 
 
 def offline_app(*, llm: Any, generation: Any, rate_cache: Any, deps_cell: Any = None) -> Any:
@@ -69,8 +72,6 @@ async def _probe() -> dict[str, Any]:
     from dfo_apis.v2 import edit_checks as checks_module
     from dfo_apis.v2.mount import mount_v2
     from scripts import replay_v1_v2 as replay
-    from search.eval.cases import load_cases
-    from search.eval.runner import build_request
     from tests.apis.v2.answer.doubles import Definitions, Ledger
     from tests.apis.v2.options_support import StoredDatasets
     from tests.fixtures import FakeLLM
@@ -82,8 +83,7 @@ async def _probe() -> dict[str, Any]:
         graphs.append(graph)
         return real(code_index=code_index, graph=graph)
 
-    (case,) = (c for c in load_cases() if c.id == PROBE_CASE)
-    body = replay.route_4_body(build_request(case))
+    body = replay.route_4_body(PROBE_REQUEST)
     cell = replay._uncached_cell()
     with patch.object(checks_module, "edit_checks", spied):
         app = offline_app(llm=FakeLLM(), generation=None, rate_cache=None, deps_cell=cell)

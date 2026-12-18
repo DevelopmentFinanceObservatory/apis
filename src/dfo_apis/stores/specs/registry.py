@@ -43,6 +43,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryUnavailable,
 )
 from dfo_apis.stores.specs.identity import RecomputedIdentity, recompute_identity
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
@@ -231,7 +232,7 @@ _KEPT_ELSEWHERE = (
 )
 
 
-def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
+def _lock_inputs(tx: Transaction, original: Mapping[str, str | dict[str, str]]) -> None:
     """Lock the row of each input of a derived definition `FOR KEY SHARE` until `tx` ends:
     each fixed input's `v2_version` row, then each named dataset's `v2_dataset` row, each in id
     order, the order the definition delete locks a dataset's version rows and then its dataset
@@ -249,12 +250,9 @@ def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
         InputMissing: an input's dataset or version has no row and is not kept elsewhere
             (`_KEPT_ELSEWHERE`).
     """
+    inputs = resolved_inputs(tx, original)
     named = {name: value for name, value in inputs.items() if isinstance(value, str)}
-    fixed = {
-        name: cast("dict[str, str]", value)
-        for name, value in inputs.items()
-        if isinstance(value, dict)
-    }
+    fixed = {name: value for name, value in inputs.items() if isinstance(value, dict)}
     versions = sorted({value["version"] for value in fixed.values()})
     datasets = sorted({*named.values(), *(value["dataset"] for value in fixed.values())})
     missing: set[str] = set()
@@ -280,12 +278,15 @@ def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
     for name, value in sorted(fixed.items()):
         if (withdrawal := withdrawn.get(value["version"])) is not None:
             raise InputWithdrawn(name=name, input_id=value["version"], withdrawal=withdrawal)
-    named_ids = [(name, (value,)) for name, value in named.items()]
-    fixed_ids = [(name, (value["version"], value["dataset"])) for name, value in fixed.items()]
-    for name, input_ids in sorted(named_ids + fixed_ids):
-        for input_id in input_ids:
-            if input_id in missing:
-                raise InputMissing(name=name, input_id=input_id)
+    # Report the id in the submitted definition, even when its target disappeared.
+    for name, value in sorted(original.items()):
+        if isinstance(value, str):
+            if named[name] in missing:
+                raise InputMissing(name=name, input_id=value)
+        else:
+            for field in ("version", "dataset"):
+                if fixed[name][field] in missing:
+                    raise InputMissing(name=name, input_id=value[field])
     for dataset_id in datasets:
         touch_dataset(tx, dataset_id, throttle=timedelta(0))
 

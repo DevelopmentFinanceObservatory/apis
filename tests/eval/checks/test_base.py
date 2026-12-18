@@ -199,7 +199,11 @@ def test_every_check_name_is_registered():
         "parts",
     }
     assert set(CHECKS) == set(CHECK_NAMES)
-    assert set(PART_CHECKS) == group_a - {"disposition", "parts"} | {"skills"}
+    assert set(PART_CHECKS) == group_a - {"disposition", "parts"} | {
+        "skills",
+        "departures",
+        "total",
+    }
 
 
 def test_a_name_registers_once():
