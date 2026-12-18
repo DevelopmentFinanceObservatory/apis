@@ -593,9 +593,7 @@ def freeze_schema(schema: Schema) -> FrozenSchema:
     )
 
 
-async def _frozen_schema(
-    deps: GraphDeps, *, code_index: CodeIndex, deadline: float
-) -> FrozenSchema:
+async def frozen_schema(deps: GraphDeps, *, code_index: CodeIndex, deadline: float) -> FrozenSchema:
     """The built bodies for `dfo_data_tools.indexes.code_index` from `deps.schema`, building them on a miss and
     waiting until `deadline`. Refresh the generation first, as the documentation route does, so
     the stamp is fresh after an idle gap.
@@ -776,7 +774,7 @@ def _freeze_usage(
 
 async def _frozen_usage(deps: GraphDeps) -> FrozenJSON:
     """The usage body of the bound code index and the served coverage build, from
-    `deps.dataset_usage`. Refresh the generation first, as `_frozen_schema` does, so
+    `deps.dataset_usage`. Refresh the generation first, as `frozen_schema` does, so
     the cache's stamp is fresh after an idle gap. A miss reads the Provenance nodes, builds and
     encodes the body on the cache's executor, and concurrent misses share that one build. A
     request waits until `GRAPH_NODE_TIMEOUT_SECONDS` from its start.
@@ -812,7 +810,7 @@ async def _frozen_usage(deps: GraphDeps) -> FrozenJSON:
     return found[key]
 
 
-async def _frozen_un_terms(deps: GraphDeps, *, deadline: float | None = None) -> FrozenJSON:
+async def frozen_un_terms(deps: GraphDeps, *, deadline: float | None = None) -> FrozenJSON:
     """The UN terms body from `deps.un_terms`, building it on a miss. With no body served yet,
     a request waits until `deadline`, `GRAPH_NODE_TIMEOUT_SECONDS` from its start when `None`.
     Once one is served, a miss starts or joins the build and answers that previous body at
@@ -907,7 +905,7 @@ async def warm_un_terms(deps: GraphDeps, *, timeout_s: float) -> None:
     started = time.monotonic()
     try:
         async with asyncio.timeout(timeout_s):
-            await _frozen_un_terms(deps, deadline=started + timeout_s)
+            await frozen_un_terms(deps, deadline=started + timeout_s)
     except (TimeoutError, SchemaBuildPending):
         logger.warning(
             "UN terms warm-up did not finish within %.0f s; the first request waits for it",
@@ -1094,7 +1092,7 @@ async def _node_view_from(
     return entry
 
 
-async def _frozen_node_view(deps: GraphDeps, dcid: str) -> FrozenJSON:
+async def frozen_node_view(deps: GraphDeps, dcid: str) -> FrozenJSON:
     """The view of `dcid`. A UN id is read from the UN deployment, once the bound catalogue
     serves the UN origin. Any other id is read from the mixer, and from the UN deployment when
     the mixer has no such node and the catalogue serves the UN origin. A request waits until
@@ -1155,7 +1153,7 @@ async def warm_schema(deps: GraphDeps, *, timeout_s: float) -> None:
     started = time.monotonic()
     try:
         async with asyncio.timeout(timeout_s):
-            await _frozen_schema(deps, code_index=get_index(), deadline=started + timeout_s)
+            await frozen_schema(deps, code_index=get_index(), deadline=started + timeout_s)
     except (TimeoutError, SchemaBuildPending):
         logger.warning(
             "Graph schema warm-up did not finish within %.0f s; the first request waits for it",
@@ -1168,17 +1166,17 @@ async def warm_schema(deps: GraphDeps, *, timeout_s: float) -> None:
 
 
 async def get_schema(deps: GraphDepsDep, request: Request) -> Response:
-    frozen = await _frozen_schema(deps, code_index=get_index(), deadline=_request_deadline())
+    frozen = await frozen_schema(deps, code_index=get_index(), deadline=_request_deadline())
     return frozen.document.respond(request)
 
 
 async def get_schema_terms(deps: GraphDepsDep, request: Request) -> Response:
-    frozen = await _frozen_schema(deps, code_index=get_index(), deadline=_request_deadline())
+    frozen = await frozen_schema(deps, code_index=get_index(), deadline=_request_deadline())
     return frozen.terms.respond(request)
 
 
 async def get_un_schema_terms(deps: GraphDepsDep, request: Request) -> Response:
-    return (await _frozen_un_terms(deps)).respond(request)
+    return (await frozen_un_terms(deps)).respond(request)
 
 
 def _check_body(
@@ -1218,7 +1216,7 @@ async def post_schema_check(
 ) -> Response:
     deadline = _request_deadline(GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS)
     code_index = get_index()
-    frozen = await _frozen_schema(deps, code_index=code_index, deadline=deadline)
+    frozen = await frozen_schema(deps, code_index=code_index, deadline=deadline)
     catalogue = current_catalogue()
     un_served = catalogue.un_system_enabled
     plan = plan_reads(body.rows, lookup=frozen.lookup, un_served=un_served)
@@ -1252,7 +1250,7 @@ async def get_schema_node(
     deps: GraphDepsDep,
     request: Request,
 ) -> Response:
-    return (await _frozen_node_view(deps, dcid)).respond(request)
+    return (await frozen_node_view(deps, dcid)).respond(request)
 
 
 async def get_schema_usage(deps: GraphDepsDep, request: Request) -> Response:

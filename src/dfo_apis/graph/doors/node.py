@@ -98,6 +98,7 @@ from dfo_apis.graph.reads.deps import (
     DcpExecutorShutDown,
     GraphDeps,
     GraphDepsDep,
+    GraphRuntime,
     run_dcp_read,
 )
 from dfo_apis.graph.reads.node_cache import NodeKey
@@ -169,7 +170,7 @@ _SOURCE_FAMILY: frozenset[Kind] = frozenset({"source", "dataset", "provenance"})
 # `iso4217AlphaCode` arc, as `dfo_data_tools.datacommons.graph.client.GraphClient.currency_units` reads it.
 _CURRENCY_TYPE = "Currency"
 
-_ADMISSION_STATE = "graph_node_admission"
+NODE_ADMISSION_STATE = "graph_node_admission"
 # A card stops waiting for its availability and role reads this long before the door's
 # timeout, so it answers with their gaps instead of timing out.
 _ANSWER_MARGIN_SECONDS = 0.5
@@ -616,24 +617,25 @@ def published_membership(request: Request) -> MembershipPolicy | None:
         return None
 
 
-def admission(request: Request, deps: GraphDeps) -> Admission:
-    """One `Admission` per surface lifespan, kept on the app beside the deps it reads through,
-    so its generation-keyed range cache outlives a request."""
-    held: tuple[GraphDeps, Admission] | None = getattr(request.app.state, _ADMISSION_STATE, None)
+def request_runtime(request: Request, deps: GraphDeps) -> GraphRuntime:
+    """The v1 runtime, sharing the generation-keyed admission cache across requests."""
+    held: tuple[GraphDeps, Admission] | None = getattr(
+        request.app.state, NODE_ADMISSION_STATE, None
+    )
     if held is None or held[0] is not deps:
         held = (
             deps,
             Admission(deps.graph, graph_executor=deps.dcp_executor, generation=deps.generation),
         )
-        setattr(request.app.state, _ADMISSION_STATE, held)
-    return held[1]
+        setattr(request.app.state, NODE_ADMISSION_STATE, held)
+    return GraphRuntime(deps, published_membership(request), held[1])
 
 
-def _tables(request: Request) -> _Tables:
+def node_tables(runtime: GraphRuntime) -> _Tables:
     return _Tables(
         code_index=get_index(),
         measure_index=get_measure_index(),
-        membership=published_membership(request),
+        membership=runtime.membership,
     )
 
 
@@ -649,30 +651,31 @@ async def _read_held(deps: GraphDeps, dcids: list[str], tables: _Tables) -> tupl
     return read, deadline
 
 
-async def holds_node(request: Request, deps: GraphDeps, dcid: str) -> bool:
+async def holds_node(runtime: GraphRuntime, dcid: str) -> bool:
     """Whether the deployment has `dcid`: a node the graph has, or a group or region the
     membership policy has with or without a graph node, or a code row the code index has."""
-    membership = published_membership(request)
+    membership = runtime.membership
     if membership is not None and dcid in membership:
         return True
-    tables = _tables(request)
+    tables = node_tables(runtime)
     if tables.holds_code(dcid):
         return True
-    read, _ = await _read_held(deps, [dcid], tables)
+    read, _ = await _read_held(runtime.deps, [dcid], tables)
     return dcid in read.kinds
 
 
 async def _read(
-    request: Request, deps: GraphDeps, dcids: list[str], tables: _Tables, *, as_of: date | None
+    runtime: GraphRuntime, dcids: list[str], tables: _Tables, *, as_of: date | None
 ) -> tuple[_Read, _NodeBuilder]:
     """The result of `_read_held` for the batch and a builder for it."""
+    deps = runtime.deps
     read, deadline = await _read_held(deps, dcids, tables)
     code_index = tables.code_index
     answer_deadline = deadline - _ANSWER_MARGIN_SECONDS
     builder = _NodeBuilder(
         read=read,
         tables=tables,
-        admission=admission(request, deps),
+        admission=runtime.admission,
         role_properties=_role_properties(code_index),
         as_of=as_of,
         availability=await availability(deps, read.stat_vars, tables, deadline=answer_deadline),
@@ -723,16 +726,17 @@ def _lookup_keys(deps: GraphDeps, tables: _Tables, dcids: list[str]) -> dict[str
     return keys
 
 
-async def _build_response(
-    request: Request, deps: GraphDeps, dcid: str, as_of: date | None
+async def build_node_response(
+    runtime: GraphRuntime, dcid: str, as_of: date | None
 ) -> tuple[NodeResponse, bool]:
     """Build `dcid`'s envelope and whether it has a transient gap. Without `as_of` the read
     goes through `deps.node_entries` as the batch's does. A dated read always reads."""
-    tables = _tables(request)
+    deps = runtime.deps
+    tables = node_tables(runtime)
     key = _lookup_keys(deps, tables, [dcid])[dcid] if as_of is None else None
     if key is not None and (held := deps.node_entries.get(key)) is not None:
         return held, False
-    read, builder = await _read(request, deps, [dcid], tables, as_of=as_of)
+    read, builder = await _read(runtime, [dcid], tables, as_of=as_of)
     if dcid not in read.kinds:
         raise NodeNotHeld(dcid)
     node, transient = await builder.build(dcid)
@@ -741,14 +745,13 @@ async def _build_response(
     return node, transient
 
 
-async def _build_batch_response(
-    request: Request, deps: GraphDeps, dcids: list[str]
-) -> NodesResponse:
+async def build_node_batch(runtime: GraphRuntime, dcids: list[str]) -> tuple[NodesResponse, bool]:
     """Serve envelopes cached in `deps.node_entries`, read only the rest, and store each one
     built with no transient gap. The batch does not take any `as_of`, so every envelope it builds is
     one the cache can have."""
     unique = list(dict.fromkeys(dcids))
-    tables = _tables(request)
+    deps = runtime.deps
+    tables = node_tables(runtime)
     keys = _lookup_keys(deps, tables, unique)
     entries: dict[str, NodesEntry] = {}
     for dcid, key in keys.items():
@@ -756,17 +759,19 @@ async def _build_batch_response(
         if node is not None:
             entries[dcid] = node
     misses = [dcid for dcid in unique if dcid not in entries]
+    cut = False
     if misses:
-        read, builder = await _read(request, deps, misses, tables, as_of=None)
+        read, builder = await _read(runtime, misses, tables, as_of=None)
         for dcid in misses:
             if dcid not in read.kinds:
                 entries[dcid] = NotHeldEntry(ref=dcid)
                 continue
             node, transient = await builder.build(dcid)
             entries[dcid] = node
+            cut |= transient
             if not transient:
                 deps.node_entries.put(keys[dcid], node)
-    return NodesResponse(nodes=[entries[dcid] for dcid in dcids])
+    return NodesResponse(nodes=[entries[dcid] for dcid in dcids]), cut
 
 
 def classify_node_exception(exc: BaseException) -> ProblemSpec | None:
@@ -822,7 +827,8 @@ async def get_node(
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
     node, transient_gap = await asyncio.wait_for(
-        _build_response(request, deps, dcid, as_of), timeout=GRAPH_NODE_TIMEOUT_SECONDS
+        build_node_response(request_runtime(request, deps), dcid, as_of),
+        timeout=GRAPH_NODE_TIMEOUT_SECONDS,
     )
     return gapped_public_json(node.model_dump(mode="json"), request, transient_gap=transient_gap)
 
@@ -832,8 +838,9 @@ async def get_nodes(
     deps: GraphDepsDep,
     request: Request,
 ) -> JSONResponse:
-    response = await asyncio.wait_for(
-        _build_batch_response(request, deps, body.dcids), timeout=GRAPH_NODE_TIMEOUT_SECONDS
+    response, _ = await asyncio.wait_for(
+        build_node_batch(request_runtime(request, deps), body.dcids),
+        timeout=GRAPH_NODE_TIMEOUT_SECONDS,
     )
     return JSONResponse(response.model_dump(mode="json"))
 

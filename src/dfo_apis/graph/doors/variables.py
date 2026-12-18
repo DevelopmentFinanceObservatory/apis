@@ -337,7 +337,7 @@ class _Bound:
     built_from: dict[VariablesBuiltFrom, str]
 
 
-def _bind(served: ServedCoverage) -> _Bound:
+def bind_variables(served: ServedCoverage) -> _Bound:
     """The builds the request binds, its coverage from `served`. Refuses `VariablesNotServed`
     where the catalogue is no loaded `CatalogueSnapshot`."""
     catalogue = current_catalogue()
@@ -568,7 +568,7 @@ class Latest:
 LATEST = Latest()
 
 
-async def _variables(bound: _Bound) -> Variables:
+async def variables_of(bound: _Bound) -> Variables:
     """The rows and table of the builds `bound` names, built once per key."""
     found = LATEST.peek(bound.key)
     if found is not None:
@@ -580,7 +580,7 @@ def publish_variables() -> tuple[bytes, Mapping[str, str]]:
     """The public Parquet payload and the filter refusals it omits."""
     from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
-    variables = build(_bind(get_coverage_service()))
+    variables = build(bind_variables(get_coverage_service()))
     return variables.table.identity, variables.split_entries
 
 
@@ -638,7 +638,7 @@ def decode_variables(body: bytes, split_entries: Mapping[str, str]) -> PreparedV
 
 async def load_variables(coverage: ServedCoverage, prepared: PreparedVariables) -> None:
     """Only the candidate release views can validate the staged table's identity."""
-    bound = _bind(coverage)
+    bound = bind_variables(coverage)
     if prepared.built_from != bound.built_from:
         raise VariablesMismatch("Variables table does not match the served release")
     await LATEST.get(bound.key, lambda: prepared.variables)
@@ -650,7 +650,7 @@ async def warm_variables(coverage: ServedCoverage) -> None:
     it. A failure logs, and the first request builds again."""
     started = time.monotonic()
     try:
-        await _variables(_bind(coverage))
+        await variables_of(bind_variables(coverage))
     except VariablesNotServed:
         return
     except Exception:
@@ -707,7 +707,7 @@ def _position(token: str | None, binding: cursor.Binding) -> cursor.Position | N
         raise ListRequestInvalid("/cursor", str(exc)) from None
 
 
-def _page(
+def variable_page(
     rows: tuple[VariableRow, ...],
     binding: cursor.Binding,
     after: cursor.Position | None,
@@ -745,7 +745,7 @@ def _page_json(
         # The build's gaps first, then the filter's, as a filtered selection includes them.
         gaps = tuple(dict.fromkeys((*variables.gaps, _ORIGIN_NOT_SERVED)))
         selection = _Selection(rows=(), gaps=gaps, whole=False)
-    rows, next_cursor = _page(selection.rows, binding, after, limit)
+    rows, next_cursor = variable_page(selection.rows, binding, after, limit)
     payload = {
         "items": [
             {
@@ -796,8 +796,8 @@ async def list_variables(
     cursor_token: Annotated[str | None, Query(alias="cursor")] = None,
 ) -> Response:
     limit = page_limit(request, default=VARIABLES_PAGE_DEFAULT, maximum=VARIABLES_PAGE_MAX)
-    bound = _bind(deps.coverage)
-    variables = await _variables(bound)
+    bound = bind_variables(deps.coverage)
+    variables = await variables_of(bound)
     named = (("origin", origin), ("source", source), ("dataset", dataset))
     binding = cursor.Binding(
         node=_PATH,
@@ -837,7 +837,7 @@ async def get_variables_table(request: Request, deps: GraphDepsDep) -> Response:
     the sha256 hex of its identity bytes. An `If-None-Match` naming the digest answers 304.
     The body and its digest arrive in one response, so no request can meet an instance on
     another build."""
-    variables = await _variables(_bind(deps.coverage))
+    variables = await variables_of(bind_variables(deps.coverage))
     response = variables.table.respond(request)
     response.headers["Access-Control-Expose-Headers"] = _EXPOSED
     return response
