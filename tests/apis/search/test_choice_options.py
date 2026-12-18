@@ -980,9 +980,10 @@ def test_a_role_refusal_names_every_untold_text_in_query_order(entities, names, 
 
 
 def test_a_reading_its_own_wording_contradicts_is_not_offered():
-    """ "aid to Norway" contradicts Norway as the creditor. The one reading that fills the
-    creditor axis puts Norway back on it, which the parsed door refuses again, so the
-    refusal offers nothing."""
+    """ "aid to Norway" contradicts Norway posted as the source. The one reading that fills
+    the origin axis puts Norway back on it, which the parsed door refuses again, so the
+    refusal offers nothing. The role names its party, since a partyless role is read
+    against the parties the shape's flow family allows, and this shape has no family."""
     client = _flow_client()
 
     no_data = _no_data(
@@ -990,7 +991,7 @@ def test_a_reading_its_own_wording_contradicts_is_not_offered():
         {
             "variable_text": "aid to Norway",
             "entities": [
-                {"text": "Norway", "role_text": "from"},
+                {"text": "Norway", "role_text": "source"},
                 {"text": "Kenya", "role_text": "to"},
             ],
         },
