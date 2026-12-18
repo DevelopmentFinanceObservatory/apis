@@ -13,16 +13,15 @@ one of its names. Matching ignores casing, accents and punctuation, except that 
 letters or fewer ("US", "KEN") counts only in capitals, since many are everyday words ("can",
 "per", "us"). The few in `_ANY_CASING` count in any casing.
 
-A country also passes when words no match took are a close misspelling of one of its names
-(`_misspelt`): "Liberis" names Liberia. A word that spells a country exactly names only that
-country, so "Austria" does not support a reading of Australia.
+A misspelt word is first replaced by the one word of a country's name closest to it (`_spelt`), so
+"bangladseh" names Bangladesh and "Republic of Kennya" names Kenya alone. A word some name uses
+is never replaced, so "Austria" does not name Australia.
 
-Known and accepted: distant typos, typos of names of four letters or fewer, lower-case codes,
+Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
 shared names ("North and South Sudan") and unspaced scripts send a correct reading to the
 fallback. A longer phrase passes the country inside it: "Latin American" names the United States,
 "Indian Ocean" India, "French-speaking" and "French Guiana" France, "Latin America" the United
-States through its alias "America", and "Central African countries" the Central African Republic
-through its alias "Central Africa".
+States through its alias "America".
 """
 
 from __future__ import annotations
@@ -33,7 +32,8 @@ import unicodedata
 from collections import defaultdict
 from functools import cache
 
-from rapidfuzz.distance import Levenshtein
+from rapidfuzz import process
+from rapidfuzz.distance import OSA
 from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
 
@@ -46,10 +46,12 @@ _SHORT_NAME = 3
 # Short names people write in lower case ("uk aid") that are not everyday words in a query.
 _ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
 
-# A misspelling differs from the name by at most this share of the longer one's letters. Both
-# have more than `_EXACT_ONLY` letters, since in a shorter word one letter makes another name.
-_MISSPELT = 0.25
-_EXACT_ONLY = 4
+# `_spelt` leaves a word shorter than this alone, since one letter turns many into a name's word
+# ("women" into "Aomen", Macau). A word of `_LONG_WORD` letters may differ by two letters.
+_SHORTEST_TYPO = 6
+_LONG_WORD = 9
+# Topic words one letter from a name: "Malasia".
+_NOT_TYPOS = frozenset({"malaria"})
 
 _LIST_BREAK = re.compile(r"[,;]")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
@@ -100,15 +102,37 @@ def _longest_name() -> int:
     return max(len(name.split()) for name in country_names())
 
 
-def _names_in(
-    query: str, table: dict[str, tuple[frozenset[str], ...]]
-) -> tuple[set[str], list[str | None]]:
+@cache
+def _name_words() -> frozenset[str]:
+    """Every word of every key of `country_names`."""
+    return frozenset(word for name in country_names() for word in name.split())
+
+
+def _spelt(word: str) -> str:
+    """`word`, or the word of a country's name it misspells: the only closest one, at most one
+    letter added, dropped, changed or swapped away (two in a word of `_LONG_WORD` letters)."""
+    folded = word.casefold()
+    known = _name_words()
+    if len(folded) < _SHORTEST_TYPO or folded in known or folded in _NOT_TYPOS:
+        return word
+    near = process.extract(
+        folded,
+        [name for name in known if len(name) >= _SHORTEST_TYPO],
+        scorer=OSA.distance,
+        score_cutoff=1 if len(folded) < _LONG_WORD else 2,
+        limit=2,
+    )
+    if not near or (len(near) == 2 and near[0][1] == near[1][1]):
+        return word
+    return near[0][0]
+
+
+def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
     """The table keys `query` writes: every run of whole words that is a key, taken longest
     first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
-    Commas and semicolons stay in the word list as ",", which no key contains, so no run crosses one.
-    With the keys, the query's folded words in order, None for a comma or where a key took the
-    word."""
-    written = " , ".join(_fold(c, casefold=False) for c in _LIST_BREAK.split(query)).split()
+    Commas and semicolons stay in the word list as ",", which no key contains, so no run crosses one."""
+    clauses = (_fold(clause, casefold=False) for clause in _LIST_BREAK.split(query))
+    written = [_spelt(word) for word in " , ".join(clauses).split()]
     words = [word.casefold() for word in written]
     longest = _longest_name()
     runs = [
@@ -128,25 +152,7 @@ def _names_in(
         if taken.isdisjoint(range(start, end)):
             taken.update(range(start, end))
             named.add(key)
-    return named, [None if i in taken or word == "," else word for i, word in enumerate(words)]
-
-
-def _misspelt(names: frozenset[str], words: list[str | None]) -> bool:
-    """Whether a run of the untaken `words` is a close misspelling of one of `names`. A run may
-    have one word more or fewer than the name, for a space typed or dropped inside it."""
-    for name in names:
-        if len(name) <= _EXACT_ONLY:
-            continue
-        width = len(name.split())
-        for size in range(max(1, width - 1), width + 2):
-            for start in range(len(words) - size + 1):
-                run = [word for word in words[start : start + size] if word is not None]
-                written = " ".join(run)
-                if len(run) < size or len(written) <= _EXACT_ONLY:
-                    continue
-                if Levenshtein.normalized_distance(written, name) <= _MISSPELT:
-                    return True
-    return False
+    return named
 
 
 def unsupported_entities(target: Target, query: str) -> list[str]:
@@ -157,10 +163,9 @@ def unsupported_entities(target: Target, query: str) -> list[str]:
     for p, part in enumerate(target.parts):
         entries.extend((f"parts/{p}/entities/{i}", e.text) for i, e in enumerate(part.entities))
     table = country_names()
-    named, untaken = _names_in(query, table)
+    named = _names_in(query, table)
     return [
         pointer
         for pointer, text in entries
-        if (countries := table.get(_fold(text)))
-        and not any(names & named or _misspelt(names, untaken) for names in countries)
+        if (countries := table.get(_fold(text))) and not any(names & named for names in countries)
     ]
