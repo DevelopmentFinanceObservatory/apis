@@ -140,6 +140,7 @@ def judge_settled_head(
         As `settled_version` and the fingerprint comparison.
     """
     snapshot = deps.coverage.snapshot()
+    rebuilds_ended = deps.rebuilds.ended
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
     verdict = judge_head(
@@ -159,7 +160,10 @@ def judge_settled_head(
     )
     if isinstance(served, str):
         return HeadRead(
-            stored=stored, head=head, verdict=Freshness(head=None, rebuild_reason=served)
+            stored=stored,
+            head=head,
+            rebuilds_ended=rebuilds_ended,
+            verdict=Freshness(head=None, rebuild_reason=served),
         )
     return labelled(served, trigger="get")
 
@@ -214,6 +218,7 @@ def serve_current_head(
     `serve_current`. It renders and materialises nothing. Past the recheck window it makes the
     one graph read the fingerprint comparison needs.
     """
+    rebuilds_ended = deps.rebuilds.ended
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
     verdict = judge_head(
@@ -225,7 +230,7 @@ def serve_current_head(
         coverage=coverage_snapshot.index,
     )
     if verdict.head is None:
-        return HeadRead(stored=stored, head=head, verdict=verdict)
+        return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended, verdict=verdict)
     served = serve_head(
         verdict.head,
         subject_id=stored.spec_id,
@@ -238,7 +243,7 @@ def serve_current_head(
         revoked_under=revoked_under,
     )
     if isinstance(served, str):
-        return HeadRead(stored=stored, head=head, verdict=verdict)
+        return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended, verdict=verdict)
     return labelled(served, trigger=trigger)
 
 
@@ -295,8 +300,8 @@ def serve_current(
     the head's content version, or `None` to re-materialise. Omitted, the head serves the rendering
     `options` names (`head_rendering`). `head_read` is the head `serve_fresh_head` or
     `serve_current_head` read, with the verdict the latter reached; the first pass starts from it
-    and later passes read the head. A rebuild that took its turn without waiting builds from the
-    head it read, and stamps the confirmation of the head its run wrote. `progress` receives the
+    and later passes read the head. A rebuild builds from the head it read when no rebuild has
+    ended since, and stamps the confirmation of the head its run wrote. `progress` receives the
     materialiser's row progress. `strip_pointer` marks the refusals a rebuild's admission and
     materialisation raise (`without_pointers`) for a retrieval route, whose request has no body;
     refusals from a head hit keep their pointers. `on_materialised` receives the raw version a
@@ -348,11 +353,12 @@ def _check_currency(
     on_materialised: Callable[[str], None] | None = None,
 ) -> Manifest | None:
     """One pass of `serve_current` on the coverage snapshot `snapshot`. `None` means another
-    caller rebuilt the subject while this one waited, so the head is read again."""
+    caller rebuilt the subject since this one read the head, so the head is read again."""
     subject_id = stored.spec_id
     if head_read is not None:
-        head = head_read.head
+        head, rebuilds_ended = head_read.head, head_read.rebuilds_ended
     else:
+        rebuilds_ended = deps.rebuilds.ended
         with phase("head_read"):
             head = deps.head_store.read_head(subject_id)
     now = deps.now()
@@ -383,10 +389,11 @@ def _check_currency(
         subject_id,
         deadline=deps.deadline,
         wait_seconds=deps.settings.materialise_wait_seconds,
-    ) as waited:
-        # A rebuild that ended while this caller waited advanced the head. One that failed
-        # left it, and this caller then rebuilds as it would have alone.
-        if waited:
+    ):
+        # A rebuild of this subject that ended since this caller read the head advanced it,
+        # whether or not the caller waited. One that failed left it, and this caller then
+        # rebuilds as it would have alone.
+        if deps.rebuilds.ended != rebuilds_ended:
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
             if rebuild_mark(current) != rebuild_mark(head):
