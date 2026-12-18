@@ -58,8 +58,7 @@ from search.engine.asked import (
     restated_warnings,
     restored_question,
 )
-from search.engine.entry.interpreted import finished_region
-from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
+from search.engine.entry.parsed import confirm_and_interpret
 from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
@@ -459,15 +458,11 @@ async def resolve_parsed_entries(
     """
     parts = [entry.part for _, entry in entries]
 
-    # Confirm pins per part, then resolve unpinned names once and overlay each part's
-    # pins. Identity and candidate entries resolve their dcids.
+    # Confirm pins per part; the fan-out resolves unpinned names once and overlays each
+    # part's pins. Identity and candidate entries resolve their dcids.
     pointer_prefixes = [f"/input/entries/{entry_index}/part" for entry_index, _ in entries]
     request = await confirm_and_interpret(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
-    )
-    legs = request.parts
-    per_variable_pre_resolved = await resolve_entities(
-        parts, request, resolver=resolver, deadline=deadline
     )
 
     out = _FanOutResult()
@@ -491,6 +486,7 @@ async def resolve_parsed_entries(
             deadline=deadline,
             degrade_on_error=True,
             use_semaphore=True,
+            resolve_entities_first=True,
             pac=pac,
             include_option_coverage=include_option_coverage,
             stream_slot_options=stream_slot_options,
@@ -498,7 +494,6 @@ async def resolve_parsed_entries(
             stream_observations=stream_observations,
         ),
         out=out,
-        pre_resolved=per_variable_pre_resolved,
     ):
         # Drain local-index progress events. The fan-out cleans up its regions
         # before propagating infrastructure errors or cancellation.
@@ -510,8 +505,6 @@ async def resolve_parsed_entries(
         raise TimeoutError("dataset_resubmit: a parsed entry exceeded the pipeline deadline")
 
     regions: dict[int, RegionResult] = {}
-    for (index, _entry), region, leg in zip(entries, out.regions, legs, strict=True):
-        regions[index] = dataclasses.replace(
-            finished_region(region, leg, request=request), earliest_index=index
-        )
+    for (index, _entry), region in zip(entries, out.regions, strict=True):
+        regions[index] = dataclasses.replace(region, earliest_index=index)
     return regions

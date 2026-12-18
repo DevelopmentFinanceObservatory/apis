@@ -52,8 +52,9 @@ _RUN_ONLY = {
 }
 
 
-def _resolve_variable_inputs(request: ResolveRequest) -> dict[str, Any]:
-    """The inputs the one leg of `request` hands `resolve_variable`, which answers no data."""
+def _resolve_variable_inputs(request: ResolveRequest) -> tuple[dict[str, Any], Any]:
+    """The inputs the one leg of `request` hands `resolve_variable`, which answers no data,
+    and the part the response states for it."""
     seen: list[dict[str, Any]] = []
 
     async def spy(variable: str, **kwargs: Any) -> RegionResult:
@@ -68,12 +69,12 @@ def _resolve_variable_inputs(request: ResolveRequest) -> dict[str, Any]:
         )
 
     with patch("search.engine.fanout.resolve_variable", new=spy):
-        offline_resolve(request)
+        (part,) = offline_resolve(request).parts
     (inputs,) = seen
     return {
         **{key: value for key, value in inputs.items() if key not in _RUN_ONLY},
         "measure_words(variable)": inputs["measure_words"](inputs["variable"]),
-    }
+    }, part
 
 
 @pytest.mark.parametrize(
@@ -87,9 +88,14 @@ def _resolve_variable_inputs(request: ResolveRequest) -> dict[str, Any]:
 def test_a_resubmitted_part_reads_as_the_parsed_door_reads_it(door: ResolveRequest) -> None:
     """Both doors interpret the part through `interpret_parts` and run it through
     `run_parts`, so the resubmit keeps its qualifiers, exclusions, quantity, unit reading
-    and stated scope."""
-    parsed = _resolve_variable_inputs(ResolveRequest(input=ParsedInput(parts=[_PART])))
-    assert _resolve_variable_inputs(door) == parsed
+    and stated scope, and the fan-out finishes its region with the same warnings and
+    restatement."""
+    parsed, parsed_part = _resolve_variable_inputs(ResolveRequest(input=ParsedInput(parts=[_PART])))
+    inputs, part = _resolve_variable_inputs(door)
+    assert inputs == parsed
+    assert [w.code for w in part.warnings] == [w.code for w in parsed_part.warnings]
+    assert part.restatement == parsed_part.restatement
+    assert parsed_part.restatement is not None
     assert parsed["qualifiers"] or parsed["dropped_qualifier_phrases"]
     assert parsed["posted_quantity"] == _PART.quantity
     assert parsed["unit_text_best_effort"] is True

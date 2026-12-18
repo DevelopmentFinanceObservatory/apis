@@ -10,11 +10,9 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, get_args
-
-from pydantic import ValidationError
+from typing import TYPE_CHECKING
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.source_code import (
@@ -25,9 +23,6 @@ from dfo_apis.search.binding.source_code import (
 )
 from dfo_apis.search.models.doors.request import (
     Operation,
-    ParsedEntity,
-    ParsedPart,
-    SourceMention,
     asked_open_axes,
 )
 from dfo_apis.search.models.terms.vocab import (
@@ -36,14 +31,18 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.matches.qualifier_match import recall_text
 from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
-from dfo_apis.search.reading.words.dates import DateRequest
-from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
+from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
-from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
+from dfo_apis.search.runtime.budgets.deadline import (
+    await_bounded,
+    cancel_trailing_tasks,
+    gather_cancelling_siblings,
+)
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read
 from dfo_apis.search.runtime.errors import (
     RATE_TABLE_REFUSALS,
@@ -59,15 +58,12 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from dfo_data_tools.platform.vocabulary.roles import (
-    RoleAxis,
-)
 from search.engine.entry.interpreted import (
     InterpretedPart,
     InterpretedRequest,
-    answered_provenance,
-    restated_sources,
+    finished_region,
 )
+from search.engine.envelope import now_ms
 from search.engine.events import Event, HeldEvents
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.pipeline import resolve_variable
@@ -104,15 +100,6 @@ class LegReading:
     source_code: PartCode | None = None
 
 
-# The directional role axes ParsedPart's role_text-less generic echo cannot
-# express, derived from `RoleAxis` ("origin"/"destination")
-# rather than hardcoded, so a sibling axis added to that vocabulary is picked
-# up here automatically. RoleAxis is a PEP 695 `type` alias (dfo_data_tools.platform),
-# so its Literal members sit behind __value__ -- get_args(RoleAxis) itself
-# returns (). See _leg_restatement.
-_DIRECTIONAL_ROLES: frozenset[str] = frozenset(get_args(RoleAxis.__value__))
-
-
 @dataclass(frozen=True, slots=True)
 class _RegionDone:
     """Terminal marker: one variable leg finished with a RegionResult."""
@@ -144,264 +131,6 @@ class _FanOutResult:
     # order and then event order. The door sends all of them for a resolution and only
     # `step` events for a catalogue answer.
     withheld: list[Event] = field(default_factory=list)
-
-
-def _date_request_to_time_text(date_request: DateRequest | None) -> str | None:
-    """Encode the date request in the parsed door's `time_text` grammar.
-
-    Returns `latest`, `last N years` for a trailing span, a year/range/`since`
-    phrase, or `None` when the request is dateless, open-start, or reversed. The
-    latter windows have no phrase that round-trips through the parser.
-    """
-    if date_request is None:
-        return None
-    if date_request.latest:
-        return "latest"
-    if date_request.trailing is not None:
-        return f"last {date_request.trailing.years} years"
-    window = date_request.window
-    if window is None or window.start_year is None:
-        return None
-    if window.end_year is None:
-        return f"since {window.start_year}"
-    if window.start_year > window.end_year:
-        return None
-    if window.start_year == window.end_year:
-        return str(window.start_year)
-    return f"{window.start_year} to {window.end_year}"
-
-
-def _region_has_directional_entity(region: RegionResult) -> bool | None:
-    """True when some Spec this leg produced bound an entity onto a
-    directional role axis (_DIRECTIONAL_ROLES) rather than the subject axis.
-    False when it inspected at least one Spec and none bound one.
-
-    Inspect `specs` and the `no_data` outcome's `flagged_match`, `alternate_match` and
-    `nearest_real`. Those Specs resolve against the same entities and can also bind a
-    directional role.
-
-    None (not False) when none of those fields includes any Spec at all: with
-    no binding anywhere to inspect, this function has no evidence either way
-    -- the leg could also have failed *because* an entity would
-    have landed on a directional axis (e.g. an unresolvable region name on
-    one side of an "X to Y" query) as for a reason unrelated to direction.
-    Callers must not treat that absence of evidence as proof of "not
-    directional"; see `_success_directional`, the only caller, for the
-    conservative value it falls back to instead.
-    """
-    specs: list = list(region.specs)
-    if region.flagged_match:
-        specs.extend(region.flagged_match)
-    if region.alternate_match is not None:
-        specs.append(region.alternate_match)
-    if region.nearest_real:
-        specs.extend(region.nearest_real)
-    if not specs:
-        return None
-    return any(
-        entity.role in _DIRECTIONAL_ROLES for spec in specs for entity in spec.resolved.entities
-    )
-
-
-def _success_directional(
-    region: RegionResult,
-    *,
-    role_query: str | None,
-    entities: Sequence[str] = (),
-    entity_roles: Mapping[str, list[DoorRole]] | None = None,
-) -> bool:
-    """Infer whether a successful leg needs directional restatement.
-
-    A definite answer whose members declare one role (`RegionResult.answered_roles`)
-    places every entity on that role by structure, so a bare echo resolves the same and
-    the leg is not directional. Otherwise use resolved Specs when available. For
-    `entity_ambiguous` without a Spec, use the door's per-entity axis map. Other cases
-    without Spec evidence use `role_query`. A non-empty query marks direction as possible.
-    """
-    if region.status == "definite" and len(region.answered_roles or ()) == 1:
-        return False
-    found = _region_has_directional_entity(region)
-    if found is None and region.no_data_reason == "entity_ambiguous":
-        roles = entity_roles or {}
-        return any(roles.get(name) for name in entities)
-    if found is not None:
-        return found
-    return bool(role_query)
-
-
-def _axis_parties(roles: Sequence[DoorRole]) -> dict[RoleAxis | None, Party | None]:
-    """Each distinct axis of `roles`, in mention order, with the party its first occurrence
-    names. A name with no role has the one axis None."""
-    parties: dict[RoleAxis | None, Party | None] = {}
-    for role in roles:
-        parties.setdefault(role.axis, role.party)
-    return parties or {None: None}
-
-
-def _leg_parsed_form(
-    variable_text: str,
-    *,
-    entities: Sequence[str],
-    date_request: DateRequest | None,
-    unit_text: str | None,
-    sources: Sequence[SourceMention] = (),
-    source_code: str | None = None,
-    entity_roles: Mapping[str, list[DoorRole]] | None = None,
-    member_entities: Collection[str] = (),
-    whole_entities: Collection[str] = (),
-    operations: Sequence[Operation] = (),
-    open_axes: Collection[RoleAxis] = (),
-    separate: bool = False,
-) -> ParsedPart | None:
-    """Build the leg's inputs as one parsed part, the form `NoData.options` are built from.
-
-    Each entity appears once per distinct axis the door gave it, with that axis as
-    `role_text`, as the parsed door reads a name repeated on opposite axes. A creditor or
-    debtor is written as its party (`role_text.role_text_for`), so the restatement draws no
-    contradiction the original did not. An entity without an axis appears bare. An entity
-    of `member_entities` states `members` on each end it asks for them on
-    (`role_text.asks_members`), and one of `whole_entities` states `members: false` on
-    every other end, so a reposted part reads the set as this leg did.
-    `sources` are the mentions it echoes (`restated_sources`), so a reposted part answers
-    from the same sources, and `source_code` is the publisher code it names. The leg's
-    open roles appear as their axes in `open_roles`, and the axes its operations open ride
-    on the operations. A leg compared with the others states `separate`. Return `None`
-    when `ParsedPart` bounds reject any input.
-    """
-    roles = entity_roles or {}
-    try:
-        return ParsedPart(
-            variable_text=variable_text,
-            entities=[
-                ParsedEntity(
-                    text=e,
-                    role_text=role_text_for(axis, party=party) if axis is not None else None,
-                    members=_restated_members(
-                        asks_members(roles.get(e) or (), axis, asked=e in member_entities),
-                        whole=e in whole_entities,
-                    ),
-                )
-                for e in entities
-                for axis, party in _axis_parties(roles.get(e) or ()).items()
-            ]
-            or None,
-            time_text=_date_request_to_time_text(date_request),
-            unit_text=unit_text,
-            sources=list(sources),
-            source_code=source_code,
-            operations=list(operations),
-            open_roles=sorted(open_axes) or None,
-            separate=separate,
-        )
-    except ValidationError:
-        return None
-
-
-def _restated_members(asked: bool, *, whole: bool) -> bool | None:
-    """A restated entity's `members`: true where it asks for its set's members, false where
-    the door stated it whole, else left out."""
-    if asked:
-        return True
-    return False if whole else None
-
-
-def _leg_restatement(
-    variable_text: str,
-    *,
-    entities: Sequence[str],
-    date_request: DateRequest | None,
-    unit_text: str | None,
-    sources: Sequence[SourceMention] = (),
-    source_code: str | None = None,
-    directional: bool = False,
-    entity_roles: Mapping[str, list[DoorRole]] | None = None,
-    member_entities: Collection[str] = (),
-    whole_entities: Collection[str] = (),
-    operations: Sequence[Operation] = (),
-    open_axes: Collection[RoleAxis] = (),
-    separate: bool = False,
-) -> ParsedPart | None:
-    """Build the parsed-door echo, or `None` when no echo is safe.
-
-    The echo is the leg's parsed form (`_leg_parsed_form`) when every direction is
-    named. If direction is known but no entity has an axis, return `None`; an
-    entity-free directional leg can still echo. If `ParsedPart` bounds reject any input,
-    return `None`.
-    """
-    roles = entity_roles or {}
-    if entities and directional and not any(roles.get(name) for name in entities):
-        return None
-    return _leg_parsed_form(
-        variable_text,
-        entities=entities,
-        date_request=date_request,
-        unit_text=unit_text,
-        sources=sources,
-        source_code=source_code,
-        entity_roles=roles,
-        member_entities=member_entities,
-        whole_entities=whole_entities,
-        operations=operations,
-        open_axes=open_axes,
-        separate=separate,
-    )
-
-
-def _placeholder_no_data(
-    variable: str,
-    index: int,
-    *,
-    reason: NoDataReason,
-    entities: Sequence[str] = (),
-    date_request: DateRequest | None = None,
-    unit_text: str | None = None,
-    sources: Sequence[SourceMention] = (),
-    source_code: str | None = None,
-    role_query: str | None = None,
-    entity_roles: Mapping[str, list[DoorRole]] | None = None,
-    member_entities: Collection[str] = (),
-    whole_entities: Collection[str] = (),
-    operations: tuple[Operation, ...] = (),
-    open_axes: Collection[RoleAxis] = (),
-    separate: bool = False,
-    degraded: bool = False,
-) -> RegionResult:
-    """Build a `no_data` result for a leg with no separate answer: `timed_out` for one
-    the soft deadline cut short, `variable_not_resolved` for one whose error was swallowed.
-
-    Its restatement and operations use the leg's inputs. The door's axis map supplies
-    entity roles; without an axis, a non-empty `role_query` makes direction
-    uncertain and suppresses the echo. `degraded` marks a swallowed error, which reads as a
-    real miss. The deadline's cut is reported by `timed_out`.
-    """
-    restatement = _leg_restatement(
-        variable,
-        entities=entities,
-        date_request=date_request,
-        unit_text=unit_text,
-        sources=sources,
-        source_code=source_code,
-        directional=bool(role_query),
-        entity_roles=entity_roles,
-        member_entities=member_entities,
-        whole_entities=whole_entities,
-        operations=operations,
-        open_axes=open_axes,
-        separate=separate,
-    )
-    return RegionResult(
-        variable_text=variable,
-        status="no_data",
-        specs=(),
-        no_data_reason=reason,
-        warnings=(),
-        timing_by_step={},
-        earliest_index=index,
-        restatement=restatement,
-        operations=operations,
-        separate=separate,
-        degraded=degraded,
-    )
 
 
 def _bind_phrases(
@@ -446,12 +175,18 @@ class RunPolicy:
     """How a request's legs run. `deadline` is the request's soft deadline. Under
     `degrade_on_error` a leg's application error becomes a `no_data` part; without it any
     error fails the response. `use_semaphore` makes the legs draw on the request's shared
-    semaphore (`concurrency.bounded_semaphore`). `pac` enables place-as-constraint, and the
-    remaining flags are the response's options (`EngineOptions`)."""
+    semaphore (`concurrency.bounded_semaphore`). Under `resolve_entities_first` the names
+    every part leaves unpinned resolve in one batch before any leg starts
+    (`_pre_resolved`); without it each leg resolves its own. `max_candidates` is how many
+    readings of a candidates part are shown, the setting's when None
+    (`interpreted.finished_region`). `pac` enables place-as-constraint, and the remaining
+    flags are the response's options (`EngineOptions`)."""
 
     deadline: float
     degrade_on_error: bool
     use_semaphore: bool
+    resolve_entities_first: bool = False
+    max_candidates: int | None = None
     pac: bool = False
     include_option_coverage: bool = False
     stream_slot_options: bool = False
@@ -484,23 +219,19 @@ def _leg_recall_text(part: InterpretedPart) -> str:
 def _unanswered_leg(
     part: InterpretedPart, index: int, *, reason: NoDataReason, degraded: bool = False
 ) -> RegionResult:
-    """The `no_data` result of `part`'s leg when it has no answer of its own
-    (`_placeholder_no_data`)."""
-    return _placeholder_no_data(
-        _leg_recall_text(part),
-        index,
-        reason=reason,
-        entities=list(part.entities),
-        date_request=part.date_request,
-        unit_text=part.unit_text,
-        sources=restated_sources(part.source_scope, None),
-        source_code=_code_text(part.source_code),
-        role_query=part.role_query,
-        entity_roles=dict(part.entity_roles),
-        member_entities=part.member_entities,
-        whole_entities=part.whole_entities,
+    """The `no_data` result of `part`'s leg when it has no answer of its own: `timed_out`
+    for one the soft deadline cut short, `variable_not_resolved` for one whose error was
+    swallowed, which `degraded` marks, since it reads as a real miss. It carries the part's
+    recall text and operations; its restatement is the part's (`finished_region`)."""
+    return RegionResult(
+        variable_text=_leg_recall_text(part),
+        status="no_data",
+        specs=(),
+        no_data_reason=reason,
+        warnings=(),
+        timing_by_step={},
+        earliest_index=index,
         operations=part.operations,
-        open_axes=part.open_axes,
         separate=part.separate,
         degraded=degraded,
     )
@@ -558,7 +289,6 @@ async def _stream_one_variable(
     operations = part.operations
     open_axes = part.open_axes
     separate = part.separate
-    code = _code_text(part.source_code)
     own = _leg_reading(part)
 
     def texts(reading: LegReading) -> tuple[str, str]:
@@ -674,54 +404,11 @@ async def _stream_one_variable(
             return
         region = _unanswered_leg(part, i, reason="variable_not_resolved", degraded=True)
     else:
-        # See RegionResult.restatement -- resolve_variable itself builds no
-        # restatement (it has no ParsedPart dependency), so the leg's
-        # echo is attached here, from the leg's inputs.
-        variable_text = texts(own)[1]
-        sources = restated_sources(own.source_scope, answered_provenance(region))
-        restatement = _leg_restatement(
-            variable_text,
-            entities=own.entities,
-            date_request=part.date_request,
-            unit_text=part.unit_text,
-            sources=sources,
-            source_code=code,
-            directional=_success_directional(
-                region,
-                role_query=part.role_query,
-                entities=own.entities,
-                entity_roles=own.entity_roles,
-            ),
-            entity_roles=own.entity_roles,
-            member_entities=own.member_entities,
-            whole_entities=own.whole_entities,
-            operations=operations,
-            open_axes=open_axes,
-            separate=separate,
-        )
-        region = dataclasses.replace(
-            region,
-            variable_text=variable_text,
-            separate=separate,
-            restatement=restatement,
-            parsed_form=_leg_parsed_form(
-                variable_text,
-                entities=own.entities,
-                date_request=part.date_request,
-                unit_text=part.unit_text,
-                sources=sources,
-                source_code=code,
-                entity_roles=own.entity_roles,
-                member_entities=own.member_entities,
-                whole_entities=own.whole_entities,
-                operations=operations,
-                open_axes=open_axes,
-                separate=separate,
-            ),
-        )
+        region = dataclasses.replace(region, variable_text=texts(own)[1], separate=separate)
         region = with_dropped_open_roles(
             with_runnable_operations(region, operations), open_axes | region.listed_axes
         )
+    region = finished_region(region, part, request=request, max_candidates=policy.max_candidates)
     # Release the buffered events ahead of the marker when the final region's words name
     # what it elected, so the request cannot answer as a catalogue on this part's account.
     if hold is not None and not (region.no_measure_matched or region.elected_measure_unnamed):
@@ -729,11 +416,6 @@ async def _stream_one_variable(
     # Ownership attaches the instant `region` is final, ahead of the marker.
     landed.append(region)
     await queue.put(_RegionDone(index=i, region=region))
-
-
-def _code_text(code: PartCode | None) -> str | None:
-    """The publisher code to echo in the leg's restatement."""
-    return None if code is None else code.code
 
 
 def _measure_words(
@@ -785,7 +467,6 @@ async def run_parts(
     deps: FanOutDeps,
     policy: RunPolicy,
     out: _FanOutResult,
-    pre_resolved: Sequence[Mapping[str, Resolution]] | None = None,
 ) -> AsyncGenerator[Event]:
     """Run one leg per part of `request` and yield each leg's events as they arrive.
 
@@ -797,8 +478,12 @@ async def run_parts(
     order, a part the deadline cut answering `timed_out`.
 
     Each leg reads its part whole (`InterpretedPart`) and the request's door, query text
-    and unclaimed stretches. `pre_resolved` gives each leg its resolved entities, pins
-    included; None gives each leg its part's pins, or none. When a part has table words,
+    and unclaimed stretches, and its region is finished with its part before it lands
+    (`interpreted.finished_region`): its warnings, entity words and restatement. Under
+    `policy.resolve_entities_first` the names every part leaves unpinned resolve in one
+    batch first, timed in `request.timing` as ``resolve_entities``, and each leg starts
+    from its part's resolutions and pins; otherwise each leg starts from its pins alone.
+    When a part has table words,
     the request's text names sources and nothing else, and each leg holds its `frame` and
     `shape` events until its final region shows those words name its elected measure. Once
     every leg has finished or been cancelled at the deadline, the unreleased events go into
@@ -822,11 +507,15 @@ async def run_parts(
         if any(part.table_words is not None for part in parts)
         else {}
     )
-    resolved = (
-        [dict(resolutions) for resolutions in pre_resolved]
-        if pre_resolved is not None
-        else [dict(part.pins) or None for part in parts]
-    )
+    resolved: list[dict[str, Resolution] | None]
+    if policy.resolve_entities_first:
+        t0 = now_ms()
+        resolved = list(
+            await _pre_resolved(parts, resolver=deps.resolver, deadline=policy.deadline)
+        )
+        request.timing["resolve_entities"] = now_ms() - t0
+    else:
+        resolved = [dict(part.pins) or None for part in parts]
     tasks = [
         asyncio.create_task(
             _stream_one_variable(
@@ -900,7 +589,12 @@ async def run_parts(
 
     for i, part in enumerate(parts):
         if i not in progress.results:
-            progress.results[i] = _unanswered_leg(part, i, reason="timed_out")
+            progress.results[i] = finished_region(
+                _unanswered_leg(part, i, reason="timed_out"),
+                part,
+                request=request,
+                max_candidates=policy.max_candidates,
+            )
     out.regions = [progress.results[i] for i in range(len(parts))]
     out.withheld = [event for i in sorted(holds) for event in holds[i].withheld]
     out.timed_out = timed_out
@@ -913,6 +607,68 @@ def _log_unfinished_legs(tasks: Sequence[asyncio.Task], phases: Sequence[LegPhas
             logger.warning(
                 "soft deadline: leg %d of %d unfinished in phase %s", i, len(tasks), phase.name
             )
+
+
+async def _pre_resolved(
+    parts: Sequence[InterpretedPart], *, resolver: EntityResolver, deadline: float
+) -> list[dict[str, Resolution]]:
+    """Batch-resolve the entities unpinned in any part, then give each part its
+    entities' resolutions with its pins.
+
+    Each map keys by identity (`ParsedEntity.identity`). An entity resolves through its
+    part's surface for it (`InterpretedPart.entity_surfaces`,
+    `surface_resolution.resolve_names`), so an identity two parts post under two surfaces
+    resolves once per surface, each in its resolver call; every other request makes one.
+    An entity pinned everywhere is excluded, and so is an entity a part leaves out.
+    """
+    unpinned = list(
+        dict.fromkeys(
+            (identity, part.entity_surfaces.get(identity))
+            for part in parts
+            for identity in part.entities
+            if identity not in part.pins
+        )
+    )
+    # Each batch has an identity once.
+    batches: list[dict[str, str | None]] = []
+    for identity, surface in unpinned:
+        batch = next((b for b in batches if identity not in b), None)
+        if batch is None:
+            batch = {}
+            batches.append(batch)
+        batch[identity] = surface
+    # One batch per surface an identity is posted under, so up to one per part; the
+    # request's variable-leg limit bounds how many run at once.
+    permits = asyncio.Semaphore(settings().max_variable_concurrency)
+
+    async def _resolve_batch(batch: dict[str, str | None]) -> dict[str, Resolution]:
+        async with permits:
+            return await _resolve_entities_bounded(
+                list(batch),
+                resolver=resolver,
+                deadline=deadline,
+                surfaces={
+                    identity: surface for identity, surface in batch.items() if surface is not None
+                },
+            )
+
+    resolutions = await gather_cancelling_siblings(_resolve_batch(batch) for batch in batches)
+    by_pair = {
+        (identity, batch[identity]): resolution
+        for batch, batch_resolutions in zip(batches, resolutions, strict=True)
+        for identity, resolution in batch_resolutions.items()
+    }
+    return [
+        {
+            **{
+                identity: by_pair[identity, part.entity_surfaces.get(identity)]
+                for identity in part.entities
+                if identity not in part.pins
+            },
+            **part.pins,
+        }
+        for part in parts
+    ]
 
 
 async def _resolve_entities_bounded(

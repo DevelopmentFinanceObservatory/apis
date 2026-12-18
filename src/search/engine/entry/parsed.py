@@ -37,7 +37,6 @@ from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.reading.matches.entity_checks import (
     check_entity_count,
     part_entities,
-    resolver_names,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.source_scan import (
@@ -78,10 +77,8 @@ from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import (
     await_bounded,
     cancel_trailing_tasks,
-    gather_cancelling_siblings,
 )
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, sum_usage
-from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_words_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import (
@@ -121,7 +118,6 @@ from search.engine.entry.exclusions import (
 from search.engine.entry.interpreted import (
     InterpretedPart,
     InterpretedRequest,
-    finished_region,
 )
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
@@ -165,7 +161,6 @@ from search.engine.fanout import (
     FanOutDeps,
     RunPolicy,
     _FanOutResult,
-    _resolve_entities_bounded,
     run_parts,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
@@ -883,88 +878,6 @@ async def confirm_and_interpret(
     return request
 
 
-async def resolve_entities(
-    parts: list[ParsedPart],
-    request: InterpretedRequest,
-    *,
-    resolver: EntityResolver,
-    deadline: float,
-) -> list[dict[str, Resolution]]:
-    """`per_part_pre_resolved` over `request`'s pins and entity surfaces, timed in
-    `request.timing` as ``resolve_entities``."""
-    t0 = now_ms()
-    resolved = await per_part_pre_resolved(
-        parts,
-        [dict(part.pins) for part in request.parts],
-        surfaces=[dict(part.entity_surfaces) for part in request.parts],
-        resolver=resolver,
-        deadline=deadline,
-    )
-    request.timing["resolve_entities"] = now_ms() - t0
-    return resolved
-
-
-async def per_part_pre_resolved(
-    parts: list[ParsedPart],
-    pins: list[dict[str, Resolution]],
-    *,
-    surfaces: list[dict[str, str]],
-    resolver: EntityResolver,
-    deadline: float,
-) -> list[dict[str, Resolution]]:
-    """Batch-resolve the entities unpinned in any part, then give each part its
-    entities' resolutions with its pins.
-
-    Each map keys by identity (`ParsedEntity.identity`). An entity resolves through its
-    part's surface for it (`InterpretedPart.entity_surfaces`,
-    `surface_resolution.resolve_names`), so an identity two parts post under two surfaces
-    resolves once per surface, each in its resolver call; every other request makes
-    one.
-    An entity pinned everywhere is excluded. Both parsed-entry doors use this map.
-    """
-    unpinned = resolver_names(parts, pinned=pins, surfaces=surfaces)
-    # `resolve_names` reads one surface per identity, so each batch has an identity once.
-    batches: list[dict[str, str | None]] = []
-    for identity, surface in unpinned:
-        batch = next((b for b in batches if identity not in b), None)
-        if batch is None:
-            batch = {}
-            batches.append(batch)
-        batch[identity] = surface
-    # One batch per surface an identity is posted under, so up to one per part; the
-    # request's variable-leg limit bounds how many run at once.
-    permits = asyncio.Semaphore(settings().max_variable_concurrency)
-
-    async def _resolve_batch(batch: dict[str, str | None]) -> dict[str, Resolution]:
-        async with permits:
-            return await _resolve_entities_bounded(
-                list(batch),
-                resolver=resolver,
-                deadline=deadline,
-                surfaces={
-                    identity: surface for identity, surface in batch.items() if surface is not None
-                },
-            )
-
-    resolved = await gather_cancelling_siblings(_resolve_batch(batch) for batch in batches)
-    by_pair = {
-        (identity, batch[identity]): resolution
-        for batch, resolutions in zip(batches, resolved, strict=True)
-        for identity, resolution in resolutions.items()
-    }
-    return [
-        {
-            **{
-                entity.identity: by_pair[entity.identity, part_surfaces.get(entity.identity)]
-                for entity in part.entities or ()
-                if entity.identity not in part_pins
-            },
-            **part_pins,
-        }
-        for part, part_pins, part_surfaces in zip(parts, pins, surfaces, strict=True)
-    ]
-
-
 def _echo(inp: ParsedInput, *, params: EntryParams) -> QueryEcho:
     """The answer's echo: the parsed door's, or for a raw_text query a reader read
     (`EntryParams.read_by`) the raw_text door's, its extraction run."""
@@ -1091,12 +1004,15 @@ async def handle(
 
 def _run_policy(params: EntryParams, *, several: bool) -> RunPolicy:
     """How the parsed door runs its legs: a request of `several` parts degrades a failing
-    leg to `no_data` and draws on the request's semaphore, and a request of one part fails
-    whole on any error."""
+    leg to `no_data`, draws on the request's semaphore and resolves its unpinned names in
+    one batch, and a request of one part fails whole on any error and resolves its names in
+    its leg."""
     return RunPolicy(
         deadline=params.deadline,
         degrade_on_error=several,
         use_semaphore=several,
+        resolve_entities_first=several,
+        max_candidates=params.max_candidates,
         pac=params.pac,
         include_option_coverage=params.include_option_coverage,
         stream_slot_options=params.stream_option_coverage,
@@ -1286,7 +1202,6 @@ async def _answer(
         place_options_pool=place_options_pool,
     )
     if len(legs) == 1:
-        (leg,) = legs
         out = _FanOutResult()
         async with aclosing(
             run_parts(
@@ -1319,9 +1234,7 @@ async def _answer(
             return
         for ev in out.withheld:
             yield ev
-        region = finished_region(
-            out.regions[0], leg, request=request, max_candidates=params.max_candidates
-        )
+        (region,) = out.regions
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
         total_usage = sum_usage(_read_usage(params), region.llm_usage)
@@ -1377,12 +1290,6 @@ async def _answer(
         )
         return
 
-    # Each leg receives its overrides. Unpinned names share one batch,
-    # then each part's pins overlay the shared results.
-    per_variable_pre_resolved = await resolve_entities(
-        parts, request, resolver=resolver, deadline=params.deadline
-    )
-
     out = _FanOutResult()
     async with aclosing(
         run_parts(
@@ -1390,7 +1297,6 @@ async def _answer(
             deps=deps,
             policy=_run_policy(params, several=True),
             out=out,
-            pre_resolved=per_variable_pre_resolved,
         )
     ) as events:
         async for ev in events:
@@ -1418,14 +1324,9 @@ async def _answer(
     for ev in out.withheld:
         yield ev
 
-    regions = [
-        finished_region(region, leg, request=request, max_candidates=params.max_candidates)
-        for region, leg in zip(out.regions, legs, strict=True)
-    ]
-
     async with aclosing(
         _stream_combined_regions(
-            regions,
+            out.regions,
             initial_llm_usage=_read_usage(params),
             query="",
             extra_warnings=_read_warnings(params),

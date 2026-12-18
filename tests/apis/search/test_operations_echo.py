@@ -22,8 +22,9 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
 )
 from dfo_apis.search.runtime.config import SearchSettings
-from search.engine.entry.parsed import _dedupe_parts_with_indices
-from search.engine.fanout import _placeholder_no_data
+from search.engine.entry.interpreted import finished_region
+from search.engine.entry.parsed import _dedupe_parts_with_indices, interpret_parts
+from search.engine.fanout import _unanswered_leg
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -209,9 +210,18 @@ def test_an_untargeted_operation_serialises_without_a_target_year():
 
 def test_a_leg_backfilled_at_the_deadline_keeps_its_operations():
     """The soft-deadline placeholder carries the leg's operations and restates them."""
-    region = _placeholder_no_data(
-        "education aid", 0, reason="timed_out", entities=["Kenya"], operations=(_RANK_PLACES,)
+    request = interpret_parts(
+        [
+            ParsedPart(
+                variable_text="education aid",
+                entities=[ParsedEntity(text="Kenya")],
+                operations=[_RANK_PLACES],
+            )
+        ],
+        pointer_prefixes=["/input/parts/0"],
     )
+    (part,) = request.parts
+    region = finished_region(_unanswered_leg(part, 0, reason="timed_out"), part, request=request)
 
     assert region.operations == (_RANK_PLACES,)
     assert region.restatement is not None

@@ -110,12 +110,12 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine import core as search_core
-from search.engine.entry.parsed import _open_axes_for_part
+from search.engine.entry.interpreted import InterpretedRequest
+from search.engine.entry.parsed import interpret_parts
 from search.engine.fanout import (
     FanOutDeps,
     RunPolicy,
     _FanOutResult,
-    _success_directional,
     run_parts,
 )
 from search.engine.options.population_memo import _population_key
@@ -1275,11 +1275,13 @@ def _run_leg(
     open_axes: frozenset[RoleAxis] = frozenset(),
     query: str = "top creditors of external debt stocks of Kenya",
     recalled: list[str] | None = None,
+    request: InterpretedRequest | None = None,
 ):
     """Resolve one fan-out leg over Kenya, as a door hands it its operations and its own
-    open roles. Recall finds `recalled`, every member of `nodes` by default. The default
-    `query` is the raw-text door's for a rank over creditors (`_RANK_CREDITORS`); a leg
-    without that rank passes the text its door sends."""
+    open roles, or the one part of the `request` a door interpreted. Recall finds
+    `recalled`, every member of `nodes` by default. The default `query` is the raw-text
+    door's for a rank over creditors (`_RANK_CREDITORS`); a leg without that rank passes
+    the text its door sends."""
     recalled = list(nodes) if recalled is None else recalled
     graph = FakeGraph(
         nodes={**PLACES, **nodes},
@@ -1298,7 +1300,7 @@ def _run_leg(
             open_axes=open_axes,
         )
         async for _event in run_parts(
-            interpreted_request(part),
+            request or interpreted_request(part),
             deps=FanOutDeps(
                 graph=graph,
                 resolver=make_resolver(graph),
@@ -1351,21 +1353,20 @@ def test_a_parsed_part_asking_every_creditor_answers_as_a_rank_over_creditors_do
         entities=[ParsedEntity(text="Kenya")],
         open_roles=["creditor"],
     )
-    open_axes = _open_axes_for_part(part, pointer_prefix="/input/parts/0")
+    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+    open_axes = request.parts[0].open_axes
 
     opened = _run_leg(
-        nodes=DEBT_NODES,
-        coverage=_twin_coverage(),
-        open_axes=open_axes,
-        query=part.variable_text,
+        nodes=DEBT_NODES, coverage=_twin_coverage(), query=part.variable_text, request=request
     )
     ranked = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
 
     assert open_axes == {"origin"}
     assert opened.specs[0].spec_id == ranked.specs[0].spec_id
     assert opened.specs[0].definition.identity.open_roles == ["origin"]
+    assert opened.parsed_form == request.parts[0].restatement
     assert opened.parsed_form is not None
-    assert opened.parsed_form.open_roles == ["origin"]
+    assert opened.parsed_form.open_roles == ["creditor"]
 
 
 def _debt_index(*dcids: str) -> CodeIndex:
@@ -2790,7 +2791,11 @@ def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(
     stamped = with_runnable_operations(result, (_RANK_CREDITORS,))
     assert stamped.operations == (_RANK_CREDITORS,)
     assert not [w for w in stamped.warnings if w.code == "query_qualifier_dropped"]
-    assert _success_directional(result, role_query="top creditors of external debt of Kenya")
+    assert any(
+        entity.role in ("origin", "destination")
+        for spec in result.specs
+        for entity in spec.resolved.entities
+    )
 
 
 @pytest.mark.parametrize(

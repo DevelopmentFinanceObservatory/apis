@@ -1274,7 +1274,7 @@ class TestPinnedDcidC2:
         assert exc_info.value.status == 422
 
     def test_pinned_dcid_resolves_definite_across_multiple_parts(self):
-        """The N>=2 fan-out path (per_part_pre_resolved) excludes a text
+        """The N>=2 fan-out path (`fanout._pre_resolved`) excludes a text
         pinned in every one of its occurrences from its own shared
         resolver.resolve() batch and overlays the pin back in per part --
         exercised here alongside an ordinarily-resolved second part."""
