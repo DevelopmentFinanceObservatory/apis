@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
 from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
@@ -33,6 +34,13 @@ def test_v2_production_defaults(
     assert enabled() is False
     monkeypatch.setenv(setting, on)
     assert enabled() is True
+
+
+def test_permanent_bytes_budget_defaults_to_500_gb(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATASETS_PERMANENT_BYTES_BUDGET", raising=False)
+    assert PermanentBytesSettings().permanent_bytes_budget == 500_000_000_000
+    monkeypatch.setenv("DATASETS_PERMANENT_BYTES_BUDGET", "100")
+    assert PermanentBytesSettings().permanent_bytes_budget == 100
 
 
 _V2_MOUNTS = {

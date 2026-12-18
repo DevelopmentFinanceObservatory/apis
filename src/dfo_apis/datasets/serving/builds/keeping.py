@@ -289,6 +289,7 @@ def keep(
     holder: Holder,
     spend: Callable[[Transaction], HoldCharge | None] | None = None,
     built: Version | None = None,
+    before_hold: Callable[[Transaction], None] | None = None,
 ) -> Kept:
     """Keep `version_id` for `holder`, by the steps the module docstring states, and return
     once the keep is acknowledged.
@@ -296,6 +297,9 @@ def keep(
     `built` is the row the caller read and checked, when it checked one: the first
     transaction locks the row through `v2_versions.lock_built` with its `build_token`, so a keep
     whose row a build rewrote since places no `hold` row and copies nothing.
+
+    `before_hold` acquires any caller locks and validates its reservation in the
+    hold transaction, before the version lock. A refusal leaves no new hold.
 
     `spend` pays for the keep in the first transaction, when that transaction inserts the
     holder's `hold` row on a version with no `kept_at`, and returns the charge, which the same
@@ -313,6 +317,8 @@ def keep(
         Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
     with store.transaction() as tx:
+        if before_hold is not None:
+            before_hold(tx)
         locked = (
             v2_versions.lock_version(tx, version_id)
             if built is None
