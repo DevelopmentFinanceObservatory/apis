@@ -16,6 +16,7 @@ import pytest
 from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
@@ -40,7 +41,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, Graph
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
@@ -313,6 +314,139 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     else:
         assert all(row["financingProvider"] == donor for row in rows)
     assert all("financingRecipient_party_kind" not in row and row["status"] is None for row in rows)
+
+
+@pytest.mark.parametrize(
+    "extra_types, expected_status, chained",
+    [
+        (("Country", "Place"), 201, False),
+        (("City", "Place"), 422, False),
+        ((), 422, False),
+        (("Country", "Place"), 201, True),
+        (("City", "Place"), 422, True),
+    ],
+    ids=["countries", "mixed", "unknown", "compared-countries", "compared-mixed"],
+)
+def test_population_rank_checks_graph_place_types(rig, extra_types, expected_status, chained):
+    stat_var = "Count_Person"
+    extra = "country/ZZZ"
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    graph = FakeMintGraphReader(
+        arcs={
+            stat_var: {"typeOf": ("StatisticalVariable",), "measuredProperty": ("count",)},
+            "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+            "USD": {"typeOf": ("UnitOfMeasure",)},
+            "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
+            **{
+                place: {"typeOf": extra_types if place == extra else ("Country", "Place")}
+                for place in values
+            },
+        },
+        facets={(stat_var, place): [_FACET] for place in values},
+    )
+    reader = cast("GraphReader", graph)
+    index = build_coverage_index(
+        [(stat_var, "facet1", ABSENT_ENTITY, place, [2016]) for place in values],
+        role_names={stat_var: RoleNames(donor=None, recipient="observationAbout")},
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+            )
+        },
+    )
+    body = _CSV_HEADER.replace(",recipient,", ",observationAbout,") + "".join(
+        _csv_row(recipient=place, year="2016", value=str(value)).replace(_STAT_VAR, stat_var)
+        for place, value in values.items()
+    )
+    sdmx = SdmxClient(
+        base_url="https://datacommons.one.org/core/api",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                text=body,
+                headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+            )
+        ),
+    )
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        graph=reader,
+        enrichment=EnrichmentLookup(reader),
+        coverage=FakeCoverageService(index),
+        sdmx=sdmx,
+    )
+    rig.runtime = dataclasses.replace(rig.runtime, definition_deps=lambda: rig.deps)
+    rig.client = TestClient(
+        build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
+    )
+    scope = Scope.model_validate(
+        {
+            "entities": {"observationAbout": list(values)},
+            "facets": {
+                "provenance": {"ref": "OECD_DAC2A"},
+                "measurementMethod": {"ref": "GrantEquivalent"},
+                "unit": {"ref": "USD"},
+            },
+        }
+    )
+    shape = resolve_shape(f"dcid:{stat_var}", graph=reader)
+    base = recompute_identity(
+        build_identity_document(shape, scope=scope, graph=reader, version=IDENTITY_VERSION)
+    )
+    rig.deps.registry.register_definition(
+        identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
+    )
+    built = _build(rig, base.spec_id)
+    assert built.status_code == 201, built.text
+    base_version_id = built.json()["id"]
+    with rig.store.transaction() as tx:
+        base_version = v2_versions.get_version(tx, base_version_id)
+    assert base_version is not None
+    reads = rig.runtime.build_services.reads
+    frame = read_version_frame(base_version, reads=reads)
+    assert "observationAbout_type" not in frame.columns
+    assert {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()} == values
+
+    inputs = {"population": base.spec_id}
+    steps = []
+    rank_input = "population"
+    if chained:
+        inputs["peer"] = base.spec_id
+        rank_input = "combined"
+        steps.append(
+            {
+                "as": rank_input,
+                "op": "compare",
+                "input": "population",
+                "of": "peer",
+                "operation": "sum",
+            }
+        )
+    steps.append({**_rank(rank_input), "limit": 2})
+    derived = _derived(rig, {"inputs": inputs, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == expected_status, created.text
+    if expected_status == 422:
+        assert created.json()["code"] == "requested_option_unavailable"
+        assert _sql(
+            "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
+        ) == [("failed",)]
+        return
+    version = created.json()
+    assert version["resolved_periods"]["period"] == "2016"
+    assert version["inputs"] == dict.fromkeys(inputs, base_version_id)
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version["id"])
+    assert record is not None
+    frame = read_version_frame(record, reads=reads)
+    assert "observationAbout_type" not in frame.columns
+    multiplier = 2 if chained else 1
+    assert {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()} == {
+        "country/KEN": 3000 * multiplier,
+        extra: 9000 * multiplier,
+    }
 
 
 def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):

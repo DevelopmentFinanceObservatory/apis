@@ -64,7 +64,13 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, UNTYPED, kind_column
+from dfo_analysis_engine.vocabulary.place_type import (
+    PARTY_ROLES,
+    PLACE_ROLE,
+    UNTYPED,
+    kind_column,
+    type_column,
+)
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.pricing import Price
@@ -155,7 +161,11 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
-from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, row_party_cell
+from dfo_data_tools.materialise.reads.enrichment import (
+    PARTY_KIND_FIELD,
+    EnrichmentLookup,
+    row_party_cell,
+)
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
@@ -278,7 +288,8 @@ class StoredVersions:
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
     groupby_index: CodeIndex | None = None
-    with_rank_metadata: bool = False
+    rank_enrichment: EnrichmentLookup | None = None
+    rank_deadline: float | None = None
     versions: dict[str, Version] = field(default_factory=dict)
     temporary_rank_fields: dict[str, bool] = field(default_factory=dict, init=False)
 
@@ -407,16 +418,29 @@ class StoredVersions:
             frame = grouped_frame(
                 frame, groupby=groupby, code_index=index, subject_id=version.dataset_id
             )
-        if self.with_rank_metadata and index is not None:
-            frame = _rank_frame(frame, code_index=index, temporary=self.temporary_rank_fields)
+        if self.rank_enrichment is not None and index is not None:
+            frame = _rank_frame(
+                frame,
+                code_index=index,
+                enrichment=self.rank_enrichment,
+                deadline=self.rank_deadline,
+                temporary=self.temporary_rank_fields,
+            )
         return frame
 
     def recipe(self, **_: object) -> None:
         return None
 
 
-def _rank_frame(frame: Frame, *, code_index: CodeIndex, temporary: dict[str, bool]) -> Frame:
-    """Supply the rank engine's party checks with the row's dataset and year classification."""
+def _rank_frame(
+    frame: Frame,
+    *,
+    code_index: CodeIndex,
+    enrichment: EnrichmentLookup,
+    deadline: float | None,
+    temporary: dict[str, bool],
+) -> Frame:
+    """Supply the rank engine with party kinds by dataset and year, and graph place types."""
     table = frame.table
     roles = frame_entity_columns(frame.columns)
     extra: dict[str, pa.ChunkedArray] = {}
@@ -454,12 +478,34 @@ def _rank_frame(frame: Frame, *, code_index: CodeIndex, temporary: dict[str, boo
             type=pa.string(),
         )
         temporary.setdefault(name, True)
+    if PLACE_ROLE in roles:
+        name = type_column(PLACE_ROLE)
+        if name in frame.columns:
+            temporary[name] = False
+        elif (cells := _place_type_cells(table[PLACE_ROLE], enrichment, deadline)) is not None:
+            extra[name] = cells
+            temporary.setdefault(name, True)
     if not extra:
         return frame
     table = table.drop([STATUS_COLUMN])
     for name, cells in extra.items():
         table = table.append_column(name, cells)
     return build_frame_from_arrow(table, role_keys=(*roles, *extra))
+
+
+def _place_type_cells(
+    places: pa.ChunkedArray, enrichment: EnrichmentLookup, deadline: float | None
+) -> pa.ChunkedArray | None:
+    """Look up each distinct place in bounded batches and expand the types to the rows."""
+    refs = pc.unique(places)
+    if len(refs) < 2:
+        return None
+    batches: list[pa.Array] = []
+    for start in range(0, len(refs), ENRICHMENT_SLICE_ROWS):
+        batch = cast("list[str]", refs.slice(start, ENRICHMENT_SLICE_ROWS).to_pylist())
+        fields = read_entity_fields(enrichment, batch, deadline=deadline)
+        batches.append(pa.array([fields.get(ref, {}).get("type") or UNTYPED for ref in batch]))
+    return pa.chunked_array(batches, type=pa.string()).take(pc.index_in(places, value_set=refs))
 
 
 def grouped_frame(
@@ -567,7 +613,10 @@ def build_derived(
         store=services.store,
         reads=services.reads,
         groupby_index=deps.code_index,
-        with_rank_metadata=any(step["op"] == "rank" for step in definition["steps"]),
+        rank_enrichment=(
+            deps.enrichment if any(step["op"] == "rank" for step in definition["steps"]) else None
+        ),
+        rank_deadline=deps.deadline,
     )
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, versions=versions)
