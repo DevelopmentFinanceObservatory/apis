@@ -190,9 +190,23 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                 return True
 
         for member in batch:
-            outcome = switch_component(
-                deps=deps, component_id=member.component_id, dataset_id=job.dataset, target=target
-            )
+            try:
+                outcome = switch_component(
+                    deps=deps,
+                    component_id=member.component_id,
+                    dataset_id=job.dataset,
+                    target=target,
+                )
+            except keeping.VersionExpired as exc:
+                # The old drawing can expire without a hold. Leave the subscription intact
+                # so the next compatible publication can still draw it.
+                logger.info(
+                    "component_pass component=%s target=%s outcome=expired version=%s",
+                    member.component_id,
+                    target,
+                    exc.version_id,
+                )
+                continue
             logger.info(
                 "component_pass component=%s target=%s outcome=%s",
                 member.component_id,
