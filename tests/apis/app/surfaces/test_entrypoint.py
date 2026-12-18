@@ -111,7 +111,7 @@ def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serv
         assert read.status_code == 200
         assert "authorization" in read.headers["access-control-allow-headers"].lower().split(", ")
         for method, headers in (
-            ("POST", "content-type, authorization"),
+            ("POST", "content-type, authorization, idempotency-key"),
             ("PATCH", "content-type, x-api-key, if-match"),
             ("DELETE", "authorization, if-match"),
         ):

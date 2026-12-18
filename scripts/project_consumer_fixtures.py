@@ -218,6 +218,7 @@ consumer's copy made before a list edit is visibly stale.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
@@ -233,7 +234,12 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path, PurePosixPath
-from typing import Any
+from time import monotonic
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from dfo_apis.search.models.doors.response import ResolveResponse
+    from dfo_apis.v2.answer.candidates import Expanded
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CATALOGUE = REPO_ROOT / "tests" / "fixtures" / "origin_catalogue_eval"
@@ -310,7 +316,13 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
                     "glob": "contract/client/scenarios/*.json",
                     "envelopes": ["/exchanges/*/response/json"],
                     "recorded": {"pointer": "/origin/kind", "equals": "recorded"},
-                }
+                },
+                {
+                    "glob": "tests/fixtures/consumer_surface_recordings/*.json",
+                    "envelopes": ["/v1"],
+                    "recorded": {"pointer": "/origin/kind", "equals": "recorded"},
+                    "recorded_reasks": True,
+                },
             ],
         },
     },
@@ -589,7 +601,63 @@ def _first_line(text: str, limit: int = 300) -> str:
     return (text.strip().splitlines() or [""])[0][:limit]
 
 
-def project_envelope(envelope: Mapping[str, Any], *, release: str, as_of: date) -> Projected:
+def _restore_source_identities(response: ResolveResponse) -> None:
+    """Restore the engine's source identities from the rows' recorded v1 requests."""
+    from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
+    from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
+
+    if not isinstance(response, Resolution):
+        return
+    for index, part in enumerate(response.parts):
+        if not isinstance(part, (DefinitePart, NoDataPart)):
+            continue
+        for source in part.sources:
+            request = source.request
+            if source.identity is None and request is not None and index < len(request.entries):
+                entry = request.entries[index]
+                if isinstance(entry, ResubmitIdentityEntry):
+                    source.identity = entry.identity
+
+
+def _expand_recorded(response: ResolveResponse, reasks: Sequence[Mapping[str, Any]]) -> Expanded:
+    """Run the production expansion against the recorded replies to its parsed requests."""
+    from dfo_apis.search.models.doors.request import ParsedInput
+    from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+    from dfo_apis.v2.answer.expand import expand_candidates
+
+    replies: dict[str, ResolveResponse] = {}
+    for reask in reasks:
+        key = _replay().reask_key(reask["input"])
+        if key in replies:
+            raise ValueError("a re-ask was recorded twice")
+        reply = RESOLVE_RESPONSE_ADAPTER.validate_python(reask["v1"])
+        _restore_source_identities(reply)
+        replies[key] = reply
+
+    read: set[str] = set()
+    missing: set[str] = set()
+
+    async def recorded(request: ParsedInput) -> ResolveResponse:
+        key = _replay().reask_key(request.model_dump(mode="json", exclude_none=True))
+        if key not in replies:
+            missing.add(key)
+            raise ValueError("no recorded reply to this re-ask")
+        read.add(key)
+        return replies[key]
+
+    expanded = asyncio.run(expand_candidates(response, run=recorded, deadline=monotonic() + 10))
+    if missing or replies.keys() - read:
+        raise ValueError("recorded replies do not match the re-asks")
+    return expanded
+
+
+def project_envelope(
+    envelope: Mapping[str, Any],
+    *,
+    release: str,
+    as_of: date,
+    reasks: Sequence[Mapping[str, Any]] | None = None,
+) -> Projected:
     """Project one v1 envelope and validate it; a failure is a row with its reason."""
     adapter, project, context_type, not_askable, _, (auto, offer) = _engine()
     from pydantic import ValidationError
@@ -609,7 +677,9 @@ def project_envelope(envelope: Mapping[str, Any], *, release: str, as_of: date) 
     try:
         # The fixtures carry each edit as the projection builds it, unchecked by route 5.
         with edit_checks.unchecked():
-            answer = project(response, context=context)
+            _restore_source_identities(response)
+            expanded = _expand_recorded(response, reasks) if reasks is not None else response
+            answer = project(expanded, context=context)
     except not_askable as exc:
         return Projected(
             {"status": "not_projected", "reason": "not_askable", "detail": _first_line(str(exc))},
@@ -798,6 +868,7 @@ def consumer_outputs(
                 )
                 continue
             from_recording = _recorded(document, source.get("recorded"))
+            reasks = document["reasks"] if source.get("recorded_reasks") else None
             written = {
                 pointer
                 for glob, patterns in unrecorded
@@ -806,7 +877,7 @@ def consumer_outputs(
             }
             for pointer, envelope in envelopes(document, source["envelopes"]):
                 recorded = from_recording and pointer not in written
-                projected = project_envelope(envelope, release=release, as_of=as_of)
+                projected = project_envelope(envelope, release=release, as_of=as_of, reasks=reasks)
                 row = {
                     "source": path,
                     "pointer": pointer,
@@ -830,7 +901,13 @@ def consumer_outputs(
                         hand_written += 1
                     elif projected.row["status"] == "valid":
                         pairs.append(
-                            Pair(file_name, envelope, projected.answer, projected.response)
+                            Pair(
+                                file_name,
+                                envelope,
+                                projected.answer,
+                                projected.response,
+                                reasks=reasks,
+                            )
                         )
                 rows.append(row)
     rows.sort(key=lambda r: (r["source"], r["pointer"]))
@@ -987,6 +1064,7 @@ class Pair:
     v2: dict[str, Any]
     response: Any
     route_7: Sequence[Mapping[str, Any]] | None = None
+    reasks: Sequence[Mapping[str, Any]] | None = None
 
 
 def _equality() -> Any:
@@ -1044,12 +1122,16 @@ def judge_pairs(
     used: set[str] = set()
     unapproved: list[str] = []
     for pair in pairs:
-        judged = replay.judge(pair.v1, pair.v2, entries)
+        judged = replay.judge(pair.v1, pair.v2, entries, reasks=pair.reasks)
         approved = [d for d in judged.approved if d["name"] in members]
         used.update(d["entry"] for d in approved)
         if approved:
             differences[pair.id] = approved
-        keys = replay.may_differ(pair.v1, pair.v2, entries, surfaces) if surfaces else []
+        keys = (
+            replay.may_differ(pair.v1, pair.v2, entries, surfaces, reasks=pair.reasks)
+            if surfaces
+            else []
+        )
         for part in keys:
             for sides in part.values():
                 used.update(sides["v1_only"].values(), sides["v2_only"].values())

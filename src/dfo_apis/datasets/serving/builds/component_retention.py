@@ -48,6 +48,9 @@ class Write:
     """The Dataset effects of one Presentation intent.
 
     `versions` lists the drawn sources. Each citation refers to a fixed source among them.
+    `saved` names the sources among them that the component or its page shows already. Such a
+    source is kept by the rule of `v2_versions.SavedFrames`, so an expired input does not refuse
+    it. Any other kept source, and every citation, needs each of its inputs unexpired.
     `counts` comes from the caller's policy at admission. A withdrawal has no
     sources or counts.
     """
@@ -57,8 +60,12 @@ class Write:
     state_seq: int
     versions: tuple[str, ...]
     keep: bool
+    saved: tuple[str, ...] = ()
     keep_existing: bool = False
     moving: bool = False
+    # The sources are already withdrawn or expired. They are recorded without a `hold` row, and
+    # a withdrawn one settles as `withdrawn`.
+    unavailable: bool = False
     move_excluded_versions: tuple[str, ...] = ()
     cite: str | None = None
     counts: tuple[Count, ...] = ()
@@ -70,6 +77,10 @@ class Write:
     def __post_init__(self) -> None:
         if self.cite is not None and (not self.keep or self.cite not in self.versions):
             raise ValueError("a citation must name a kept source")
+        if not set(self.saved) <= set(self.versions):
+            raise ValueError("a saved source must be among the drawn sources")
+        if self.unavailable and (self.keep or self.keep_existing or self.moving):
+            raise ValueError("an unavailable source cannot be kept")
         if self.withdraw and (self.versions or self.counts or self.live_dataset_id):
             raise ValueError("a withdrawal has no sources or daily counts")
 
@@ -106,11 +117,13 @@ def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
             keep = write.keep or (write.keep_existing and bool(component["drawn"]))
             if write.moving:
                 versions, kept = _move_versions(tx, write)
+            elif write.unavailable:
+                versions, kept = v2_versions.input_closure(tx, write.versions), []
+                v2_versions.lock_input_versions(tx, versions)
+            elif keep:
+                versions, kept = _keep_versions(tx, write)
             else:
-                versions = (
-                    v2_versions.input_closure(tx, write.versions) if keep else list(write.versions)
-                )
-                kept = versions if keep else []
+                versions, kept = list(write.versions), []
                 v2_versions.lock_input_versions(tx, versions)
                 _check_sources(tx, versions)
             cited = v2_versions.input_closure(tx, [write.cite]) if write.cite is not None else []
@@ -125,13 +138,17 @@ def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
             raise ReservationCancelled(write.intent_key)
 
     for version_id in kept:
-        keeping.keep(
-            store,
-            copies,
-            version_id=version_id,
-            holder=keeping.Holder("component_attempt", write.intent_key),
-            before_hold=partial(_require_active_reservation, write=write),
-        )
+        try:
+            keeping.keep(
+                store,
+                copies,
+                version_id=version_id,
+                holder=keeping.Holder("component_attempt", write.intent_key),
+                before_hold=partial(_require_active_reservation, write=write),
+            )
+        except (keeping.VersionExpired, keeping.VersionUnknown):
+            if not _drop_saved_input(store, write=write, version_id=version_id):
+                raise
 
 
 def settle(
@@ -140,11 +157,13 @@ def settle(
     intent_key: str,
     component_id: str,
     outcome: Literal["committed", "lost"],
+    page_roots: tuple[str, ...] | None = None,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
     A lost outcome creates a tombstone even if reserve has never run. A committed
     outcome checks for takedowns before updating the newest drawn state or citing.
+    A page keeps the inputs reachable from its surviving frame references.
     """
     total = None
     with store.transaction() as tx:
@@ -177,7 +196,9 @@ def settle(
             withdrawal = v2_versions.get_withdrawal(tx, withdrawal_id) if withdrawal_id else None
             result = Settlement(cast(SettlementState, row["state"]), withdrawal)
         else:
-            result, total = _finish_reservation(tx, component, row, outcome=outcome)
+            result, total = _finish_reservation(
+                tx, component, row, outcome=outcome, page_roots=page_roots
+            )
             tx.execute(
                 "UPDATE datasets.component_settlement SET state = %s, withdrawn_version = %s "
                 "WHERE intent_key = %s",
@@ -200,6 +221,30 @@ def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
         v2_versions.lock_versions(tx, [version for version, _ in holds])
+        _release_unneeded(tx, component_id, holds)
+
+
+def reconcile_page_holds(
+    store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
+) -> None:
+    """Release settled page inputs that only served a now-withdrawn frame."""
+    with store.transaction() as tx:
+        component = _lock_component(tx, component_id)
+        if component["withdrawn_at"] is not None or component["drawn_seq"] != state_seq:
+            return
+        kept = cast(list[str], component["drawn"])
+        if not kept or not page_roots:
+            return
+        holds = _hold_rows(tx, component_id)
+        v2_versions.lock_versions(tx, sorted({*kept, *(version for version, _ in holds)}))
+        withdrawals = v2_versions.withdrawals_of(tx, kept)
+        if not withdrawals:
+            return
+        drawn = _reachable_page_holds(tx, kept, page_roots, withdrawals)
+        tx.execute(
+            "UPDATE datasets.component_hold SET drawn = %s WHERE component_id = %s",
+            (drawn, component_id),
+        )
         _release_unneeded(tx, component_id, holds)
 
 
@@ -265,36 +310,67 @@ def _require_active_reservation(tx: Transaction, *, write: Write) -> None:
         raise ReservationCancelled(write.intent_key)
 
 
+def _required_versions(tx: Transaction, write: Write) -> set[str]:
+    """The versions a keep cannot go without: every source, and the inputs of each new or cited
+    one."""
+    strict = set(write.versions).difference(write.saved)
+    if write.cite is not None:
+        strict.add(write.cite)
+    return {*write.versions, *v2_versions.input_closure(tx, sorted(strict))}
+
+
+def _keep_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
+    """Lock and check the sources of a create or an edit, and return their full chains with the
+    versions to hold."""
+    versions = v2_versions.input_closure(tx, write.versions)
+    v2_versions.lock_input_versions(tx, versions)
+    _check_withdrawals(tx, versions)
+    _check_sources(tx, sorted(_required_versions(tx, write)))
+    return versions, v2_versions.saved_frames(tx, write.versions).holds
+
+
+def _drop_saved_input(store: DatasetStore, *, write: Write, version_id: str) -> bool:
+    """Leave an input of a saved source out of the reservation when it can no longer be copied.
+    Return whether the write can go without it."""
+    if write.moving:
+        # A guest move starts a new attempt that excludes the version.
+        return False
+    with store.transaction() as tx:
+        _require_active_reservation(tx, write=write)
+        if version_id in _required_versions(tx, write):
+            return False
+        tx.execute(
+            "UPDATE datasets.component_settlement "
+            "SET kept_versions = array_remove(kept_versions, %s) WHERE intent_key = %s",
+            (version_id, write.intent_key),
+        )
+    return True
+
+
 def _move_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
     """Retain readable drawings and inputs when transferring an existing component."""
-    inputs = {root: set(v2_versions.input_closure(tx, [root])) for root in write.versions}
-    dependencies = sorted({version for closure in inputs.values() for version in closure})
-    v2_versions.lock_input_versions(tx, dependencies)
-    withdrawals = {row.version_id: row for row in v2_versions.withdrawals_of(tx, dependencies)}
+    if not write.versions:
+        return [], []
+    v2_versions.lock_input_versions(tx, v2_versions.input_closure(tx, write.versions))
+    if write.live_drawn_on is not None:
+        _check_withdrawals(tx, v2_versions.input_closure(tx, [write.live_drawn_on]))
     # A withdrawn saved item is unavailable even if its row has yet to
     # be marked. The page can still retain the drawings of its other items.
-    surviving = [root for root, closure in inputs.items() if not withdrawals.keys() & closure]
-    versions = sorted({version for root in surviving for version in inputs[root]})
-    available = {
-        cast(str, row["id"])
-        for row in tx.fetch_all(
-            "SELECT id FROM datasets.v2_version WHERE id = ANY(%s) "
-            "AND (expires_at IS NULL OR expires_at > now())",
-            (versions,),
-        )
-    } - set(write.move_excluded_versions)
-    # A readable derived frame can outlast an input. Retain the versions we
-    # can still copy, while keeping its full ancestry in the settlement.
-    kept = {version for root in surviving if root in available for version in inputs[root]}
-    return versions, sorted(kept & available)
+    frames = v2_versions.saved_frames(tx, write.versions, excluded=write.move_excluded_versions)
+    # The settlement records the full ancestry, including what cannot be held.
+    return sorted({version for chain in frames.chains.values() for version in chain}), frames.holds
 
 
-def _check_sources(tx: Transaction, versions: Sequence[str]) -> None:
+def _check_withdrawals(tx: Transaction, versions: Sequence[str]) -> None:
     if withdrawals := v2_versions.withdrawals_of(tx, versions):
         withdrawal = withdrawals[0]
         raise keeping.VersionWithdrawn(
             withdrawal.version_id, withdrawal.replaced_by, reason=withdrawal.reason
         )
+
+
+def _check_sources(tx: Transaction, versions: Sequence[str]) -> None:
+    _check_withdrawals(tx, versions)
     now = v2_versions.database_now(tx)
     for version in versions:
         row = v2_versions.get_version(tx, version)
@@ -390,6 +466,7 @@ def _finish_reservation(
     row: Mapping[str, object],
     *,
     outcome: Literal["committed", "lost"],
+    page_roots: tuple[str, ...] | None,
 ) -> tuple[Settlement, int | None]:
     if outcome == "lost":
         recorded = cast(dict[str, dict[str, int]], row["counts"])
@@ -402,10 +479,11 @@ def _finish_reservation(
         return Settlement("refunded"), None
 
     versions = cast(list[str], row["versions"])
-    if withdrawals := v2_versions.withdrawals_of(tx, versions):
+    withdrawals = v2_versions.withdrawals_of(tx, versions)
+    cited = cast(list[str], row["cited_versions"])
+    if withdrawals and (page_roots is None or cited or row.get("live_dataset_id")):
         return Settlement("withdrawn", withdrawals[0]), None
 
-    cited = cast(list[str], row["cited_versions"])
     total = permanent_bytes.add(tx, v2_versions.cite(tx, cited)) if cited else None
     component_id = cast(str, row["component_id"])
     seq = cast(int, row["state_seq"])
@@ -413,6 +491,8 @@ def _finish_reservation(
         _mark_withdrawn(tx, component_id, state_seq=seq)
     elif component["withdrawn_at"] is None and seq > cast(int, component["drawn_seq"]):
         kept = cast(list[str], row["kept_versions"])
+        if withdrawals and page_roots is not None and kept:
+            kept = _reachable_page_holds(tx, kept, page_roots, withdrawals)
         for version in kept:
             v2_versions.insert_hold(
                 tx, version_id=version, holder_kind="component", holder_id=component_id
@@ -423,6 +503,15 @@ def _finish_reservation(
         )
         _update_live_subscription(tx, row, component_id)
     return Settlement("settled"), total
+
+
+def _reachable_page_holds(
+    tx: Transaction, kept: list[str], page_roots: Sequence[str], withdrawals: Sequence[Withdrawal]
+) -> list[str]:
+    withdrawn = {withdrawal.version_id for withdrawal in withdrawals}
+    surviving = sorted(set(kept).intersection(page_roots).difference(withdrawn))
+    reachable = set(v2_versions.input_closure(tx, surviving)) - withdrawn
+    return [version for version in kept if version in reachable]
 
 
 def _mark_withdrawn(tx: Transaction, component_id: str, *, state_seq: int) -> None:

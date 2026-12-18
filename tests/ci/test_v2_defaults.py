@@ -6,6 +6,7 @@ import pytest
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
 from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
+from dfo_apis.presentation.shares.door import answer_shares_enabled
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
 from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
@@ -25,6 +26,7 @@ from search.engine.definition_rows import definition_rows_enabled
         pytest.param(
             "DFO_V2_DEFINITION_ROWS", definition_rows_enabled, "true", id="definition-rows"
         ),
+        pytest.param("DFO_V2_ANSWER_SHARES", answer_shares_enabled, "true", id="answer-shares"),
     ],
 )
 def test_v2_production_defaults(

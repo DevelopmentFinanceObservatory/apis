@@ -1,0 +1,106 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "candidates": [
+    {
+     "assumptions": [
+      {
+       "about": "how:dac2aAidType",
+       "code": "declared_default",
+       "detail": "official development assistance",
+       "value": "DAC2aAidType206"
+      }
+     ],
+     "dataset": {
+      "href": "/v2/datasets/spec_2b766e792496e6b69ae396b03221efac",
+      "id": "spec_2b766e792496e6b69ae396b03221efac"
+     },
+     "reason": "name_ambiguous",
+     "sentence": "Net disbursements (bilateral flows) to Democratic Republic of the Congo from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+     "warnings": [
+      {
+       "code": "slot_defaulted",
+       "detail": "The answer covers official development assistance of every aid type.",
+       "severity": "warn"
+      },
+      {
+       "code": "time_window_defaulted",
+       "detail": "No years were given, so the answer covers every year with data.",
+       "severity": "warn"
+      }
+     ]
+    },
+    {
+     "assumptions": [
+      {
+       "about": "how:dac2aAidType",
+       "code": "declared_default",
+       "detail": "official development assistance",
+       "value": "DAC2aAidType206"
+      }
+     ],
+     "dataset": {
+      "href": "/v2/datasets/spec_ed52eadc934bedccc74a1c3e20b5baa7",
+      "id": "spec_ed52eadc934bedccc74a1c3e20b5baa7"
+     },
+     "reason": "name_ambiguous",
+     "sentence": "Net disbursements (bilateral flows) to Republic of the Congo from official donors (DAC) for official development assistance, 1960 to 2024. Current US dollars · OECD DAC2a.",
+     "warnings": [
+      {
+       "code": "slot_defaulted",
+       "detail": "The answer covers official development assistance of every aid type.",
+       "severity": "warn"
+      },
+      {
+       "code": "time_window_defaulted",
+       "detail": "No years were given, so the answer covers every year with data.",
+       "severity": "warn"
+      }
+     ]
+    }
+   ],
+   "candidates_total": 2,
+   "index": 0,
+   "names": [
+    {
+     "kind": "recipient",
+     "label": "Congo",
+     "role": "asked"
+    }
+   ],
+   "question": "aid",
+   "sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\".",
+   "status": "candidates",
+   "tokens": [
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\""
+    },
+    {
+     "kind": "recipient",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Congo"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\"."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "skills_not_matchable",
+     "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+     "severity": "warn"
+    }
+   ]
+  }
+ ],
+ "question": "aid to Congo",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "\"Congo\" matches more than one entity: \"Congo [DRC]\" and \"Congo [Republic]\".",
+ "status": "candidates"
+}

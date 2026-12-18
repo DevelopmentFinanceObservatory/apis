@@ -77,12 +77,34 @@ def withdraw_component(
     cause: str,
     by: str,
     tags: Sequence[str] = (),
+    expected_state_seq: int | None = None,
+    expected_empty_slot: tuple[str, int] | None = None,
 ) -> bool:
-    """Withdraw one component. A retry finishes a release that did not acknowledge."""
+    """Withdraw one component, optionally only at the sequence read by the caller."""
     with presentation.transaction() as tx:
-        v2_components.lock_legacy_components(tx, [component_id])
+        if expected_empty_slot is None:
+            v2_components.lock_legacy_components(tx, [component_id])
+        else:
+            # A second mapper may have refilled this slot after the page read.
+            old_slot, revision = expected_empty_slot
+            share_id = old_slot.split(":", 1)[0]
+            v2_components.lock_legacy(tx, [share_id])
+            stamp = v2_components.legacy_stamp(tx, share_id, kind="share")
+            if stamp is None or stamp[0] != revision or stamp[2] is not None:
+                raise v2_components.LegacyOutOfDate(share_id)
+            mapped = tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component_map WHERE old_id = %s "
+                "AND comp_id = %s AND kind = 'slot' AND authority = 'v1' "
+                "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map "
+                "WHERE old_id = %s AND authority = 'v2')",
+                (old_slot, component_id, share_id),
+            )
+            if mapped is None:
+                raise v2_components.LegacyOutOfDate(old_slot)
         component = v2_components.lock_components(tx, [component_id]).get(component_id)
-        if component is None:
+        if component is None or (
+            expected_state_seq is not None and component["state_seq"] != expected_state_seq
+        ):
             return False
         changed = component["withdrawn_at"] is None
         if changed:
@@ -174,6 +196,21 @@ def withdraw_drawn_on(
             if row["kind"] != "page":
                 components.setdefault(cast(str, row["id"]), set()).add(cast(str, row["version_id"]))
         page_parents = pages_referencing(tx, sorted({*direct_pages, *components}))
+        page_draws = (
+            tx.fetch_all(
+                """
+            SELECT c.id, c.state_seq, array_agg(v.version_id ORDER BY v.version_id) AS roots
+            FROM presentation.v2_component c
+            JOIN presentation.v2_component_version v ON v.comp_id = c.id
+                AND v.revision = c.current_revision AND v.role = 'snapshot'
+            WHERE c.id = ANY(%s) AND c.kind = 'page' AND c.withdrawn_at IS NULL
+            GROUP BY c.id, c.state_seq ORDER BY c.id
+            """,
+                (sorted(direct_pages),),
+            )
+            if direct_pages
+            else []
+        )
 
     failed = []
     for component_id, displayed_versions in sorted(components.items()):
@@ -195,6 +232,19 @@ def withdraw_drawn_on(
             failed.append(component_id)
             logger.exception("component takedown failed for %s", component_id)
 
+    for page in page_draws:
+        page_id = cast(str, page["id"])
+        try:
+            component_retention.reconcile_page_holds(
+                datasets,
+                component_id=page_id,
+                state_seq=cast(int, page["state_seq"]),
+                page_roots=cast(list[str], page["roots"]),
+            )
+        except Exception:
+            failed.append(page_id)
+            logger.exception("page hold reconciliation failed for %s", page_id)
+
     pages = set(direct_pages)
     for linked in page_parents.values():
         pages.update(linked)
@@ -202,5 +252,5 @@ def withdraw_drawn_on(
         versions=withdrawn_versions,
         components=tuple(sorted(components)),
         pages=tuple(sorted(pages)),
-        failed=tuple(failed),
+        failed=tuple(sorted(failed)),
     )

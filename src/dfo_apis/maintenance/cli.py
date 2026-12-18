@@ -556,7 +556,8 @@ payload members the revision changes (`dfo_data_tools.assembler.pipeline.write.c
 coordinates. With `--apply`
 each line is `presentation_card_reminted` and names the new revision. A card in a composition
 moves the composition's head with it, as any revise does. Older revisions keep their
-descriptions, and a snapshot share keeps the frozen copy it took. One
+descriptions, and a snapshot share keeps the frozen copy it took. A card whose v2 component is
+withdrawn, as a takedown leaves it, is skipped (`presentation_card_remint_skipped`). One
 `presentation_card_descriptions_reminted` line includes the counts, and the task exits 1 when
 any card failed.
 

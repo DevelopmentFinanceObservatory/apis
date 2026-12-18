@@ -125,7 +125,7 @@ from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
 from dfo_apis.presentation.shares.slots import drawing_refusal_fields
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
-from dfo_apis.presentation.store.revisions import LivePresentationStore
+from dfo_apis.presentation.store.revisions import SlotRevisionStore
 from dfo_apis.presentation.store.shares import (
     LiveShareStore,
     ShareCard,
@@ -771,7 +771,7 @@ class LiveSlotPass:
         self._draws = ThreadPoolExecutor(_DRAW_THREADS, thread_name_prefix="slot-draw")
         return PassDeps(
             slots=SlotDeps.over(keeping_deps, LiveShareStore(store=presentation)),
-            revision_store=LivePresentationStore(store=presentation),
+            revision_store=SlotRevisionStore(store=presentation),
             frame_store=self._frames.frame_store,
             release_registry=BakedReleaseRegistry(),
             vocabulary_source=LiveVocabularySource(),

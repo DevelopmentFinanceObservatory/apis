@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict
 from dfo_apis.stores.database.store import Transaction
 
 type OwnerKind = Literal["user", "guest", "first_party"]
+type ItemRef = tuple[str, int | None]
+"""A page item's component and the revision the page fixes it at, if any."""
 
 
 class ComponentRevision(BaseModel):
@@ -74,6 +76,10 @@ class SavedDrawing(BaseModel):
     slot_id: str | None = None
     truncated: bool = False
 
+
+# The raw served frames read for one slot. Withdrawn and repeated frames among them leave room
+# for older ones under the public limit of 50, and a longer timeline is marked truncated.
+MAX_SLOT_DRAWINGS = 200
 
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
 _REVISION_ENTRY_FIELDS = (
@@ -140,6 +146,39 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
     ]
 
 
+def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[str]:
+    """The pages with an item that has no fixed revision, directly or through a page they contain.
+
+    The references are the recorded ones (`page_items`), so a page reads live exactly when a
+    strict fix of the same references is refused. An empty page is fixed. A fixed item that is a
+    page counts by the items recorded for that revision, so the result does not change.
+    """
+    refs = [(page, *ref) for page, items in pages.items() for ref in items]
+    live = {page for page, _, revision in refs if revision is None}
+    fixed = [ref for ref in refs if ref[0] not in live]
+    if not fixed:
+        return live
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE items(page_id, item_id, item_revision) AS (
+            SELECT * FROM unnest(%s::text[], %s::text[], %s::integer[])
+            UNION
+            SELECT parent.page_id, child.item_id, child.item_revision
+            FROM items AS parent
+            JOIN presentation.v2_page_item AS child
+              ON child.page_id = parent.item_id AND child.page_revision = parent.item_revision
+        )
+        SELECT DISTINCT page_id FROM items WHERE item_revision IS NULL
+        """,
+        tuple(list(column) for column in zip(*fixed, strict=True)),
+    )
+    return live | {cast(str, row["page_id"]) for row in rows}
+
+
+def item_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
+    return [(item.item_id, item.item_revision) for item in items]
+
+
 def external_legacy_slots(
     tx: Transaction, item_ids: Sequence[str], *, page_id: str | None
 ) -> set[str]:
@@ -154,12 +193,8 @@ def external_legacy_slots(
           AND NOT EXISTS (
               SELECT 1
               FROM presentation.v2_component_map AS parent
-              JOIN presentation.v2_component AS page ON page.id = parent.comp_id
-              JOIN presentation.v2_page_item AS member
-                ON member.page_id = page.id AND member.page_revision = page.current_revision
               WHERE parent.kind = 'share' AND parent.comp_id = %s
                 AND parent.old_id = split_part(slot.old_id, ':', 1)
-                AND member.item_id = slot.comp_id
           )
         """,
         (list(item_ids), page_id),
@@ -167,9 +202,11 @@ def external_legacy_slots(
     return {cast(str, row["comp_id"]) for row in rows}
 
 
-def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPageItem]:
+def revision_page_items(
+    tx: Transaction, page: ComponentRevision, *, recorded_items: list[ReadPageItem] | None = None
+) -> list[ReadPageItem]:
     """Use the saved members of a past revision or a retired live projection."""
-    items = page_items(tx, page.id, page.revision)
+    items = page_items(tx, page.id, page.revision) if recorded_items is None else recorded_items
     old_id = page.editing_state.get("legacy_share_id")
     old_revision = page.editing_state.get("legacy_share_revision")
     if not isinstance(old_id, str) or not isinstance(old_revision, int):
@@ -244,7 +281,7 @@ def historical_page_drawings(
         ), legacy_window AS (
             SELECT m.position, f.frame_spec_id, f.frame_content_version,
                    GREATEST(m.starts_at, f.first_served_at) AS since, f.id AS ordinal,
-                   count(*) OVER (PARTITION BY m.position) > 50 AS truncated,
+                   count(*) OVER (PARTITION BY m.position) > %s AS truncated,
                    row_number() OVER (
                        PARTITION BY m.position ORDER BY f.first_served_at DESC, f.id DESC
                    ) AS rank
@@ -265,18 +302,18 @@ def historical_page_drawings(
                           AND f.component_id = m.component_id
                           AND f.component_revision = m.component_revision
                           AND f.frame_spec_id IS NOT NULL
-                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT 51
+                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT %s
                     )
                 ) timeline
                 WHERE timeline.component_id = m.component_id
                   AND timeline.component_revision = m.component_revision
                   AND timeline.frame_spec_id IS NOT NULL
-                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 51
+                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT %s
             ) f
             WHERE m.starts_at < m.ends_at
         ), legacy AS (
             SELECT position, frame_spec_id, frame_content_version, since, ordinal, truncated
-            FROM legacy_window WHERE rank <= 50
+            FROM legacy_window WHERE rank <= %s
         ), projected AS (
             SELECT m.position, m.starts_at, m.ends_at, slot.id AS slot_id,
                    r.editing_state->'source'->>'dataset' AS frame_spec_id,
@@ -308,12 +345,22 @@ def historical_page_drawings(
               -- drawing and the legacy timeline already provide the starting frame.
               AND (oldest > 1 OR frame_content_version IS DISTINCT FROM drawn_version)
         )
-        -- Each input already has at most 50 entries. The same draw may appear
-        -- under both ids, so apply the public limit only after resolving them.
+        -- Each input is bounded. A draw may appear under both ids or have been
+        -- withdrawn, so the public limit applies after they are resolved.
         SELECT position, frame_spec_id, frame_content_version, since, slot_id, truncated
         FROM merged ORDER BY position, since DESC, is_v2 DESC, ordinal DESC
         """,
-        (before, old_id, old_revision, page.id, page.revision),
+        (
+            before,
+            old_id,
+            old_revision,
+            MAX_SLOT_DRAWINGS,
+            MAX_SLOT_DRAWINGS + 1,
+            MAX_SLOT_DRAWINGS + 1,
+            MAX_SLOT_DRAWINGS,
+            page.id,
+            page.revision,
+        ),
     )
     drawings: dict[int, list[SavedDrawing]] = {}
     for row in rows:
@@ -352,6 +399,7 @@ def list_components(
 class ListingDetails:
     entries: list[RevisionEntry] = field(default_factory=list)
     items: list[ReadPageItem] = field(default_factory=list)
+    live: bool = False
 
 
 def listing_details(
@@ -381,6 +429,13 @@ def listing_details(
             ([page.id for page in pages], [page.revision for page in pages]),
         ):
             details[str(row["page_id"])].items.append(ReadPageItem.model_validate(row))
+        for page_id in live_pages(
+            tx, {page.id: item_refs(details[page.id].items) for page in pages}
+        ):
+            details[page_id].live = True
+        for page in pages:
+            saved = details[page.id]
+            saved.items = revision_page_items(tx, page, recorded_items=saved.items)
     return details
 
 

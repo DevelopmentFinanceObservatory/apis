@@ -7,7 +7,8 @@ reports the bucket in the `X-RateLimit-*` headers: the limit, the whole tokens l
 whole seconds until the bucket is full again. During a scale-out a caller can briefly pass the
 limit, since every instance keeps separate buckets.
 
-Buckets are keyed by the caller keys (`callers.V2Caller.count_keys`) and class. Every
+Buckets are keyed by the caller keys (`callers.V2Caller.count_keys`), class and tier. A subject
+that calls in two tiers has the allowance of each, and neither reads the other's bucket. Every
 anonymous caller the service cannot name by address shares the `unresolved` bucket.
 """
 
@@ -18,7 +19,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 
-from dfo_apis.v2.callers import V2Caller
+from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.problems import ProblemError
@@ -28,8 +29,8 @@ _SECOND_NS = 10**9
 RATE_BUCKETS_MAX = 50_000
 """Buckets one instance keeps, evicting the least recently used beyond it. A bucket untouched
 for a minute is full again, the same as no bucket, so an eviction loses a count only when
-50,000 other caller and class pairs arrive within one minute, a flood the edge guard meets
-first. A bucket and its key take about 280 bytes, so the map stays under 15 MiB."""
+50,000 other buckets are used within one minute, a flood the edge guard meets
+first. A bucket and its key take about 290 bytes, so the map stays under 15 MiB."""
 
 
 def minute_limit(caller: V2Caller, metered_class: str) -> int:
@@ -54,7 +55,7 @@ class MinuteBuckets:
     """Every caller's bucket of every metered class in this instance, at most `max_buckets`.
     `clock` reads integer nanoseconds on a monotonic clock.
 
-    A bucket counts in nanoseconds scaled by its limit. So a refill interval of a minute over
+    A bucket counts in nanoseconds scaled by its tier's limit, so its key names the tier. So a refill interval of a minute over
     the limit is exact and the boundary of a full bucket does not depend on the clock's
     origin."""
 
@@ -66,7 +67,7 @@ class MinuteBuckets:
     ) -> None:
         self._clock = clock
         self.max_buckets = max_buckets
-        self._buckets: OrderedDict[tuple[str, str], int] = OrderedDict()
+        self._buckets: OrderedDict[tuple[str, str, Tier], int] = OrderedDict()
         self._lock = threading.Lock()
 
     def take(self, caller: V2Caller, metered_class: str) -> Window:
@@ -90,7 +91,7 @@ class MinuteBuckets:
     def _window(self, caller: V2Caller, metered_class: str, *, take: bool) -> Window:
         limit = minute_limit(caller, metered_class)
         window = _MINUTE_NS * limit
-        keys = [(key, metered_class) for key in caller.count_keys]
+        keys = [(key, metered_class, caller.tier) for key in caller.count_keys]
         with self._lock:
             now = self._clock() * limit
             # A bucket stores when it is full again, as nanoseconds scaled by its limit.

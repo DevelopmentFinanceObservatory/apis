@@ -30,6 +30,7 @@ from scripts.project_consumer_fixtures import (
 from tests.apis.v2.answer.conftest import schema_errors
 
 SCENARIOS = Path(__file__).parents[2] / "contract" / "client" / "scenarios"
+SURFACE_RECORDINGS = Path(__file__).parents[1] / "fixtures" / "consumer_surface_recordings"
 CASES = ("answer-definite-fetch", "search-place-ambiguous", "answer-declined")
 OUT = "v2"
 MANIFEST = {
@@ -123,6 +124,86 @@ def test_outputs_hash_every_file_written_beside_the_manifest(repo: Path, tmp_pat
     ).stdout.strip()
     assert re.fullmatch(r"[0-9a-f]{40}", manifest["apis_commit"])
     assert manifest["apis_commit"] == head
+
+
+@pytest.mark.parametrize("remove_reask", [False, True])
+def test_recorded_name_reasks_and_source_cap_license_their_surface_keys(
+    repo: Path, tmp_path: Path, remove_reask: bool
+) -> None:
+    captures = repo / "recordings"
+    captures.mkdir()
+    for path in SURFACE_RECORDINGS.glob("*.json"):
+        shutil.copy(path, captures)
+    congo = captures / "ent-congo-ambiguous.json"
+    if remove_reask:
+        document = json.loads(congo.read_text(encoding="utf-8"))
+        document["reasks"].pop()
+        congo.write_text(json.dumps(document), encoding="utf-8")
+    spec = json.loads(json.dumps(MANIFEST))
+    consumer = spec["consumers"]["contract"]
+    consumer["sources"] = [
+        {
+            "glob": "recordings/*.json",
+            "envelopes": ["/v1"],
+            "recorded_reasks": True,
+            "recorded": {"pointer": "/origin/kind", "equals": "recorded"},
+        }
+    ]
+    out = tmp_path / "out"
+    assert _run(repo, out, spec=spec) == 0
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    equality = json.loads((out / OUT / EQUALITY_NAME).read_text(encoding="utf-8"))
+    rows = {Path(row["source"]).name: row for row in manifest["rows"]}
+    assert rows["urban-population-count.json"]["status"] == "valid"
+    source_answer = json.loads(
+        (out / OUT / "urban-population-count.v1.json").read_text(encoding="utf-8")
+    )
+    sources = [
+        alt for alt in source_answer["parts"][0]["alternatives"] if alt.get("axis") == "source"
+    ]
+    assert [alt["node"] for alt in sources] == [
+        "dc/base/WorldDevelopmentIndicators",
+        "dc/base/SouthAfrica_Census",
+        "dc/base/Mongolia_Demographics",
+        "dc/base/Uganda_Census",
+        "dc/base/Poland_Census",
+        "dc/base/Rwanda_Census",
+    ]
+    assert all(alt.get("edit") for alt in sources[1:])
+    assert equality["may_differ"]["urban-population-count.v1.json"][0]["why_panel"][
+        "v1_only"
+    ] == dict.fromkeys(
+        (
+            "source:dc/base/EthiopiaStatistics",
+            "source:dc/base/Bulgaria_Census",
+            "source:dc/base/Kenya_Census",
+        ),
+        "sources_at_the_cap_panel",
+    )
+    congo_row = rows[congo.name]
+    if remove_reask:
+        assert congo_row["reason"] == "projection_error"
+        assert "recorded replies do not match the re-asks" in congo_row["detail"]
+        assert "name_readings_offered" not in equality["entries"]
+        return
+
+    assert congo_row["status"] == "valid"
+    congo_answer = json.loads((out / OUT / congo_row["v2"]).read_text(encoding="utf-8"))
+    part = congo_answer["parts"][0]
+    assert (part["status"], part["candidates_total"], bool(part.get("partial"))) == (
+        "candidates",
+        2,
+        False,
+    )
+    candidate_ids = [
+        "spec_2b766e792496e6b69ae396b03221efac",
+        "spec_ed52eadc934bedccc74a1c3e20b5baa7",
+    ]
+    assert [candidate["dataset"]["id"] for candidate in part["candidates"]] == candidate_ids
+    assert equality["may_differ"][congo_row["v2"]][0]["digest"] == {
+        "v1_only": {"refusal:entity_ambiguous": "name_readings_offered"},
+        "v2_only": {f"candidate:{dataset}": "name_readings_offered" for dataset in candidate_ids},
+    }
 
 
 def test_a_dirty_apis_tree_refuses_without_allow_dirty(

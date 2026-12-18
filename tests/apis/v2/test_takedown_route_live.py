@@ -86,7 +86,6 @@ def test_a_withdrawn_latest_builds_once_then_answers_its_410(
         if replaced_by is None
         else [
             {
-                "tool": "get_data",
                 "method": "GET",
                 "href": f"/v2/datasets/{rig.dataset}/versions/{replaced_by}",
             }

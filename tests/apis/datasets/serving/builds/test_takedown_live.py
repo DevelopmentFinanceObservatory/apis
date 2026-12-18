@@ -532,7 +532,6 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
     assert outcome.problem["code"] == "version_replaced"
     assert outcome.problem["next"] == [
         {
-            "tool": "get_data",
             "method": "GET",
             "href": f"/v2/datasets/{dataset}/versions/{_REPLACEMENT}",
         }

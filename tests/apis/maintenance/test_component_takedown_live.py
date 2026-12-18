@@ -2,18 +2,42 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import take_down
-from dfo_apis.presentation.components import write
-from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
+from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
+from dfo_apis.presentation.app import presentation_surface
+from dfo_apis.presentation.components import component_pass, mapping, write
+from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
-from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.presentation.shares import slot_pass
+from dfo_apis.presentation.store.revisions import LivePresentationStore
+from dfo_apis.presentation.store.shares import LiveShareStore
+from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_apis.v2.component_render import LegacyFrames
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.write_token import write_token_digest
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.datasets.test_component_retention_live import (
     _DATASET,
     _DERIVED,
@@ -23,10 +47,17 @@ from tests.apis.datasets.test_component_retention_live import (
     _holders,
 )
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.shares.test_shares_door import Allowances
+from tests.apis.presentation.store import test_v2_component_map as map_fixtures
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
+    connect_live,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import ComponentClient
+from tests.apis.v2.test_versions_live import _rig
+from tests.apis.v2.token_support import install_signer
+from tests.data_tools.assembler.pipeline import test_export_component as exports
 
 copies = dataset_fixtures.copies
 store = dataset_fixtures.store
@@ -43,6 +74,8 @@ pytestmark = [
 
 _SOURCE = writer_fixtures._SOURCE
 _write = writer_fixtures._write
+_SECOND_INPUT = "cv_" + "4" * 32
+_HEAD = "cv_" + "5" * 32
 
 
 def _takedown(store, copies, presentation):
@@ -62,6 +95,45 @@ def _takedown(store, copies, presentation):
         cause=f"takedown:{_INPUT}",
         by="operator",
     )
+
+
+def test_operator_can_take_down_a_share_after_a_v2_edit(presentation, store, copies, monkeypatch):
+    from dfo_apis.maintenance import references
+    from dfo_apis.presentation.store import provider, v2_components
+    from dfo_apis.presentation.store.shares import ShareNotFound
+    from dfo_data_tools.assembler.core.ports import EditConflict
+
+    old_id = "oldOneAb"
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    map_fixtures._share(presentation, old_id)
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    assert page is not None
+    with presentation.transaction() as tx:
+        v2_components.claim_legacy_authority(tx, [page])
+    legacy = LiveShareStore(store=presentation)
+    with pytest.raises(EditConflict):
+        legacy.delete_share(share_id=old_id)
+    assert legacy.read_share(share_id=old_id).id == old_id
+
+    monkeypatch.setattr(provider, "shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(references, "shared_pool", lambda: store.connections)
+    monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    for _ in range(2):
+        assert references.take_down_share(old_id) == 0
+        with pytest.raises(ShareNotFound):
+            legacy.read_share(share_id=old_id)
+        with presentation.transaction() as tx:
+            assert tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component c "
+                "JOIN presentation.component_withdrawal w ON w.component_id = c.id "
+                "JOIN presentation.share s ON s.id = %s "
+                "WHERE c.id = %s AND c.withdrawn_at IS NOT NULL AND s.deleted_at IS NOT NULL "
+                "AND w.released_at IS NOT NULL AND w.withdrawn_by = 'operator'",
+                (old_id, page),
+            )
+        assert ("component", page) not in _holders(store, _DERIVED)
 
 
 def test_takedown_withdraws_history_but_leaves_a_separate_clean_card(presentation, store, copies):
@@ -200,11 +272,276 @@ def test_writers_racing_takedown_cannot_acknowledge_a_citation(
     assert _counts(store).get(("account", "cite"), 0) == (0 if stage == "before_reserve" else 1)
 
 
+def _add_second_input(store, copies):
+    name = f"{_SECOND_INPUT}/job_1.1/csv"
+    data = (_SECOND_INPUT + "\n").encode()
+    with copies.source.create(
+        name, grant=grant_for(copies.source, name), content_type="text/csv"
+    ) as sink:
+        sink.write(data)
+    with store.transaction() as tx:
+        seed = v2_versions.get_version(tx, _INPUT)
+        assert seed is not None
+        v2_versions.insert_version(
+            tx,
+            replace(
+                seed,
+                version_id=_SECOND_INPUT,
+                files={
+                    "csv": v2_versions.RecordedFile(
+                        name, len(data), hashlib.sha256(data).hexdigest()
+                    )
+                },
+            ),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_version SET inputs = %s WHERE id = %s",
+            ({"member": _INPUT, "second": _SECOND_INPUT}, _DERIVED),
+        )
+
+
+@pytest.mark.parametrize("transition", ["mapped-edit", "guest-move"])
+@pytest.mark.parametrize("crash", [False, True])
+@pytest.mark.parametrize("save_input", [False, True], ids=["orphan-input", "saved-input"])
+def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
+    presentation, store, copies, monkeypatch, transition, crash, save_input
+):
+    _add_second_input(store, copies)
+    owner = Owner(kind="user", subject="account")
+    survivor = _write(
+        presentation,
+        store,
+        copies,
+        _SOURCE.model_copy(update={"source_version": _OTHER, "cite": None, "counts": ()}),
+    )
+    survivor_ref = PageItem(
+        id=survivor.component_id,
+        revision=survivor.revision,
+        frame_spec_id=_DATASET,
+        frame_content_version=_OTHER,
+    )
+    survivor_refs = (survivor_ref,)
+    roots = (_DERIVED, _OTHER)
+    second_input_holders = set()
+    if save_input:
+        second = _write(
+            presentation,
+            store,
+            copies,
+            _SOURCE.model_copy(
+                update={
+                    "dedup_key": "saved-input",
+                    "source_version": _SECOND_INPUT,
+                    "cite": None,
+                    "counts": (),
+                }
+            ),
+        )
+        survivor_refs += (
+            PageItem(
+                id=second.component_id,
+                revision=second.revision,
+                frame_spec_id=_DATASET,
+                frame_content_version=_SECOND_INPUT,
+            ),
+        )
+        roots += (_SECOND_INPUT,)
+        second_input_holders.add(("component", second.component_id))
+    old_id = "oldOneAb"
+    if transition == "mapped-edit":
+        map_fixtures._card_revision(presentation, 1, _DERIVED)
+        map_fixtures._share(presentation, old_id)
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+        page_id = mapping.mapped_component_id(presentation, old_id)
+        assert page_id is not None
+        edit = Edit(
+            actor_key="user:account",
+            dedup_key="mapped-replacement",
+            component_id=page_id,
+            base_seq=1,
+            owner=owner,
+            expected_owner=owner,
+            editing_state={"kind": "page", "items": [item.id for item in survivor_refs]},
+            items=survivor_refs,
+            versions=roots,
+        )
+    else:
+        guest = Owner(kind="guest", subject="visitor")
+        archived = _write(presentation, store, copies, _SOURCE)
+        archived_ref = PageItem(
+            id=archived.component_id,
+            revision=archived.revision,
+            frame_spec_id=_DATASET,
+            frame_content_version=_DERIVED,
+        )
+        page = _write(
+            presentation,
+            store,
+            copies,
+            Edit(
+                actor_key="guest:visitor",
+                dedup_key="guest-snapshot",
+                owner=guest,
+                editing_state={
+                    "kind": "page",
+                    "items": [archived.component_id, *(item.id for item in survivor_refs)],
+                },
+                items=(archived_ref, *survivor_refs),
+                versions=roots,
+            ),
+        )
+        page_id = page.component_id
+        with presentation.transaction() as tx:
+            fence_subject(tx, guest, moved_to=owner)
+        edit = Edit(
+            actor_key="system:guest-move",
+            dedup_key="page-move",
+            component_id=page_id,
+            base_seq=page.state_seq,
+            operation="move",
+            owner=owner,
+            expected_owner=guest,
+            versions=roots,
+        )
+
+    commit = write._commit_batch
+
+    def withdraw_after_commit(*args):
+        committed = commit(*args)
+        impact = _takedown(store, copies, presentation)
+        assert page_id in impact.pages and page_id not in impact.components
+        if crash:
+            raise writer_fixtures.WriterStopped
+        return committed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", withdraw_after_commit)
+        if crash:
+            with pytest.raises(writer_fixtures.WriterStopped):
+                _write(presentation, store, copies, edit)
+        else:
+            assert _write(presentation, store, copies, edit).component_id == page_id
+    if crash:
+        repaired = recover_component_writes(presentation=presentation, datasets=store)
+        assert repaired.settled == 1 and repaired.failed == 0
+    assert _write(presentation, store, copies, edit).replayed
+    assert recover_component_writes(presentation=presentation, datasets=store).settled == 0
+    page_row = writer_fixtures._component(presentation, page_id)
+    assert page_row["withdrawn_at"] is None and page_row["owner"] == owner.subject
+    if transition == "mapped-edit":
+        assert mapping.mapped_component_id(presentation, old_id) == page_id
+        assert LiveShareStore(store=presentation).read_share(share_id=old_id).id == old_id
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert _holders(store, _OTHER) == {("component", page_id), ("component", survivor.component_id)}
+    if save_input:
+        second_input_holders.add(("component", page_id))
+    assert _holders(store, _SECOND_INPUT) == second_input_holders
+    with store.transaction() as tx:
+        retained = tx.fetch_one(
+            "SELECT drawn FROM datasets.component_hold WHERE component_id = %s", (page_id,)
+        )
+    assert retained == {"drawn": [_OTHER, _SECOND_INPUT] if save_input else [_OTHER]}
+
+
+@pytest.mark.parametrize("mapped", [False, True], ids=["native", "mapped"])
+@pytest.mark.parametrize("save_input", [False, True], ids=["orphan-input", "saved-input"])
+def test_takedown_prunes_settled_page_holds(
+    presentation, store, copies, monkeypatch, mapped, save_input
+):
+    _add_second_input(store, copies)
+    roots = (_DERIVED, _OTHER, _SECOND_INPUT) if save_input else (_DERIVED, _OTHER)
+    legacy = "oldOneAb"
+    if mapped:
+        for revision, version in enumerate(roots, start=1):
+            map_fixtures._card_revision(presentation, revision, version)
+            map_fixtures._share(
+                presentation, legacy, revision=revision, card_revision=revision, version=version
+            )
+            assert map_fixtures._map(presentation, store, copies).deferred == 0
+        page_id = mapping.mapped_component_id(presentation, legacy)
+        assert page_id is not None
+    else:
+        page_id = _write(
+            presentation,
+            store,
+            copies,
+            Edit(
+                actor_key="user:account",
+                dedup_key="settled-page",
+                owner=_SOURCE.owner,
+                editing_state={"kind": "page"},
+                versions=roots,
+            ),
+        ).component_id
+
+    assert ("component", page_id) in _holders(store, _SECOND_INPUT)
+    if mapped:
+
+        def fail_reconciliation(*args, **kwargs):
+            raise RuntimeError("reconciliation interrupted")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(component_retention, "reconcile_page_holds", fail_reconciliation)
+            assert _takedown(store, copies, presentation).failed == (page_id,)
+        assert ("component", page_id) in _holders(store, _SECOND_INPUT)
+    impact = _takedown(store, copies, presentation)
+    assert page_id in impact.pages and not impact.failed
+    assert _takedown(store, copies, presentation) == impact
+    assert ("component", page_id) in _holders(store, _OTHER)
+    assert (("component", page_id) in _holders(store, _SECOND_INPUT)) is save_input
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert writer_fixtures._component(presentation, page_id)["withdrawn_at"] is None
+    if mapped:
+        assert LiveShareStore(store=presentation).read_share(share_id=legacy).id == legacy
+
+
+def test_takedown_preserves_a_pending_edit_hold(presentation, store, copies, monkeypatch):
+    _add_second_input(store, copies)
+    owner = _SOURCE.owner
+    page = _write(
+        presentation,
+        store,
+        copies,
+        Edit(
+            actor_key="user:account",
+            dedup_key="settled-page",
+            owner=owner,
+            editing_state={"kind": "page"},
+            versions=(_DERIVED, _OTHER),
+        ),
+    )
+    commit = write._commit_batch
+
+    def withdraw_before_commit(*args):
+        impact = _takedown(store, copies, presentation)
+        assert impact.pages == (page.component_id,) and not impact.failed
+        (hold,) = _holders(store, _SECOND_INPUT)
+        assert hold[0] == "component_attempt"
+        return commit(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", withdraw_before_commit)
+        _write(
+            presentation,
+            store,
+            copies,
+            Edit(
+                actor_key="user:account",
+                dedup_key="save-the-input",
+                component_id=page.component_id,
+                base_seq=page.state_seq,
+                owner=owner,
+                expected_owner=owner,
+                editing_state={"kind": "page"},
+                versions=(_OTHER, _SECOND_INPUT),
+            ),
+        )
+    assert _holders(store, _SECOND_INPUT) == {("component", page.component_id)}
+
+
 def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
     presentation, store, copies, monkeypatch, capsys
 ):
-    from types import SimpleNamespace
-
     from dfo_apis.maintenance import upkeep
     from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 
@@ -249,7 +586,8 @@ def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
             version=_INPUT, reason="withdrawn", by="operator", replaced_by=None
         )
         assert result in {0, upkeep.TAKEDOWN_WITHDRAWING}
-    assert seen == [[legacy], [legacy]]
+    expected = sorted({_INPUT, _DERIVED, legacy})
+    assert seen == [expected, expected]
     result = capsys.readouterr().out
     assert card.component_id in result
     assert "purge_tags" in result
@@ -279,3 +617,526 @@ def test_operator_withdraw_finishes_once_and_uses_its_own_audit_tags(
     assert events[0]["cause"] == "admin:owner requested"
     assert events[0]["released_at"] is not None
     assert card.component_id in capsys.readouterr().out
+
+
+def _publish_head(store, copies):
+    """Store `_HEAD`, a version with no inputs, as the newest version of `_DATASET`."""
+    name = f"{_HEAD}/job_1.1/csv"
+    data = (_HEAD + "\n").encode()
+    with copies.source.create(
+        name, grant=grant_for(copies.source, name), content_type="text/csv"
+    ) as sink:
+        sink.write(data)
+    with store.transaction() as tx:
+        seed = v2_versions.get_version(tx, _OTHER)
+        assert seed is not None
+        recorded = v2_versions.RecordedFile(name, len(data), hashlib.sha256(data).hexdigest())
+        v2_versions.insert_version(tx, replace(seed, version_id=_HEAD, files={"csv": recorded}))
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_HEAD, _DATASET),
+        )
+
+
+def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_version(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    """A card drawn on `_DERIVED` at revision 1 and on `_OTHER` at revision 2 is withdrawn when
+    `_DERIVED` is taken down. Its own v1 routes close, and the slots on revision 2 keep working."""
+    old_id = "liveOneA"
+    frames = FakeFrameStore()
+    revisions = LivePresentationStore(store=presentation)
+    registry = BakedReleaseRegistry()
+    first, second, third = (FrameRef(_DATASET, version) for version in (_DERIVED, _OTHER, _HEAD))
+    card = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=registry,
+        frame_ref=first,
+    )
+    for ref in (second, third):
+        frames.put(resolved_frame=exports._frame(ref))
+    intent = {
+        "frame_ref": {"spec_id": _DATASET, "content_version": _OTHER},
+        "window": {"start": "2020", "end": "2023"},
+    }
+    with presentation.transaction() as tx:
+        tx.execute(
+            """
+            INSERT INTO presentation.component_revision (component_id, revision, stored_intent,
+                resolved_payload, catalog_version, schema_version, formatter_profile,
+                series_coordinates, frame_rendering)
+            SELECT component_id, 2, stored_intent || %s::jsonb,
+                resolved_payload || '{"revision": 2}', catalog_version, schema_version,
+                formatter_profile, series_coordinates, frame_rendering
+            FROM presentation.component_revision WHERE component_id = %s
+            """,
+            (json.dumps(intent), card.component_id),
+        )
+    monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
+    map_fixtures._share(presentation, old_id, card_revision=2, version=_OTHER, mode="live")
+    map_fixtures._share(presentation, "withdrwn", card_revision=1, version=_DERIVED)
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, f"{old_id}:1")
+    mapped_card = mapping.mapped_component_id(presentation, card.component_id)
+    assert slot is not None and mapped_card is not None
+
+    _takedown(store, copies, presentation)
+    assert writer_fixtures._component(presentation, mapped_card)["withdrawn_at"] is not None
+    assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
+
+    surface = presentation_surface(
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=registry,
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        live_refresh=LiveRefreshPrincipal(header="x-dfo-principal", principal="refresh"),
+        share_store=LiveShareStore(store=presentation),
+        allowances=Allowances(limit=50),
+        caller_settings=CallerSettings(caller_hmac_key=SecretStr("takedown-test-key")),
+    )
+    share_path = f"/api/presentation/shares/{old_id}"
+    token = "shw_" + "a" * 43
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
+            (write_token_digest(token), old_id),
+        )
+    with TestClient(
+        create_app([surface]),
+        headers={"x-forwarded-for": "203.0.113.7", "x-dfo-write-token": token},
+        raise_server_exceptions=False,
+    ) as v1:
+        path = f"/api/presentation/components/{card.component_id}"
+        render = f"{path}/revisions/2/render"
+        frame = {"spec_id": _DATASET, "content_version": _OTHER}
+        principal = {"x-dfo-principal": "refresh"}
+        refused = {
+            "read": v1.get(path),
+            "read revision": v1.get(path, params={"revision": 2}),
+            "data": v1.get(f"{path}/revisions/2/data"),
+            "render": v1.post(render, json={"frame": frame}, headers=principal),
+            "render data": v1.get(f"{render}/data", params=frame, headers=principal),
+            "revise": v1.patch(
+                path,
+                json={"intent": {"title": "Later"}},
+                headers={"x-dfo-write-token": card.write_token},
+            ),
+            "share": v1.post(
+                "/api/presentation/shares",
+                json={
+                    "cards": [{"component_id": card.component_id, "revision": 2}],
+                    "latest": True,
+                },
+            ),
+        }
+        assert {door: reply.status_code for door, reply in refused.items()} == dict.fromkeys(
+            refused, 404
+        ), {door: reply.text for door, reply in refused.items()}
+        assert {reply.json()["code"] for reply in refused.values()} == {"not_found"}
+
+        for route in ("/slots/1", "/slots/1/data"):
+            served = v1.get(share_path + route)
+            assert served.status_code == 200, served.text
+            assert served.json()["frame"]["content_version"] == _OTHER
+        replaced = v1.put(
+            share_path, json={"cards": [{"component_id": card.component_id, "revision": 2}]}
+        )
+        assert replaced.status_code == 200, replaced.text
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+
+        v2 = TestClient(
+            build_v2_app(
+                [RouteGroup.COMPONENTS],
+                datasets=_rig(store, tmp_path).runtime,
+                component_store=presentation,
+                legacy_frames=LegacyFrames(frames, presentation, PublicSiteSettings.from_env()),
+            )
+        )
+        drawn = v2.get(f"/v2/components/{slot}")
+        assert drawn.status_code == 200, drawn.text
+        assert drawn.json()["payload"]["rows"]
+
+        _publish_head(store, copies)
+        worker = component_pass.LiveComponentPass()
+        worker._presentation = presentation
+        worker._legacy_frames = SimpleNamespace(frame_store=frames)
+        outcome = component_pass.switch_component(
+            deps=component_pass.PassDeps(
+                presentation, store, copies, {}, legacy_draw=worker._draw_legacy
+            ),
+            component_id=slot,
+            dataset_id=_DATASET,
+            target=_HEAD,
+        )
+        assert outcome == "switched"
+        assert writer_fixtures._component(presentation, slot)["drawn_on"] == _HEAD
+
+        monkeypatch.setattr(slot_pass, "PresentationSettings", MagicMock())
+        monkeypatch.setattr(slot_pass, "presentation_shared_pool", lambda: presentation.connections)
+        monkeypatch.setattr(
+            slot_pass,
+            "build_live_frame_store",
+            lambda **_: SimpleNamespace(
+                keeping=keeping.KeepingDeps(store=store, copies=copies, objects={}),
+                frame_store=frames,
+            ),
+        )
+        pass_deps = replace(slot_pass.LiveSlotPass()._open(), vocabulary_source=None, draws=None)
+        assert slot_pass.switch_slot(old_id, 1, _HEAD, pass_deps) is slot_pass.Switch.SWITCHED
+
+        converted = v1.post(f"{share_path}/snapshot")
+        assert converted.status_code == 200, converted.text
+        kept = LiveShareStore(store=presentation).read_share(share_id=old_id)
+        assert (kept.mode, kept.slots[0].card.frame) == ("snapshot", third)
+
+        # A slot whose own version is withdrawn does not serve its stored card.
+        shown = v1.get("/api/presentation/shares/withdrwn/slots/1")
+        assert (shown.status_code, shown.json()["code"]) == (404, "frame_unavailable")
+
+
+_SECOND_CARD = "cmp_second"
+
+
+def _two_card_share(presentation, old_id, *, mode, owner, revision=1):
+    """Record a share revision with `_CARD` on `_DERIVED` and `_SECOND_CARD` on `_OTHER`."""
+    map_fixtures._share(
+        presentation, old_id, mode=mode, owner=owner, kind="canvas", revision=revision
+    )
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, %s, 2, %s, 1, %s, %s)",
+            (old_id, revision, _SECOND_CARD, _DATASET, _OTHER),
+        )
+
+
+def _expire(store, version):
+    """Expire a version no one holds any more."""
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.hold SET released_at = now() "
+            "WHERE version_id = %s AND released_at IS NULL",
+            (version,),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_version SET kept_at = NULL, "
+            "expires_at = now() - interval '1 day' WHERE id = %s",
+            (version,),
+        )
+
+
+def _shares_client(presentation, store, frames):
+    surface = presentation_surface(
+        frame_store=frames,
+        revision_store=LivePresentationStore(store=presentation),
+        release_registry=BakedReleaseRegistry(),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        live_refresh=LiveRefreshPrincipal(header="x-dfo-principal", principal="refresh"),
+        share_store=LiveShareStore(store=presentation),
+        allowances=Allowances(limit=50),
+        caller_settings=CallerSettings(caller_hmac_key=SecretStr("takedown-test-key")),
+    )
+    return TestClient(
+        create_app([surface]),
+        headers={"x-forwarded-for": "203.0.113.7"},
+        raise_server_exceptions=False,
+    )
+
+
+def _stored_card(presentation, frames, monkeypatch, version):
+    """Store a bar chart on `version` and make it the card that `_share` shows."""
+    card = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=LivePresentationStore(store=presentation),
+        release_registry=BakedReleaseRegistry(),
+        frame_ref=FrameRef(_DATASET, version),
+    )
+    monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
+    return card
+
+
+@pytest.mark.parametrize("target", ["card", "slot"])
+def test_a_v1_share_stops_showing_what_an_operator_withdrew(
+    presentation, store, copies, monkeypatch, target
+):
+    frames = FakeFrameStore()
+    card = _stored_card(presentation, frames, monkeypatch, _OTHER)
+    live, fixed, turned = "liveOneA", "oldOneAb", "oldTwoAb"
+    map_fixtures._share(presentation, live, version=_OTHER, mode="live")
+    map_fixtures._share(presentation, fixed, version=_OTHER)
+    map_fixtures._share(presentation, turned, version=_OTHER, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    # v1 retires the slot's component when its share becomes a snapshot, which hides nothing.
+    LiveShareStore(store=presentation).snapshot_share(
+        share_id=turned,
+        revision=1,
+        frames={1: FrameRef(_DATASET, _OTHER)},
+        renderings={},
+    )
+    token = "shw_" + "a" * 43
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
+            (write_token_digest(token), live),
+        )
+
+    def read(client, headers=None):
+        return {
+            (share, route): client.get(
+                f"/api/presentation/shares/{share}/slots/1{route}",
+                headers=(headers or {}).get((share, route)),
+            )
+            for share in (live, fixed, turned)
+            for route in ("", "/data")
+        }
+
+    with _shares_client(presentation, store, frames) as client:
+        before = read(client)
+        assert {reply.status_code for reply in before.values()} == {200}, before
+        old_id = card.component_id if target == "card" else f"{live}:1"
+        component = mapping.mapped_component_id(presentation, old_id)
+        assert component is not None
+        assert withdraw_component(
+            presentation=presentation,
+            datasets=store,
+            component_id=component,
+            cause="admin:the title is wrong",
+            by="operator",
+        )
+        # A client that kept the card from before the withdrawal gets no 304 either.
+        kept = {key: {"if-none-match": reply.headers["etag"]} for key, reply in before.items()}
+        for headers in (None, kept):
+            for (share, route), reply in read(client, headers).items():
+                if target == "card" or share == live:
+                    assert (reply.status_code, reply.json()["code"]) == (404, "not_found"), (
+                        share,
+                        route,
+                    )
+                else:
+                    assert reply.status_code == (200 if headers is None else 304)
+        replaced = client.put(
+            f"/api/presentation/shares/{live}",
+            json={"cards": [{"component_id": card.component_id, "revision": 1}]},
+            headers={"x-dfo-write-token": token},
+        )
+        assert replaced.status_code == (404 if target == "card" else 200), replaced.text
+
+
+@pytest.mark.parametrize("gone", ["withdrawn", "withdrawn-and-deleted", "expired", "deleted"])
+def test_a_slot_card_refuses_only_a_frame_that_was_taken_down(
+    presentation, store, copies, monkeypatch, gone
+):
+    """The card has no v2 component, as on a deployment with the component features off."""
+    frames = FakeFrameStore()
+    _stored_card(presentation, frames, monkeypatch, _OTHER)
+    map_fixtures._share(presentation, "oldOneAb", version=_OTHER)
+    path = "/api/presentation/shares/oldOneAb/slots/1"
+    with _shares_client(presentation, store, frames) as client:
+        before = client.get(path)
+        assert before.status_code == 200, before.text
+        with store.transaction() as tx:
+            if gone.startswith("withdrawn"):
+                v2_versions.insert_withdrawal(
+                    tx, version_id=_OTHER, withdrawn_by="operator", reason="wrong values"
+                )
+        if gone == "expired":
+            _expire(store, _OTHER)
+        if gone.endswith("deleted"):
+            connection = connect_live()
+            connection.cursor().execute("DELETE FROM datasets.v2_version WHERE id = %s", (_OTHER,))
+            connection.commit()
+            connection.close()
+        after = client.get(path)
+        unkept = {key: value for key, value in before.json().items() if key != "retention"}
+        if gone.startswith("withdrawn"):
+            assert (after.status_code, after.json()["code"]) == (404, "frame_unavailable")
+            assert after.json()["cause"]["code"] == "revoked"
+        else:
+            assert after.status_code == 200, after.text
+            assert {k: v for k, v in after.json().items() if k != "retention"} == unkept
+
+
+def _component_client(store, presentation, tmp_path):
+    return ComponentClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=_rig(store, tmp_path).runtime,
+            component_store=presentation,
+            component_writes=True,
+            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+        )
+    )
+
+
+@pytest.mark.parametrize("mode", ["snapshot", "live"])
+@pytest.mark.parametrize("gone", ["withdrawn", "expired", "input-expired"])
+@pytest.mark.parametrize("change", ["revision", "owner", "first-map"])
+def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
+    presentation, store, copies, tmp_path, monkeypatch, change, gone, mode
+):
+    old_id = "oldOneAb"
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+    _two_card_share(presentation, old_id, mode=mode, owner=None if change == "owner" else "account")
+    if change != "first-map":
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+
+    if gone == "withdrawn":
+        assert not _takedown(store, copies, presentation).failed
+    else:
+        _expire(store, _INPUT if gone == "input-expired" else _DERIVED)
+    if change == "revision":
+        _two_card_share(presentation, old_id, mode=mode, owner="account", revision=2)
+    elif change == "owner":
+        assert mapping.reconcile_owners(presentation, {old_id: "account"}) == 1
+
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    assert map_fixtures._map(presentation, store, copies) == mapping.Mapped(0, 0, None)
+    mapped = mapping.mapped_component_id(presentation, old_id)
+    assert mapped is not None and page in (None, mapped)
+    card = mapping.mapped_component_id(presentation, map_fixtures._CARD)
+    assert card is not None
+    withdrawn_at = writer_fixtures._component(presentation, card)["withdrawn_at"]
+    assert (withdrawn_at is not None) == (gone == "withdrawn")
+
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    with _component_client(store, presentation, tmp_path) as client:
+        shown = client.get(f"/v2/components/{old_id}?expand=items", headers=headers)
+        assert shown.status_code == 200, shown.text
+        first, available = shown.json()["items"]
+        if gone == "input-expired":
+            # The saved frame is readable, so the page shows it and holds it.
+            assert first["drawn_on"]["version"] == _DERIVED
+            first = first["id"]
+        assert isinstance(first, str)
+        assert available["drawn_on"]["version"] == _OTHER
+        path = f"/v2/components/{mapped}"
+        etag = client.get(path, headers=headers).headers["etag"]
+        edited = client.patch(
+            path,
+            json={"title": "Edited"},
+            headers={
+                **headers,
+                "If-Match": etag,
+                "Content-Type": "application/merge-patch+json",
+            },
+        )
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["title"] == "Edited"
+        assert edited.json()["items"] == [first, available["id"]]
+    assert ("component", mapped) in _holders(store, _OTHER)
+    held = gone == "input-expired"
+    assert (("component", mapped) in _holders(store, _DERIVED)) == held
+    with store.transaction() as tx:
+        saved = v2_versions.get_version(tx, _DERIVED)
+    assert (saved.expires_at is None) == held or gone == "withdrawn"
+    assert gone != "input-expired" or _holders(store, _INPUT) == set()
+
+
+def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    body = {"kind": "source", "source": {"dataset": _DATASET, "version": _DERIVED}}
+    with _component_client(store, presentation, tmp_path) as client:
+        created = _write(
+            presentation,
+            store,
+            copies,
+            _SOURCE.model_copy(
+                update={"cite": None, "counts": (), "editing_state": {**body, "published": True}}
+            ),
+        )
+        holder = ("component", created.component_id)
+        _expire(store, _INPUT)
+        path = f"/v2/components/{created.component_id}"
+        shown = client.get(path, headers=headers)
+        assert shown.status_code == 200, shown.text
+        merge = {"Content-Type": "application/merge-patch+json"}
+        edited = client.patch(
+            path,
+            json={"title": "Edited"},
+            headers={**headers, **merge, "If-Match": shown.headers["etag"]},
+        )
+        assert edited.status_code == 200, edited.text
+        assert _holders(store, _DERIVED) == {holder}
+
+        # A new component, and a citation, still need every input.
+        new = client.post("/v2/components", json={**body, "title": "New"}, headers=headers)
+        cited = client.patch(
+            path,
+            json={"cite": True},
+            headers={**headers, **merge, "If-Match": edited.headers["etag"]},
+        )
+        assert {(reply.status_code, reply.json()["code"]) for reply in (new, cited)} == {
+            (410, "version_expired")
+        }
+    assert _holders(store, _DERIVED) == {holder}
+
+
+@pytest.mark.parametrize("mapped_first", [True, False])
+def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
+    presentation, store, copies, tmp_path, mapped_first
+):
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    if mapped_first:
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+    map_fixtures._card_revision(presentation, 2, _OTHER)
+    for old_id, mode in (("oldOneAb", "snapshot"), ("liveOneA", "live")):
+        map_fixtures._share(presentation, old_id, card_revision=2, version=_OTHER, mode=mode)
+    _takedown(store, copies, presentation)
+
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    assert map_fixtures._map(presentation, store, copies) == mapping.Mapped(0, 0, None)
+    with presentation.transaction() as tx:
+        card = tx.fetch_one(
+            "SELECT m.comp_id, c.withdrawn_at FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component c ON c.id = m.comp_id WHERE m.old_id = %s",
+            (map_fixtures._CARD,),
+        )
+    assert card["withdrawn_at"] is not None
+    with _component_client(store, presentation, tmp_path) as client:
+        saved = client.get("/v2/components/oldOneAb?expand=items")
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["items"] == [card["comp_id"]]
+        (slot,) = client.get("/v2/components/liveOneA?expand=items").json()["items"]
+        assert slot["drawn_on"]["version"] == _OTHER
+
+
+def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies, capsys):
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_revision SET resolved_payload = resolved_payload || %s",
+            (json.dumps({"description": {"title": "Aid"}}),),
+        )
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    _takedown(store, copies, presentation)
+    capsys.readouterr()
+
+    failed = run_remint_card_descriptions(
+        presentation=presentation,
+        revision_store=LivePresentationStore(store=presentation),
+        frame_store=FakeFrameStore(),
+        release_registry=BakedReleaseRegistry(),
+        vocabulary_source=MagicMock(),
+        descriptions=MagicMock(),
+        apply=True,
+        every=True,
+    )
+    assert failed == 0
+    skipped, counts = map(json.loads, capsys.readouterr().out.splitlines())
+    assert skipped["event"] == "presentation_card_remint_skipped"
+    assert skipped["component_id"] == map_fixtures._CARD
+    assert {key: counts[key] for key in ("selected", "revised", "skipped", "failed")} == {
+        "selected": 1,
+        "revised": 0,
+        "skipped": 1,
+        "failed": 0,
+    }
