@@ -28,18 +28,33 @@ from fastapi.testclient import TestClient
 import dfo_apis.v2.answer.edits as answer_edits
 import dfo_apis.v2.definitions as definitions_module
 import search.engine.core as search_core
+from dfo_apis.search.families.shape import identity_shape_for
+from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.v2 import contract
+from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
+from search.engine.region.resubmit import resolve_spec_resubmit
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_described_scope import _stored
+from tests.apis.search.support._base_identity import destination_entity, make_base
+from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import member_walk_reader
+from tests.apis.search.support._harness import member_walk_reader, walk_options
+from tests.apis.search.test_promote_shape_sample import member_node
 from tests.apis.search.v2_identity.test_scope_option_journey import (
     _Admitted,
     _described,
@@ -47,6 +62,7 @@ from tests.apis.search.v2_identity.test_scope_option_journey import (
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets
 from tests.apis.v2.support import fake_graph_checks
+from tests.data_tools.release.support import origin_release
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -301,3 +317,135 @@ def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
     unstated = _posted(client, clear, 201)
     assert "provider" not in unstated["definition"].get("roles", {})
     assert "provider" not in unstated["definition"].get("open_roles", [])
+
+
+_IDS = "provenance/WorldBankInternationalDebtStatistics"
+_FLOW_TYPE = "financialFlowType"
+_GUARANTEED = {"guaranteeStatus": "PublicOrPubliclyGuaranteed"}
+_SERVICE = "debt_service"
+_INTEREST = "debt_interest"
+# Debt service and interest have rows to Kenya. Disbursements have none, and grants have a
+# flow type no variable includes beside a guarantee status.
+_DEBT_FAMILY = {
+    _SERVICE: {_FLOW_TYPE: "ServicingPayment", **_GUARANTEED},
+    _INTEREST: {_FLOW_TYPE: "InterestPayment", **_GUARANTEED},
+    "debt_disbursement": {_FLOW_TYPE: "Disbursement", **_GUARANTEED},
+    "grants": {_FLOW_TYPE: "Grant"},
+}
+
+
+def _debt_row(dcid: str) -> StatVarRow:
+    return StatVarRow(
+        dcid=dcid,
+        population_type="FinancialFlow",
+        measured_property="amount",
+        stat_type="measuredValue",
+        measurement_qualifier="Nominal",
+        measurement_denominator=None,
+        observation_properties=("financingRecipient",),
+        constraint_properties=_DEBT_FAMILY[dcid],
+    )
+
+
+@pytest.mark.parametrize("source", ["listed", "walked", "lost"])
+def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
+    source: str, unlisted_index: CodeIndex, monkeypatch: pytest.MonkeyPatch
+):
+    """Debt service to Kenya is a family the code index does not decide. Route 7 lists its
+    flow type's other values with rows, from the variables the index lists for the five-tuple
+    or from the graph's, and the edit each carries stores a dataset route 4 describes with
+    those rows. When the graph read is lost, route 7 answers a partial page no cache may keep.
+    Route 4, which shows no menu, does not ask for it."""
+    rows = [_debt_row(dcid) for dcid in _DEBT_FAMILY]
+    if source == "listed":
+
+        def unread(reader, dcid, **read):
+            raise AssertionError(f"a listed family read the graph for {dcid}")
+
+        monkeypatch.setattr(FakeMintGraphReader, "node_subjects", unread)
+        unlisted_index.listed_statvars = tuple(rows)
+        unlisted_index.listed_by_five_tuple = {
+            FiveTuple("FinancialFlow", "amount", "measuredValue", "Nominal"): tuple(rows)
+        }
+    kenya = provider._KEN
+    patch_coverage(
+        monkeypatch,
+        [
+            (_SERVICE, "ids", ABSENT_ENTITY, kenya, [2019, 2020, 2021]),
+            (_INTEREST, "ids", ABSENT_ENTITY, kenya, [2020, 2021]),
+        ],
+        role_names=dict.fromkeys(
+            _DEBT_FAMILY, RoleNames(donor=None, recipient="financingRecipient")
+        ),
+        facet_metadata={"ids": FacetMetadata(provenance_id=_IDS, unit="USDollar")},
+    )
+    for module in (definitions_module, answer_edits):
+        monkeypatch.setattr(
+            module, "get_coverage_service", lambda: search_core.get_coverage_service()
+        )
+    nodes = {row.dcid: member_node(row) for row in rows}
+    codes = {
+        code: {"label": code, "type": "Thing"}
+        for constraints in _DEBT_FAMILY.values()
+        for code in constraints.values()
+    }
+    graph = FakeGraph(nodes={kenya: {"label": "Kenya", "type": "Country"}, **codes, **nodes})
+    _, identity = make_base(
+        identity_shape_for(
+            pop_type_dcid="FinancialFlow",
+            meas_prop_dcid="amount",
+            stat_type_dcid="measuredValue",
+            meas_qual_dcid="Nominal",
+            meas_denom_dcid=None,
+        ),
+        [value_slot("how", prop, prop, value) for prop, value in _DEBT_FAMILY[_SERVICE].items()],
+        entities=[destination_entity(kenya)],
+    )
+    with bound_release(origin_release({dcid: node["arcs"] for dcid, node in nodes.items()})):
+        region = resolve_spec_resubmit(
+            inp=ResubmitIdentityPayload(identity=identity),
+            graph=graph,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            coverage=search_core.get_coverage_service().snapshot(),
+            options=walk_options(graph),
+        )
+        assert region.status == "definite", region.no_data_reason
+        stored = _stored(region.specs[0])
+        app = _app(StoredDatasets({stored.spec_id: stored}), graph, FailingLLM())
+        client = TestClient(app)
+        # The three sources describe one dataset, whose page the process keeps by its id.
+        PARTS.clear()
+
+        if source == "lost":
+            answer = FakeMintGraphReader.node_subjects
+            asked: list[str] = []
+
+            def lost_sample(reader, dcid, *, max_results, **read):
+                if max_results == settings().resubmit_axis_sample:
+                    asked.append(dcid)
+                    raise GraphInfraError("family sample")
+                return answer(reader, dcid, max_results=max_results, **read)
+
+            monkeypatch.setattr(FakeMintGraphReader, "node_subjects", lost_sample)
+            assert _described(app, stored.spec_id)["coverage"]["rows"] == 3
+            assert asked == []
+            page = client.get(f"/v2/datasets/{stored.spec_id}/options", params={"role": _FLOW_TYPE})
+            assert page.status_code == 200, page.text
+            assert [item["id"] for item in page.json()["items"]] == ["ServicingPayment"]
+            assert page.json()["partial"] is True
+            assert page.headers["Cache-Control"] == "no-store"
+            return
+
+        items = {item["id"]: item for item in _items(client, stored.spec_id, _FLOW_TYPE)}
+        assert {i: (item["rows"], item["rows_exact"]) for i, item in items.items()} == {
+            "ServicingPayment": (3, True),
+            "InterestPayment": (2, True),
+        }
+
+        edit = items["InterestPayment"]["edit"]
+        assert edit == {
+            "base": stored.spec_id,
+            "set": {"slots": {_FLOW_TYPE: "InterestPayment"}},
+        }
+        interest = _posted(client, edit, 201)
+        assert _described(app, interest["id"])["coverage"]["rows"] == 2
