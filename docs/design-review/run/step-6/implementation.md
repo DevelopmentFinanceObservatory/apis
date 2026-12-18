@@ -1,6 +1,6 @@
 # Step 6 implementation
 
-Jorge Rivera asked Codex to start a separate [draft stack](https://github.com/DevelopmentFinanceObservatory/apis/stack/957) while Steps 4, 5 and 5½ settle. The API base is [the shares branch](https://github.com/DevelopmentFinanceObservatory/apis/pull/954) at `7556aae4a`. Verify the combined changes with the sibling branches before moving to `v2`. These amendments take precedence over the design of 17 December.
+Jorge Rivera asked Codex to start a separate [draft stack](https://github.com/DevelopmentFinanceObservatory/apis/stack/957) while Steps 4, 5 and 5½ settle. The API base is [the shares branch](https://github.com/DevelopmentFinanceObservatory/apis/pull/954) at `0b3488410`. Verify the combined changes with the sibling branches before moving to `v2`. These amendments take precedence over the design of 17 December.
 
 ## Branches and dependencies
 
@@ -10,7 +10,7 @@ The [API stack](https://github.com/DevelopmentFinanceObservatory/apis/stack/957)
 - The [AI tools](https://github.com/DevelopmentFinanceObservatory/ai/stack/514) build on AI #510. Send the [workload identity](https://github.com/DevelopmentFinanceObservatory/ai/pull/511) from `dev` for comparison first.
 - The [Python and TypeScript clients](https://github.com/DevelopmentFinanceObservatory/sdk/stack/105) build on SDK #94. The [warning release](https://github.com/DevelopmentFinanceObservatory/sdk/pull/101) targets `main`. Both clients keep v1 defaults.
 - The [infrastructure](https://github.com/DevelopmentFinanceObservatory/infra/stack/345) builds on infra #334. The [replay job](https://github.com/DevelopmentFinanceObservatory/analytics/stack/86) targets `main` and keeps `REPLAY_V2_PAGES` off. Continue running the legacy sample alongside the new one until all Studio, search and derived pages are covered. The new job samples only mapped and native pages.
-- The clients use the API contract at [133ceb2ed](https://github.com/DevelopmentFinanceObservatory/apis/commit/133ceb2ed9032dd5d1d767d3c9ed14a668b8ab0a). Preserve that commit when merging into `v2`, or refresh every pin and rerun the exchanges against the actual landing commit. The SDK's ancestry check stays in place.
+- The clients use the API contract at [2d479b5dc](https://github.com/DevelopmentFinanceObservatory/apis/commit/2d479b5dc60a8662d61f1257b27383a295f3d059). Preserve that commit when merging into `v2`, or refresh every pin and rerun the exchanges against the actual landing commit. The SDK's ancestry check stays in place. Deploy an API build containing [the complete change](https://github.com/DevelopmentFinanceObservatory/apis/pull/1041) at `8657fcefa` before enabling [website snapshots](https://github.com/DevelopmentFinanceObservatory/website/pull/479) or releasing [the SDK update](https://github.com/DevelopmentFinanceObservatory/sdk/pull/122).
 
 ## Writes and recovery
 
@@ -19,6 +19,10 @@ Repair records cancellation in Datasets even if a writer has only created its Pr
 Keep derived inputs provisionally per attempt. Promote the winning citation's inputs at settlement and release temporary holds on every outcome. Apply last-hold expiry. Test a shared input with one winner, two losses and a partial copy. Count each permanent version once. Owner deletion and operator withdrawal both leave a durable marker and retryable cleanup. Serialize account moves and deletion with creates and recheck ownership at commit.
 
 ## Saved data and live components
+
+An ordinary page patch with `fix: true` fixes the caller's items. For a snapshot, the website and both SDKs send `{"fix": true, "require_snapshot": true}`. The API refuses the entire change with `400 request_invalid` if any item would remain live. A hidden chart owned by another account could otherwise change after its owner republishes it. A fresh success returns the committed page revision even if a later edit wins before the response. A replay after a newer edit returns `412`. The preview mock rejects the strict request without writing.
+
+An unavailable saved drawing keeps its position. The website shows a placeholder and omits the link to the current card. CSV links for surviving drawings keep their slot numbers. Keep the saved references through expiry so that sign-in can retain a rebuilt drawing. If a withdrawal removes a derived drawing, release inputs used only by that drawing. Test the withdrawal before settlement, after settlement and during repair.
 
 A mapped page preserves each saved revision and frame. A live CSV follows its current page slot. A snapshot CSV identifies the page revision, slot, card revision and frame. A deletion through either reader withdraws the mapped page and slots in the same transaction. The mapper reads the actual served history for each page revision. Preserve those frames through the first native edit. The SDK asks for an exact snapshot in a single create. The replay key uses that request, so an ordinary create can retry after a live refresh without a second charge. An empty legacy slot that gets a new card leaves its old tombstone behind. Only a completed release permits rollback past that replacement. A conversion to a legacy snapshot detaches the live slots and ends their subscriptions. Guest snapshots record the selected versions without placing holds until sign-in. Compare two snapshots of the same card after editing it, after withdrawal and after rollback. Check downloads as well as pages. Reconcile website ownership and deletion timestamps. Serialize the first v2 edit with v1 mutations. Keep a fallback for unmapped ids, stop old writes and drain the last changes before stopping the mapper. Mapping depends on the schema, reservation, settlement and repair.
 
@@ -35,6 +39,8 @@ Redirect an old URL only when it selects the same rows, version, format and bund
 ## Local evidence and open checks
 
 The integration checkout combined the shares branch, the three Step 5½ fixes, the staged copy test, the earlier rollback allowance and the Step 6 API stack. The website trial combined both stacks. A Python client used the Next.js route handler and the API over loopback with two PostgreSQL stores. It created a chart with an API key, read the strong validator with compression requested, edited the chart, replaced a live page, saved separate revisions and withdrew a page. The API recorded the website account as owner. The guest browser trial used simulated bot verification.
+
+On 18 December, 1,460 API checks passed locally, including the memo test that timed out on [the Step 5 migrations job](https://github.com/DevelopmentFinanceObservatory/apis/actions/runs/50203007039/job/154828780440). All 73 import contracts passed. The synchronous SDK sent one strict patch through the gateway. The four projected fixture sets, both contract copies and the original AI recordings matched. The [Step 5½ checker](https://github.com/DevelopmentFinanceObservatory/apis/pull/949) still exits 3 because the samples exercise neither `name_readings_offered` nor `sources_at_the_cap_panel`. Keep that coverage gap visible at the gate.
 
 Before enabling a switch, collect the isolated deployment, v1 equivalence, planner and load results. Exercise the live issuer, purge and restore procedures. Record each workload grant, archive check, traffic window and owner decision here. A skipped CI job provides no evidence for that check.
 
