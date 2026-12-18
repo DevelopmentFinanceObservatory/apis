@@ -26,6 +26,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     component_revision,
     historical_page_drawings,
     list_components,
+    listing_details,
     mapped_revision,
     revision_entries,
     revision_page_items,
@@ -244,9 +245,16 @@ def _list(
         rows = list_components(
             tx, owner=owner, limit=page_size + 1, after=_cursor(page_token, owner)
         )
-        items = [_revision_body(_read(tx, row), private=mine) for row in rows[:page_size]]
+        page = rows[:page_size]
+        details = listing_details(tx, page)
+    items = [
+        _revision_body(
+            _Read(row, entries=details[row.id].entries, items=details[row.id].items), private=mine
+        )
+        for row in page
+    ]
     body: dict[str, Any] = {"items": items}
-    tags = [row.id for row in rows[:page_size]]
+    tags = [row.id for row in page]
     cache = CacheClass.NO_STORE if mine else CacheClass.SHORT
     if len(rows) > page_size:
         after = rows[page_size - 1]

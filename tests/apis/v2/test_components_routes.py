@@ -35,6 +35,7 @@ NOW = datetime(2026, 12, 17, tzinfo=UTC)
 
 class Store:
     def __init__(self):
+        self.snapshot_shares = set()
         self.heads = {
             key: {
                 "id": key,
@@ -66,6 +67,8 @@ class Store:
         yield self
 
     def fetch_one(self, sql, args=()):
+        if "s.mode = 'snapshot'" in sql:
+            return {"snapshot": True} if args in self.snapshot_shares else None
         if "v2_component_map" in sql:
             return {"id": NOTE, "authority": "v2"} if args == (OLD,) else None
         assert "v2_component_revision" in sql, sql
@@ -86,30 +89,48 @@ class Store:
             }
         )
 
+    def _page_items(self, key, revision):
+        assert (key, revision) == (PAGE, 1)
+        return [
+            {
+                "item_id": NOTE,
+                "item_revision": 1,
+                "frame_spec_id": None,
+                "frame_content_version": None,
+            },
+            {
+                "item_id": OTHER,
+                "item_revision": None,
+                "frame_spec_id": None,
+                "frame_content_version": None,
+            },
+        ]
+
+    def _entries(self, key, ceiling):
+        return [
+            {"revision": rev, "created_at": NOW, "drawn_version": None, "published": True}
+            for cid, rev in self.revisions
+            if cid == key and rev <= ceiling
+        ]
+
     def fetch_all(self, sql, args=()):
+        if "unnest(" in sql:
+            if "v2_page_item" in sql:
+                return [
+                    {"page_id": key, **item}
+                    for key, revision in zip(*args, strict=True)
+                    for item in self._page_items(key, revision)
+                ]
+            assert "v2_component_revision" in sql
+            return [
+                {"component_id": key, **entry}
+                for key, ceiling in zip(*args, strict=True)
+                for entry in self._entries(key, ceiling)
+            ]
         if "v2_page_item" in sql:
-            assert args == (PAGE, 1)
-            return [
-                {
-                    "item_id": NOTE,
-                    "item_revision": 1,
-                    "frame_spec_id": None,
-                    "frame_content_version": None,
-                },
-                {
-                    "item_id": OTHER,
-                    "item_revision": None,
-                    "frame_spec_id": None,
-                    "frame_content_version": None,
-                },
-            ]
+            return self._page_items(*args)
         if "COALESCE((editing_state" in sql:
-            key, ceiling = args
-            return [
-                {"revision": rev, "created_at": NOW, "drawn_version": None, "published": True}
-                for cid, rev in self.revisions
-                if cid == key and rev <= ceiling
-            ]
+            return self._entries(*args)
         assert "c.withdrawn_at IS NULL" in sql, sql
         if "c.owner_kind" in sql:
             candidates = [key for key, head in self.heads.items() if head["owner"] == args[1]]
@@ -251,6 +272,49 @@ def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_
         response = client.get(path, params={"listed": "true", "page_token": invalid})
         assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
     assert client.post(path, json={}).status_code == 405
+
+
+def test_listing_loads_revision_and_page_metadata_in_two_queries(tmp_path, monkeypatch):
+    headers = install_signer(tmp_path, monkeypatch)
+    store = Store()
+    reads = []
+    fetch = store.fetch_all
+
+    def track(sql, args=()):
+        if "AS published" in sql or "presentation.v2_page_item" in sql:
+            reads.append(sql)
+        return fetch(sql, args)
+
+    monkeypatch.setattr(store, "fetch_all", track)
+    response = _client(store).get("/v2/components?owner=me", headers=headers())
+    assert response.status_code == 200, response.text
+    note, page, other = response.json()["items"]
+    assert [row["id"] for row in (note, page, other)] == [NOTE, PAGE, OTHER]
+    assert [entry["revision"] for entry in note["revisions"]] == [1, 2]
+    assert page["items"] == [NOTE, OTHER]
+    assert len(reads) == 2
+
+
+def test_listing_uses_saved_items_when_a_mapped_page_has_become_a_snapshot():
+    store = Store()
+    store.snapshot_shares.add(("share123", PAGE))
+    store.revisions[(PAGE, 1)].update(
+        legacy_share_id="share123",
+        legacy_share_revision=1,
+        legacy_saved_items=[
+            {
+                "item_id": OTHER,
+                "item_revision": 1,
+                "frame_spec_id": None,
+                "frame_content_version": None,
+            }
+        ],
+    )
+    client = _client(store)
+    response = client.get("/v2/components?listed=true")
+    assert response.status_code == 200, response.text
+    (page,) = response.json()["items"]
+    assert page["id"] == PAGE and page["items"] == [OTHER]
 
 
 def test_the_old_component_id_redirects_to_the_visible_canonical_id():

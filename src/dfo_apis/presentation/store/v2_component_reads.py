@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, cast
 
@@ -75,6 +76,11 @@ class SavedDrawing(BaseModel):
 
 
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
+_REVISION_ENTRY_FIELDS = (
+    "revision, created_at, drawn_version, "
+    "COALESCE((editing_state->>'published')::boolean, true) AS published "
+)
+_PAGE_ITEM_FIELDS = "item_id, item_revision, frame_spec_id, frame_content_version "
 
 
 def component_revision(
@@ -111,9 +117,9 @@ def revision_entries(tx: Transaction, revision: ComponentRevision) -> list[Revis
     return [
         RevisionEntry.model_validate(row)
         for row in tx.fetch_all(
-            "SELECT revision, created_at, drawn_version, "
-            "COALESCE((editing_state->>'published')::boolean, true) AS published "
-            "FROM presentation.v2_component_revision WHERE component_id = %s AND revision <= %s "
+            "SELECT "
+            + _REVISION_ENTRY_FIELDS
+            + "FROM presentation.v2_component_revision WHERE component_id = %s AND revision <= %s "
             "ORDER BY revision",
             (revision.id, revision.current_revision),
         )
@@ -125,8 +131,9 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
     return [
         ReadPageItem.model_validate(row)
         for row in tx.fetch_all(
-            "SELECT item_id, item_revision, frame_spec_id, frame_content_version "
-            "FROM presentation.v2_page_item WHERE page_id = %s AND page_revision = %s "
+            "SELECT "
+            + _PAGE_ITEM_FIELDS
+            + "FROM presentation.v2_page_item WHERE page_id = %s AND page_revision = %s "
             "ORDER BY position",
             (component_id, revision),
         )
@@ -156,9 +163,11 @@ def external_legacy_slots(
     return {cast(str, row["comp_id"]) for row in rows}
 
 
-def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPageItem]:
+def revision_page_items(
+    tx: Transaction, page: ComponentRevision, *, recorded_items: list[ReadPageItem] | None = None
+) -> list[ReadPageItem]:
     """Use the saved members of a past revision or a retired live projection."""
-    items = page_items(tx, page.id, page.revision)
+    items = page_items(tx, page.id, page.revision) if recorded_items is None else recorded_items
     old_id = page.editing_state.get("legacy_share_id")
     old_revision = page.editing_state.get("legacy_share_revision")
     if not isinstance(old_id, str) or not isinstance(old_revision, int):
@@ -335,6 +344,45 @@ def list_components(
             params,
         )
     ]
+
+
+@dataclass(slots=True)
+class ListingDetails:
+    entries: list[RevisionEntry] = field(default_factory=list)
+    items: list[ReadPageItem] = field(default_factory=list)
+
+
+def listing_details(
+    tx: Transaction, components: Sequence[ComponentRevision]
+) -> dict[str, ListingDetails]:
+    """Fetch metadata in batches under the exact heads selected for a listing."""
+    details = {component.id: ListingDetails() for component in components}
+    if not details:
+        return details
+    for row in tx.fetch_all(
+        "SELECT component_id, "
+        + _REVISION_ENTRY_FIELDS
+        + "FROM presentation.v2_component_revision "
+        "JOIN unnest(%s::text[], %s::integer[]) AS selected(head_id, head_revision) "
+        "ON component_id = head_id AND revision <= head_revision "
+        "ORDER BY component_id, revision",
+        ([head.id for head in components], [head.current_revision for head in components]),
+    ):
+        details[str(row["component_id"])].entries.append(RevisionEntry.model_validate(row))
+    pages = [component for component in components if component.kind == "page"]
+    if pages:
+        for row in tx.fetch_all(
+            "SELECT page_id, " + _PAGE_ITEM_FIELDS + "FROM presentation.v2_page_item "
+            "JOIN unnest(%s::text[], %s::integer[]) AS selected(head_id, head_revision) "
+            "ON page_id = head_id AND page_revision = head_revision "
+            "ORDER BY page_id, position",
+            ([page.id for page in pages], [page.revision for page in pages]),
+        ):
+            details[str(row["page_id"])].items.append(ReadPageItem.model_validate(row))
+        for page in pages:
+            saved = details[page.id]
+            saved.items = revision_page_items(tx, page, recorded_items=saved.items)
+    return details
 
 
 def sample_components(
