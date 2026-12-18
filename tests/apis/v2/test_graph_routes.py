@@ -411,9 +411,9 @@ def test_publisher_listing_and_detail_merge_the_same_cross_origin_datasets(graph
             if not token:
                 break
         assert len(found) == 1
-        assert {entry["ref"] for entry in found[0]["catalogue"]["datasets"]} == {CRS, EUROSTAT_GDP}
+        assert found[0]["count"] == 2
     detail = client.get(f"{_PATH}/detail", params={"id": _OECD}).json()
-    assert detail["documentation"] == found[0]["catalogue"]
+    assert {entry["ref"] for entry in detail["documentation"]["datasets"]} == {CRS, EUROSTAT_GDP}
     assert detail["origin"] == found[0]["origin"] == "dfo"
 
 

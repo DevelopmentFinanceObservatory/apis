@@ -442,7 +442,7 @@ async def _browse(
         case "source":
             items = [
                 _summary(e.source.ref, kind, e.source.label, origin=e.data_commons.id)
-                | {"count": len(e.datasets), "catalogue": e.model_dump(mode="json")}
+                | {"count": len(e.datasets)}
                 for e in _source_entries(current_catalogue().build_id).values()
             ]
         case "code" | "group" | "place":
