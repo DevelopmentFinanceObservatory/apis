@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.presentation.store import migrate as presentation_migrate
+from dfo_apis.stores.database import migrate as datasets_migrate
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
     UNCHECKED_EXIT,
@@ -89,3 +91,63 @@ def test_a_missing_manifest_file_is_unchecked(tmp_path: Path, capsys):
 
     assert ran == UNCHECKED_EXIT
     assert json.loads(capsys.readouterr().out)["unchecked"] == "manifest_invalid"
+
+
+_MANIFEST = json.dumps(
+    {"bookkeeping_table": _BOOKKEEPING_TABLE, "migrations": {"0001_bootstrap.sql": _DIGEST}}
+)
+
+
+def _unreachable_store():
+    raise ConnectionRefusedError("no store in this test")
+
+
+def _check_env(var: str) -> int:
+    return run_compatibility_check(
+        other_manifest_env=var,
+        connect=_unreachable_store,
+        migrations_dir=Path("."),
+        bookkeeping_table=_BOOKKEEPING_TABLE,
+    )
+
+
+def test_a_manifest_in_the_environment_reaches_the_store(monkeypatch, capsys):
+    monkeypatch.setenv("OTHER_MANIFEST", _MANIFEST)
+
+    assert _check_env("OTHER_MANIFEST") == UNCHECKED_EXIT
+    assert json.loads(capsys.readouterr().out)["unchecked"] == "store_unreadable"
+
+
+@pytest.mark.parametrize("value", [None, "", "{}"], ids=["unset", "empty", "no-keys"])
+def test_an_unusable_manifest_variable_is_unchecked(monkeypatch, value, capsys):
+    monkeypatch.delenv("OTHER_MANIFEST", raising=False)
+    if value is not None:
+        monkeypatch.setenv("OTHER_MANIFEST", value)
+    connected = []
+    ran = run_compatibility_check(
+        other_manifest_env="OTHER_MANIFEST",
+        connect=lambda: connected.append(1) or _no_store(),
+        migrations_dir=Path("."),
+        bookkeeping_table=_BOOKKEEPING_TABLE,
+    )
+
+    assert ran == UNCHECKED_EXIT
+    assert json.loads(capsys.readouterr().out)["unchecked"] == "manifest_invalid"
+    assert connected == []
+
+
+@pytest.mark.parametrize("module", [datasets_migrate, presentation_migrate])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["verify-compatible"],
+        ["verify-compatible", "--other-manifest", "m.json", "--other-manifest-env", "M"],
+        ["up", "--other-manifest-env", "M"],
+    ],
+    ids=["neither", "both", "other-command"],
+)
+def test_verify_compatible_takes_exactly_one_manifest_source(module, argv):
+    with pytest.raises(SystemExit) as exited:
+        module.main(argv)
+
+    assert exited.value.code == 2

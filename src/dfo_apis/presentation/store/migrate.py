@@ -14,7 +14,9 @@ from dfo_apis.stores.database.errors import DatasetStoreError
 from dfo_apis.stores.database.migrate import (
     OFFLINE_COMMANDS,
     UNCHECKED_EXIT,
+    add_other_manifest_arguments,
     apply_pending,
+    check_other_manifest_arguments,
     run_compatibility_check,
     run_offline_command,
     verify_rollback,
@@ -34,10 +36,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "command", choices=["up", "verify-rollback", "verify-compatible", *OFFLINE_COMMANDS]
     )
-    parser.add_argument("--other-manifest", type=Path, help="verify-compatible's other image")
+    add_other_manifest_arguments(parser)
     args = parser.parse_args(argv)
-    if (args.command == "verify-compatible") != (args.other_manifest is not None):
-        parser.error("--other-manifest goes with verify-compatible, and only with it")
+    check_other_manifest_arguments(parser, args)
     if args.command in OFFLINE_COMMANDS:
         return run_offline_command(
             args.command, migrations_dir=MIGRATIONS_DIR, bookkeeping_table=_BOOKKEEPING_TABLE
@@ -61,6 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "verify-compatible":
         return run_compatibility_check(
             other_manifest=args.other_manifest,
+            other_manifest_env=args.other_manifest_env,
             connect=settings.connect_callable(connector=connector),
             migrations_dir=MIGRATIONS_DIR,
             bookkeeping_table=_BOOKKEEPING_TABLE,

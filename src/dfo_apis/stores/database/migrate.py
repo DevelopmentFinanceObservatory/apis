@@ -617,14 +617,40 @@ def verify_compatible(
     return refusals
 
 
+def add_other_manifest_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add `verify-compatible`'s two ways to name the other image's manifest."""
+    parser.add_argument("--other-manifest", type=Path, help="a file holding the manifest")
+    parser.add_argument(
+        "--other-manifest-env", metavar="VAR", help="an environment variable holding the manifest"
+    )
+
+
+def check_other_manifest_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Exit with a usage error unless `verify-compatible` names exactly one manifest source and
+    any other command names none."""
+    given = (args.other_manifest is not None) + (args.other_manifest_env is not None)
+    if given != (1 if args.command == "verify-compatible" else 0):
+        parser.error(
+            "verify-compatible takes exactly one of --other-manifest and --other-manifest-env, "
+            "and no other command takes either"
+        )
+
+
 def run_compatibility_check(
     *,
-    other_manifest: Path,
+    other_manifest: Path | None = None,
+    other_manifest_env: str | None = None,
     connect: Callable[[], DBAPIConnection],
     migrations_dir: Path,
     bookkeeping_table: str,
 ) -> int:
     """Run `verify-compatible` and print its outcome as JSON lines on stdout.
+
+    The other image's manifest is the file `other_manifest` or the JSON text of the environment
+    variable `other_manifest_env`, exactly one of them. An unset or empty variable is
+    `manifest_invalid`.
 
     A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason and
     returns `REFUSED_EXIT`. An unreadable manifest or store prints one
@@ -637,10 +663,23 @@ def run_compatibility_check(
         print(f"ERROR: {error}", file=sys.stderr)
         return UNCHECKED_EXIT
 
+    if (other_manifest is None) == (other_manifest_env is None):
+        raise ValueError("name exactly one of other_manifest and other_manifest_env")
+    if other_manifest_env is not None:
+        source = f"${other_manifest_env}"
+        text = os.environ.get(other_manifest_env, "")
+        if not text:
+            return unchecked("manifest_invalid", f"{source}: the variable is unset or empty")
+    else:
+        source = str(other_manifest)
+        try:
+            text = cast(Path, other_manifest).read_text()
+        except (OSError, UnicodeDecodeError) as exc:
+            return unchecked("manifest_invalid", f"{source}: {exc}")
     try:
-        other = read_manifest(other_manifest.read_text(), bookkeeping_table=bookkeeping_table)
-    except (OSError, UnicodeDecodeError, ManifestError) as exc:
-        return unchecked("manifest_invalid", f"{other_manifest}: {exc}")
+        other = read_manifest(text, bookkeeping_table=bookkeeping_table)
+    except ManifestError as exc:
+        return unchecked("manifest_invalid", f"{source}: {exc}")
     try:
         refusals = verify_compatible(
             connect=connect,
@@ -790,7 +829,7 @@ def apply_pending(
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `python -m dfo_apis.stores.database.migrate up`, or another command it lists.
 
-    Configuration and migration errors exit 1. `verify-compatible --other-manifest FILE` exits
+    Configuration and migration errors exit 1. `verify-compatible --other-manifest FILE` (or `--other-manifest-env VAR`) exits
     as `run_compatibility_check` returns, and `UNCHECKED_EXIT` on a configuration error.
     """
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.stores.database.migrate")
@@ -799,10 +838,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--bookkeeping-schema", default=_BOOKKEEPING_SCHEMA)
     parser.add_argument("--bookkeeping-table", default=_BOOKKEEPING_TABLE)
-    parser.add_argument("--other-manifest", type=Path, help="verify-compatible's other image")
+    add_other_manifest_arguments(parser)
     args = parser.parse_args(argv)
-    if (args.command == "verify-compatible") != (args.other_manifest is not None):
-        parser.error("--other-manifest goes with verify-compatible, and only with it")
+    check_other_manifest_arguments(parser, args)
     if args.command in OFFLINE_COMMANDS:
         _validate_bookkeeping_identifiers(
             bookkeeping_schema=args.bookkeeping_schema, bookkeeping_table=args.bookkeeping_table
@@ -831,6 +869,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return run_compatibility_check(
             other_manifest=args.other_manifest,
+            other_manifest_env=args.other_manifest_env,
             connect=settings.connect_callable(connector=connector),
             migrations_dir=MIGRATIONS_DIR,
             bookkeeping_table=args.bookkeeping_table,
