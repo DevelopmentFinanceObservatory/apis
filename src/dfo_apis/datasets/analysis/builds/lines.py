@@ -156,14 +156,9 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
             keys = frozenset({by}) if by else frozenset()
             return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
         case "compare":
-            other = inputs[step["of"]]
-            keys = source.keys & other.keys
-            return Lines(
-                keys=keys,
-                columns=source.columns & other.columns,
-                kind=source.kind,
-                slots=source.slots & keys,
-            )
+            # Compare and sum emit only the roles they pair on.
+            keys = source.keys & inputs[step["of"]].keys
+            return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
         case "join":
             other = inputs[step["of"]]
             return Lines(

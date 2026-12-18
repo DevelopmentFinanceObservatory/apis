@@ -29,17 +29,18 @@ from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
-from dfo_apis.stores.specs.v2 import canonicalize
+from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
@@ -187,17 +188,22 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
 
 
 @pytest.mark.parametrize(
-    "extra, expected_status",
-    [("DACAllRecipients", 201), ("country/ZZZ", 422)],
-    ids=["total", "unknown"],
+    "extra, expected_status, chained",
+    [
+        ("DACAllRecipients", 201, False),
+        ("country/ZZZ", 422, False),
+        ("DACAllRecipients", 201, True),
+    ],
+    ids=["total", "unknown", "compared"],
 )
-def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status):
+def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+    donor = "country/DEU"
     values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
     graph = FakeMintGraphReader(
         arcs={
             _STAT_VAR: {
                 "typeOf": ("StatisticalVariable",),
-                "observationProperties": ("financingRecipient",),
+                "observationProperties": ("financingProvider", "financingRecipient"),
                 "measuredProperty": ("amount",),
             },
             "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
@@ -209,16 +215,18 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status):
     # The fake's reverse subject pages have a different type, but this test only uses forward reads.
     reader = cast("GraphReader", graph)
     index = build_coverage_index(
-        [(_STAT_VAR, "facet1", ABSENT_ENTITY, recipient, [2016]) for recipient in values],
-        role_names={_STAT_VAR: RoleNames(donor=None, recipient="financingRecipient")},
+        [(_STAT_VAR, "facet1", donor, recipient, [2016]) for recipient in values],
+        role_names={
+            _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
+        },
         facet_metadata={
             "facet1": FacetMetadata(
                 provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
             )
         },
     )
-    body = _CSV_HEADER.replace(",recipient,", ",financingRecipient,") + "".join(
-        _csv_row(recipient=recipient, year="2016", value=str(value))
+    body = _CSV_HEADER.replace(",recipient,", ",financingProvider,financingRecipient,") + "".join(
+        _csv_row(recipient=f"{donor},{recipient}", year="2016", value=str(value))
         for recipient, value in values.items()
     )
     sdmx = SdmxClient(
@@ -244,7 +252,7 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status):
     )
     scope = Scope.model_validate(
         {
-            "entities": {"financingRecipient": list(values)},
+            "entities": {"financingProvider": [donor], "financingRecipient": list(values)},
             "facets": {
                 "provenance": {"ref": "OECD_DAC2A"},
                 "measurementMethod": {"ref": "GrantEquivalent"},
@@ -259,9 +267,22 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status):
     rig.deps.registry.register_definition(
         identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
     )
-    derived = _derived(
-        rig, {"inputs": {"aid": base.spec_id}, "steps": [{**_rank("aid"), "limit": 2}]}
-    )
+    inputs = {"aid": base.spec_id}
+    steps = []
+    rank_input = "aid"
+    if chained:
+        public = public_definition(dict(base.identity))
+        public["roles"] = {"provider": [donor], "recipient": list(values)}
+        peer, _ = prepare_definition(public, rules=enabled_rules())
+        assert peer != base.spec_id
+        _store_definition(rig.store, peer, public)
+        inputs["peer"] = peer
+        rank_input = "combined"
+        steps.append(
+            {"as": rank_input, "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
+        )
+    steps.append({**_rank(rank_input), "limit": 2})
+    derived = _derived(rig, {"inputs": inputs, "steps": steps})
 
     created = _build(rig, derived)
 
@@ -282,10 +303,15 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status):
     response = rig.client.get(f"/v2/datasets/{derived}/versions/{version['id']}/data?format=json")
     assert response.status_code == 200, response.text
     rows = response.json()["items"]
+    multiplier = 2 if chained else 1
     assert {row["financingRecipient"]: row["value"] for row in rows} == {
-        "country/KEN": 3000,
-        "country/NGA": 2000,
+        "country/KEN": 3000 * multiplier,
+        "country/NGA": 2000 * multiplier,
     }
+    if chained:
+        assert all("financingProvider" not in row for row in rows)
+    else:
+        assert all(row["financingProvider"] == donor for row in rows)
     assert all("financingRecipient_party_kind" not in row and row["status"] is None for row in rows)
 
 
