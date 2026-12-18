@@ -1,7 +1,8 @@
 """Rehearse the first deploy of the head over the previous image, and its rollback.
 
     python scripts/rollback_rehearsal.py --previous DIR --head DIR \\
-        --pg-host H --pg-port P --pg-user U --pg-password W [--work DIR]
+        --pg-host H --pg-port P --pg-user U --pg-password W [--work DIR] [--previous-sha SHA]
+    python scripts/rollback_rehearsal.py --previous DIR --head DIR --layout-only
 
 Each tree runs with its own interpreter (`<tree>/.venv/bin/python`, or `--previous-python`
 and `--head-python`) from its own root. The Postgres server is a throwaway one: the script
@@ -13,19 +14,24 @@ The legs run in order over both stores, Datasets and Presentation:
 
 1. control: the previous tree imports, migrates the fresh databases, and passes the smoke.
 2. forward: the head's `verify-compatible` against the previous tree's manifest approves,
-   and the head's `migrate up` applies files.
+   and the head's `migrate up` applies the files the previous image lacks. A head that adds
+   no migration is a valid case: the leg prints the count of each store's new files on a line
+   of its own, and zero passes.
 3. head smoke: the head passes the smoke with no `DFO_V2_*` setting, and afterwards every
    v2 state table the check names holds no row.
 4. head check: the head's check against the previous manifest exits 0.
 5. previous on head schema: the previous tree's smoke passes over the head-migrated stores,
    finishing an operation the head created and reading a share the head wrote, and each of
    its maintenance tasks in `MAINTENANCE_TASKS` that exists there exits 0 with no error line.
+   The leg names each task it skips because the previous tree lacks it.
 6. roll forward: the head's `migrate up` applies nothing, and its smoke passes over the rows
    the previous tree wrote.
 7. v2 refusal: the head seeds one row of each v2 state kind with the v2 settings on, and its
-   check against the previous manifest exits 3 with exactly the codes of the head's state table.
-8. v2 refusal with a queued job: the head queues a v2 build job, and the Datasets check adds
-   `precondition_rows` (the approval of `1003_v2_jobs.sql`) to the state codes.
+   check against the previous manifest refuses with exactly the codes of the head's state
+   table whose trigger migration the previous image lacks, or exits 0 when it lacks none.
+8. v2 refusal with a queued job: the head queues a v2 build job. When the previous image
+   lacks `JOB_MIGRATION`, the Datasets check adds `precondition_rows` (that migration's
+   approval) to the codes of leg 7.
 
 What the rehearsal does not prove:
 
@@ -36,6 +42,12 @@ What the rehearsal does not prove:
 - The leg 7 seeds are shaped so no approval precondition matches (the job finished, the
   component withdrawn by a released v1 refill), so leg 7 sees the state codes alone and leg 8
   alone shows a precondition refusal.
+- It runs the two source trees with their own locked environments, not the built images.
+- Search is left out of the smoke app, since its startup warms the resolver and calls Gemini.
+- Neither the deploy script (`deploy_compatibility.sh`) nor the Cloud Run path (revisions,
+  jobs, the traffic move) runs.
+- The previous manifest comes from `.github/scripts/migration_manifests.py`, the builder the
+  deploy runs, so a fault in that builder reaches the rehearsal and the deploy alike.
 
 The smoke is `scripts/rollback_rehearsal_data/agent.py`: one fixed set of v1 requests and one
 worker operation, the same file for every smoke leg and both trees. It reads no graph and
@@ -43,11 +55,18 @@ calls no model. Both trees read one graph release, which the previous tree's tes
 builds once, and each tree's own fake origin catalogue, which must be byte-identical in both
 (`SHARED_FAKES`).
 
-The previous tree's manifest is built with git alone, from the commit its root has checked
-out, in the format `migrate verify-compatible --other-manifest` reads.
+The previous tree's manifests come from `.github/scripts/migration_manifests.py` in the head,
+run in the head's clone over the previous commit (`--previous-sha`, else the commit the
+previous root has checked out), so the head's clone must hold that commit.
+
+`--layout-only` checks that the previous tree holds every path in `REQUIRED_PATHS` and exits,
+before any environment is synced: an older layout fails there with one line naming what is
+missing.
 
 Each leg prints its item counts and a verdict line. The script stops at the first failed leg,
-names it, and exits 1. A leg fails when any of its counts is zero.
+names it, and exits 1. A leg fails when any of its counts is zero: the requests, operations,
+shares, tasks and checks it exercised. Migration counts that can be zero, such as the files a
+head adds, are printed on lines of their own and are no items.
 """
 
 from __future__ import annotations
@@ -68,6 +87,17 @@ from typing import Protocol
 AGENT = Path(__file__).resolve().parent / "rollback_rehearsal_data" / "agent.py"
 SHARED_FAKES = ("tests/data_tools/indexes/origin_catalogue/fake_catalogue.py",)
 """Test doubles both trees import in the smoke, compared by hash."""
+REQUIRED_PATHS = (
+    "src/dfo_apis/app.py",
+    "src/dfo_apis/datasets/doors/worker/app.py",
+    "src/dfo_apis/datasets/serving/operations/move_facts_sweep.py",
+    "src/dfo_apis/maintenance/cli.py",
+    "src/dfo_apis/stores/database/migrate.py",
+    "src/dfo_apis/presentation/store/migrate.py",
+    "tests/data_tools/release/support.py",
+    *SHARED_FAKES,
+)
+"""The files of the previous tree the smoke, the migrations and the release build use."""
 
 DATASETS = "datasets"
 PRESENTATION = "presentation"
@@ -76,10 +106,10 @@ MIGRATE = {
     DATASETS: "dfo_apis.stores.database.migrate",
     PRESENTATION: "dfo_apis.presentation.store.migrate",
 }
-MIGRATIONS_DIR = {
-    DATASETS: "src/dfo_apis/stores/database/migrations",
-    PRESENTATION: "src/dfo_apis/presentation/store/migrations",
-}
+MANIFEST_BUILDER = Path(".github/scripts/migration_manifests.py")
+"""The deploy's manifest builder, relative to the head's root."""
+JOB_MIGRATION = "1003_v2_jobs.sql"
+"""The migration whose approval refuses while a v2 job is queued or running."""
 BOOKKEEPING = {
     DATASETS: "datasets.dataset_store_schema_migrations",
     PRESENTATION: "presentation.presentation_store_schema_migrations",
@@ -178,11 +208,13 @@ class Rehearsal:
     work: Path
     manifests: dict[str, Path] = dataclasses.field(default_factory=dict)
     say: Callable[[str], None] = print
-    _state: dict[str, dict[str, str]] | None = None
+    lacked: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
+    """Per store, the head's files the previous image lacks, from the forward check."""
+    _state: dict[str, dict[str, dict[str, str]]] | None = None
 
-    def state_checks(self) -> dict[str, dict[str, str]]:
-        """The head's state table (`migrate.V2_STATE`), read through the head's agent: each
-        store's state codes and the SQL counting the rows behind each."""
+    def state_checks(self) -> dict[str, dict[str, dict[str, str]]]:
+        """The head's state table (`migrate.V2_STATE`), read through the head's agent: per
+        store, each code's `sql` counting the rows behind it and its `trigger` migration."""
         if self._state is None:
             ran = self.call(self.head, [str(AGENT), "v2-state"])
             table = last_json(ran.out)
@@ -194,7 +226,13 @@ class Rehearsal:
         return self._state
 
     def state_codes(self) -> dict[str, frozenset[str]]:
-        return {store: frozenset(rows) for store, rows in self.state_checks().items()}
+        """Per store, the codes whose trigger migration the previous image lacks."""
+        return {
+            store: frozenset(
+                code for code, check in checks.items() if check["trigger"] in self.lacked[store]
+            )
+            for store, checks in self.state_checks().items()
+        }
 
     def env(self, *, v2: bool = False) -> dict[str, str]:
         settings = {
@@ -291,8 +329,15 @@ def forward(r: Rehearsal) -> dict[str, int]:
         code, lines = r.check(store)
         if code != 0:
             raise LegFailed(leg, f"the head's forward check refused {store}: {lines}")
-        counts[f"{store}_files_the_previous_lacks"] = len(lines[-1].get("lacked", []))
-    return counts | r.migrate_up(r.head, leg)
+        r.lacked[store] = frozenset(lines[-1].get("lacked", []))
+        counts[f"{store}_compatible"] = 1
+    applied = r.migrate_up(r.head, leg)
+    for store in (DATASETS, PRESENTATION):
+        lacked, ran = len(r.lacked[store]), applied[f"{store}_applied_files"]
+        r.say(f"forward {store}: {lacked} files the previous image lacks, {ran} applied")
+        if ran != lacked:
+            raise LegFailed(leg, f"{store} applied {ran} files, not the {lacked} the check lists")
+    return counts
 
 
 def head_smoke(r: Rehearsal) -> dict[str, int]:
@@ -302,7 +347,7 @@ def head_smoke(r: Rehearsal) -> dict[str, int]:
         code, lines = r.check(store)
         if code != 0:
             raise LegFailed(leg, f"the {store} state check refused after the head smoke: {lines}")
-        held = {name: r.server.count(store, sql) for name, sql in rows.items()}
+        held = {name: r.server.count(store, check["sql"]) for name, check in rows.items()}
         if any(held.values()):
             raise LegFailed(leg, f"v2 rows after the head smoke at defaults: {held}")
         counts[f"{store}_v2_tables_empty"] = len(held)
@@ -323,6 +368,9 @@ def maintenance_tasks(r: Rehearsal) -> list[str]:
     ran = r.call(r.previous, ["-m", "dfo_apis.maintenance.cli", "--help"])
     listed = re.search(r"\{([a-z0-9,-]+)\}", ran.out)
     present = set(listed.group(1).split(",")) if listed else set()
+    for task in MAINTENANCE_TASKS:
+        if task not in present:
+            r.say(f"skipped maintenance task {task}: the previous tree's CLI has no such task")
     return [task for task in MAINTENANCE_TASKS if task in present]
 
 
@@ -352,17 +400,18 @@ def roll_forward(r: Rehearsal) -> dict[str, int]:
 def expect_refusals(
     r: Rehearsal, leg: str, expected: Mapping[str, frozenset[str]]
 ) -> dict[str, int]:
-    """Each store's check against the previous manifest exits 3 with exactly `expected`."""
+    """Each store's check against the previous manifest refuses with exactly `expected`, and
+    exits 0 when that is empty."""
     counts = {}
     for store, codes in expected.items():
         code, lines = r.check(store)
         refused = {str(line["refused"]) for line in lines if "refused" in line}
-        if code != 3 or refused != codes:
+        if code != (3 if codes else 0) or refused != codes:
             raise LegFailed(
-                leg,
-                f"{store} check exited {code} with {sorted(refused)}, not 3 with {sorted(codes)}",
+                leg, f"{store} check exited {code} with {sorted(refused)}, not {sorted(codes)}"
             )
-        counts[f"{store}_refusals"] = len(refused)
+        r.say(f"{leg} {store}: {len(refused)} refusal codes: {sorted(refused)}")
+        counts[f"{store}_checks"] = 1
     return counts
 
 
@@ -379,7 +428,10 @@ def queued_job_refusal(r: Rehearsal) -> dict[str, int]:
     queued = r.call(r.head, [str(AGENT), "queue-v2-job"], v2=True)
     if queued.code != 0:
         raise LegFailed(leg, f"the queued v2 job failed: {queued.err[-3000:]}")
-    return expect_refusals(r, leg, {DATASETS: r.state_codes()[DATASETS] | {"precondition_rows"}})
+    codes = r.state_codes()[DATASETS]
+    if JOB_MIGRATION in r.lacked[DATASETS]:
+        codes |= {"precondition_rows"}
+    return expect_refusals(r, leg, {DATASETS: codes})
 
 
 LEGS: tuple[tuple[str, Callable[[Rehearsal], dict[str, int]]], ...] = (
@@ -415,21 +467,23 @@ def git(root: Path, *args: str) -> bytes:
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True).stdout
 
 
-def build_manifest(root: Path, store: str) -> dict[str, object]:
-    """The migration manifest of `store` at `root`'s checked-out commit, read from git."""
-    commit = git(root, "rev-parse", "HEAD").decode().strip()
-    migrations = {}
-    for line in (
-        git(root, "ls-tree", commit, "--", MIGRATIONS_DIR[store] + "/").decode().splitlines()
-    ):
-        meta, path = line.split("\t", 1)
-        _mode, kind, oid = meta.split()
-        name = path.rsplit("/", 1)[-1]
-        if kind == "blob" and name.endswith(".sql"):
-            migrations[name] = hashlib.sha256(git(root, "cat-file", "blob", oid)).hexdigest()
-    if not migrations:
-        raise SystemExit(f"no migrations under {MIGRATIONS_DIR[store]} at {root} {commit}")
-    return {"bookkeeping_table": BOOKKEEPING[store], "migrations": dict(sorted(migrations.items()))}
+def build_manifests(head: Path, commit: str, out: Path) -> dict[str, Path]:
+    """Both stores' manifests of `commit`, from the deploy's builder run in the head's clone."""
+    built = subprocess.run(
+        [sys.executable, str(head / MANIFEST_BUILDER), commit, str(out)],
+        cwd=head,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    print(built.stdout, end="")
+    if built.returncode != 0:
+        raise SystemExit(f"the manifest builder failed for {commit}: {built.stdout}{built.stderr}")
+    return {store: out / f"{store}.json" for store in (DATASETS, PRESENTATION)}
+
+
+def missing_layout(root: Path) -> list[str]:
+    return [path for path in REQUIRED_PATHS if not (root / path).is_file()]
 
 
 def differing_fakes(previous: Path, head: Path) -> list[str]:
@@ -528,11 +582,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--previous-python", type=Path)
     parser.add_argument("--head-python", type=Path)
     parser.add_argument("--pg-host", default="127.0.0.1")
-    parser.add_argument("--pg-port", type=int, required=True)
+    parser.add_argument("--previous-sha")
+    parser.add_argument("--pg-port", type=int)
     parser.add_argument("--pg-user", default="postgres")
-    parser.add_argument("--pg-password", required=True)
+    parser.add_argument("--pg-password")
     parser.add_argument("--work", type=Path)
+    parser.add_argument("--layout-only", action="store_true")
     args = parser.parse_args(argv)
+    if not args.layout_only and (args.pg_port is None or args.pg_password is None):
+        parser.error("--pg-port and --pg-password are required unless --layout-only")
 
     previous, head = (
         Tree(name, root.resolve(), (python or root / ".venv/bin/python").absolute())
@@ -542,9 +600,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     )
     for tree in (previous, head):
-        if not (tree.root / "src" / "dfo_apis").is_dir():
-            print(f"the {tree.name} tree is not a dfo-apis source tree: {tree.root}")
+        if not tree.root.is_dir():
+            print(f"the {tree.name} tree does not exist: {tree.root}")
             return 1
+        missing = missing_layout(tree.root)
+        if missing:
+            print(f"the {tree.name} tree at {tree.root} lacks {', '.join(missing)}")
+            return 1
+    if args.layout_only:
+        print(f"the previous tree at {previous.root} holds every path the rehearsal uses")
+        return 0
+    for tree in (previous, head):
         if not tree.python.exists():
             print(f"the {tree.name} tree has no interpreter at {tree.python}")
             return 1
@@ -552,7 +618,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if differ:
         print(f"the shared fakes differ between the trees: {differ}")
         return 1
-    print(f"previous {git(previous.root, 'rev-parse', 'HEAD').decode().strip()} at {previous.root}")
+    previous_sha = args.previous_sha or git(previous.root, "rev-parse", "HEAD").decode().strip()
+    print(f"previous {previous_sha} at {previous.root}")
     print(f"head {git(head.root, 'rev-parse', 'HEAD').decode().strip()} at {head.root}")
 
     work = args.work or Path(tempfile.mkdtemp(prefix="rollback-rehearsal-"))
@@ -567,12 +634,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         store_env=store_env(server),
         work=work,
     )
-    for store in (DATASETS, PRESENTATION):
-        manifest = build_manifest(previous.root, store)
-        path = work / f"previous_{store}.json"
-        path.write_text(json.dumps(manifest, indent=1))
-        rehearsal.manifests[store] = path
-        print(f"previous {store} manifest: {len(manifest['migrations'])} files")
+    rehearsal.manifests = build_manifests(head.root, previous_sha, work / "previous_manifests")
     released = rehearsal.call(previous, [str(AGENT), "release", str(work / "release")])
     if released.code != 0:
         print(f"the previous tree could not build the graph release: {released.err[-3000:]}")

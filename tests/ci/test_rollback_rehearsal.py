@@ -21,19 +21,31 @@ SMOKE_COUNTS = {
     "shares_of_other_trees": 1,
 }
 STATE = {
-    DATASETS: {"v2_jobs_present": "SELECT 1", "v2_versions_present": "SELECT 2"},
-    PRESENTATION: {"v2_components_present": "SELECT 3"},
+    DATASETS: {
+        "v2_jobs_present": {"sql": "SELECT 1", "trigger": rehearsal.JOB_MIGRATION},
+        "v2_versions_present": {"sql": "SELECT 2", "trigger": "1002_v2_versions.sql"},
+    },
+    PRESENTATION: {
+        "v2_components_present": {"sql": "SELECT 3", "trigger": "1000_v2_component.sql"}
+    },
 }
 """The state table the fake head reports."""
-FILES = {"previous": {DATASETS: 64, PRESENTATION: 21}, "head": {DATASETS: 86, PRESENTATION: 26}}
+PREVIOUS_FILES = {DATASETS: 64, PRESENTATION: 21}
+HEAD_ADDS = {
+    DATASETS: [rehearsal.JOB_MIGRATION, "1002_v2_versions.sql"],
+    PRESENTATION: ["1000_v2_component.sql"],
+}
+"""The files the fake head has and the fake previous image lacks, per store."""
 
 
 class FakeTrees:
-    """Two trees over one fake server: `migrate up` records each tree's files, the check
-    refuses with the state codes once the v2 seed has run, and adds `precondition_rows` on
-    Datasets once a v2 job is queued, and the smoke reports `SMOKE_COUNTS`."""
+    """Two trees over one fake server: `migrate up` records each tree's files, the check lists
+    `adds` as lacked and, once the v2 seed has run, refuses with each code whose trigger the
+    previous image lacks, adds `precondition_rows` on Datasets once a v2 job is queued while
+    the previous image lacks the job migration, and the smoke reports `SMOKE_COUNTS`."""
 
     def __init__(self) -> None:
+        self.adds = {store: list(files) for store, files in HEAD_ADDS.items()}
         self.applied = {DATASETS: 0, PRESENTATION: 0}
         self.seeded = False
         self.queued = False
@@ -57,7 +69,9 @@ class FakeTrees:
             return Ran(self.imports, "", "ModuleNotFoundError: dfo_apis" if self.imports else "")
         if args[-1] == "up":
             store = DATASETS if "stores.database" in args[1] else PRESENTATION
-            self.applied[store] = FILES[tree.name][store]
+            self.applied[store] = PREVIOUS_FILES[store] + (
+                len(self.adds[store]) if tree.name == "head" else 0
+            )
             return Ran(0, "", "")
         if "verify-compatible" in args:
             return self._check(DATASETS if "stores.database" in args[1] else PRESENTATION)
@@ -80,12 +94,15 @@ class FakeTrees:
         return Ran(0, json.dumps(report), "")
 
     def _check(self, store: str) -> Ran:
-        if not self.seeded:
-            lacked = ["1000_x.sql"] * (FILES["head"][store] - FILES["previous"][store])
-            return Ran(0, json.dumps({"compatible": True, "store": store, "lacked": lacked}), "")
-        codes = sorted(STATE[store]) + [self.extra_refusal] * bool(self.extra_refusal)
-        if self.queued and store == DATASETS:
+        lacked = self.adds[store]
+        codes = []
+        if self.seeded:
+            codes = [code for code, check in STATE[store].items() if check["trigger"] in lacked]
+            codes += [self.extra_refusal] * bool(self.extra_refusal)
+        if self.queued and store == DATASETS and rehearsal.JOB_MIGRATION in lacked:
             codes.append("precondition_rows")
+        if not codes:
+            return Ran(0, json.dumps({"compatible": True, "store": store, "lacked": lacked}), "")
         lines = [
             json.dumps({"refused": code, "store": store, "subject": "f", "count": 1})
             for code in codes
@@ -203,3 +220,33 @@ def test_a_queued_job_that_trips_no_precondition_fails_its_leg(
 
     assert code == 1
     assert said[-1] == "rehearsal failed at leg 8 (v2 refusal with a queued job)"
+
+
+@pytest.mark.parametrize(
+    "unchanged", [(DATASETS,), (PRESENTATION,), (DATASETS, PRESENTATION)], ids="-".join
+)
+def test_a_head_that_adds_no_migration_passes(
+    trees: FakeTrees, tmp_path: Path, unchanged: tuple[str, ...]
+) -> None:
+    for store in unchanged:
+        trees.adds[store] = []
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 0, said
+    for store in unchanged:
+        assert f"forward {store}: 0 files the previous image lacks, 0 applied" in said
+        assert f"v2 refusal {store}: 0 refusal codes: []" in said
+
+
+def test_a_maintenance_task_the_previous_tree_lacks_is_named(
+    trees: FakeTrees, tmp_path: Path
+) -> None:
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 0, said
+    skipped = [line for line in said if line.startswith("skipped maintenance task")]
+    assert skipped == [
+        "skipped maintenance task recover: the previous tree's CLI has no such task",
+        "skipped maintenance task backfill-warnings: the previous tree's CLI has no such task",
+    ]

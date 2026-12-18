@@ -433,11 +433,13 @@ def queue_v2_job() -> int:
 
 
 def v2_state() -> int:
-    """Print the tree's state table, `migrate.V2_STATE`, as each store's codes and SQL."""
+    """Print the tree's state table, `migrate.V2_STATE`: per store, each code's SQL and the
+    migration whose absence from the other manifest triggers it."""
     from dfo_apis.stores.database.migrate import V2_STATE
 
     table = {
-        store: {check.code: check.sql for check in checks} for store, checks in V2_STATE.items()
+        store: {check.code: {"sql": check.sql, "trigger": check.trigger} for check in checks}
+        for store, checks in V2_STATE.items()
     }
     print(json.dumps(table))
     return 0

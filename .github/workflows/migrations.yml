@@ -77,6 +77,7 @@ on:
       - tests/apis/v2/test_derived_build_live.py
       - .github/workflows/migrations.yml
       - scripts/rollback_rehearsal.py
+      - .github/scripts/migration_manifests.py
       - scripts/rollback_rehearsal_data/**
       - tests/ci/test_rollback_rehearsal.py
       - tests/ci/test_rollback_route.py
@@ -161,6 +162,7 @@ on:
       - tests/apis/v2/test_derived_build_live.py
       - .github/workflows/migrations.yml
       - scripts/rollback_rehearsal.py
+      - .github/scripts/migration_manifests.py
       - scripts/rollback_rehearsal_data/**
       - tests/ci/test_rollback_rehearsal.py
       - tests/ci/test_rollback_route.py
@@ -469,19 +471,36 @@ jobs:
           tests/apis/v2/test_component_write_routes_live.py
 
   rollback-rehearsal:
-    # Rehearses the first deploy of the head over the previous image and its rollback
-    # (scripts/rollback_rehearsal.py). The previous image is the merge base of the head
-    # with origin/dev, the commit production serves before the head ships. Both trees
-    # sync from their own locks and run their own interpreters against one throwaway
-    # server: the previous tree migrates and serves, the head's verify-compatible
-    # approves and the head migrates, the previous tree's app, worker and maintenance
-    # tasks run on the head's schema, the head rolls forward, and once v2 rows exist the
-    # head's check refuses the previous image with the state codes.
+    # Rehearses the first deploy of the head over a previous image and its rollback
+    # (scripts/rollback_rehearsal.py). Both trees sync from their own locks and run their
+    # own interpreters against one throwaway server: the previous tree migrates and serves,
+    # the head's verify-compatible approves and the head migrates, the previous tree's app,
+    # worker and maintenance tasks run on the head's schema, the head rolls forward, and once
+    # v2 rows exist the head's check refuses the previous image with the state codes.
+    #
+    # Two previous images: the merge base of the head with origin/dev, and the tip of
+    # origin/main, which production serves.
+    name: rollback rehearsal (${{ matrix.previous }})
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - previous: merge base with dev
+            ref: merge-base
+            known_gap: false
+          # main still has the layout before src/dfo_apis held every store (its migrate
+          # modules are src/dataset_store/migrate.py and src/presentation_store/migrate.py),
+          # which the rehearsal cannot run. The layout step fails with what is missing, and
+          # the entry is allowed to fail until dev is released to main, when it passes by itself.
+          - previous: main
+            ref: main
+            known_gap: true
+    continue-on-error: ${{ matrix.known_gap }}
     services:
       postgres:
         # The same pinned postgres:18 index digest as the migrations job.
@@ -505,13 +524,20 @@ jobs:
       - name: Find the previous commit
         id: previous
         working-directory: head
+        env:
+          REF: ${{ matrix.ref }}
         run: |
           set -euo pipefail
           if [ "$(git rev-parse --is-shallow-repository)" != "false" ]; then
-            echo "the head checkout is shallow, so the merge base cannot be trusted"; exit 1
+            echo "the head checkout is shallow, so the previous commit cannot be trusted"; exit 1
           fi
-          SHA=$(git merge-base origin/dev HEAD)
-          echo "previous commit: $SHA (merge base of origin/dev and $(git rev-parse HEAD))"
+          if [ "$REF" = merge-base ]; then
+            SHA=$(git merge-base origin/dev HEAD)
+            echo "previous commit: $SHA (merge base of origin/dev and $(git rev-parse HEAD))"
+          else
+            SHA=$(git rev-parse origin/main)
+            echo "previous commit: $SHA (tip of origin/main)"
+          fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
       - name: Check out the previous commit
@@ -520,6 +546,9 @@ jobs:
           ref: ${{ steps.previous.outputs.sha }}
           path: previous
           persist-credentials: false
+
+      - name: Check the previous tree's layout
+        run: python3 head/scripts/rollback_rehearsal.py --previous previous --head head --layout-only
 
       - name: Install uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
@@ -539,6 +568,7 @@ jobs:
       # The builder test reads the pre-v2 commit, which only this job's full clone holds;
       # on a shallow ci.yml shard it skips, so here a skip fails the step.
       - name: Build the committed pre-v2 manifests with git
+        if: matrix.ref == 'merge-base'
         working-directory: head
         run: |
           set -euo pipefail
@@ -551,7 +581,7 @@ jobs:
         working-directory: head
         run: >-
           .venv/bin/python scripts/rollback_rehearsal.py
-          --previous ../previous --head .
+          --previous ../previous --head . --previous-sha ${{ steps.previous.outputs.sha }}
           --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
 
   presentation-migrations:
