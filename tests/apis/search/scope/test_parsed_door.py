@@ -4,6 +4,9 @@ and those that attach to the part compile."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from dfo_apis.search.models.doors.request import (
@@ -327,3 +330,10 @@ def test_an_unavailable_stated_option_is_dropped_and_the_default_derives(monkeyp
     )
     choice = next(c for c in scope.choices if c.axis == "measure_basis")
     assert choice.provenance == "default"
+
+
+def test_the_scope_entry_schema_equals_the_base_release():
+    """Every scope entry states its origin, as the base release's `Entry` requires, so the
+    served version 1 schema of `carried_entries` is unchanged."""
+    recorded = Path(__file__).parents[3] / "fixtures" / "v1_schema" / "entry.json"
+    assert Entry.model_json_schema() == json.loads(recorded.read_text())

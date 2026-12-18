@@ -5,7 +5,7 @@ import hashlib
 import json
 import traceback
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, timedelta
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple, cast
@@ -74,9 +74,14 @@ from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
+    HeldId,
     IdMapping,
+    delete_held_id,
+    get_held_id,
     get_id_mapping,
     insert_id_mapping,
+    lock_old_id,
+    put_held_id,
     registered_identity_version,
 )
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
@@ -84,7 +89,7 @@ from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
@@ -483,6 +488,22 @@ def run_age_operations(
     return 0 if refusals is not None and reads is not None else 1
 
 
+DAILY_COUNT_RETENTION_DAYS = 3
+"""How many UTC days before today a `datasets.daily_count` row is kept. A reservation settles
+in the day it names, so a row that old takes no more writes."""
+
+
+def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> int:
+    """Delete the `datasets.daily_count` rows of days more than `DAILY_COUNT_RETENTION_DAYS`
+    before the UTC day of `now`, and return how many it deleted."""
+    cutoff = now().astimezone(UTC).date() - timedelta(days=DAILY_COUNT_RETENTION_DAYS)
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "DELETE FROM datasets.daily_count WHERE day < %s RETURNING 1", (cutoff,)
+        )
+    return len(rows)
+
+
 def age_operations() -> int:
     try:
         settings = OperationAgeingSettings()
@@ -503,6 +524,12 @@ def age_operations() -> int:
             emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_memo_aged", deleted_memos=removed)
+        try:
+            counts = delete_aged_daily_counts(store=store)
+        except Exception as exc:
+            emit("datasets_daily_count_cleanup_failed", severity="ERROR", error=type(exc).__name__)
+        else:
+            emit("datasets_daily_counts_aged", deleted_daily_counts=counts)
         # The v2 retention is independent of the operation ledger too, and acts only on v2
         # rows: its failure is logged at ERROR and leaves the task's result as it was.
         run_v2_retention(store=store)
@@ -676,22 +703,29 @@ class IdMapLoad(NamedTuple):
     """What one id-map load did.
 
     `loaded` mappings it wrote, `already_present` mappings the map had as given and
-    `targets_registered` target definitions it registered. `conflicting` mappings it refused:
-    the map has another target or support, the old id's definition does not import to the
-    target, or the registry has other bytes under the target or quarantined it.
-    `source_missing` `spec_` ids the registry has no version 1 definition for. `unproven`
-    `ops_` ids the map has no redirect for, which `admin prove-ops --map` writes.
-    `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
-    is not `publishable` or for naming more than one target."""
+    `targets_registered` target definitions it registered. `held_loaded` set-aside records it wrote
+    to `datasets.held_id`, new or in place of one made under another taxonomy, and
+    `held_already_present` ones that table had with the same reason and taxonomy.
+    `conflicting` mappings and set-aside records it refused: the map has another target or support,
+    the old id's definition does not import to the target, the registry has other bytes under
+    the target or quarantined it, the old id is mapped where it would be set aside, or it is set aside
+    for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
+    has no version 1 definition for. `unproven` `ops_` ids the map has no redirect for, which
+    `admin prove-ops --map` writes. `skipped_ambiguous` old ids the reduction dropped for
+    naming more than one target, and `skipped_held` those it set aside with no `held_id` record
+    (`Reduction.unpublishable`): a reference whose status is neither `publishable` nor the
+    importer's `held`, such as an `ops_` id to which `admin prove-ops` gave a proof reason."""
 
     loaded: int
     already_present: int
     targets_registered: int
+    held_loaded: int
+    held_already_present: int
     conflicting: int
     source_missing: int
     unproven: int
-    skipped_held: int
     skipped_ambiguous: int
+    skipped_held: int
 
 
 class Rehearsal(NamedTuple):
@@ -801,11 +835,39 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
+    """Write `mapping` inside `tx`, in place of any set-aside record of its old id, and return
+    the outcome.
+
+    Raises:
+        _Refused: `conflicting` when the id map has the old id elsewhere.
+    """
     if insert_id_mapping(tx, mapping):
+        delete_held_id(tx, mapping.old_id)
         return "loaded"
     if get_id_mapping(tx, mapping.old_id) == mapping:
         return "already_present"
     raise _Refused("conflicting")
+
+
+def _load_held(tx: Transaction, old_id: str, held: HeldId) -> str:
+    """Record inside `tx` that the importer set `old_id` aside as `held`, in place of a record made
+    under another taxonomy, and return the outcome.
+
+    Raises:
+        _Refused: `conflicting` when the id map has `old_id`, or it is set aside for another reason
+            under the same taxonomy.
+    """
+    # Every read below sees what a concurrent writer of the old id committed.
+    lock_old_id(tx, old_id)
+    if get_id_mapping(tx, old_id) is not None:
+        raise _Refused("conflicting")
+    recorded = get_held_id(tx, old_id)
+    if recorded == held:
+        return "held_already_present"
+    if recorded is not None and recorded.taxonomy_digest == held.taxonomy_digest:
+        raise _Refused("conflicting")
+    put_held_id(tx, old_id, held)
+    return "held_loaded"
 
 
 def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
@@ -814,14 +876,27 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
     write the mapping with kind `spec_v1`; for an `ops_` id, write nothing and count the
-    redirect `admin prove-ops --map` wrote (`_load_ops`). A refused mapping writes nothing, so a redirect
-    always reaches a stored dataset. Every write inserts when absent, so a second load writes
+    redirect `admin prove-ops --map` wrote (`_load_ops`). A refused mapping writes nothing, so
+    a redirect always reaches a stored dataset, and a mapping replaces any set-aside record of
+    its old id. Each set-aside old id of the reduction is then written to `datasets.held_id`
+    with its reason and the import digest of the rules this process serves
+    (`IdentityRules.import_digest`), in one transaction per id, in place of a record made under
+    another taxonomy, which route 5's import form answers. An old id is either mapped or set
+    aside: a mapping deletes its set-aside record. A second load under the same taxonomy writes
     nothing. A target the registry has other bytes under is quarantined
-    (`LiveSpecRegistry.register_definition`)."""
+    (`LiveSpecRegistry.register_definition`).
+
+    Raises:
+        ValueError: the rehearsal imported under another cutover taxonomy or other aliases
+            than the process serves (`serving_digest`), before anything is written.
+    """
+    digest = serving_digest(rehearsal)
     counts = dict.fromkeys(
         (
             "loaded",
             "already_present",
+            "held_loaded",
+            "held_already_present",
             "conflicting",
             "source_missing",
             "unproven",
@@ -846,16 +921,46 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             continue
         counts[outcome] += 1
         registered += stored_now
+    for old_id, reason in sorted(rehearsal.reduction.held.items()):
+        try:
+            with store.transaction() as tx:
+                record = HeldId(reason=reason, taxonomy_digest=digest)
+                counts[_load_held(tx, old_id, record)] += 1
+        except _Refused as refused:
+            counts[refused.outcome] += 1
     return IdMapLoad(
         loaded=counts["loaded"],
         already_present=counts["already_present"],
         targets_registered=registered,
+        held_loaded=counts["held_loaded"],
+        held_already_present=counts["held_already_present"],
         conflicting=counts["conflicting"],
         source_missing=counts["source_missing"],
         unproven=counts["unproven"],
-        skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
+        skipped_held=len(rehearsal.reduction.unpublishable),
     )
+
+
+def serving_digest(rehearsal: Rehearsal) -> str:
+    """The import digest of the identity rules this process serves (`runtime.enabled_rules`),
+    which a held record of `rehearsal` states.
+
+    Raises:
+        ValueError: the rehearsal's taxonomy and aliases give another import digest
+            (`runtime.import_digest`) than the served cutover taxonomy and aliases, so its held
+            records would state a taxonomy it did not import under, or the served rules carry
+            no import digest.
+    """
+    rules = enabled_rules()
+    if not rules.import_digest:
+        raise ValueError("the identity rules this image serves carry no import digest")
+    if import_digest(rehearsal.taxonomy, rehearsal.aliases) != rules.import_digest:
+        raise ValueError(
+            "the rehearsal imported under another cutover taxonomy or other aliases than "
+            "this image serves"
+        )
+    return rules.import_digest
 
 
 def load_id_map_command(*, report: Path, snapshot: Path) -> int:
@@ -875,6 +980,17 @@ def load_id_map_command(*, report: Path, snapshot: Path) -> int:
             task="load-id-map",
             error=str(exc),
             refusal="rehearsal_unreadable",
+        )
+        return 1
+    try:
+        serving_digest(rehearsal)
+    except ValueError as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="load-id-map",
+            error=str(exc),
+            refusal="rehearsal_taxonomy_differs",
         )
         return 1
     try:

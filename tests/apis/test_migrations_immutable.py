@@ -184,6 +184,8 @@ _DATASET_STORE = {
     "1015_v2_head_activation.sql": "a33efa7ed9bcafd29afc5372efa14529f9c68089723a760c6a5dc52eb8332bc3",
     "1016_v2_id_map_pinned_move.sql": "e6cff701257f8272afa82b37b52e52d7727dff7b77d9cf62fb9e312d21c51db8",
     "1017_v2_version_write.sql": "49e33a9ad52342a8e893411976e1f5469a355f0b510fa6b9b3aa01193e71208d",
+    "1018_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
+    "1019_held_id.sql": "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e",
 }
 
 _PRESENTATION_STORE = {

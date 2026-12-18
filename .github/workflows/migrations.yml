@@ -425,7 +425,7 @@ jobs:
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
           DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/stores/database/test_rollback_preflight_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/maintenance/test_cited_frames_live.py tests/apis/maintenance/test_cited_gate_live.py tests/apis/presentation/shares/test_slot_pass_live.py tests/apis/v2/test_derived_build_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/stores/database/test_rollback_preflight_live.py tests/apis/stores/specs/test_held_digests_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/maintenance/test_cited_frames_live.py tests/apis/maintenance/test_cited_gate_live.py tests/apis/presentation/shares/test_slot_pass_live.py tests/apis/v2/test_derived_build_live.py
 
   landing:
     # Proves a pull request lands over its base and rolls back to it. One
@@ -448,12 +448,12 @@ jobs:
     # role, and `settle` must leave the seeded `user:` pin as it is. `recover` is not run: it needs a Cloud Tasks queue and both buckets.
     #
     # The job runs twice, with the pull request's base and with the rollback
-    # floor, the image before the v2 tables (the #830 merge). The floor has no
-    # migration after 1001 and approves every later one, so the head's schema
-    # must stay readable by it. The ref is FLOOR_COMMIT in
+    # floor, the merge of #937, the first image whose verify-rollback approves
+    # 1018 and 1019. The floor has no migration after 1017 and approves 1002
+    # through 1019, so the head's schema must stay readable by it. The ref is FLOOR_COMMIT in
     # src/dfo_apis/stores/database/rollback_preflight.py, and
     # tests/ci/test_rollback_route.py fails when the two differ.
-    # A migration the floor does not approve (anything after 1017) fails that
+    # A migration the floor does not approve (anything after 1019) fails that
     # leg by design: it needs a new floor, an image that has been deployed and
     # approves it, set in the module, here and in deploy/README.md.
     name: landing (${{ matrix.name }})
@@ -464,7 +464,7 @@ jobs:
           - name: pull request base
             ref: ${{ github.event.pull_request.base.sha }}
           - name: rollback floor
-            ref: 088ef3576741a3dee67f9a0a72af031bc49f63e3
+            ref: c479ef9c2e353907adeef0a120b5afbd61b878d3
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft != true &&

@@ -34,8 +34,11 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs.held_digests import report_stale_holds
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.rates import CallerRates
+from dfo_data_tools.platform.publication.jobs import emit
 
 if TYPE_CHECKING:
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -238,7 +241,8 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
     surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
-    on exit."""
+    on exit. With identity version 2 on, it logs each `datasets.held_id` digest other than the
+    packaged rules' (`held_digests.report_stale_holds`) before serving."""
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.doors.minting.definition import definition_deps
     from dfo_apis.stores.artifacts.store import LiveArtifactStore
@@ -269,6 +273,8 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
         held.callback(release_release_service, release)
         store = LiveDatasetStore(connections=shared_pool())
         held.callback(close_shared_pool)
+        if mint_version() == 2:
+            await asyncio.to_thread(_report_stale_holds, store)
         held.callback(cell.set, None)
 
         @contextmanager
@@ -298,6 +304,19 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
             )
         )
         yield
+
+
+def _report_stale_holds(store: DatasetStore) -> None:
+    """`report_stale_holds` over `store`, logging any failure to read and going on: the
+    check names stale records and refuses nothing at startup."""
+    try:
+        report_stale_holds(store)
+    except Exception as exc:  # a startup report: no failure to read stops the service
+        emit(
+            "datasets_held_digests_unchecked",
+            severity="WARNING",
+            error=f"{type(exc).__name__}: {exc}",
+        )
 
 
 __all__ = [

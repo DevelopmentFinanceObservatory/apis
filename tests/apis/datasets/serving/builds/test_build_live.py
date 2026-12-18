@@ -240,8 +240,12 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     ]
     header = (objects.root / version.files["csv"].object_name).read_text().splitlines()[0]
     columns = header.split(",")
-    assert columns[-3:] == ["recipient_label", "recipient_code", "recipient_party_kind"]
-    assert columns[: len(columns) - 3] == list(rows[0])
+    enrichment = [
+        f"recipient_{field}"
+        for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
+    ]
+    assert columns[-6:] == enrichment
+    assert columns[: len(columns) - 6] == list(rows[0])
 
 
 def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects, caplog):
@@ -991,20 +995,21 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 
 
 # The SHA-256 of each build's facts, as canonical JSON, and of its CSV, for the plain fixture
-# and both party-totals definitions. Moving the build's frame work under its reservation and
-# slicing the CSV's enrichment leave every byte as it was.
+# and both party-totals definitions, with each role's v1 default enrichment columns. Moving the
+# build's frame work under its reservation and slicing the CSV's enrichment leave every byte as
+# it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "d7535f367fc955536c07642bd45e5e80caa6249a4a5483c85db28a9d1ef285ef",
-        "4c025eddc32b1338606df69efc3cf682d9de281227d7481ccec3e46a1a72ef58",
+        "e0ebb465908aad036f9eb69b5f0e5e6c8b86bba74a768a10054491e2412423dd",
+        "5f50da125517377365311df349e7bec7ad828b289a2e6dc34bb88a7593368712",
     ),
     "kept": (
-        "bfc0853dda582173726a29d261de7c8aee78c6ace3ce1ddbd55155f45a48db87",
-        "59fa0c36dd2bdab2aafe98f24facb2b387933397ef781863b5610076715b49e3",
+        "be8a34bcb2f76b369f8378f4823dc8ae751dd5558dd3d7cb14a934052b8094a9",
+        "fcb544ab663d8ed832166679445c88f9069ae1002b4d01b0aef53ec3b6a84b89",
     ),
     "left_out": (
-        "25ed79e92ec07b24196d519c86db9d8b396ce91984ff8a76136a66673a250ec1",
-        "a14ab87e70e804da6ecad7a53ca28cf25068237e1c2365b75451083defcdc64d",
+        "da73e4e711767e442d533d4f2c8c3c49eca085e9451da3fb3df0f376656cdf46",
+        "fc2835ac874cd65c9fcf4d9b74ef4fd021addd4aae6758a6830901239053e1a6",
     ),
 }
 

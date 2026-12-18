@@ -31,6 +31,7 @@ type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
+type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]
 
 # The recorded files each format is written from. A build writes the canonical Parquet, the CSV
 # and the codebook (`files.write_version_files`). A file job writes the xlsx from the CSV and the
@@ -1011,9 +1012,24 @@ def version_sources(tx: Transaction, version_id: str) -> list[VersionSource]:
     return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
 
 
+# Two-key advisory locks live apart from the classes `version_store`, `description_store` and
+# `operation_store` use.
+_OLD_ID_LOCK_CLASS = 0x4446_4F49  # "DFOI" packed into an int4
+
+
+def lock_old_id(tx: Transaction, old_id: str) -> None:
+    """Serialise this transaction with every other write of `old_id` to `datasets.id_map` or
+    `datasets.held_id` until it ends, so an old id is mapped or held, never both.
+
+    A separate statement before the guarded write: under READ COMMITTED the next statement takes
+    its snapshot after the lock, so it sees what a previous holder committed in either table."""
+    tx.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (_OLD_ID_LOCK_CLASS, old_id))
+
+
 def insert_id_mapping(tx: Transaction, mapping: IdMapping) -> bool:
-    """Write the mapping. Return whether this call wrote it. An old id maps to one new id,
-    and an existing row stays as it was."""
+    """Write the mapping, under the old id's lock (`lock_old_id`). Return whether this call
+    wrote it. An old id maps to one new id, and an existing row stays as it was."""
+    lock_old_id(tx, mapping.old_id)
     row = tx.fetch_one(
         "INSERT INTO datasets.id_map (old_id, new_id, kind, support) VALUES (%s, %s, %s, %s) "
         "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
@@ -1028,6 +1044,45 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
         (old_id,),
     )
     return None if row is None else IdMapping(**cast("dict[str, Any]", row))
+
+
+@dataclass(frozen=True, slots=True)
+class HeldId:
+    """An old id the importer set aside: its `reason`, and the digest of the taxonomy and aliases
+    the import that set it aside ran under (`IdentityRules.import_digest`)."""
+
+    reason: HeldReason
+    taxonomy_digest: str
+
+
+def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> bool:
+    """Record that the importer set `old_id` aside as `held`, in place of any record of it, under
+    the old id's lock (`lock_old_id`). Return whether it is recorded: an old id the id map has
+    is not."""
+    lock_old_id(tx, old_id)
+    row = tx.fetch_one(
+        "INSERT INTO datasets.held_id (old_id, reason, taxonomy_digest) "
+        "SELECT %s, %s, %s WHERE NOT EXISTS "
+        "(SELECT 1 FROM datasets.id_map WHERE old_id = %s) "
+        "ON CONFLICT (old_id) DO UPDATE SET reason = EXCLUDED.reason, "
+        "taxonomy_digest = EXCLUDED.taxonomy_digest, created_at = now() RETURNING old_id",
+        (old_id, held.reason, held.taxonomy_digest, old_id),
+    )
+    return row is not None
+
+
+def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
+    """The record of the importer setting `old_id` aside, or `None` when it set none aside."""
+    row = tx.fetch_one(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
+    )
+    return None if row is None else HeldId(**cast("dict[str, Any]", row))
+
+
+def delete_held_id(tx: Transaction, old_id: str) -> bool:
+    """Remove the record of the importer setting `old_id` aside. Return whether one was removed."""
+    row = tx.fetch_one("DELETE FROM datasets.held_id WHERE old_id = %s RETURNING old_id", (old_id,))
+    return row is not None
 
 
 _LIVE_HOLD = (

@@ -195,7 +195,8 @@ def test_a_withheld_coverage_variable_has_no_row(tmp_path):
 
 
 _UNLISTED = "dataset/Unlisted"
-"""A declared dataset whose member provenances the catalogue does not hold."""
+"""A provenance the code index lists variables under but declares no dataset for, and
+the catalogue holds no row of."""
 
 _PLAIN_PARENT = "dc/d/PlainParent"
 """The catalogue's Dataset of the plain table."""

@@ -50,7 +50,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
-from dfo_apis.stores.specs.runtime import import_search_query
+from dfo_apis.stores.specs.runtime import family_datasets, import_search_query
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
@@ -207,6 +207,8 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     identity has no open role.
     """
     base = elected.model_dump(exclude_none=True)
+    # A member reads the datasets the elected measure read, where they publish it.
+    read = family_datasets(base)
     base.pop("facets", None)
     base.pop("open_roles", None)
     base.pop("party_totals", None)
@@ -228,7 +230,7 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
         ]
         projection = {**base, "shape": shape, "slots": slots}
         if projection.get("identity_version") == 2:
-            projection = import_search_query(projection)
+            projection = import_search_query(projection, near_family=read)
         spec_id, identity = mint_identity(projection)
         measures.append(
             RelatedMeasure(

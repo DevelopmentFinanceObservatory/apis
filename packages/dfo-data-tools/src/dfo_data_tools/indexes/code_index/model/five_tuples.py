@@ -174,7 +174,8 @@ class IndexFamily:
     and what an identity's named dataset or slot keys select
     (`dfo_data_tools.indexes.code_index.views.members.query_family`). A row no dataset publishes joins the one family
     whose properties include the row's. If there is no unique match, it joins a family
-    without a dataset."""
+    without a dataset. The identity taxonomy groups rows its own way
+    (`taxonomy_families_by_five_tuple`)."""
 
     five_tuple: FiveTuple
     properties: frozenset[str]
@@ -245,6 +246,71 @@ def families_by_five_tuple(
         )
         families[five_tuple] = tuple(built)
     return families
+
+
+def taxonomy_families_by_five_tuple(
+    statvars: Iterable[StatVarRow],
+    datasets: Mapping[str, DatasetDeclaration],
+    *,
+    declared: AbstractSet[str],
+) -> dict[FiveTuple, tuple[IndexFamily, ...]]:
+    """Groups each five-tuple's rows into the families of the identity taxonomy, in the
+    serving order of each family's first dataset, the family of undeclared rows last.
+
+    The rows of the `declared` provenances split into families by property set, as in
+    `families_by_five_tuple`. The rows no declared provenance publishes, those of
+    undeclared provenances (base Data Commons) and those with no provenance (UN System
+    Data Commons indicators), form one family of the five-tuple whose properties are the
+    union over those rows, so each such variable sits in one family. The code index
+    groups its rows by `families_by_five_tuple`."""
+    rows_by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
+    for row in statvars:
+        rows_by_five_tuple[row_five_tuple(row)].append(row)
+
+    def serving_order(provenance: str) -> tuple[bool, int, str]:
+        declaration = datasets.get(provenance)
+        return (declaration is None, declaration.rank if declaration else 0, provenance)
+
+    families: dict[FiveTuple, tuple[IndexFamily, ...]] = {}
+    for five_tuple, rows in rows_by_five_tuple.items():
+        carried: dict[str, set[str]] = defaultdict(set)
+        for row in rows:
+            for provenance in row.datasets:
+                if provenance in declared:
+                    carried[provenance].update(row.constraint_properties)
+        groups: dict[frozenset[str], list[str]] = defaultdict(list)
+        for provenance, properties in carried.items():
+            groups[frozenset(properties)].append(provenance)
+        built = [
+            _family(
+                five_tuple,
+                tuple(row for row in rows if set(row.datasets) & set(provenances)),
+                tuple(sorted(provenances, key=serving_order)),
+            )
+            for provenances in groups.values()
+        ]
+        built.sort(key=lambda family: serving_order(family.datasets[0]))
+        undeclared = tuple(
+            row for row in rows if not row.datasets or not set(row.datasets) <= declared
+        )
+        if undeclared:
+            provenances = {p for row in undeclared for p in row.datasets if p not in declared}
+            built.append(_family(five_tuple, undeclared, tuple(sorted(provenances))))
+        families[five_tuple] = tuple(built)
+    return families
+
+
+def _family(
+    five_tuple: FiveTuple, rows: tuple[StatVarRow, ...], datasets: tuple[str, ...]
+) -> IndexFamily:
+    key_sets = frozenset(frozenset(row.constraint_properties) for row in rows)
+    return IndexFamily(
+        five_tuple=five_tuple,
+        properties=frozenset().union(*key_sets),
+        datasets=datasets,
+        rows=rows,
+        key_sets=key_sets,
+    )
 
 
 def dataset_pins(

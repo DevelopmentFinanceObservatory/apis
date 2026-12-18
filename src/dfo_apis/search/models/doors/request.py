@@ -673,6 +673,13 @@ class ResubmitIdentityPayload(StrictModel):
     resolver mints its Spec as the composite (`spec_build.build_spec` with a
     `scope.composite.CompositeMint`). Only the engine sets it, so it stays out of every
     dump, and the part memo keys it (`response_cache_keys.part_memo_key`).
+
+    `minted_as` is the identity the Spec is minted as when it is not `identity` itself: a
+    posted identity version 2 definition, whose member query (`legacy_read_identity`) is
+    `identity`, or a described stored definition (`entry.dataset_resubmit.DescribeEntry`).
+    The resolver mints its Spec under it and its spec_id, and refuses an answer whose member
+    query differs from it (`promote_ground.minted_answer`). Only the engine sets it, so it
+    stays out of every dump, and the part memo keys it.
     """
 
     identity: WireIdentity = Field(
@@ -697,6 +704,14 @@ class ResubmitIdentityPayload(StrictModel):
         description=(
             "the composite identity whose table identity `identity` is, which the answer "
             "is minted as; set by the engine alone"
+        ),
+    )
+    minted_as: WireIdentity | None = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "the posted identity the answer is minted as, whose member query `identity` is; "
+            "set by the engine alone"
         ),
     )
 

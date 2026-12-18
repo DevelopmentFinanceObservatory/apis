@@ -191,6 +191,16 @@ def _seed_versions(tx: Transaction) -> None:
         "VALUES ('5eed', 'definition', '5eed', %s, %s)",
         (b"{}", [_DATASET]),
     )
+    v2.put_held_id(
+        tx, "spec_" + "2" * 32, v2.HeldId(reason="no_family", taxonomy_digest="5eed" * 16)
+    )
+    # The daily counts' writer is the `/v2` ledger, which needs a caller's tier and limits, so
+    # the seed writes its one row directly.
+    tx.execute(
+        "INSERT INTO datasets.daily_count (caller_key, class, day, count) "
+        "VALUES (%s, 'answer', %s, 1)",
+        ("landing", _T0.date()),
+    )
 
 
 def _seed_user_pin(tx: Transaction) -> None:

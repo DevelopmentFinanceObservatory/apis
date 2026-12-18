@@ -375,10 +375,9 @@ jobs:
       # Once the first preflight passes, a floor rollback pauses every enabled
       # schedule of the datasets maintenance job and waits until none of its
       # executions runs, so no maintenance task runs across the migration step
-      # or the second preflight's snapshot, and the floor image, which has no
-      # `recover` task, never runs a scheduled one. A run that stops before
-      # traffic moves resumes them; a completed floor rollback leaves them
-      # paused and the last step names them (deploy/README.md). See
+      # or the second preflight's snapshot. A run that stops before traffic
+      # moves resumes them; a completed floor rollback leaves them paused until
+      # the roll forward and the last step names them (deploy/README.md). See
       # .github/scripts/deploy_quiesce.sh.
       - name: Pause the maintenance schedules and wait for their executions
         id: quiesce
@@ -498,6 +497,70 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             "${flags[@]}"
+
+      # A `datasets.held_id` record is safe to serve whatever its import
+      # digest: route 5 answers its reason. A record made under another
+      # cutover taxonomy or other aliases than the new image's means the
+      # registry rehearsal must run again under the new taxonomy and be loaded
+      # (`admin load-id-map`, which refuses a rehearsal made under another
+      # one). The check runs as an execution of the datasets migration job,
+      # which runs the new image here (dfo_apis.stores.specs.held_digests).
+      # Its exit status 3 means stale records, which the step reports as a
+      # warning and goes on; 4 means the store could not be read, which fails
+      # the deploy. A stale result shows in the console as a failed execution
+      # of the migration job, whose max_retries is 0, so it is not retried. A
+      # rollback skips it: the target image may not carry the check.
+      - name: Report held ids recorded under another taxonomy
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
+        run: |
+          set -euo pipefail
+          # The script's exit statuses (STALE_EXIT and UNCHECKED_EXIT).
+          stale_exit=3
+          execution="$(gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --async \
+            --args=-m,dfo_apis.stores.specs.held_digests \
+            --format='value(metadata.name)')" || execution=""
+          if [ -z "${execution}" ]; then
+            echo "::error::The held id check execution did not start."
+            exit 1
+          fi
+          deadline=$((SECONDS + 1800))
+          until [ -n "$(gcloud run jobs executions describe "${execution}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --format='value(status.completionTime)')" ]; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Held id check execution ${execution} did not finish in 30 minutes."
+              exit 1
+            fi
+            sleep 10
+          done
+          succeeded="$(gcloud run jobs executions describe "${execution}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --format='value(status.succeededCount)')"
+          if [ "${succeeded}" = "1" ]; then
+            exit 0
+          fi
+          code="$(gcloud run jobs executions tasks list \
+            --execution="${execution}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --format='value(status.lastAttemptResult.exitCode)')"
+          if [ -z "${code}" ]; then
+            echo "::error::Held id check execution ${execution} failed and its task has no exit code."
+            exit 1
+          fi
+          if [ "${code}" = "${stale_exit}" ]; then
+            message="datasets.held_id has records made under another taxonomy than this image's. They still serve. Run the registry rehearsal again under this image and load it (admin load-id-map); the datasets_held_digests_checked line of execution ${execution} gives their count as stale_ids (deploy/README.md)."
+            echo "::warning::${message}"
+            echo "Held ids: ${message}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::Held id check execution ${execution} failed with exit code ${code}: its datasets_held_digests_checked line names the error (deploy/README.md)."
+          exit 1
 
       - name: Point the presentation migration job at the new image
         if: steps.decide.outputs.deploy == 'true'

@@ -7,10 +7,17 @@ release, so the two always agree. Its stamp and build id are the release id. A r
 has the whole byte ledger through the release service's swap guard
 (`ReleaseService.register_swap_guard`). A request still bound to the replaced release is refused
 at the Datasets admission checks, since it read its code index from that release.
+
+`bound_coverage` binds a snapshot in place of the bound release's coverage view for the body
+of a `with` block: a recorded snapshot of another release's coverage, read with the bound
+release's other views.
 """
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -55,11 +62,25 @@ class ServedCoverage(Protocol):
     def snapshot(self) -> CoverageSnapshot: ...
 
 
+_BOUND_COVERAGE: ContextVar[CoverageSnapshot | None] = ContextVar("coverage", default=None)
+
+
+@contextmanager
+def bound_coverage(snapshot: CoverageSnapshot) -> Generator[CoverageSnapshot]:
+    """Serve `snapshot` as the coverage of every `ReleaseCoverage` read in the `with` block,
+    in place of the bound release's coverage view."""
+    token = _BOUND_COVERAGE.set(snapshot)
+    try:
+        yield snapshot
+    finally:
+        _BOUND_COVERAGE.reset(token)
+
+
 class ReleaseCoverage:
     """The coverage view of the graph release bound to the current context, read on every call,
     so a request serves the coverage of the release it bound and the next request after a swap
     serves the new one. Has no index, so a swapped-out release dies with the last request that
-    bound it.
+    bound it. A snapshot bound by `bound_coverage` takes the view's place.
 
     Every read raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is bound.
     """
@@ -69,15 +90,19 @@ class ReleaseCoverage:
 
     @property
     def stamp(self) -> str:
-        """The bound release's id."""
-        return current_release().release_id
+        """The bound release's id, or the bound snapshot's stamp."""
+        release = current_release()
+        bound = _BOUND_COVERAGE.get()
+        return bound.stamp if bound is not None else release.release_id
 
     @property
     def manifest(self) -> CoverageManifest:
         return self.snapshot().manifest
 
     def snapshot(self) -> CoverageSnapshot:
-        return _release_snapshot(current_release())
+        release = current_release()
+        bound = _BOUND_COVERAGE.get()
+        return bound if bound is not None else _release_snapshot(release)
 
 
 def _release_snapshot(release: Release) -> CoverageSnapshot:
@@ -115,5 +140,6 @@ __all__ = [
     "CoverageSnapshot",
     "ReleaseCoverage",
     "ServedCoverage",
+    "bound_coverage",
     "get_coverage_service",
 ]

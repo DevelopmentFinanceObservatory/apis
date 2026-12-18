@@ -1,32 +1,111 @@
 """Cross-service checks for the deployment switch and packaged identity rules."""
 
+import gzip
 import json
 import os
+import shutil
 import subprocess
 import sys
+import zipfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.v2 import select_family
 
 CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
 
 
 def test_release_requires_separate_working_and_cutover_files(tmp_path):
-    fixture = (CONTRACT / "taxonomy.fixture.json").read_bytes()
-    (tmp_path / "cutover.json").write_bytes(fixture)
+    fixture = gzip.compress((CONTRACT / "taxonomy.fixture.json").read_bytes())
+    (tmp_path / "cutover.json.gz").write_bytes(fixture)
     (tmp_path / "aliases.json").write_text('{"later":"amount"}')
     with pytest.raises(FileNotFoundError):
         runtime.load_rules(tmp_path)
-    (tmp_path / "working.json").write_bytes(fixture)
+    (tmp_path / "working.json.gz").write_bytes(fixture)
     rules = runtime.load_rules(tmp_path)
     assert rules.working == rules.baseline
     assert rules.aliases["later"] == "amount"
-    (tmp_path / "working.json").write_text('{"families":[]}')
+    # The import digest reads the decompressed cutover, so a gzip header's timestamp leaves it.
+    (tmp_path / "cutover.json.gz").write_bytes(
+        gzip.compress((CONTRACT / "taxonomy.fixture.json").read_bytes(), mtime=1)
+    )
+    assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
+    # The digest reads the parsed taxonomy, so the exporting commit leaves it.
+    for commit in ("a" * 40, "b" * 40):
+        exported = json.loads((CONTRACT / "taxonomy.fixture.json").read_bytes())
+        (tmp_path / "cutover.json.gz").write_bytes(
+            gzip.compress(json.dumps({**exported, "exporter_commit": commit}).encode())
+        )
+        assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
+    (tmp_path / "aliases.json").write_text('{"later":"value"}')
+    assert runtime.load_rules(tmp_path).import_digest != rules.import_digest
+    (tmp_path / "working.json.gz").write_bytes(gzip.compress(b'{"families":[]}'))
     with pytest.raises(ValueError, match="rewrites family"):
         runtime.load_rules(tmp_path)
+
+
+def test_import_digest_is_the_same_in_every_process():
+    """Two processes with different hash seeds load one import digest."""
+    script = (
+        "from dfo_apis.stores.specs import runtime; print(runtime.runtime_rules().import_digest)"
+    )
+    digests = {
+        subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        for seed in ("1", "2")
+    }
+    assert len(digests) == 1
+    assert len(digests.pop()) == 64
+
+
+def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
+    runtime.runtime_rules.cache_clear()
+    rules = runtime.runtime_rules()
+    assert rules.baseline.release and rules.baseline.release == rules.working.release
+    assert rules.baseline.catalogue_build
+    shape = {
+        "kind": "statvar_schema",
+        "population_type": "undata/sdg/SERIES-SP_DYN_ADKL",
+        "measured_property": "value",
+        "stat_type": "measuredValue",
+    }
+    assert rules.working.families_for(shape)
+    # Every UN family lists the provenances publishing it, so a definition pinned to one
+    # selects it.
+    un = [f for f in rules.baseline.families if f.five_tuple.startswith("undata/")]
+    assert un and all(f.datasets for f in un)
+    pinned = {"shape": shape, "facets": {"provenance": {"state": "value", "ref": "undata/p/SDG"}}}
+    selected = select_family(pinned, rules.baseline.families_for(shape))
+    assert selected.id == "@undata/sdg/SERIES-SP_DYN_ADKL|value|measuredValue||"
+    # Base and UN variables form one family per five-tuple, whatever their provenances.
+    people = {**shape, "population_type": "Person", "measured_property": "count"}
+    (family,) = rules.working.families_for(people)
+    assert family.id == "@Person|count|measuredValue||"
+    undeclared = Counter(f.five_tuple for f in rules.working.families if f.id.startswith("@"))
+    assert undeclared and max(undeclared.values()) == 1
+
+
+def test_wheel_ships_the_packaged_taxonomy(tmp_path):
+    uv = shutil.which("uv")
+    assert uv is not None, "building the wheel needs uv on PATH"
+    subprocess.run(
+        [uv, "build", "--wheel", "--out-dir", str(tmp_path), str(CONTRACT.parents[1])],
+        check=True,
+        capture_output=True,
+    )
+    (wheel,) = tmp_path.glob("*.whl")
+    names = set(zipfile.ZipFile(wheel).namelist())
+    for name in (*runtime.TAXONOMY_FILES, "aliases.json"):
+        assert f"dfo_apis/stores/specs/taxonomy/{name}" in names
 
 
 def test_registry_refuses_version_disagreement():
@@ -362,6 +441,23 @@ def _check_measure_reads(query, rules):
         )
         assert runtime.import_search_query(new_pin)["family"] == later.id
         assert runtime.search_projection(new_pin)["family"] == later.id
+        # A fresh read whose engine chose a source no cutover family publishes states the
+        # working family that publishes it, and one a cutover family publishes keeps that.
+        assert runtime.import_search_query(query, sources=["provenance/newFlow"])["family"] == (
+            later.id
+        )
+        assert runtime.import_search_query(query, sources=["provenance/testFlow"]) == (
+            fresh.model_dump(exclude_none=True)
+        )
+        # A read mixing a known source with a new one has no cutover family for the new one.
+        assert runtime.import_search_query(
+            query, sources=["provenance/testFlow", "provenance/newFlow"]
+        )["family"] == (later.id)
+        # No family publishes both an old and an unknown source, so the read is refused.
+        with pytest.raises(IdentityError, match="serves every source"):
+            runtime.import_search_query(
+                query, sources=["provenance/testFlow", "provenance/unknownFlow"]
+            )
         removed = _edit_shape(fixed, binding, [])
         expected = dict(pinned, shape=dict(query["shape"], population_type="FinancialObligation"))
         assert removed.model_dump(exclude_none=True) == runtime.import_search_query(expected)
@@ -416,5 +512,261 @@ def _check_composite_queries():
             assert runtime.engine_bytes(parent) == before
 
 
+_COMMITMENTS = "FinancialObligation|amount|measuredValue|Nominal|"
+_GDP = "EconomicActivity|amount|measuredValue|Nominal|"
+_CRS = "provenance/OECDCreditorReportingSystem"
+_DAC1 = "provenance/OECDDAC1"
+
+
+def _mint_taxonomy():
+    """A taxonomy as the builder writes one: the CRS and DAC1 families of a declared
+    shape, both publishing total commitments beside their own breakdowns, and the one
+    family of a base shape whose provenances carry different breakdowns."""
+    from dfo_apis.stores.specs.v2 import Family
+
+    total = {"financialObligationType": "Commitment"}
+
+    def declared(dataset: str, breakdown: str) -> Family:
+        properties = frozenset({"financialObligationType", breakdown})
+        return Family(
+            id=f"{dataset}@{_COMMITMENTS}",
+            five_tuple=_COMMITMENTS,
+            properties=properties,
+            datasets=frozenset({dataset}),
+            key_sets=(frozenset({"financialObligationType"}), properties),
+            variables=(total, {**total, breakdown: "X"}),
+        )
+
+    base = Family(
+        id=f"@{_GDP}",
+        five_tuple=_GDP,
+        properties=frozenset({"activitySource", "economicSector", "naics", "schoolGradeLevel"}),
+        datasets=frozenset({"dc/base/BEA", "dc/base/Kenya_Census", "dc/base/WDI"}),
+        key_sets=(
+            frozenset({"activitySource"}),
+            frozenset({"activitySource", "naics"}),
+            frozenset({"activitySource", "economicSector", "schoolGradeLevel"}),
+        ),
+    )
+    families = (declared(_CRS, "crsPurpose"), declared(_DAC1, "dac1AidType"), base)
+    return runtime.Taxonomy(families=families)
+
+
+def _shape(population_type: str) -> dict:
+    return {
+        "kind": "statvar_schema",
+        "population_type": population_type,
+        "measured_property": "amount",
+        "stat_type": "measuredValue",
+        "measurement_qualifier": "Nominal",
+    }
+
+
+def _slots(bound: tuple[str, str], *unbound: str) -> list:
+    from dfo_apis.search.models.terms.grammar import (
+        BindingUnbound,
+        BindingValue,
+        GraphRef,
+        Slot,
+        SlotKey,
+        SlotValue,
+    )
+
+    def key(prop: str) -> SlotKey:
+        return SlotKey(axis="what", property=GraphRef(ref=prop, label=prop), label=prop)
+
+    prop, ref = bound
+    value = SlotValue(ref=GraphRef(ref=ref, label=ref), value_kind="enum_value")
+    return [
+        Slot(key=key(prop), binding=BindingValue(value=value)),
+        *(Slot(key=key(other), binding=BindingUnbound()) for other in unbound),
+    ]
+
+
+def _check_fresh_mint_keeps_open_slots_of_the_elected_family():
+    """A fresh query whose variables span several families of a declared shape states the
+    family of the dataset the engine read; on a base shape it states the shape's one family
+    with no sources. Either way it keeps the slots it left open unbound and writes no slot
+    it left open as absent."""
+    from unittest.mock import patch
+
+    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+
+    rules = runtime.IdentityRules(baseline=_mint_taxonomy(), working=_mint_taxonomy(), aliases={})
+    commitments = _shape("FinancialObligation")
+    commitment_slots = _slots(
+        ("financialObligationType", "Commitment"), "crsPurpose", "dac1AidType", "dac2aAidType"
+    )
+    gdp = _shape("EconomicActivity")
+    gdp_slots = _slots(
+        ("activitySource", "GrossDomesticProduction"), "economicSector", "naics", "schoolGradeLevel"
+    )
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        with pytest.raises(IdentityError, match="Ambiguous family"):
+            build_spec_identity(commitments, commitment_slots, open_roles=())
+        for shape, slots, sources, family, read_back in (
+            (
+                commitments,
+                commitment_slots,
+                [_DAC1],
+                f"{_DAC1}@{_COMMITMENTS}",
+                {"financialObligationType": "value", "dac1AidType": "unbound"},
+            ),
+            (
+                gdp,
+                gdp_slots,
+                [],
+                f"@{_GDP}",
+                {
+                    "activitySource": "value",
+                    "economicSector": "unbound",
+                    "naics": "unbound",
+                    "schoolGradeLevel": "unbound",
+                },
+            ),
+        ):
+            _, minted = build_spec_identity(shape, slots, open_roles=(), sources=sources)
+            document = minted.model_dump(exclude_none=True)
+            assert document["family"] == family
+            assert [slot["property"] for slot in document["slots"]] == [slots[0].key.property.ref]
+            read = runtime.legacy_member_document(document)["slots"]
+            assert {slot["property"]: slot["binding"]["state"] for slot in read} == read_back
+            _check_derived_mints_read_the_base_family(shape, slots[:1], sources, family)
+
+
+def _check_derived_mints_read_the_base_family(shape, slots, sources, family):
+    """An edit, a related measure and a sibling measure of a definition state `family`,
+    the family the base states: on a declared shape they read the datasets of that family
+    where the variable they read sits in several families, and on a base shape they take
+    the shape's one family."""
+    from unittest.mock import patch
+
+    from dfo_apis.search.families.series.facts import FiveTuple
+    from dfo_apis.search.families.values.measure_election import mint_sibling_identity
+    from dfo_apis.search.families.values.measure_families import MeasurePartition
+    from dfo_apis.search.models.spec.scope import ShapeBinding
+    from dfo_apis.search.models.spec.spec_id import build_spec_identity
+    from dfo_apis.search.models.terms.grammar import GraphRef
+    from dfo_apis.search.retrieval.graph_reads.related import (
+        Related,
+        RelatedMember,
+        related_measures,
+    )
+    from dfo_apis.search.scope.edits import _edit_shape
+    from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
+
+    _, base = build_spec_identity(shape, slots, open_roles=(), sources=sources)
+    assert base.family == family
+    binding = ShapeBinding(measured_property="amount", netting_basis=None, provenance=None)
+    assert _edit_shape(base, binding, []).family == family
+    (slot,) = slots
+    prop, ref = slot.key.property.ref, slot.binding.value.ref.ref
+    member = RelatedMember(
+        dcids=("Member",),
+        stat_var=GraphRef(ref="Member", label="Member"),
+        five_tuple=FiveTuple(shape["population_type"], "amount", "measuredValue", "Nominal", None),
+        constraints={prop: ref},
+    )
+    related = Related(group=GraphRef(ref="group", label="group"), members=(member,))
+    (measure,) = related_measures(related, base)
+    assert measure.definition.identity.family == family
+    axis = MeasureAxis(axis=prop, kind="constraint", role="basis", prefer=())
+    with patch(
+        "dfo_apis.search.families.values.measure_election.label_for_partition", return_value=ref
+    ):
+        sibling = mint_sibling_identity(
+            base, MeasurePartition(values=((prop, ref),), members=("sample",)), [axis], []
+        )
+    assert sibling.identity.family == family
+
+
+def _check_related_base_measure_takes_its_one_family():
+    """A related measure on a base five-tuple takes the five-tuple's one family, though the
+    datasets the elected measure read publish none of its variables. Two base provenances
+    publish the member's variable and carry different properties beside it."""
+    from unittest.mock import patch
+
+    from dfo_apis.search.families.series.facts import FiveTuple
+    from dfo_apis.search.models.terms.grammar import GraphRef
+    from dfo_apis.search.models.terms.identity import BaseIdentity
+    from dfo_apis.search.retrieval.graph_reads.related import (
+        Related,
+        RelatedMember,
+        related_measures,
+    )
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+    from scripts.identity_taxonomy import export_taxonomy
+
+    def row(dcid, measured, stat, constraints, datasets):
+        return StatVarRow(
+            dcid=dcid,
+            population_type="Person",
+            measured_property=measured,
+            stat_type=stat,
+            measurement_qualifier=None,
+            measurement_denominator=None,
+            observation_properties=(),
+            constraint_properties=constraints,
+            datasets=datasets,
+        )
+
+    rows = [
+        row(
+            "Count_Person_Female",
+            "count",
+            "measuredValue",
+            {"gender": "Female"},
+            ("dc/base/A", "dc/base/B"),
+        ),
+        row(
+            "Count_Person_Female_Urban",
+            "count",
+            "measuredValue",
+            {"gender": "Female", "placeOfResidenceClassification": "Urban"},
+            ("dc/base/A",),
+        ),
+        row(
+            "Count_Person_Upto5Years",
+            "count",
+            "measuredValue",
+            {"age": "Upto5Years"},
+            ("dc/base/B",),
+        ),
+        row("Median_Age_Person", "age", "medianValue", {}, ("dc/base/C",)),
+    ]
+    fixture = CONTRACT.parents[1] / "tests/fixtures/code_index/index.json.gz"
+    payload = json.loads(gzip.decompress(fixture.read_bytes()))
+    taxonomy = runtime.Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows))
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        elected = BaseIdentity.model_validate(
+            runtime.import_search_query(
+                {
+                    "identity_version": 2,
+                    "shape": {
+                        "kind": "statvar_schema",
+                        "population_type": "Person",
+                        "measured_property": "age",
+                        "stat_type": "medianValue",
+                    },
+                    "slots": [],
+                    "entities": {},
+                    "requested_window": {"kind": "all"},
+                }
+            )
+        )
+        member = RelatedMember(
+            dcids=("Count_Person_Female",),
+            stat_var=GraphRef(ref="Count_Person_Female", label="Women"),
+            five_tuple=FiveTuple("Person", "count", "measuredValue", None, None),
+            constraints={"gender": "Female"},
+        )
+        related = Related(group=GraphRef(ref="group", label="People"), members=(member,))
+        (measure,) = related_measures(related, elected)
+    assert measure.definition.identity.family == "@Person|count|measuredValue||"
+
+
 if __name__ == "__main__":
     _check_services()
+    _check_fresh_mint_keeps_open_slots_of_the_elected_family()
+    _check_related_base_measure_takes_its_one_family()

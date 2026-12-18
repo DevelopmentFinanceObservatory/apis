@@ -35,7 +35,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
-from dfo_apis.stores.specs.runtime import import_search_query
+from dfo_apis.stores.specs.runtime import family_datasets, import_search_query
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     provenance_datasets,
@@ -146,7 +146,11 @@ def _edit_shape(
     result = _with_source(BaseIdentity.model_validate(edited), binding.provenance, kind="spliced")
     if identity.identity_version != 2:
         return result
-    projection = import_search_query(result.model_dump(mode="json", exclude_none=True))
+    # The edit reads the datasets of the base definition's family on the edited shape.
+    projection = import_search_query(
+        result.model_dump(mode="json", exclude_none=True),
+        near_family=family_datasets(identity.model_dump(mode="json", exclude_none=True)),
+    )
     if identity.party_totals is not None:
         projection["party_totals"] = identity.party_totals
     return BaseIdentity.model_validate(projection)

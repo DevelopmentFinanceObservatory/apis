@@ -54,7 +54,7 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.build import build_part_scope
-from dfo_apis.search.scope.compile import Refusal, RefusalCode
+from dfo_apis.search.scope.compile import HeldEntry, Refusal, RefusalCode
 from dfo_apis.search.scope.rules import AxisRule
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import AxisTable, Conflict, ScopeFacts
@@ -91,9 +91,12 @@ def derive_whole(
     facts: ScopeFacts,
     rules: Mapping[ScopeAxis, AxisRule] | None = None,
     conflicts: tuple[Conflict, ...] | None = None,
+    held: Sequence[HeldEntry] = (),
 ) -> PartScope | WholeRefusal:
     """The scope of `part`'s whole on `request.axis`, stating the pair in
-    `PartScope.derived`, or the refusal of it with the alternatives that derive. Each
+    `PartScope.derived`, or the refusal of it with the alternatives that derive. `held`
+    are the options a stored `part` has (`build.PartTables.held`), which every compile of
+    the whole keeps on the axes it does not set, as the part's compile does. Each
     candidate whole (the declared whole and its alternatives) is derived in full to learn
     whether it is offered, so a request runs up to three compiles per candidate (the whole's compile, and two that
     restate it as a client re-posts it) beside the original compile."""
@@ -102,7 +105,13 @@ def derive_whole(
     if request.axis in SIDE_RULES:
         rules[request.axis] = SIDE_RULES[request.axis]
     derive = _Derive(
-        part=part, records=records, facts=facts, rules=rules, posted=posted, conflicts=conflicts
+        part=part,
+        records=records,
+        facts=facts,
+        rules=rules,
+        posted=posted,
+        conflicts=conflicts,
+        held_options=tuple(held),
     )
     table = rules[request.axis](part.compiled.identity, records.get(request.axis), facts)
     if table is None:
@@ -131,6 +140,7 @@ class _Derive:
     rules: Mapping[ScopeAxis, AxisRule]
     posted: Mapping[ScopeAxis, AxisRule]
     conflicts: tuple[Conflict, ...] | None
+    held_options: tuple[HeldEntry, ...]
 
     def held(self, table: AxisTable) -> str:
         """The option the part has on `table`'s axis."""
@@ -167,6 +177,7 @@ class _Derive:
             facts=self.facts,
             rules=rules,
             conflicts=self.conflicts,
+            held=self._held(table.axis, dropped),
         )
         if isinstance(compiled, Refusal):
             return WholeRefusal(code=compiled.code, cause=compiled.cause)
@@ -210,14 +221,16 @@ class _Derive:
         """The whole as a client re-posts it: its base the identity it serves, its entries
         the part's entries, less those on `axis` and on the `dropped` axes whose parties the
         whole replaces, with the switch to `asked` where `axis` is not a side axis, compiled
-        over the axes a fresh answer reads. An entry on an axis the served identity provides
-        no table for (a choice the trial compile states none on) is left out, whatever row
+        over the axes a fresh answer reads, with the part's stored options on the same axes. An
+        entry on an axis the served identity provides no table for
+        (a choice the trial compile states none on) is left out, whatever row
         the compile writes for it, since the identity has its option (a provider side summed
         over its members reads no provider axis on DAC1). Refuses `whole_not_restated`
         if the recompiled result differs from the original whole."""
         entries = [e for e in self.part.entries if e.axis != axis and e.axis not in dropped]
         if axis not in SIDE_RULES:
             entries.append(_switch(self.part, axis, asked))
+        held = self._held(axis, dropped)
 
         def build(entries: list[Entry], *, refuse: bool) -> PartScope | Refusal:
             return build_part_scope(
@@ -228,6 +241,7 @@ class _Derive:
                 rules=self.posted,
                 conflicts=self.conflicts,
                 refuse=refuse,
+                held=held,
             )
 
         trial = build(entries, refuse=False)
@@ -237,6 +251,11 @@ class _Derive:
         if isinstance(whole, Refusal) or whole.compiled.spec_id != compiled.compiled.spec_id:
             return WholeRefusal(code="requested_option_unavailable", cause="whole_not_restated")
         return whole.model_copy(update={"dropped_entries": list(self.part.dropped_entries)})
+
+    def _held(self, axis: ScopeAxis, dropped: set[ScopeAxis]) -> tuple[HeldEntry, ...]:
+        """The part's stored options, less those on `axis` and on the `dropped` axes whose
+        parties the whole replaces."""
+        return tuple(h for h in self.held_options if h.axis != axis and h.axis not in dropped)
 
     def _pins(
         self, axis: ScopeAxis, roles: set[RoleAxis | None]

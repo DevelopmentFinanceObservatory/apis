@@ -88,9 +88,16 @@ import hashes to the target, registers the target and writes its dataset row
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
-version 2 off, or any refused mapping. The load writes no `ops_` mapping: `admin prove-ops
+version 2 off, a snapshot whose cutover taxonomy or aliases differ from those the image
+serves (refusal `rehearsal_taxonomy_differs`), or any refused mapping. The load writes no `ops_` mapping: `admin prove-ops
 --map` writes it in the run that proved it. An `ops_` id counts as `already_present` when the
 map has that redirect, `conflicting` when it has another, and `unproven` when it has none.
+A mapping replaces any set-aside record of its old id. Each old id with a `held` reference is
+written to `datasets.held_id` with the importer's reason and the import digest of the rules
+the image serves (`IdentityRules.import_digest`), in place of a record made under another
+taxonomy, and an old id the map has is refused there as conflicting. Route 5's import form
+answers a held record's reason whatever its digest; this load alone writes or replaces held
+records.
 
 `admin prove-ops SNAPSHOT [--dry-run | --map]` runs by hand, after `admin load-id-map` and the
 builds of the recipes' root heads, with identity version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it

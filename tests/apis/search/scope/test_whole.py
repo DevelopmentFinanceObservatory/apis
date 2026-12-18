@@ -11,6 +11,8 @@ health members.
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from dfo_apis.search.models.doors.request import (
@@ -26,6 +28,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
+    Option,
+    OptionAvailability,
     PartScope,
     SlotBinding,
 )
@@ -39,7 +43,11 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.retrieval.units.departures import served_datasets
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.scope.build import build_part_scope, part_tables
+from dfo_apis.search.scope.tables import AxisTable
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from search.scope.whole import derive_whole
+from tests.apis.search.scope import _axes as axes
 from tests.apis.search.scope import test_basis as basis_fixture
 from tests.apis.search.scope import test_provider as provider_fixture
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -347,3 +355,87 @@ def test_a_published_donor_whole_binds_its_total_over_any_window(monkeypatch):
     for answer in (whole, again):
         assert _bound(answer, "origin") == [provider_fixture._DAC_COUNTRIES]
         assert "origin" not in _open_roles(answer)
+
+
+_FLOW = "flowCode"
+
+
+def _sector_off_default(base: BaseIdentity, record, facts) -> AxisTable:
+    """`_axes`'s sector table read off `base`, preferring CRS 120 alone over the codes
+    `base` holds, so a base holding CRS 120 and 130 holds its sector off the default."""
+    table = next(t for t in axes.tables() if t.axis == "sector")
+    (codes,) = (s.binding for s in base.slots if s.property == "crsPurpose")
+    held = axes.SECTOR_SET if isinstance(codes, IdentityBindingSet) else axes.SECTOR_ONE
+    return dataclasses.replace(
+        table, preference=(axes.SECTOR_ONE, axes.SECTOR_SET), held=held, rules={held: "test"}
+    )
+
+
+def _flows(base: BaseIdentity, record, facts) -> AxisTable:
+    """A published total's provider table read off the flow code `base` binds: bilateral
+    flows, whose whole is the total with contributions."""
+    (flow,) = (s.binding.ref for s in base.slots if s.property == _FLOW)
+    options = {"provider:bilateral": "Bilateral", "provider:contributions": "Total"}
+    held = next(option_id for option_id, code in options.items() if code == flow)
+    return AxisTable(
+        axis="provider",
+        options=tuple(
+            Option(
+                option_id=option_id,
+                label=option_id,
+                binding=SlotBinding(slot=_FLOW, state="value", refs=[code]),
+                availability=OptionAvailability(status="available"),
+            )
+            for option_id, code in options.items()
+        ),
+        preference=tuple(options),
+        held=held,
+        rules={held: "test"},
+        published=True,
+        whole="provider:contributions",
+    )
+
+
+def test_the_whole_of_a_stored_base_held_off_its_defaults_keeps_its_held_options():
+    """A stored dataset holding CRS 120 and 130 where its sector table prefers CRS 120
+    alone: its provider whole keeps the sector it holds, as the whole's re-posted compile
+    reads the base's held options, and binds the total flows."""
+    rules = {"sector": _sector_off_default, "provider": _flows}
+    base = axes.BASE.model_copy(
+        update={
+            "slots": [
+                *axes.BASE.slots,
+                {"property": _FLOW, "binding": {"state": "value", "ref": "Bilateral"}},
+            ]
+        }
+    )
+    base = BaseIdentity.model_validate(base.model_dump(mode="json", exclude_none=True))
+    facts = provider_fixture._facts()
+    prepared = part_tables(base=base, records={}, facts=facts, rules=rules)
+    part = build_part_scope(
+        base=base,
+        entries=(),
+        records={},
+        facts=facts,
+        rules=rules,
+        conflicts=(),
+        held=prepared.held,
+        prepared=prepared,
+    )
+    assert isinstance(part, PartScope)
+    assert {c.axis: c.active for c in part.choices}["sector"] == axes.SECTOR_SET
+
+    whole = derive_whole(
+        part,
+        WholeRequest(axis="provider"),
+        records={},
+        facts=facts,
+        rules=rules,
+        conflicts=(),
+        held=prepared.held,
+    )
+
+    assert isinstance(whole, PartScope), whole
+    slots = {s.property: s.binding for s in whole.compiled.identity.slots}
+    assert slots["crsPurpose"] == IdentityBindingSet(refs=_HEALTH)
+    assert slots[_FLOW].ref == "Total"

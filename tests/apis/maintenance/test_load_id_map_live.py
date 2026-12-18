@@ -5,9 +5,11 @@ alone writes an `ops` mapping, in the run that proved it."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
+import threading
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -58,16 +60,19 @@ from tests.apis.v2.test_versions_live import (
     _CONTRACT,
     _JSON,
     _V2_DEFINITION,
-    _enable_v2_identity,
     _imported,
     _rig,
     _sql,
     _store_definition,
 )
+from tests.apis.v2.test_versions_live import (
+    _enable_v2_identity as _enable_fixture_identity,
+)
 
 _SOURCE = "spec_" + "a" * 32
 _HELD = "spec_" + "b" * 32
 _AMBIGUOUS = "spec_" + "c" * 32
+_UNPUBLISHABLE = "spec_" + "9" * 32
 _NEW = "spec_" + "d" * 32
 _OTHER_NEW = "spec_" + "e" * 32
 _RELEASE = "f" * 64
@@ -87,6 +92,17 @@ def _live[F: Callable[..., object]](test: F) -> F:
     return test
 
 
+def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> str:
+    """Identity version 2 over the fixture taxonomy, with the import digest a load writes on
+    each held record, which it returns."""
+    _enable_fixture_identity(monkeypatch, request)
+    rules = identity_runtime.runtime_rules()
+    digest = identity_runtime.import_digest(rules.baseline, rules.aliases)
+    served = dataclasses.replace(rules, import_digest=digest)
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: served)
+    return digest
+
+
 def _rehearsal(
     tmp_path: Path,
     *,
@@ -101,6 +117,7 @@ def _rehearsal(
         {"key": "held-sibling", "spec_id": _HELD, "definition": None},
         {"key": "first", "spec_id": _AMBIGUOUS, "definition": None},
         {"key": "second", "spec_id": _AMBIGUOUS, "definition": None},
+        {"key": "pending", "spec_id": _UNPUBLISHABLE, "definition": None},
     ]
     outcomes = {
         "mapped": {"status": "publishable", "support": "bytes_equal", "candidate": target},
@@ -109,6 +126,7 @@ def _rehearsal(
         "held-sibling": {"status": "publishable", "support": "single", "candidate": _NEW},
         "first": {"status": "publishable", "support": "single", "candidate": _NEW},
         "second": {"status": "publishable", "support": "single", "candidate": _OTHER_NEW},
+        "pending": {"status": "pending", "support": "single", "candidate": _NEW},
     }
     taxonomy = json.loads((_CONTRACT / "taxonomy.fixture.json").read_text())
     report = tmp_path / "report.json"
@@ -144,7 +162,12 @@ def test_a_rehearsal_reduces_to_its_publishable_bare_ids(tmp_path: Path):
     assert {old: (m.new_id, m.support) for old, m in mapped.items()} == {
         _SOURCE: (_NEW, "bytes_equal")
     }
-    assert (rehearsal.reduction.held, rehearsal.reduction.ambiguous) == ({_HELD}, {_AMBIGUOUS})
+    reduction = rehearsal.reduction
+    assert (reduction.held, reduction.ambiguous, reduction.unpublishable) == (
+        {_HELD: "no_family"},
+        {_AMBIGUOUS},
+        {_UNPUBLISHABLE},
+    )
     assert rehearsal.aliases == {}
 
 
@@ -186,14 +209,39 @@ def test_a_rehearsal_it_cannot_read_is_refused(tmp_path: Path, spoil: str):
         upkeep.read_rehearsal(report, snapshot)
 
 
-def test_the_command_refuses_an_unreadable_rehearsal_before_opening_the_database(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("spoil", "refusal"),
+    [
+        ("unreadable", "rehearsal_unreadable"),
+        ("other aliases", "rehearsal_taxonomy_differs"),
+    ],
+)
+def test_the_command_refuses_a_rehearsal_before_opening_the_database(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+    spoil: str,
+    refusal: str,
 ):
+    """An unreadable rehearsal, or one imported under other aliases than the image serves,
+    whose held records would state a taxonomy it did not import under."""
     report, snapshot = _rehearsal(tmp_path)
-    report.write_text("[]")
+    if spoil == "unreadable":
+        report.write_text("[]")
+    else:
+        _enable_v2_identity(monkeypatch, request)
+        document = json.loads(snapshot.read_text())
+        document["aliases"] = {"later": "amount"}
+        snapshot.write_text(json.dumps(document))
+        bound = json.loads(report.read_text())
+        bound["snapshot_sha256"] = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+        report.write_text(json.dumps(bound))
     monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
 
     assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
+    (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert line["refusal"] == refusal
 
 
 @pytest.fixture
@@ -230,14 +278,23 @@ def test_a_load_stores_each_target_so_the_redirect_answers_200_and_reruns_write_
         loaded=1,
         already_present=0,
         targets_registered=1,
+        held_loaded=1,
+        held_already_present=0,
         conflicting=0,
         source_missing=0,
         unproven=0,
-        skipped_held=1,
         skipped_ambiguous=1,
+        skipped_held=1,
     )
-    assert second == first._replace(loaded=0, already_present=1, targets_registered=0)
+    assert second == first._replace(
+        loaded=0,
+        already_present=1,
+        targets_registered=0,
+        held_loaded=0,
+        held_already_present=1,
+    )
     assert _mappings() == [(source_id, dataset_id, "spec_v1", "bytes_equal")]
+    assert _sql("SELECT old_id, reason FROM datasets.held_id") == [(_HELD, "no_family")]
     assert _registered(dataset_id) == [("2",)]
     moved = rig.client.get(f"/v2/datasets/{source_id}")
     assert moved.status_code == 308
@@ -283,6 +340,118 @@ def test_a_mapping_the_map_has_elsewhere_rolls_back_its_target(
     # The target's registration shared the refused mapping's transaction.
     assert _registered(dataset_id) == []
     assert _sql("SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == []
+
+
+@_live
+@pytest.mark.parametrize("already", ["mapped", "held"])
+def test_an_old_id_is_mapped_or_held_never_both(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    already: str,
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    with store.transaction() as tx:
+        if already == "mapped":
+            # The held old id of the rehearsal already maps elsewhere.
+            assert v2.insert_id_mapping(
+                tx, v2.IdMapping(old_id=_HELD, new_id=_NEW, kind="spec_v1", support="single")
+            )
+        else:
+            # The mapped old id of the rehearsal is already held.
+            v2.put_held_id(tx, source_id, v2.HeldId("merge_unverified", "0" * 64))
+    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+
+    outcome = upkeep.load_id_map(store, rehearsal)
+
+    if already == "mapped":
+        assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (1, 1, 0)
+        assert _sql("SELECT old_id FROM datasets.held_id") == []
+    else:
+        # The mapping the load imports replaces the held record.
+        assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (0, 1, 1)
+        assert _mappings() == [(source_id, dataset_id, "spec_v1", "bytes_equal")]
+        assert _sql("SELECT old_id FROM datasets.held_id") == [(_HELD,)]
+
+
+@_live
+@pytest.mark.parametrize("first", ["mapping", "held"])
+def test_concurrent_mapping_and_held_writes_leave_the_old_id_mapped_only(store, first: str):
+    """A mapping (`upkeep._write_mapping`) and a held record (`v2.put_held_id`) of one old id,
+    written by two transactions open at once: whichever writes first, the old id ends mapped
+    and not held."""
+    mapping = v2.IdMapping(old_id=_SOURCE, new_id=_NEW, kind="spec_v1", support="single")
+    held = v2.HeldId("no_family", "0" * 64)
+
+    def write_mapping(tx) -> None:
+        upkeep._write_mapping(tx, mapping)
+
+    def write_held(tx) -> None:
+        v2.put_held_id(tx, _SOURCE, held)
+
+    writes = [write_mapping, write_held] if first == "mapping" else [write_held, write_mapping]
+    failures: list[BaseException] = []
+
+    def second() -> None:
+        try:
+            with store.transaction() as tx:
+                writes[1](tx)
+        except BaseException as exc:
+            failures.append(exc)
+
+    with store.transaction() as tx:
+        writes[0](tx)
+        sibling = threading.Thread(target=second)
+        sibling.start()
+        # The sibling reaches its write while this transaction is still open.
+        sibling.join(timeout=0.5)
+    sibling.join(timeout=10)
+
+    assert not sibling.is_alive()
+    assert failures == []
+    assert _mappings() == [(_SOURCE, _NEW, "spec_v1", "single")]
+    assert _sql("SELECT old_id FROM datasets.held_id") == []
+
+
+@_live
+@pytest.mark.parametrize(
+    ("recorded", "outcome"),
+    [
+        pytest.param("taxonomy-a", "held_loaded", id="held-under-another-taxonomy"),
+        pytest.param("same-taxonomy", "conflicting", id="held-for-another-reason"),
+    ],
+)
+def test_a_held_record_made_under_another_taxonomy_is_replaced(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    recorded: str,
+    outcome: str,
+):
+    """`_HELD` recorded as `merge_unverified` under taxonomy A, then held as `no_family` by a
+    load under taxonomy B: the load replaces the record with B's reason and digest. A record
+    made under B's own taxonomy for another reason is refused as conflicting."""
+    rig = _rig(store, tmp_path)
+    digest_b = _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    digest_a = "0" * 64 if recorded == "taxonomy-a" else digest_b
+    with store.transaction() as tx:
+        v2.put_held_id(tx, _HELD, v2.HeldId("merge_unverified", digest_a))
+
+    loaded = upkeep.load_id_map(store, rehearsal)
+
+    assert getattr(loaded, outcome) == 1
+    expected = (
+        ("no_family", digest_b) if outcome == "held_loaded" else ("merge_unverified", digest_a)
+    )
+    assert _sql(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", _HELD
+    ) == [expected]
 
 
 @_live
@@ -772,6 +941,56 @@ def test_a_frozen_recipe_of_a_proven_normal_form_keeps_its_ops_id_unmapped(
     ]
     assert write_redirects(store, outcomes) == {}
     assert _mappings() == []
+
+
+@_live
+@pytest.mark.parametrize("first", ["mapping", "held"])
+def test_a_proven_mapping_and_a_concurrent_held_write_leave_the_ops_id_mapped_only(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    first: str,
+):
+    """A proven `ops` mapping (`ops_proofs.insert_proven_mapping`) and a held record
+    (`v2.put_held_id`) of one `ops_` id, written by two transactions open at once: whichever
+    writes first, the second waits on the id's lock and the id ends mapped and not held."""
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    assert proved.prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+    held = v2.HeldId("no_family", "0" * 64)
+
+    def write_mapping(tx) -> None:
+        locked = ops_proofs.recipes_of(tx, [proved.ops_id], lock=True)
+        proven = [recipe.content_version for recipe in locked]
+        assert ops_proofs.insert_proven_mapping(
+            tx, old_id=proved.ops_id, new_id=proved.derived_id, proven=proven
+        )
+
+    def write_held(tx) -> None:
+        v2.put_held_id(tx, proved.ops_id, held)
+
+    writes = [write_mapping, write_held] if first == "mapping" else [write_held, write_mapping]
+    failures: list[BaseException] = []
+
+    def second() -> None:
+        try:
+            with store.transaction() as tx:
+                writes[1](tx)
+        except BaseException as exc:
+            failures.append(exc)
+
+    with store.transaction() as tx:
+        writes[0](tx)
+        sibling = threading.Thread(target=second)
+        sibling.start()
+        # The sibling reaches its write while this transaction is still open.
+        sibling.join(timeout=0.5)
+    sibling.join(timeout=10)
+
+    assert not sibling.is_alive()
+    assert failures == []
+    assert _mappings() == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]
+    assert _sql("SELECT old_id FROM datasets.held_id") == []
 
 
 @_live

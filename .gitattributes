@@ -7,3 +7,10 @@ tests/data_tools/datacommons/sdmx/fixtures/*.csv -text
 # \r\n-terminated output; line-ending normalization would break the
 # byte-exact comparison on a fresh clone.
 tests/data_tools/materialise/fixtures/*.csv -text
+
+# Parquet, gzip, SQLite and raw byte fixtures are binary: no text diff, merge or
+# line-ending normalization.
+*.parquet binary
+*.gz binary
+*.sqlite binary
+*.bin binary

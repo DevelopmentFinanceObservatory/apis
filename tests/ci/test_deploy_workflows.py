@@ -203,15 +203,16 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Only one of the two maintenance updates runs per deployment.
-    # Ten job update sites, thirteen job executions, two service updates, two reads of the apis
-    # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
+    # Ten job update sites, fourteen job executions, two service updates, two reads of the apis
+    # service, four traffic updates, and three reads each of the verify and held id check
+    # executions: two of its status and one of its task.
     assert Counter(targets) == {
-        "tasks list \\": 1,
-        'describe "${execution}" \\': 2,
+        "tasks list \\": 2,
+        'describe "${execution}" \\': 4,
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 3,
+                "JOB_DATASETS_MIGRATE": 4,
                 "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
@@ -933,7 +934,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 39
+    assert len(later) == 40
     floor = " && steps.kind.outputs.kind == 'floor'"
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     for step in later:
@@ -948,6 +949,9 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                     " && inputs.environment != 'v2'"
                 ),
                 "Verify the datasets rollback again after the switch": rollback,
+                "Report held ids recorded under another taxonomy": (
+                    " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
+                ),
                 "Check the serving image can roll back across the new migrations": (
                     " && (github.event_name != 'workflow_dispatch' || !inputs.rollback)"
                 ),

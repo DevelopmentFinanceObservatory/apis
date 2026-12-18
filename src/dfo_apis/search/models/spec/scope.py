@@ -86,6 +86,16 @@ class Entry(StrictModel):
             raise ValueError(f"option_id {self.option_id!r} is not an option of {self.axis!r}")
         return self
 
+    @property
+    def read_from_text(self) -> bool:
+        """Whether the request's words stated the entry: its origin is text."""
+        return isinstance(self.origin, TextOrigin)
+
+    @property
+    def switched(self) -> bool:
+        """Whether the entry was switched on a scope choice: its origin is a choice."""
+        return isinstance(self.origin, ChoiceOrigin)
+
 
 class SlotBinding(StrictModel):
     """An option that binds one what/how slot of the identity."""
