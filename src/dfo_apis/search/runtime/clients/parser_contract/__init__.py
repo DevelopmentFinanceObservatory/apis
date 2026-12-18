@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic_core import PydanticCustomError
 
 from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedInput
-from dfo_apis.search.runtime.clients.llm_clients import SCHEMA_REFUSAL
+from dfo_apis.search.runtime.errors import SCHEMA_REFUSAL
 
 SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"

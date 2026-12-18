@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
-from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
+from dfo_apis.search.runtime.errors import SCHEMA_REFUSAL, LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import ResponseCache
 
 if TYPE_CHECKING:
@@ -256,13 +256,6 @@ def thinking_config_for_model(
         # Unknown gemini-* models use a forward-compatible default.
         return ThinkingConfig(thinking_level=_level(ThinkingLevel.MINIMAL))
     return None
-
-
-SCHEMA_REFUSAL = "schema_refusal"
-"""The pydantic error type of a rule a response schema refuses an answer on, raised as
-`pydantic_core.PydanticCustomError(SCHEMA_REFUSAL, ...)`. Such an answer is the model's,
-so it raises `LLMOutputRefused`, which a caller may answer for and the response cache
-stores; any other validation error is an infrastructure failure."""
 
 
 def parse[SchemaT: BaseModel](
