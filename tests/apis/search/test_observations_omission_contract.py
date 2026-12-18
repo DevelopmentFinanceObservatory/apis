@@ -10,7 +10,6 @@ import json
 import threading
 import time
 import types
-from datetime import date
 from typing import get_args
 from unittest.mock import patch
 
@@ -30,8 +29,8 @@ from search.engine.codes import WARNING_CODES
 from search.engine.core import resolve_events
 from search.engine.events import ObservationsEvent, serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE, parse_sse
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.apis.search.support._harness import parse_sse
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -311,9 +310,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
             # Free the worker thread before `asyncio.run` waits for its executor.
             released.set()
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         events = asyncio.run(_body())
 
     kinds = [e.kind for e in events]

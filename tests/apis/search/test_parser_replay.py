@@ -13,6 +13,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast, override
 
@@ -713,6 +714,7 @@ def test_the_pipeline_records_a_replays_agreement_before_it_yields_done(
             start_ms=0,
             deadline=now + 30,
             hard_deadline=now + 32,
+            day=date(2026, 12, 17),
             response_cache=None,
             coverage_snapshot=cast(Any, None),
             warn_index_drift=False,

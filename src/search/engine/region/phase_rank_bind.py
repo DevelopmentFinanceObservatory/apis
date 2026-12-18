@@ -13,7 +13,6 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass, field, fields, replace
-from datetime import date
 from typing import Literal, NamedTuple
 
 from dfo_apis.search.binding.bind import (
@@ -4079,7 +4078,7 @@ def _unread_runs(
         else:
             runs.append((position, position))
 
-    current_year = memo.year if (memo := durable_memo.current()) is not None else date.today().year
+    current_year = durable_memo.today().year
     unread: list[_UnreadWords] = []
     for first, last in runs:
         dates, warning = parse_time_text(
