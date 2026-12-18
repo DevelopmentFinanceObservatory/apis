@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from shutil import copyfile
+from threading import Event
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -693,3 +695,73 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     else:
         (replacement,) = head.json()["items"]
         assert replacement["payload"]["rows"] == [{"legacy_revision": 2, "frame": _DERIVED}]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_scheduled_mapping_reaches_later_ids_after_full_batch_of_deferrals(
+    presentation, store, copies
+):
+    with presentation.transaction() as tx:
+        tx.execute(
+            """
+            WITH shares AS (
+                INSERT INTO presentation.share (id, kind, mode)
+                SELECT 'aa' || lpad(n::text, 6, '0'), 'canvas', 'snapshot'
+                FROM generate_series(1, 501) n
+                RETURNING id
+            ), revisions AS (
+                INSERT INTO presentation.share_revision (share_id, revision)
+                SELECT id, 1 FROM shares RETURNING share_id, revision
+            )
+            INSERT INTO presentation.share_slot
+                (share_id, revision, slot, component_id, component_revision)
+            SELECT share_id, revision, 1, 'cmp_missing', 1 FROM revisions
+            """
+        )
+    _share(presentation, "zzzzzzzz", card_revision=None, kind="canvas")
+    runtime = {"presentation": presentation, "datasets": store, "copies": copies}
+    assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(0, 500, "aa000500")
+    assert mapping.map_components(**runtime, limit=1) == mapping.Mapped(0, 1, "aa000001")
+    assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(1, 1, None)
+    assert mapping.mapped_component_id(presentation, "zzzzzzzz") is not None
+    assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(0, 500, "aa000500")
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_scheduled_mapping_excludes_overlapping_runner_and_recovers_expired_lease(
+    presentation, store, copies, monkeypatch
+):
+    entered, resume = Event(), Event()
+    runtime = {"presentation": presentation, "datasets": store, "copies": copies}
+
+    def mapped(*, after, **kwargs):
+        assert after == "resumeFrom"
+        entered.set()
+        assert resume.wait(8)
+        return mapping.Mapped(0, 500, "nextBatch")
+
+    with presentation.transaction() as tx:
+        tx.execute(
+            """
+            UPDATE presentation.component_mapping_cursor
+            SET resume_after = 'resumeFrom', lease_id = gen_random_uuid(),
+                lease_until = now() - interval '1 minute'
+            """
+        )
+    monkeypatch.setattr(mapping, "map_components", mapped)
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        future = threads.submit(mapping.map_scheduled_components, **runtime)
+        try:
+            assert entered.wait(5)
+            assert mapping.map_scheduled_components(**runtime) == mapping.Mapped(0, 0, None)
+        finally:
+            resume.set()
+        assert future.result(10) == mapping.Mapped(0, 500, "nextBatch")
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT resume_after, lease_id, lease_until FROM presentation.component_mapping_cursor"
+        ) == {"resume_after": "nextBatch", "lease_id": None, "lease_until": None}

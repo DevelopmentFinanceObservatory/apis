@@ -80,6 +80,7 @@ from dfo_apis.maintenance.reconciliation import sweep
 from dfo_apis.presentation.components.mapping import (
     Mapped,
     map_components,
+    map_scheduled_components,
     mapping_enabled,
     reconcile_owners,
 )
@@ -449,7 +450,7 @@ def _repair_component_writes(store: DatasetStore) -> Recovery:
 def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -> Mapped:
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
-        return map_components(
+        return map_scheduled_components(
             presentation=presentation,
             datasets=store,
             copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
