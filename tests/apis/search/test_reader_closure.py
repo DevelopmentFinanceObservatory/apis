@@ -58,8 +58,8 @@ _GAPS = {
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
-_READ = 1511
-_COMPARED = 1443
+_READ = 1512
+_COMPARED = 1444
 
 
 def _corpus_queries() -> set[str]:
