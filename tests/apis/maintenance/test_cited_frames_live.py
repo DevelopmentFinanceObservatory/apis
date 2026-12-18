@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,7 +24,7 @@ from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.maintenance import cited_frames, cited_gate
-from dfo_apis.maintenance.cited_frames import CitedFrameBackfill, backfill_cited_frames
+from dfo_apis.maintenance.cited_frames import Action, CitedFrameBackfill, backfill_cited_frames
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
 from dfo_apis.stores.artifacts.store import Tier
@@ -50,6 +50,7 @@ from tests.apis.maintenance.test_pin_migration_live import (
     _other_dataset,
     _pin,
     _state,
+    kept_name,
 )
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -80,7 +81,10 @@ def store() -> Iterator[LiveDatasetStore]:
 def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
     """`ai`'s frame bucket holding the pinned rows under `frames/v5/{_OLD}/{old}.parquet` as
     `ai` writes a frame, less the last `drop_rows` rows."""
-    (built,) = rig.files.objects.root.rglob("*.parquet")
+    # A migration's staged copy under `{cv}/kept/{sha}/` has the same rows; the build's is read.
+    (built,) = [
+        path for path in rig.files.objects.root.rglob("*.parquet") if "kept" not in path.parts
+    ]
     table = read_canonical_frame(built.read_bytes()).table
     table = table.slice(0, table.num_rows - drop_rows)
     sink = io.BytesIO()
@@ -105,12 +109,13 @@ def _backfill(
     export: ConversationExport | None = None,
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
+    settle: Callable[[Holder], Job | None] | None = None,
+    accepts: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
-        pinned_writes=rig.files.pinned,
         ai_frames=ai,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
@@ -120,6 +125,8 @@ def _backfill(
         export=export,
         dry_run=dry_run,
         dispatch=dispatch,
+        settle=settle,
+        accepts=accepts,
     )
 
 
@@ -162,8 +169,8 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
     assert version is not None and version.dataset_id == target
     assert version.kept_at is not None and version.expires_at is None
     assert {f: r.object_name for f, r in version.files.items()} == {
-        "parquet": f"{kept}/kept/canonical.parquet",
-        "csv": f"{kept}/kept/data.csv",
+        "parquet": f"{kept}/kept/{version.files['parquet'].sha256[:16]}/canonical.parquet",
+        "csv": f"{kept}/kept/{version.files['csv'].sha256[:16]}/data.csv",
     }
     for recorded in version.files.values():
         data = (rig.files.pinned.root / recorded.object_name).read_bytes()
@@ -190,12 +197,25 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
+    """A dry run writes nothing and settles no slot, though a live share slot cites the
+    pair."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
     ai = _ai_copy(rig, old)
     before = (_state(), _files(rig.files.pinned.root))
+    settled: list[Holder] = []
 
-    assert _done(_backfill(store, rig, ai, dry_run=True)) == [("backfilled", "unresolved")]
+    dry = _backfill(
+        store,
+        rig,
+        ai,
+        dry_run=True,
+        inventory=[CitingReference((_OLD, old), slot_holder("ShareAaa", 1))],
+        settle=settled.append,
+    )
+
+    assert _done(dry) == [("backfilled", "unresolved")]
+    assert settled == []
     assert (_state(), _files(rig.files.pinned.root)) == before
 
     _backfill(store, rig, ai)
@@ -436,12 +456,12 @@ def test_a_mapped_pair_no_live_citer_names_is_excluded_and_gets_no_hold(
 
 
 @pytest.mark.parametrize("slot_holds", [True, False], ids=["slot-holds", "slot-does-not-hold"])
-def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
-    store, tmp_path: Path, slot_holds
-):
+def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path: Path, slot_holds):
     """The pin's component is gone, and a live share slot draws the pair. When the slot's own
-    hold keeps the version, the pair passes with nothing written. When it does not, the version
-    is kept for `cited-frames`."""
+    hold keeps the version, the pair passes with nothing written. When it does not, the
+    backfill writes no `hold` row of the slot itself and settles the slot, which under the
+    slot's lock keeps the version it serves then, and never keeps it for `cited-frames`. A
+    backfill given no settle refuses the pair as an error."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(
         store,
@@ -451,21 +471,35 @@ def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
     )
     _migrate(store, rig)
     slot = slot_holder("ShareAaa", 1)
+    copies = DirectoryCopies(rig.files.objects, rig.files.pinned.root)
     if slot_holds:
-        keeping.keep(
-            store,
-            DirectoryCopies(rig.files.objects, rig.files.pinned.root),
-            version_id=kept,
-            holder=slot,
-        )
+        keeping.keep(store, copies, version_id=kept, holder=slot)
     before = _state()
+    settled: list[Holder] = []
 
+    def settle(holder: Holder) -> None:
+        settled.append(holder)
+        with store.transaction() as tx:
+            written = {(h.holder_kind, h.holder_id) for h in v2.live_holds(tx, kept)}
+        assert (slot.kind, slot.id) not in written, "the backfill wrote the slot's hold itself"
+        keeping.keep(store, copies, version_id=kept, holder=holder)
+
+    if not slot_holds:
+        unsettled = _backfill(
+            store,
+            rig,
+            DirectoryObjects(tmp_path / "empty-ai"),
+            gone=[_COMPONENT],
+            inventory=[CitingReference((_OLD, old), slot)],
+        )
+        assert [p.action for p in unsettled.pairs] == [Action.ERROR]
     backfill = _backfill(
         store,
         rig,
         DirectoryObjects(tmp_path / "empty-ai"),
         gone=[_COMPONENT],
         inventory=[CitingReference((_OLD, old), slot)],
+        settle=settle,
     )
 
     with store.transaction() as tx:
@@ -473,10 +507,13 @@ def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
     if slot_holds:
         assert _done(backfill) == [("none", "kept")]
         assert _state() == before
-        assert ("pin", "cited-frames") not in holds
+        assert settled == []
     else:
         assert _done(backfill) == [("kept", "kept")]
-        assert ("pin", "cited-frames") in holds
+        assert settled == [slot]
+        assert backfill.holds_placed == 1
+        assert (slot.kind, slot.id) in holds
+        assert ("pin", "cited-frames") not in holds
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "bundle"])
@@ -555,7 +592,7 @@ def test_a_kept_version_that_lost_an_object_is_left_and_failed_by_name(
             holder=slot,
         )
     if lost == "csv":
-        name = f"{kept}/kept/data.csv"
+        name = kept_name(store, kept)
         (rig.files.pinned.root / name).unlink()
     else:
         name = f"{kept}/x.1/data.xlsx"
@@ -933,7 +970,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     export = _export((_OLD, old, _SERVED))
     real = keeping.store_in_place
 
-    def unregistered(store, *, version, mapping):
+    def unregistered(store, *, version, mapping, lost=None):
         raise keeping.DatasetUnregistered(version.dataset_id)
 
     monkeypatch.setattr(keeping, "store_in_place", unregistered)
@@ -1013,16 +1050,29 @@ def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
 
 
-def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store, tmp_path: Path):
+@pytest.mark.parametrize("reencoded", [False, True])
+def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(
+    store, tmp_path: Path, monkeypatch, reencoded
+):
     """The row is unexpired but one of its working objects has gone: the import writes it back
-    with the recorded bytes and keeps the row's expiry, which the names' first registration
-    already bounds. The backfill then keeps the version, and the gate passes the pair."""
+    and keeps the row's expiry, which the names' first registration already bounds. Written
+    with the recorded bytes, the files keep their names. Written with other bytes, as an
+    encoder upgrade does, they go under new names, which the row then records. The backfill
+    then keeps the version, and the gate passes the pair."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     version, _ = _version(store, imported)
     lost = rig.files.objects.root / version.files["csv"].object_name
     lost.unlink()
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
+    if reencoded:
+        encode = cited_frames.kept_files
+
+        def other_bytes(frame):
+            # Nothing in the run reads the rows back from the kept files.
+            return {file_format: data + b"\n" for file_format, data in encode(frame).items()}
+
+        monkeypatch.setattr(cited_frames, "kept_files", other_bytes)
 
     action, _, _ = cited_frames._import(
         store,
@@ -1037,9 +1087,15 @@ def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store,
 
     assert action is cited_frames.Action.PLACED_AGAIN
     again, _ = _version(store, imported)
-    assert hashlib.sha256(lost.read_bytes()).hexdigest() == version.files["csv"].sha256
-    assert again.files == version.files and again.kept_at is None
-    assert again.expires_at == version.expires_at
+    if reencoded:
+        assert again.files["csv"].object_name != version.files["csv"].object_name
+        assert again.build_token != version.build_token
+    else:
+        assert again.files == version.files
+    for recorded in again.files.values():
+        data = (rig.files.objects.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+    assert again.kept_at is None and again.expires_at == version.expires_at
     assert_expiry_within_working_objects(store, imported)
     assert _done(_backfill(store, rig, ai, export=export)) == [("kept", "kept")]
     assert _gate_classes(store, rig, export) == {"kept": 1}
@@ -1073,6 +1129,60 @@ def test_a_takedown_between_registration_and_import_answers_withdrawn(
     assert backfill.failed == 0
     assert rig.files.objects.live_names(f"{imported}/") == []
     assert _gate_classes(store, rig, export) == {"revoked": 1}
+
+
+@pytest.mark.parametrize("withdrawn", ["before_the_run", "at_registration", "at_staging"])
+def test_an_import_of_a_withdrawn_cv_maps_the_pair_and_revokes_its_v1_record(
+    store, tmp_path: Path, monkeypatch, withdrawn
+):
+    """A conversation pair whose rows mint a `cv_` withdrawn before the run, at the names'
+    registration, or at the staging write is refused as `withdrawn`, and the pair gets its map
+    row and its v1 revocation, so v1 refuses it and the gate excludes it as `revoked`."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, imported = _pin(store, rig, target=target, principals=(), pinned=False)
+    ai = _ai_copy(rig, old)
+    export = _export((_OLD, old, _SERVED))
+
+    def withdraw() -> None:
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'licence')",
+            imported,
+        )
+
+    if withdrawn == "before_the_run":
+        withdraw()
+    elif withdrawn == "at_registration":
+        register = cited_frames.register_working
+
+        def withdrawn_first(*args, **kwargs):
+            withdraw()
+            return register(*args, **kwargs)
+
+        monkeypatch.setattr(cited_frames, "register_working", withdrawn_first)
+    else:
+        place = cited_frames.place_kept_files
+
+        def tombstoned_first(reads, writes, files, encoded, grant):
+            # A takedown's withdrawal, then its tombstones under the registered names.
+            withdraw()
+            for recorded in files.values():
+                rig.files.objects.tombstone(recorded.object_name)
+            return place(reads, writes, files, encoded, grant)
+
+        monkeypatch.setattr(cited_frames, "place_kept_files", tombstoned_first)
+
+    backfill = _backfill(store, rig, ai, export=export)
+
+    assert _done(backfill) == [("withdrawn", "revoked")]
+    with store.transaction() as tx:
+        mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
+        row = v2.get_version(tx, imported)
+    assert mapping == pinned_map.PinnedMapping(_OLD, old, target, imported, "rows_equal")
+    assert row is None
+    state = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS).read_version_state(_OLD, old)
+    assert state is None or state.revocation is not None
 
 
 @pytest.mark.parametrize("case", ["requested", "served", "aged_out"])
@@ -1191,7 +1301,7 @@ def _second_dataset(store, rig: _Rig, tmp_path: Path) -> _Inputs:
 def _kept_object_gone(store, rig: _Rig, tmp_path: Path) -> _Inputs:
     _, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
-    (rig.files.pinned.root / f"{kept}/kept/data.csv").unlink()
+    (rig.files.pinned.root / kept_name(store, kept)).unlink()
     return _Inputs(ai=_empty_ai(tmp_path))
 
 

@@ -6,7 +6,6 @@ with a custom obs override carrying real per-observation values."""
 from __future__ import annotations
 
 import threading
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -34,7 +33,6 @@ from tests.apis.search.support._axis_doubles import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
-    PINNED_DATE,
     materialise_double_from_obs,
     parse_sse,
     run_pinned,
@@ -42,7 +40,7 @@ from tests.apis.search.support._harness import (
 )
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -265,9 +263,7 @@ def test_sse_streams_trailing_observations_event_and_response_stays_null():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         resp = client.post(
             "/api/search/resolve",
             json={
@@ -310,9 +306,7 @@ def test_sse_observations_default_off():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         resp = client.post(
             "/api/search/resolve",
             json={"input": {"kind": "raw_text", "query": "total population India"}},

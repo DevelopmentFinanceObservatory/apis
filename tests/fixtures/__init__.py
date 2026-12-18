@@ -9,7 +9,7 @@ import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -137,8 +137,30 @@ def _arc_type_of(arc: str) -> str | None:
 
 
 PINNED_DATE = date(2026, 6, 23)
-"""The `date.today()` tests pin, so `extract` resolves relative dates and forecast years
-against one current year (2026) in recording and replay."""
+"""The day tests pin, so `extract` resolves relative dates and forecast years against one
+current year (2026) in recording and replay."""
+
+
+class PinnedDatetime(datetime):
+    """`datetime` whose `now` is noon UTC on `PINNED_DATE`. Patched over
+    `dfo_apis.search.runtime.durable_memo.datetime`, it pins the day a search read outside a
+    request reads (`durable_memo.today`)."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> PinnedDatetime:
+        return cls(PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC)
+
+
+def datetime_on(day: date) -> type[datetime]:
+    """`datetime` whose `now` is noon UTC on `day`, to patch over
+    `dfo_apis.search.runtime.durable_memo.datetime`."""
+
+    class On(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> On:
+            return cls(day.year, day.month, day.day, 12, tzinfo=UTC)
+
+    return On
 
 
 def _load_json(name: str) -> dict:

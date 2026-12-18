@@ -8,21 +8,27 @@ Pinned objects go in two passes, a day apart at least.
    `expires_at`, so it is never marked, and takedown writes tombstones over a withdrawn
    version's objects itself (`takedown.reconcile_withdrawn`). The daily `age-operations` task
    runs it.
-2. `delete_marked` takes every version marked `DELETE_AFTER_MARK` or more earlier and locks
-   its row. If the version is marked, not cited, not withdrawn and has no live `hold` row, it
-   deletes every object under the version's `{cv}/` prefix in the pinned bucket. It then
-   clears the version's `kept_at` and mark, so the row stays as an unkept version's does. A
-   withdrawal voids a mark made before it: each pinned name of a withdrawn version has a
-   tombstone, which fails any create-only write still in flight, so the pass leaves it. Every object a build or a
-   keep writes for a version is named under that prefix (`files.attempt_prefix`), so the
-   copies of an earlier build go too. A version whose listing or delete failed keeps its mark
-   and row, and the next run deletes what is left. `admin delete-expired-pinned` runs it by
-   hand, since the maintenance identity cannot delete in the pinned bucket.
+2. `delete_marked` takes every version marked `DELETE_AFTER_MARK` or more earlier, in two
+   transactions, each of which locks its row and reads that the version is marked, not cited,
+   not withdrawn and has no live `hold` row (`v2_versions.still_deletable`). The first clears
+   its `kept_at` (`v2_versions.unkeep_for_delete`) and commits, so from then on no read takes
+   the version's files from the pinned bucket. The second deletes every object under the
+   version's `{cv}/` prefix in the pinned bucket under the row lock, then clears the mark
+   (`v2_versions.end_pinned`), so the row stays as an unkept version's does. A withdrawal
+   voids a mark made before it: each pinned name of a withdrawn version has a tombstone, which
+   fails any create-only write still in flight, so the pass leaves it. Every object a build or
+   a keep writes for a version is named under that prefix (`files.attempt_prefix`), so the
+   copies of an earlier build go too. A version whose listing or delete failed, or whose run
+   died between the two transactions, keeps its mark with no `kept_at`, and the next run
+   deletes what is left. `admin delete-expired-pinned` runs it by hand, since the maintenance
+   identity cannot delete in the pinned bucket.
 
-A keep clears the mark in its last transaction (`v2_versions.mark_kept`) and has a live
-`hold` row through its copy. A keep placed between the passes therefore wins, and the second
-pass leaves the version alone. A keep after the second pass finds the version expired
-(`keeping.VersionExpired`), as a keep of any expired version does. A rebuild of an expired
+A keep places its live `hold` row before it writes anything under the prefix, and clears the
+mark in its last transaction (`v2_versions.mark_kept`). A keep whose `hold` row committed
+before the second pass therefore wins, and the second pass leaves the version alone. A keep
+that starts after the mark finds the version expired (`keeping.VersionExpired`), as a keep of
+any expired version does. The pin migration and the cited frames backfill store a version
+unkept first (`keeping.store_in_place`), then keep it the same way. A rebuild of an expired
 version that was kept rewrites its row with new working files and marks it
 (`v2_versions.refresh_expired_version`). The old build's pinned copies, which no row names, then
 go in the second pass unless a keep comes first.
@@ -161,6 +167,16 @@ def _delete_pinned(
     marked_before: timedelta,
     into: PinnedDeletes,
 ) -> None:
+    # The first transaction clears `kept_at` and commits before any object is deleted, so a run
+    # that dies part way leaves an unkept marked row and never a kept one over missing objects.
+    with store.transaction() as tx:
+        if v2_versions.lock_version(tx, version_id).row is None:
+            return
+        if not v2_versions.still_deletable(tx, version_id, marked_before=marked_before):
+            return
+        v2_versions.unkeep_for_delete(tx, version_id)
+    # The second reads the rule again under the row lock, which a keep takes to place its
+    # `hold` row, and deletes before the lock is released.
     with store.transaction() as tx:
         if not v2_versions.lock_pinned_delete(tx, version_id):
             into.deferred.append(version_id)

@@ -11,7 +11,6 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
 
 from pydantic import BaseModel, Field
 
@@ -1172,6 +1171,5 @@ async def extract(
     and `result.agreed` settles whether they matched. An extraction store on the LLM serves a
     repeated query the agreed reading it stored (`_model_extraction`).
     """
-    memo = durable_memo.current()
-    year = memo.year if memo is not None else date.today().year
+    year = durable_memo.today().year
     return await _model_extraction(query, llm=for_stage(llm, "extract"), year=year)

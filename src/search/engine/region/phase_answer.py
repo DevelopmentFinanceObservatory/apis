@@ -995,7 +995,7 @@ async def _preview_unless_composite(
 
 def _minted_setup(setup: _DefiniteSetup, answer: AnswerIdentity) -> _DefiniteSetup:
     """`setup` with its preview and its served test cut as a build of the definition the
-    answer is minted as cuts its frame (`party_totals.minted_party_totals`), so the preview,
+    answer is minted as cuts its frame (`party_totals.minted_party_totals`). So the preview,
     buffered or streamed, the counted menus and the dataset the answer names agree."""
     party_totals = minted_party_totals(answer.identity)
     preview = dataclasses.replace(setup.preview, party_totals=party_totals)

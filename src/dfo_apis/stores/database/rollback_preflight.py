@@ -9,15 +9,16 @@ runtime role cannot read the migration bookkeeping table. It reads in one read-o
 and writes nothing. A refusal has one of four codes:
 
 - `version_held_or_kept`: a v2 version has a `kept_at` or any `hold` row, released or not
-  (`v2_versions.HELD_OR_KEPT`). A consumer may have stored its id, and the floor predates the
-  readers that open a native v2 reference.
+  (`v2_versions.HELD_OR_KEPT`). A consumer may have stored its id. The floor serves the `/v2`
+  routes that open it, so this refusal is stricter than the floor needs.
 - `migration_past_floor`: a migration numbered after `FLOOR_LAST_MIGRATION` has applied, which
   the floor's verifier refuses.
-- `v2_jobs_active`: a v2 job is queued or running, which the floor would treat as a v1
-  operation (the precondition of `1003_v2_jobs.sql`).
+- `v2_jobs_active`: a v2 job is queued or running. The floor runs v2 jobs (`1003_v2_jobs.sql`),
+  so this refusal only keeps a job from crossing the change of image.
 - `pins_migrated`: `admin migrate-pins` or `admin backfill-cited-frames` has run without
   `--dry-run`: a `pinned_version_map` row, or a version with no `release`, stands (the
-  preconditions of `1011` and `1007`).
+  preconditions of `1011` and `1007`). The floor reads both, so this refusal is stricter than
+  the floor needs.
 
 It writes one `datasets_rollback_refused` `ERROR` line per refusal, with the matching count
 and up to `SAMPLE` ids, then one `datasets_rollback_preflight` line naming the floor and the
@@ -46,15 +47,16 @@ type RefusalCode = Literal[
     "version_held_or_kept", "migration_past_floor", "v2_jobs_active", "pins_migrated"
 ]
 
-FLOOR_COMMIT = "088ef3576741a3dee67f9a0a72af031bc49f63e3"
-"""The rollback floor of the datasets v2 tables: the merge of #830."""
+FLOOR_COMMIT = "c479ef9c2e353907adeef0a120b5afbd61b878d3"
+"""The rollback floor of the datasets v2 tables: the merge of #937, the first image whose
+`verify-rollback` approves `1018` and `1019`."""
 
-FLOOR_LAST_MIGRATION = "1017_v2_version_write.sql"
+FLOOR_LAST_MIGRATION = "1019_held_id.sql"
 """The newest migration `FLOOR_COMMIT`'s `verify-rollback` approves.
 
-The two move together. The approvals of migrations `1018` and `1019` ship in a release of their
-own, one release before the migrations. Once that release has deployed it is the floor: `FLOOR_COMMIT` names it, and
-`FLOOR_LAST_MIGRATION` the newest migration it approves. The deploy workflow and the landing
+The two move together. A migration after `FLOOR_LAST_MIGRATION` gets its approval in a release of
+its own, one release before the migration. Once that release has deployed it is the floor:
+`FLOOR_COMMIT` names it, and `FLOOR_LAST_MIGRATION` the newest migration it approves. The deploy workflow and the landing
 job read `FLOOR_COMMIT` from this file."""
 
 SAMPLE = 10

@@ -3,7 +3,7 @@
 `describe` posts the stored definition to the engine's describe entry
 (`search.engine.entry.describe.DescribeRequest`), at either identity version. The engine
 reads the definition as stored, with no words, elects its members from the identity itself
-and mints the part under the stored id, so no extraction or bind runs and the part states no
+and mints the part under the stored id. So no extraction or bind runs and the part states no
 departure from a question.
 """
 
@@ -47,8 +47,8 @@ async def describe_resolution(
     diagnostics that say whether a read behind it was cut.
 
     `option_coverage` sets `include_option_coverage`, so the part's slot, entity and facet
-    options show what the coverage probes found: each slot option's rows and parent, and
-    each option's coverage. `answer` sets `include_observations` and `include_skills`, the
+    options show what the coverage probes found: every slot option's rows and parent, and
+    every option's coverage. `answer` sets `include_observations` and `include_skills`, the
     reads a route 4 answer shows: the part's preview and the departures its observations
     raise, and the answer's `guides`. `budget` is the caller's request budget, whose
     deadlines the run keeps. Without one the run starts a budget. Raises as `describe` does.

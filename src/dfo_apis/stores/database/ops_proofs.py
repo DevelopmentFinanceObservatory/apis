@@ -113,8 +113,8 @@ def insert_proven_mapping(
     was.
 
     The write takes `old_id`'s lock first (`v2_versions.lock_old_id`), so it serialises with a
-    concurrent held-record write of the same id, and a written mapping deletes any set-aside
-    record of `old_id` (`v2_versions.delete_held_id`): an old id is mapped or held, never both."""
+    concurrent `datasets.held_id` write of the same id. A written mapping deletes any set-aside
+    record of `old_id` (`v2_versions.delete_held_id`), so an old id is in the map or in `datasets.held_id`, not both."""
     lock_old_id(tx, old_id)
     target = tx.fetch_one(
         "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s FOR SHARE", (new_id,)

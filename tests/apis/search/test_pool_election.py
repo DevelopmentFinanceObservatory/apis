@@ -726,9 +726,11 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     """Under `SEARCH_UN_ON_FIRST_MENU` our pass's only shape is weak, so it waits for the
     UN leg: out to the bound for a resolve that never settles, or not at all for one that
     failed. The menu is ours alone, and the answer it serves carries
-    `un_system_unavailable`."""
+    `un_system_unavailable`. The UN leg's budget is 30 s, so a pass that waits it out takes at
+    least 30 s and one that stops at the wait stays under the 15 s bound however loaded the
+    runner is."""
     wait = 0.3
-    search_settings(un_first_pass_wait_s=wait, un_on_first_menu=True)
+    search_settings(un_first_pass_wait_s=wait, un_resolve_timeout_s=30.0, un_on_first_menu=True)
     leg = _Leg()
     llm = ElectLLM()
     graph = (
@@ -739,10 +741,10 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     started = time.monotonic()
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 5))
+        result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 60))
 
     took = time.monotonic() - started
-    assert took < 2.0
+    assert took < 15.0
     if leg_state == "late":
         assert took >= wait
     assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
@@ -776,10 +778,12 @@ def test_a_slow_un_resolve_warns_only_a_part_without_data(
     started = time.monotonic()
 
     result = asyncio.run(
-        asyncio.wait_for(_resolving(_graph(cls=_PendingUnGraph, leg=leg, data=data), llm=llm), 5)
+        asyncio.wait_for(_resolving(_graph(cls=_PendingUnGraph, leg=leg, data=data), llm=llm), 60)
     )
 
-    assert time.monotonic() - started < 2.0
+    # The resolve never settles, so a pass that ignored the 0.2 s wait would reach the 60 s
+    # outer bound; 15 s tells the two apart however loaded the runner is.
+    assert time.monotonic() - started < 15.0
     assert result.status == ("definite" if ours_have_data else "no_data")
     assert not any(_named(llm, _UN))
     assert ("un_system_unavailable" in _codes(result)) is not ours_have_data
@@ -814,7 +818,7 @@ class _StalledUnReads(FakeGraph):
 
     def node_arcs_batch(self, dcids):
         if any(dcid.startswith("undata/") for dcid in dcids):
-            self.release.wait(10)
+            self.release.wait(60)
         return super().node_arcs_batch(dcids)
 
 
@@ -834,14 +838,18 @@ def test_a_failed_or_stalled_un_shape_read_keeps_our_refusal_with_a_warning(
         # not wait on its thread.
         started = time.monotonic()
         try:
-            return await asyncio.wait_for(_resolving(graph, llm=llm), 5), time.monotonic() - started
+            return await asyncio.wait_for(
+                _resolving(graph, llm=llm), 90
+            ), time.monotonic() - started
         finally:
             if isinstance(graph, _StalledUnReads):
                 graph.release.set()
 
     result, took = asyncio.run(answer())
 
-    assert took < 2.0
+    # A stalled read holds for 60 s, so a pass that waited on it takes at least that long;
+    # 15 s tells the two apart however loaded the runner is.
+    assert took < 15.0
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
     assert not any(_named(llm, _UN))
     assert "un_system_unavailable" in _codes(result)

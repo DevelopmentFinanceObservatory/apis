@@ -1974,3 +1974,43 @@ def test_recover_builds_its_task_client_on_both_queues(
         "projects/p/locations/l/queues/default",
         background_queue,
     )
+
+
+_CITED_GATE = [
+    "admin",
+    "cited-frames-gate",
+    "--ai-bucket",
+    "ai-frames",
+    "--conversation-export",
+    "exports/conversation-frames/v1/20261215T090000Z.jsonl",
+    "--sha256",
+    "0" * 64,
+]
+
+
+def test_the_cited_frames_gate_refuses_a_pair_accepted_twice_before_it_reads_a_store(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    from dfo_apis.maintenance import cited_gate
+
+    def unread() -> None:
+        raise AssertionError("the gate read its settings")
+
+    monkeypatch.setattr(cited_gate, "MaintenanceSettings", unread)
+    accepts = ["--accept", "spec_a@cv_b=rebuilt by route 8", "--accept", "spec_a@cv_b=again"]
+
+    assert maintenance.main([*_CITED_GATE, *accepts]) == 1
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["event"], line["task"]) for line in lines] == [
+        ("datasets_maintenance_failed", "cited-frames-gate")
+    ]
+
+
+@pytest.mark.parametrize(
+    "value", ["spec_a@cv_b", "spec_a@cv_b=  ", "spec_a=reason", "@cv_b=reason"]
+)
+def test_a_cited_frames_gate_accept_needs_a_pair_and_a_reason(value: str):
+    with pytest.raises(SystemExit) as exited:
+        maintenance.main([*_CITED_GATE, "--accept", value])
+    assert exited.value.code == 2

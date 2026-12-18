@@ -20,7 +20,6 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import date
 from typing import Any, NoReturn
 from unittest.mock import patch
 
@@ -63,7 +62,6 @@ from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
-    PINNED_DATE,
     build_materialise_double,
     member_walk_reader,
     offline_events,
@@ -72,7 +70,7 @@ from tests.apis.search.test_place_options_trailing import (
     fertility_kenya_materialise_with_population,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -989,10 +987,8 @@ def test_the_sse_route_serves_an_identical_request_from_the_cache() -> None:
     }
     with (
         TestClient(app, raise_server_exceptions=False) as client,
-        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
     ):
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         cache = getattr(app.state, SEARCH_DEPS_SLOT.name).response_cache
         runs = []
         for _ in range(2):

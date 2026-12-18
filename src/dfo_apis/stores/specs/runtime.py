@@ -52,9 +52,9 @@ TAXONOMY_FILES = ("cutover.json.gz", "working.json.gz")
 
 
 def import_digest(taxonomy: Taxonomy, aliases: Mapping[str, str]) -> str:
-    """The import digest of a cutover `taxonomy` and role `aliases`: the SHA-256 over the
-    SHA-256 of the RFC 8785 encoding of the parsed taxonomy, each set in it as a list sorted
-    by its members' encodings, and that of the aliases. It reads the parsed models, so the
+    """The import digest of a cutover `taxonomy` and role `aliases`. It is the SHA-256 over the
+    SHA-256 of the RFC 8785 encoding of the parsed taxonomy, with every set in it as a list sorted
+    by its members' encodings. The same is taken of the aliases. It reads the parsed models, so the
     fields the taxonomy model drops, such as the exporting commit, leave it, and so do a gzip
     header's timestamp and the process's hash seed."""
     taxonomy_bytes = rfc8785.dumps(_sorted_sets(taxonomy.model_dump()))
@@ -64,7 +64,7 @@ def import_digest(taxonomy: Taxonomy, aliases: Mapping[str, str]) -> str:
 
 
 def _sorted_sets(value: Any) -> Any:
-    """`value` with each set a list in the order of its members' RFC 8785 encodings."""
+    """`value` with every set a list in the order of its members' RFC 8785 encodings."""
     if isinstance(value, Mapping):
         return {key: _sorted_sets(item) for key, item in value.items()}
     if isinstance(value, (set, frozenset)):
@@ -145,13 +145,13 @@ def import_search_query(
     sources: Collection[str] = (),
     near_family: Collection[str] = (),
 ) -> dict:
-    """Translate the legacy query behind a fresh read, never a saved definition.
+    """Translate the legacy query behind a fresh read. It does not apply to a saved definition.
 
     The family is the one that has the variables the query reads (`select_family`):
     `sources` names the datasets the read took them from, where the caller knows them, and
     a family must publish every one. `near_family` names the datasets of the base or sibling
     family the query derives from, and a family publishing any of them is preferred.
-    Each property of that family the query omits is written `absent`, and each it leaves
+    Every property of that family the query omits is written `absent`, and any it leaves
     unbound stays unbound."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)

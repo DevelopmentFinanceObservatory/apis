@@ -333,7 +333,11 @@ def test_route_6_answers_not_found_for_an_unmapped_id_outside_the_grammar(rig: R
 def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ):
-    """The describe runs under route 4's one budget and ends at its hard deadline."""
+    """The describe runs under route 4's one budget and ends at its hard deadline.
+
+    The describe sleeps 30 s, so a run that waits it out takes at least 30 s; the 15 s bound
+    tells the two apart however loaded the runner is.
+    """
     from dfo_apis.v2.answer import described as described_module
     from tests.apis.v2.answer.test_route import short_budget
 
@@ -355,6 +359,6 @@ def test_a_describe_past_the_hard_deadline_ends_the_base_answer_there(
 
     reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 1.5
+    assert took < 15
     assert budgets == built
     assert len(built) == 1

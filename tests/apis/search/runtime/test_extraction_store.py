@@ -40,6 +40,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     extract_version,
 )
+from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, for_stage
 from dfo_apis.search.runtime.clients.llm_clients import Agreement, Sampled
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
@@ -51,6 +52,7 @@ from dfo_apis.search.runtime.extraction_store import (
 from dfo_apis.search.scope.sources import source_dictionary
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
+from tests.fixtures import datetime_on
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -202,7 +204,7 @@ def test_a_new_calendar_year_calls_the_model_again_with_that_year(monkeypatch):
 
     monkeypatch.setattr(extract_module, "generate_structured_async", recording)
     for day in (date(2026, 12, 31), date(2027, 1, 1), date(2027, 6, 1)):
-        monkeypatch.setattr(extract_module, "date", SimpleNamespace(today=lambda day=day: day))
+        monkeypatch.setattr(durable_memo, "datetime", datetime_on(day))
         _extract(_QUERY, llm)
 
     assert models.prompts == [_QUERY] * 4
@@ -293,7 +295,7 @@ def _stored(stage: str, llm: LLM) -> bool:
     key = extraction_key(
         _QUERY,
         version=EXTRACT_VERSION,
-        year=extract_module.date.today().year,
+        year=durable_memo.today().year,
         identity=for_stage(llm, "extract").sampling_identity(),
     )
     assert llm.extraction_store is not None
@@ -515,7 +517,7 @@ def test_an_extraction_stored_before_agreement_is_a_miss_and_reads_the_model(mon
         _single_sample_key(
             _QUERY,
             version=EXTRACT_VERSION,
-            year=extract_module.date.today().year,
+            year=durable_memo.today().year,
             identity=llm.sampling_identity(),
         ),
         _OTHER_ANSWER.model_dump_json(),
@@ -537,7 +539,7 @@ def test_an_exclusion_read_stored_before_agreement_is_not_found(monkeypatch):
         _single_sample_key(
             "GDP excluding grants",
             version=EXCLUSION_READ_VERSION,
-            year=extract_module.date.today().year,
+            year=durable_memo.today().year,
             identity=staged.sampling_identity(),
         ),
         ExclusionRead(exclusions=[]).model_dump_json(),
@@ -557,7 +559,7 @@ def test_a_file_store_written_by_one_process_is_read_by_a_second(monkeypatch, tm
     key = extraction_key(
         _QUERY,
         version=EXTRACT_VERSION,
-        year=extract_module.date.today().year,
+        year=durable_memo.today().year,
         identity=llm.sampling_identity(),
     )
     reader = (

@@ -15,7 +15,7 @@ clearing `facets.unit` clears both. A path both set and cleared is refused.
 
 `set.slots` merges into the base shape's `slots` by property, so a named constraint slot is
 replaced whole and the measure and every other slot stay: the shape-preserving way to pick a
-code on one slot. Each slot takes one code, the form route 7 offers, which the code's
+code on one slot. Every slot takes one code, the form route 7 offers, which the code's
 descendants answer too; `null`, a set and an exact binding, which no Search door reads, are
 refused. A base whose shape names a variable has no slots to set, and an edit that sets both
 `slots` and `shape` is refused.
@@ -33,7 +33,7 @@ a `from` or a `to` no later than it.
 stored, and a spec1 one imported under the cutover taxonomy (`import_v1.import_publishable`),
 the import route 5's import form runs. `edited_definition` applies an edit to it and gives the
 id and bytes route 5 stores, the one path by which route 5 stores an edit and route 4 checks
-each edit it offers.
+every edit it offers.
 """
 
 from __future__ import annotations
@@ -140,13 +140,13 @@ def edited_definition(
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `base`, the public base definition of the dataset
     `base_id`, with the edit's `set` and `clear` applied (`apply_edit`), stored as a new
-    definition is stored: the base's id and bytes when the edit changes nothing.
+    definition is stored. They are the base's id and bytes when the edit changes nothing.
 
     Raises:
         ProblemError: as `apply_edit` raises, `422 edit_changes_shape` at `/set/shape` for a
-            set shape of another measure (`changes_shape`) and at `/base`, naming the
+            set shape of another measure (`changes_shape`). It is `422 edit_changes_shape` at `/base`, naming the
             families, for a changed edit of a base stored without a family that the taxonomy
-            has families for, since an edit cannot set a family, and `400 request_invalid` at
+            has families for. An edit cannot set a family. It is `400 request_invalid` at
             `/set`, or at `/clear` for an edit with no `set`, for an edited definition the
             canonicaliser refuses.
     """
@@ -206,7 +206,7 @@ def _measure(shape: object, *, rules: IdentityRules) -> object:
 
 
 def _checked_set(changes: object) -> dict[str, Any]:
-    """`changes` with each key of its `roles` in NFC form, the form a canonical base stores,
+    """`changes` with every key of its `roles` in NFC form, the form a canonical base stores,
     after refusing a set of the wrong form, its bounds in the contract's `DefinitionSet`
     included.
 

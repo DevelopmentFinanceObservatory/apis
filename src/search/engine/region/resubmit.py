@@ -141,10 +141,10 @@ def resolve_spec_resubmit(
     (`role_scope.discover_role_scope`).
 
     The promote reads the posted identity's definition plan (`posted_definition_plan`), the
-    plan a build of it reads: an identity version 2 definition binds each family property it
-    omits unbound and leaves out each `absent` slot, every read admits only the facets of the
-    datasets the plan admits (`plan_scoped_reads`), the composite's plan for a composite, and
-    its Spec is minted as the posted definition (`ResubmitIdentityPayload.minted_as`). A family the
+    plan a build of it reads. An identity version 2 definition binds every family property it
+    omits unbound and leaves out every `absent` slot. Every read admits only the facets of the
+    datasets the plan admits (`plan_scoped_reads`), the composite's plan for a composite. Its
+    Spec is minted as the posted definition (`ResubmitIdentityPayload.minted_as`). A family the
     working taxonomy does not state raises `requested_option_unavailable` (422).
 
     Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)

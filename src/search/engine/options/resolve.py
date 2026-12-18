@@ -14,13 +14,13 @@ the same property collapse silently in a naive dict build rather than
 refuse, for one), so this door needs the same core pass every other door
 already gets. Every read after it takes the identity's member query
 (`legacy_read_identity`), so an identity version 2 definition reads a family
-property it omits as unbound and leaves out each `absent` slot. It also runs
+property it omits as unbound and leaves out every `absent` slot. It also runs
 `_check_entity_role_admission`, mirroring
-`region.resubmit_promote._phase_ground_build`'s admission rule (an
-observationAbout entity refused for a role-bearing population, a
-destination/origin entity refused for a subject-only one, and an entity on
-a flow axis the population declares no role for) -- inline against
-`role_names_by_axis` rather than through `engine.shape.entities_by_role`
+`region.resubmit_promote._phase_ground_build`'s admission rule. It refuses an
+observationAbout entity for a role-bearing population, a
+destination/origin entity for a subject-only one, and an entity on
+a flow axis the population declares no role for. The check runs inline against
+`role_names_by_axis` in place of `engine.shape.entities_by_role`
 itself, since this door builds no `ShapeDraft` to hand that function.
 
 ## What this module derives, and from where

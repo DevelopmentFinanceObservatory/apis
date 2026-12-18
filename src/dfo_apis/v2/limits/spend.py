@@ -9,19 +9,19 @@ daily `answer` count in the same statement, so a count and its reservation are w
 or not at all. Parts no reservation counted, in an answer that did not make a model call or parts the
 answer has past those its body asked, are counted before the answer delivers them (`count_to`).
 
-Every part counted is a hold. When the answer ends, on every path, the route settles the count
-to the parts it delivered (`settle_parts`), which takes back each part counted past them from
-the day that counted it, so an answer that fails, is cut, or delivers nothing is charged only
+Every part counted is a reservation. When the answer ends, on every path, the route settles the count
+to the parts it delivered (`settle_parts`), which takes back every part counted past them from
+the day that counted it. So an answer that fails, is cut, or delivers nothing is charged only
 what it delivered.
 
 That first reservation is the request's admission. A sibling call that reserves while it is
-being written waits for its outcome before writing its own: a refusal raises the same
-`ProblemError` in every sibling, so none is sent, and an admission written lets each go on to
-its own reservation. A failed admission leaves the next reservation to admit the request.
+being written waits for its outcome before writing its reservation. A refusal raises the same
+`ProblemError` in every sibling, so none is sent, and an admission written lets every one go on to
+its reservation. A failed admission leaves the next reservation to admit the request.
 
 A reservation runs in a worker thread that a cancellation does not stop. A call cancelled before
 it was sent waits for its reservation to finish and settles it to nothing. The parts it counted
-stay held until the answer settles them. A call sent whose outcome is unknown keeps its
+stay reserved until the answer settles them. A call sent whose outcome is unknown keeps its
 reservation.
 
 `for_service` is the scope of comparison calls the service makes beside the answer: the same
@@ -104,7 +104,7 @@ class _Held:
 class RequestSpend:
     """One request's reservations, made for `caller` in `ledger`, and its `parts` not yet
     counted in the caller's daily `answer` count. `pending_parts` are the parts the next
-    reservation counts, and `counted_parts` the parts counted so far, held until
+    reservation counts, and `counted_parts` the parts counted so far, reserved until
     `settle_parts`.
 
     `reserved_micros` is what the request has reserved, `spent_micros` what its settled calls
@@ -113,7 +113,7 @@ class RequestSpend:
     cost past their reservations. `refusal` is the first refusal the ledger raised, kept so the
     route answers it even where code between the route and the model call caught it.
     `skipped_settles` counts the settlements and part releases the ledger skipped on a store
-    fault, each of which keeps its full hold until the UTC day row expires.
+    fault, every one of which keeps its full reservation until the UTC day row expires.
     """
 
     def __init__(self, *, ledger: SpendLedger, caller: V2Caller, parts: int = 0) -> None:
@@ -252,7 +252,7 @@ class RequestSpend:
     ) -> None:
         """Settle the reservation `writing` makes to nothing once it is written, for a call
         cancelled before it was sent. Parts a failed write did not count wait for the next, and
-        parts it counted are held. A written admission admits the request."""
+        parts it counted are reserved. A written admission admits the request."""
         try:
             reservation = await writing
         except Exception as failed:
@@ -323,7 +323,7 @@ class RequestSpend:
         """Count parts until `parts` are counted, before the answer delivers them. A count the
         store cannot write, or that `deadline`, a `time.monotonic` instant, cuts, is skipped
         (`SpendLedger.count_parts`), and the next `count_to` counts its parts again. The count
-        runs in a worker thread that a cancellation does not stop; a cancelled `count_to`
+        runs in a worker thread that a cancellation does not stop. A cancelled `count_to`
         records the day of a count that thread writes, so `settle_parts` can take it back.
 
         Raises:

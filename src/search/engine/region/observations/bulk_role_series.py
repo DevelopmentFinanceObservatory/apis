@@ -497,7 +497,7 @@ def _preview_pairs(
     the population beyond the preview is never turned into Python objects. A plan whose
     plan whose pairs read several facets counts each tuple once across them
     (`BulkPlan.counted_pairs`), which has decoded them already. A pair `skip` names is passed
-    over, each `StatVar` then reading up to `_SKIP_HEADROOM` times `limit` tuples to fill its
+    over, every `StatVar` then reading up to `_SKIP_HEADROOM` times `limit` tuples to fill its
     column."""
     columns: list[list[tuple[tuple[str, RoleTuple], int]]] = []
     ordered = member_year_order({sv: member_year(sv) for sv in plan.served_members})
@@ -593,7 +593,7 @@ class _RoleBulkFetchPlan:
     population_n_obs: int
     preview_n_obs: int
     order: PreviewOrder
-    # The years each observation group with a total party keeps through the cut a build
+    # The years every observation group with a total party keeps through the cut a build
     # makes, decided from coverage (`_coverage_kept`), None where it was not decided.
     kept: KeptYears | None = None
 
@@ -602,8 +602,8 @@ def _coverage_kept(
     plan: BulkPlan, left_out: LeftOutTotals, coverage: CoverageIndex
 ) -> KeptYears | None:
     """The cut a build makes of `plan`'s population (`party_totals.sampled_cut`), read from
-    `coverage` as a count reads it: each served member's facets in the member's years, under
-    the held-back cut its years opt in to, its continuing facets past the served facets' last
+    `coverage` as a count reads it. It covers every served member's facets in the member's years, under
+    the withheld-period cut its years opt in to, and its continuing facets past the served facets' last
     year. None where the plan has no roles or the cut is not decided."""
     if plan.roles is None:
         return None
@@ -663,7 +663,7 @@ def _plan_role_bulk_fetch(
     passes over the pairs it empties, and counts the population, its rows and the preview's
     rows as the cut leaves them. Where coverage does not decide it, as under a unit
     conversion (`converted`), which a build applies before its cut, `fixed` passes over every
-    pair whose party is a total the code index declares in a dataset of the member's facets
+    pair. That is every pair whose party is a total the code index declares in a dataset of the member's facets
     (`_declared_total`).
     """
     order = role_bulk_order(
@@ -731,7 +731,7 @@ def _plan_role_bulk_fetch(
         population_n_obs = plan.observation_count
         preview_n_obs = sum(n_obs for _pair, n_obs in preview)
     else:
-        # The counts are the cut's: the groups it empties and the rows it leaves out go.
+        # The counts are the cut's, so the groups it empties and the rows it leaves out go.
         population -= kept.emptied_groups()
         population_n_obs = plan.observation_count - kept.lost_rows()
         preview_n_obs = sum(n_obs - kept.lost(*pair) for pair, n_obs in preview)
@@ -812,9 +812,9 @@ def _assemble_role_bulk_series(
     counts to the points read, so no second SDMX read is needed.
 
     `left_out` first leaves the group totals of the read's open party roles out of
-    `pair_points` (`party_totals.without_party_totals`): the cut of their frame when the read
+    `pair_points` (`party_totals.without_party_totals`). That is the cut of their frame when the read
     has its whole population (`whole`), which then counts the groups and points the cut keeps
-    as its population, else every point whose party is a declared total.
+    as its population. Otherwise it drops every point whose party is a declared total.
     """
     if left_out is not None and pair_points:
         pair_points, plan = _without_party_totals(
@@ -891,7 +891,7 @@ def _without_party_totals(
 ) -> tuple[dict[tuple[str, RoleTuple], list[tuple[str, float | None]]], _RoleBulkFetchPlan]:
     """`pair_points` less the points a build leaves out (`_assemble_role_bulk_series`), and
     `plan` counting what a `whole` read keeps as its population. A sampled read keeps of
-    each group with a total party the years the build's cut keeps (`_RoleBulkFetchPlan.kept`)
+    every group with a total party the years the build's cut keeps (`_RoleBulkFetchPlan.kept`)
     where coverage decided it."""
     cut = left_out.cut([role_tuple for _sv, role_tuple in pair_points])
     if cut is None:
@@ -975,7 +975,7 @@ def _bulk_role_series(
     before the read.
 
     `left_out` leaves the group totals of the read's open party roles out, as a build of a
-    definition that leaves party totals out cuts its frame: a `fixed` read picks no pair whose
+    definition that leaves party totals out cuts its frame. A `fixed` read picks no pair whose
     party is a declared total (`_plan_role_bulk_fetch`), and every read cuts its groups before
     it assembles them (`_assemble_role_bulk_series`).
     """

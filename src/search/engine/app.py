@@ -1632,7 +1632,7 @@ def search_surface(
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
     does not exist.
 
-    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope each
+    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
 
     Arguments inject dependencies. The lifespan builds and releases missing dependencies.

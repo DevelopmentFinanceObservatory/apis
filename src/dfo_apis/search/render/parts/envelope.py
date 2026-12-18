@@ -96,8 +96,8 @@ def compose_envelope_sentence(parts: Sequence[Part]) -> tuple[str, list[Sentence
 def part_sentence_plan(
     heading: Sequence[SentenceToken], departures: Sequence[str], assumptions: Sequence[str]
 ) -> list[SentenceToken]:
-    """A definite part's sentence: its heading and byline tokens ``heading``, then each
-    departure text once, then the clause naming its assumption texts once each. A lone
+    """A definite part's sentence: its heading and byline tokens ``heading``, then every
+    departure text once, then the clause naming its assumption texts once apiece. A lone
     definite part's envelope sentence is this plan, written by the same pieces
     (`_departure_sentence`, `_clause`, `_stated_once`, `_joined_sentences`)."""
     chunks = _stated_once([_departure_sentence(text, 0) for text in departures])

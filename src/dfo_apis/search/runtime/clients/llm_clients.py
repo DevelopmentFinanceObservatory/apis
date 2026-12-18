@@ -722,7 +722,7 @@ def memo_key(
 
     `config` is the configuration the call is sent with, so a metered call's output-token
     cap enters it. A metered call's key also names its policy, so a metered and an unmetered
-    call never share a flight or an entry. An unmetered key holds no policy field.
+    call never share a flight or an entry. An unmetered key has no policy field.
 
     The config dump excludes ``response_schema``. The schema enters as its
     qualified name and a hash of its JSON schema, so a field added without a

@@ -21,9 +21,9 @@ A version 2 definition the translation cannot express refuses with `DefinitionNo
 one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
 an open role beyond provider and recipient, or a null provenance facet public), and one whose
 family the working taxonomy does not state. After member resolution, `scope_to_family` refuses
-a build whose members the build core elected from a dataset its definition plan does not admit (the
-family's datasets, and the component datasets of a declared composite the definition pins),
-and limits each member read from the graph, which elects no dataset before facet selection, to
+a build whose members the build core elected from a dataset its definition plan does not admit.
+The admitted datasets are the family's datasets and the component datasets of a declared composite the definition pins.
+`scope_to_family` also limits every member read from the graph, which elects no dataset before facet selection, to
 facets of those datasets.
 """
 
@@ -94,14 +94,14 @@ def _plan(stored: StoredDefinition) -> DefinitionPlan:
 def scope_to_family(
     stored: StoredDefinition, requests: Sequence[MaterialisationRequest]
 ) -> Sequence[MaterialisationRequest]:
-    """`requests`, the resolved members of a version 2 build of `stored`, each reading only
+    """`requests`, the resolved members of a version 2 build of `stored`, reading only
     the datasets its definition plan admits (`definition_plan.DefinitionPlan`): the family's
     datasets, and the component datasets of a declared composite the definition pins.
 
     A member the code index resolved names its elected dataset
     (`MaterialisationRequest.dataset`), which the plan must admit
     (`DefinitionPlan.admits_dataset`). A member read from the graph names none: its dataset is
-    the provenance of the facet selection elects. Each such member of a family with datasets
+    the provenance of the facet selection elects. Every such member of a family with datasets
     gets a facet filter admitting only the facets the plan admits (`DefinitionPlan.admits_facet`),
     so the build reads no facet outside the plan. A family with no datasets admits graph
     reads alone. A definition with no family is returned unchanged.

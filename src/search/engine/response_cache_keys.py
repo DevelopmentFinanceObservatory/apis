@@ -169,7 +169,7 @@ def scope_document(
     routed answer is never served to a request that did not ask for routing, nor to one
     routed under other thresholds or questions. `party_totals_left_out` is whether the
     request's fresh answers leave party totals out of their previews
-    (`observations.party_totals.leaves_party_totals_out`), as route 4's do; the member
+    (`observations.party_totals.leaves_party_totals_out`), as route 4's do. The member
     appears only when it is true, so a version 1 request keys as it did without it.
     """
     document = {
@@ -567,7 +567,7 @@ def part_memo_key(
     key. The composite a payload answers as enters whole, so a table answer stored for its
     table identity never serves the composite. The identity a payload is minted as
     (`ResubmitIdentityPayload.minted_as`) enters whole too, so two stored definitions with
-    one member query never serve each other's Spec. `preview_years`, the years a composite's
+    one member query never serve one another's Spec. `preview_years`, the years a composite's
     component preview reads rows in (`EngineOptions.preview_years`), enters sorted where set,
     so a preview read in one composite's years never serves another's.
     `engine_flags` are the four enrichment flags of the call's `EngineOptions`. The build commit covers the
@@ -613,7 +613,7 @@ def part_memo_key(
 def to_entry(response: ResolveResponse) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its retained byte length.
 
-    The bytes include `kind`, so `from_entry` restores the same kind, and each source
+    The bytes include `kind`, so `from_entry` restores the same kind, and every source
     row's `identity` (`ROW_IDENTITY_CONTEXT`), so a restored row posts the identity it
     minted. The store keeps these bytes. A parsed-dict size estimate would undercount
     memory by 2.65 to 2.75 times on recorded responses.
@@ -692,7 +692,7 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
     """Encode a finished SSE stream from its `response` event to its `done` event.
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
-    event serialises to the frame the first run sent, and keep each source row's
+    event serialises to the frame the first run sent, and keep every source row's
     `identity` (`ROW_IDENTITY`), which that frame omits.
     """
     *streamed, done = events
