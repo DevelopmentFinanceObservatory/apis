@@ -108,7 +108,10 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
                 "measuredProperty": ("amount",),
             },
             "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
-            # The label read of a v2 build (`build._read_labels`) reads `name` arcs.
+            # The unit and method `_FACET` publishes under, nodes route 5's facet check reads.
+            "USD": {"typeOf": ("UnitOfMeasure",)},
+            "GrantEquivalent": {"typeOf": ("MeasurementMethodEnum",)},
+            # The label read of a v2 build (`facts.read_entity_fields`) reads `name` arcs.
             "country/KEN": {
                 "typeOf": ("Place",),
                 "name": (labels["country/KEN"],),

@@ -39,11 +39,17 @@ from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.doors.response import Part, Resolution
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe_resolution
-from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, is_derived
+from dfo_apis.v2.answer.identity_entry import (
+    NotDescribable,
+    base_definition,
+    describe_entry,
+    is_derived,
+)
 from dfo_apis.v2.known import (
     DefinitionQuarantined,
     KnownDefinition,
@@ -72,7 +78,8 @@ class DescribedPart:
     skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
     part may lack options or counts a complete read would give. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
-    definition the importer reads (`identity_entry.base_definition`)."""
+    definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
+    identity as the engine reads it (`identity_entry.describe_entry`)."""
 
     dataset_id: str
     resolution: Resolution
@@ -80,6 +87,7 @@ class DescribedPart:
     answer: bool
     cut: bool
     definition: Mapping[str, Any] | None
+    identity: BaseIdentity
 
     @property
     def part(self) -> Part:
@@ -221,6 +229,7 @@ async def described_part(
             return kept
     try:
         definition = base_definition(stored)
+        identity = describe_entry(stored).identity
         resolution = await describe_resolution(
             stored, context=deps, option_coverage=coverage, answer=answer, budget=budget
         )
@@ -233,10 +242,42 @@ async def described_part(
         answer=answer,
         cut=_cut(resolution),
         definition=definition,
+        identity=identity,
     )
     if not skip_cache:
         parts.keep(stamp, stored, described, release=release)
     return described
+
+
+@dataclass(frozen=True, slots=True)
+class DescribedIdentity:
+    """One dataset's stored identity as the engine reads it, and the public `definition` an
+    edit of it applies to, read with no engine run (`described_identity`)."""
+
+    dataset_id: str
+    definition: Mapping[str, Any] | None
+    identity: BaseIdentity
+
+
+async def described_identity(dataset_id: str, *, store: DatasetStore) -> DescribedIdentity:
+    """The stored identity and public definition of the dataset `dataset_id`, looked up as
+    `described_part` looks it up, for a read that needs no described part, such as route 7's
+    entity roles, whose options the options door computes from the identity.
+
+    Raises:
+        DatasetMoved: the id map has `dataset_id`.
+        ProblemError: as `described_part` raises for the lookup.
+        NotDescribed: a derived definition, or one this process's identity model refuses.
+    """
+    stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
+    try:
+        return DescribedIdentity(
+            dataset_id=dataset_id,
+            definition=base_definition(stored),
+            identity=describe_entry(stored).identity,
+        )
+    except (NotDescribable, IdentityError) as exc:
+        raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
 
 
 def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition:

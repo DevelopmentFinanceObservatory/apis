@@ -14,14 +14,18 @@ translation here:
 - A binding ref (`origin:`, `where:`, `source:`, `method:`, `when:`), as an assumption or a
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
+- An entity role, as route 7 lists it: `member_toggle_edits` adds an entity to its members or
+  removes one, and `role_clearing_edit` returns it to unstated.
+- A constraint slot's code, as route 7 lists it: `slot_edit` binds the slot to it.
 - A scope option no binding edit states: `options_edit` switches it on by its id, as route 5's
   `options` compile it (`scope_edit.options_definition`), or gives the reason route 5
   refuses it.
 
-An edit that changes the measure, its slots or its family is a new question, and an edit that
+An edit that changes the measure or its family is a new question, and an edit that
 would remove the unit conversion has no `clear` path, so both translate to `None`. Each edit is
-applied as route 5 applies it (`v2.edits.edited_definition`), and one route 5 would refuse
-translates to `None` too, so every edit offered is one route 5 stores. An `options` edit is
+checked as route 5 checks it (`v2.edit_checks.checked_edit`, inside the `checking` scope
+routes 4 and 7 open), and one route 5 would refuse translates to `None` too, so every edit
+offered is one route 5 stores. An `options` edit is
 compiled over the bound release's coverage and stored as route 5 stores it, and one that does
 not compile translates to the reason it does not. Inside `option_checks`, the options of one
 base compile from its stored scope read once (`dataset_resubmit.read_stored_scope`).
@@ -43,6 +47,7 @@ from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.edits import edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import not_applicable, options_definition
@@ -139,6 +144,16 @@ def unit_edit(
     return _edit_to_target(base_id, base, dict(base) | {"unit": dict(unit)})
 
 
+def slot_edit(base_id: str, base: Mapping[str, Any], prop: str, code: str) -> dict[str, Any] | None:
+    """The edit of `base_id` that binds the constraint slot `prop` to the code `code` on its
+    public definition `base` (`set.slots`, which keeps the measure and every other slot), or
+    `None` where `base` binds that already or route 5 refuses the edit."""
+    slots = base.get("shape", {}).get("slots", {}) if isinstance(base.get("shape"), dict) else {}
+    if slots.get(prop) == code:
+        return None
+    return _edit(base_id, base, {"slots": {prop: code}}, [])
+
+
 def edit_between(
     base_id: str, base: Mapping[str, Any] | None, target: Mapping[str, Any] | None
 ) -> dict[str, Any] | None:
@@ -204,11 +219,41 @@ def clearing_edit(
         )
     if (role := _ref_role(base, binding_ref)) is None:
         return None
+    return role_clearing_edit(base_id, base, role)
+
+
+def role_clearing_edit(base_id: str, base: Mapping[str, Any], role: str) -> dict[str, Any] | None:
+    """The edit of `base_id` that returns the public role `role` to unstated on its public
+    definition `base`: `clear` of `open_roles.<role>` where `base` leaves it open, of
+    `roles.<role>` where `base` binds it, and `None` where `base` states neither or route 5
+    refuses the edit."""
     if role in base.get("open_roles", []):
         return _edit(base_id, base, {}, [f"open_roles.{role}"])
     if role in base.get("roles", {}):
         return _edit(base_id, base, {}, [f"roles.{role}"])
     return None
+
+
+def member_toggle_edits(
+    base_id: str, base: Mapping[str, Any], role: str, ref: str
+) -> dict[str, dict[str, Any]]:
+    """`{"remove": ...}` where the public definition `base` binds the entity `ref` on the
+    public role `role`, the edit of `base_id` that binds the role to its members less `ref`,
+    and `{"add": ...}` otherwise, the edit that binds it to its members and `ref`, clearing
+    the role from `open_roles` where `base` leaves it open. `{}` where route 5 refuses the
+    edit, as it refuses a role of no members or of more than its member cap. `ref` is read
+    under its node alias, as the canonicaliser stores members."""
+    members = list(base.get("roles", {}).get(role, []))
+    canonical = runtime.runtime_rules().aliases.get(ref, ref)
+    if canonical in members:
+        kept = sorted(m for m in members if m != canonical)
+        edit = _edit(base_id, base, {"roles": {role: kept}}, [])
+        return {} if edit is None else {"remove": edit}
+    added = sorted({*members, canonical})
+    edit = _edit(
+        base_id, base, {"roles": {role: added}}, _reopened(role, base.get("open_roles", []))
+    )
+    return {} if edit is None else {"add": edit}
 
 
 def option_edit(
@@ -330,8 +375,16 @@ def _checked_edit(
     base_id: str, base: Mapping[str, Any], edit_set: Mapping[str, Any], clear: list[str]
 ) -> dict[str, Any] | EditRefused:
     """The edit of `base_id` that sets `edit_set` and clears `clear`, or why route 5 refuses
-    it on `base` (`v2.edits.edited_definition`): `request_invalid`, cause `no_change`, for an
-    edit with neither, else route 5's code and cause."""
+    it on `base`: `request_invalid`, cause `no_change`, for an edit with neither, else route
+    5's code and cause. Inside `edit_checks.checking`, as routes 4 and 7 run, the edit is
+    checked as route 5 checks it (`edit_checks.checked_edit`), its slot codes and graph refs
+    included, and one whose check the graph does not answer is not offered
+    (`service_unavailable`; the scope logs the failure once). Inside `edit_checks.unchecked`
+    the edit is applied alone (`v2.edits.edited_definition`).
+
+    Raises:
+        edit_checks.ChecksNotOpen: neither scope is open.
+    """
     if not edit_set and not clear:
         return EditRefused("request_invalid", "no_change")
     edit: dict[str, Any] = {"base": base_id}
@@ -339,8 +392,13 @@ def _checked_edit(
         edit["set"] = dict(edit_set)
     if clear:
         edit["clear"] = clear
+    rules = runtime.runtime_rules()
+    checks = edit_checks.current()
     try:
-        edited_definition(base, edit, base_id=base_id, rules=runtime.runtime_rules())
+        if checks is None:
+            edited_definition(base, edit, base_id=base_id, rules=rules)
+        else:
+            edit_checks.checked_edit(checks, base, edit, base_id=base_id, rules=rules)
     except ProblemError as refused:
         return EditRefused(refused.code, refused.cause)
     return edit

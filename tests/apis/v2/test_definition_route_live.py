@@ -285,6 +285,38 @@ def test_an_import_answers_the_id_the_importer_gives_the_definition(client: Test
 
 
 @pytest.mark.parametrize(
+    "definition",
+    [_V1_FLOW, _v1_vector("shape-stat-var-pin-empty-slots")],
+    ids=["imported", "held"],
+)
+def test_the_projected_import_answer_is_the_one_route_5_gives(
+    client: TestClient, tmp_path: Path, definition: dict
+):
+    """The answer the consumer fixtures' `imports.json` holds for a version 1 definition
+    (`project_consumer_fixtures.import_answers`) is route 5's to `{"import": ...}`: its
+    status, and the id and definition of the dataset it stores or the problem's code."""
+    from scripts.project_consumer_fixtures import RepoReader, import_answers
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "held.json").write_text(json.dumps({"identity": definition}), encoding="utf-8")
+    imports, _ = import_answers(RepoReader(root=repo), ["*.json"])
+    (answer,) = imports["imports"].values()
+
+    response = client.post("/v2/datasets", json={"import": definition})
+
+    body = response.json()
+    assert response.status_code == answer["status"], response.text
+    if "dataset" in answer:
+        assert (body["id"], body["definition"]) == (
+            answer["dataset"],
+            imports["datasets"][answer["dataset"]],
+        )
+    else:
+        assert body["code"] == answer["code"]
+
+
+@pytest.mark.parametrize(
     ("definition", "code"),
     [
         (_v1_vector("shape-statvar-schema-single-member-sparse"), "no_family"),
@@ -1059,6 +1091,96 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
     assert "party_totals" not in definition
 
 
+@pytest.mark.parametrize(
+    ("role", "members", "index"),
+    [
+        ("recipient", ["Togo"], 0),
+        ("recipient", ["country/KEN", "MalariaGrantDisbursements"], 1),
+        ("recipient", ["country/GTM"], None),
+        ("place", ["Togo"], 0),
+        ("place", ["country/KEN"], None),
+        # A party the code index lists as a provider alone, with no graph node.
+        ("recipient", ["country/KEN", "AdaptationFund"], 1),
+    ],
+    ids=[
+        "spoken-name",
+        "node-of-a-kind-the-role-cannot-take",
+        "country-node",
+        "spoken-place",
+        "place-node",
+        "party-of-another-axis",
+    ],
+)
+@pytest.mark.parametrize("form", ["edit", "definition"])
+def test_a_role_member_the_role_rule_refuses_answers_422_at_the_member(
+    client: TestClient, form: str, role: str, members: list[str], index: int | None
+):
+    """A role member that is no node, or a node of a kind its flow role does not take, is
+    refused at the member, in an edit's set and in a posted definition, and a spoken place is no
+    node either; a country node stores under either role."""
+    base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
+    if form == "edit":
+        body = {"base": _stored(client, base), "set": {"roles": {role: members}}}
+        pointer = f"/set/roles/{role}"
+    else:
+        body = {"definition": {**base, "roles": {**base["roles"], role: members}}}
+        pointer = f"/definition/roles/{role}"
+
+    response = client.post("/v2/datasets", json=body)
+
+    if index is None:
+        assert response.status_code == 201, response.text
+        assert response.json()["definition"]["roles"][role] == members
+        return
+    problem = _problem(response, 422, "invalid_role_ref")
+    assert problem["pointer"] == f"{pointer}/{index}"
+    assert problem["action"] == "fix"
+
+
+@pytest.mark.parametrize(
+    ("facets", "axis"),
+    [
+        ({"unit": "USD/constant/2024/donor"}, "unit"),
+        ({"measurement_method": {"set": ["GrantEquivalent", "Commitments"]}}, "measurement_method"),
+        ({"unit": "USD", "measurement_method": "GrantEquivalent"}, None),
+        # A DFO-layer composite the code index declares, with no graph node.
+        ({"provenance": "provenance/ONEDAC2aBilateral"}, None),
+    ],
+    ids=[
+        "unit-label-no-node",
+        "one-of-a-set-no-node",
+        "held-unit-and-method",
+        "code-index-provenance",
+    ],
+)
+@pytest.mark.parametrize("form", ["edit", "definition"])
+def test_a_facet_value_that_is_no_node_answers_422_at_its_axis(
+    client: TestClient, form: str, facets: dict, axis: str | None
+):
+    """A facet value the graph holds no node for, such as a frame's unit label, is refused at
+    its axis with no alternatives, in an edit's set and in a posted definition, and stores
+    nothing; facet values that are nodes store, and so does a provenance the code index
+    declares."""
+    base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
+    if form == "edit":
+        body = {"base": _stored(client, base), "set": {"facets": facets}}
+        pointer = f"/set/facets/{axis}"
+    else:
+        body = {"definition": {**base, "facets": facets}}
+        pointer = f"/definition/facets/{axis}"
+
+    response = client.post("/v2/datasets", json=body)
+
+    if axis is None:
+        assert response.status_code == 201, response.text
+        assert response.json()["definition"]["facets"] == facets
+        return
+    problem = _problem(response, 422, "requested_option_unavailable")
+    assert problem["pointer"] == pointer
+    assert problem["action"] == "fix"
+    assert "alternatives" not in problem
+
+
 def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
     base_id = _stored(client, {**_FLOW, "family": "test-flow"})
     measure = _FLOW["shape"]
@@ -1074,6 +1196,58 @@ def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
     edited = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": slotted}})
     assert edited.status_code == 201, edited.text
     assert edited.json()["definition"]["shape"] == slotted
+
+
+@pytest.mark.parametrize(
+    ("slots", "code", "pointer"),
+    [
+        ({"sector": "Health"}, None, None),
+        (
+            {"crsPurpose": "NoSuchPurposeCode"},
+            "requested_option_unavailable",
+            "/set/slots/crsPurpose",
+        ),
+        # A code of another system the code index holds.
+        (
+            {"crsPurpose": "CRSCooperationModalityA01"},
+            "requested_option_unavailable",
+            "/set/slots/crsPurpose",
+        ),
+    ],
+    ids=["slot-code", "unknown-code", "code-of-another-system"],
+)
+def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
+    client: TestClient, slots: dict, code: str | None, pointer: str | None
+):
+    """`set.slots` binds the slots it names and keeps the measure and every other slot; a
+    code the code index does not hold in the slot's system is refused at the slot."""
+    shape = {**_FLOW["shape"], "slots": {"nettingBasis": "Net"}}
+    base_id = _stored(client, {**_FLOW, "family": "test-flow", "shape": shape})
+
+    response = client.post("/v2/datasets", json={"base": base_id, "set": {"slots": slots}})
+
+    if code is not None:
+        assert _problem(response, 422, code)["pointer"] == pointer
+        return
+    assert response.status_code == 201, response.text
+    assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
+
+
+@pytest.mark.parametrize(
+    ("body_set", "pointer"),
+    [
+        ({"slots": {"sector": "Health"}, "shape": _FLOW["shape"]}, "/set/slots"),
+        ({"slots": ["sector"]}, "/set/slots"),
+        ({"slots": {"sector": {"exact": "Health"}}}, "/set/slots"),
+        ({"slots": {"sector": {"set": ["Health", "Education"]}}}, "/set/slots"),
+        ({"slots": {"sector": None}}, "/set/slots"),
+    ],
+    ids=["with-shape", "not-an-object", "exact-code", "code-set", "null"],
+)
+def test_a_slot_edit_of_the_wrong_form_answers_400(client: TestClient, body_set, pointer):
+    base_id = _stored(client, {**_FLOW, "family": "test-flow"})
+    response = client.post("/v2/datasets", json={"base": base_id, "set": body_set})
+    assert _problem(response, 400, "request_invalid")["pointer"] == pointer
 
 
 @pytest.mark.parametrize("kind", ["spec_v1", "ops"])

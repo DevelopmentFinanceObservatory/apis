@@ -110,6 +110,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -696,54 +697,46 @@ async def resolve(
             return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 
-async def list_options(
-    body: Annotated[OptionsRequest, Body(openapi_examples=OPTIONS_BODY)], deps: SearchDepsDep
-) -> Response:
-    """The options door: on-demand candidate enumeration for one resolved
-    entity role (origin, destination, or observationAbout) of a posted
-    identity, queried independently of the /resolve pipeline and fetched
-    lazily when a user opens an editor.
+async def role_options(
+    body: OptionsRequest, deps: SearchDeps, *, directional_coverage: bool = False
+) -> ComputedOptions:
+    """The options of `body`'s role and the warnings they have, through the options response
+    cache when `deps` has one: the options door's work, which route 7 shares.
+    `directional_coverage` is `compute_options`'s, which route 7 sets.
 
-    Composes engine.options.resolve.resolve_options_target (derive the
-    posted identity's own StatVar population, typed anchors and
-    role-target validity, server-side, with no resubmit or materialise
-    pipeline) with engine.options.surface.compute_options (compute the
-    per-role option surface), then assembles the envelope here --
-    see those two modules' own docstrings for the full design, including
-    the option_target_invalid (422) role check that runs inside
-    resolution. Every EngineInputError either half raises propagates
-    uncaught to classify_search_exception above, the same RFC 9457
-    problem body every other door's refusal returns -- no bespoke
-    handling here.
+    An identity version 2 `body.identity` is read under its definition plan's scope
+    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read,
+    the plan read once the identity validates (`resubmit_request.options_definition_plan`).
+    The one plan reaches both the cache key and the compute, so a definition that leaves
+    party totals out never shares options with one that keeps them.
 
-    resolve_options_target always runs, hit or miss on the response
-    cache below: it is what runs validate_edited_identity and the role/
-    anchor refusals, and none of those may be skipped just because an
-    identical target was already answered once. Only build_options_
-    response's own compute -- the graph/SDMX work -- is what a cache hit
-    skips; see options.options_response_cache's own module docstring for
-    the key and the warning-free-result caching rule.
+    Raises:
+        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
+            the identity core's refusals at `/identity` first, and
+            `requested_option_unavailable` at `/identity/family` for a family the working
+            taxonomy does not state (`resubmit_request.options_definition_plan`).
+        EngineInfraError: the materialise graph client is not initialised.
+        TimeoutError: the request deadline passed.
     """
-    # An identity version 2 `body.identity` is read under its definition plan's scope
-    # (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
-    # The plan follows from the identity, which the cache key holds, and is read once the
-    # identity validates: the identity core's refusals come first at `/identity`, and a family
-    # the working taxonomy does not state refuses with `requested_option_unavailable` at
-    # `/identity/family` (`resubmit_request.options_definition_plan`).
     plan = options_definition_plan(body.identity)
     with plan_scoped_reads(plan):
-        return await _list_options(body, deps)
+        return await _role_options(body, deps, plan=plan, directional_coverage=directional_coverage)
 
 
-async def _list_options(body: OptionsRequest, deps: SearchDeps) -> Response:
+async def _role_options(
+    body: OptionsRequest,
+    deps: SearchDeps,
+    *,
+    plan: DefinitionPlan | None,
+    directional_coverage: bool,
+) -> ComputedOptions:
+    # `plan` is the one definition plan both the cache key and the compute read.
     # The options population is derived through the materialise `GraphReader`.
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:
         raise EngineInfraError("materialise graph client not initialised")
-    # Refresh before the generation-keyed memo lookup. Request timing excludes this wait.
+    # Refresh before the generation-keyed memo lookup.
     await deps.generation.refresh_if_stale()
-    # Start request timing before resolution. The deadline tracks elapsed time separately.
-    start_ms = now_ms()
     # Share one coverage snapshot and one origin catalogue (the request's bound build, which
     # compute_options reads too) between response computation and the cache key.
     coverage_snapshot = get_coverage_service().snapshot()
@@ -772,6 +765,8 @@ async def _list_options(body: OptionsRequest, deps: SearchDeps) -> Response:
             materialise_graph=materialise_graph,
             materialise_sdmx=deps.materialise_sdmx,
             coverage=coverage_snapshot,
+            plan=plan,
+            directional_coverage=directional_coverage,
         )
 
     engine_build = build_commit()
@@ -784,15 +779,47 @@ async def _list_options(body: OptionsRequest, deps: SearchDeps) -> Response:
             coverage=coverage_snapshot,
             catalogue=catalogue,
             read=reader_identity(materialise_graph),
+            plan=plan,
+            directional_coverage=directional_coverage,
         )
         # A shared compute reads by its flight's deadline, so this request's deadline never
         # cuts a result others reuse. get_or_compute bounds this request's wait.
-        computed = await options_response_cache.get_or_compute(key, _compute, deadline=deadline)
-    else:
-        computed = await await_bounded(asyncio.to_thread(_compute, deadline), deadline=deadline)
+        return await options_response_cache.get_or_compute(key, _compute, deadline=deadline)
+    return await await_bounded(asyncio.to_thread(_compute, deadline), deadline=deadline)
 
+
+async def list_options(
+    body: Annotated[OptionsRequest, Body(openapi_examples=OPTIONS_BODY)], deps: SearchDepsDep
+) -> Response:
+    """The options door: on-demand candidate enumeration for one resolved
+    entity role (origin, destination, or observationAbout) of a posted
+    identity, queried independently of the /resolve pipeline and fetched
+    lazily when a user opens an editor.
+
+    Composes engine.options.resolve.resolve_options_target (derive the
+    posted identity's own StatVar population, typed anchors and
+    role-target validity, server-side, with no resubmit or materialise
+    pipeline) with engine.options.surface.compute_options (compute the
+    per-role option surface), then assembles the envelope here --
+    see those two modules' own docstrings for the full design, including
+    the option_target_invalid (422) role check that runs inside
+    resolution. Every EngineInputError either half raises propagates
+    uncaught to classify_search_exception above, the same RFC 9457
+    problem body every other door's refusal returns -- no bespoke
+    handling here.
+
+    resolve_options_target always runs, hit or miss on the response
+    cache below: it is what runs validate_edited_identity and the role/
+    anchor refusals, and none of those may be skipped just because an
+    identical target was already answered once. Only build_options_
+    response's own compute -- the graph/SDMX work -- is what a cache hit
+    skips; see options.options_response_cache's own module docstring for
+    the key and the warning-free-result caching rule.
+    """
+    start_ms = now_ms()
+    computed = await role_options(body, deps)
     # Rebuild diagnostics per request so trace ID and timing describe this call.
-    diagnostics = make_diagnostics(engine_build, list(computed.warnings), {}, now_ms() - start_ms)
+    diagnostics = make_diagnostics(build_commit(), list(computed.warnings), {}, now_ms() - start_ms)
     result = OptionsResponse(diagnostics=diagnostics, for_=body.for_, options=computed.options)
     # Keep the `for` alias and meaningful `coverage=null` for unconfirmed SSE coverage.
     return JSONResponse(result.model_dump(mode="json", by_alias=True, exclude_none=True))

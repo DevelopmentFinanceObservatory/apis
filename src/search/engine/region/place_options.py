@@ -67,6 +67,7 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population_memo import OptionsPopulationMemo, PopulationInFlight
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from search.engine.options.surface import ComputedOptions, compute_options
+from search.engine.region.resubmit_request import options_definition_plan
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,12 @@ async def build_place_options_events(
     target = await _run_admitted(pool, _resolve_target)
     if target is None or isinstance(target, _Refused):
         return []
+    # One plan for every scope's key and compute. The target's resolution validated the
+    # identity, so the plan refuses only a family the working taxonomy does not state.
+    try:
+        plan = options_definition_plan(identity)
+    except EngineInputError:
+        return []
 
     def _computed_for_scope(scope: Scope) -> ComputedOptions | _Refused | None:
         try:
@@ -269,6 +276,7 @@ async def build_place_options_events(
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
                     coverage=coverage,
+                    plan=plan,
                 )
         except EngineInputError:
             return _REFUSED
@@ -291,6 +299,7 @@ async def build_place_options_events(
                 coverage=coverage,
                 catalogue=catalogue,
                 read=read,
+                plan=plan,
             ),
         )
     return [

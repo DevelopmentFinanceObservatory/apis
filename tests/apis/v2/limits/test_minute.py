@@ -125,3 +125,15 @@ def test_a_window_gives_the_limit_the_tokens_left_and_the_seconds_to_full() -> N
         "X-RateLimit-Reset": "59",
     }
     assert refused.retry_after == 5
+
+
+def test_a_check_refuses_as_a_take_would_and_takes_no_token() -> None:
+    buckets = MinuteBuckets(clock=_Clock())
+    for _ in range(minute_limit(_ANONYMOUS, BUILD_CLASS) - 1):
+        buckets.take(_ANONYMOUS, BUILD_CLASS)
+    for _ in range(3):
+        assert buckets.check(_ANONYMOUS, BUILD_CLASS).remaining == 1
+    buckets.take(_ANONYMOUS, BUILD_CLASS)
+    with pytest.raises(RateLimited) as raised:
+        buckets.check(_ANONYMOUS, BUILD_CLASS)
+    assert raised.value.headers == _refused(buckets, _ANONYMOUS, BUILD_CLASS).headers

@@ -20,21 +20,33 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+import dfo_apis.search.runtime.config as search_config
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2.datasets import datasets_router
-from dfo_apis.v2.definitions import definitions_router
+from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
+from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
-from dfo_apis.v2.problems import include_routes, install_problem_handlers
-from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, open_live_runtime
+from dfo_apis.v2.limits.prices import check_priced
+from dfo_apis.v2.limits.spend import close_live_ledger
+from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
+from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, RuntimeNotStarted, open_live_runtime
+from dfo_apis.v2.search import search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.web.app import within_prefix
+from search.engine.deps import SearchDepsCell
+
+if TYPE_CHECKING:
+    # Route 4 imports the Search engine, which the search group alone loads.
+    from dfo_apis.v2.answer.route import AnswerServices
 
 PREFIX = "/v2"
 
@@ -45,6 +57,7 @@ class RouteGroup(StrEnum):
     SERVICE = "service"
     DATASETS = "datasets"
     JOBS = "jobs"
+    SEARCH = "search"
 
 
 def build_v2_app(
@@ -53,6 +66,9 @@ def build_v2_app(
     release_id: Callable[[], str | None] | None = None,
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
+    search_deps: SearchDepsCell | None = None,
+    search_answers: AnswerServices | None = None,
+    edit_checks: Callable[[], EditChecks] | None = None,
     allowed_origins: Collection[str] = (),
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
@@ -65,6 +81,23 @@ def build_v2_app(
     lifespan builds the live runtime from `datasets_deps`, the Datasets surface's dependency
     cell (`runtime.open_live_runtime`), and its startup fails without one. `allowed_origins` is
     the first-party allow-list route 8's `Origin` check reads.
+
+    The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
+    the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
+    is unset, since that lifespan runs before this app's (`mount_v2`). The group's startup raises
+    `UnpricedModel` when the price table lacks the engine, Jev or decision model the Search
+    settings name, since route 4 cannot reserve their spend, and its shutdown releases the
+    process's spend ledger (`limits.spend.close_live_ledger`). Route 4 reads
+    `search_answers`, built from the environment when omitted (`search.search_router`), and
+    `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
+    from the Datasets runtime, and route 4 writes its definition rows there unless
+    `search_answers` names another store: `datasets`, or the live runtime built from
+    `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
+
+    Routes 4 and 7 check each edit they offer by `edit_checks`. Omitted, they check by the
+    checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
+    `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
+    group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -73,11 +106,33 @@ def build_v2_app(
     builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups
     origins = frozenset(allowed_origins)
     cell = RuntimeCell(datasets)
-    live = builds and datasets is None
+    searches = RouteGroup.SEARCH in groups
+    # Route 7 reads stored definitions through the same runtime when the Datasets surface runs.
+    live = (builds or (searches and datasets_deps is not None)) and datasets is None
+    if searches and search_deps is None:
+        raise RuntimeError("the /v2 search group needs the Search surface's dependency cell")
+    if searches and edit_checks is None:
+        if not (isinstance(datasets, DatasetsRuntime) or (datasets is None and live)):
+            raise RuntimeError(
+                "the /v2 search group needs a Datasets runtime or explicit edit checks"
+            )
+
+        def edit_checks() -> EditChecks:
+            return _edit_checks_of(cell)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        if search_deps is not None and searches and not search_deps.is_set:
+            raise RuntimeError(
+                "the /v2 search group starts before the Search surface's lifespan set its "
+                "dependencies"
+            )
+        if searches:
+            settings = search_config.settings()
+            check_priced([settings.engine_model, settings.jev_model, settings.move_decision_model])
         async with AsyncExitStack() as stack:
+            if searches:
+                stack.callback(close_live_ledger)
             if identity_runtime.mint_version() == 2:
                 _check_identity_rules()
             if served is not None:
@@ -103,8 +158,56 @@ def build_v2_app(
             include_routes(app, definitions_router(cell))
     if RouteGroup.JOBS in groups:
         include_routes(app, jobs_router(cell))
+    if search_deps is not None and searches:
+
+        def store() -> DatasetStore:
+            return _dataset_store(cell)
+
+        assert edit_checks is not None  # set above whenever the search group mounts
+        include_routes(
+            app,
+            search_router(
+                search_deps,
+                store=store,
+                checks=edit_checks,
+                answers=search_answers,
+                allowed_origins=origins,
+            ),
+        )
     app.state.route_groups = frozenset(groups)
     return app
+
+
+def _dataset_store(cell: RuntimeCell) -> DatasetStore:
+    """The dataset store of the runtime in `cell`.
+
+    Raises:
+        ProblemError: `service_unavailable` when no runtime is set, as when the search group
+            mounts without the Datasets surface.
+    """
+    try:
+        return cell.get().store
+    except RuntimeNotStarted:
+        raise ProblemError(
+            "service_unavailable", detail="The dataset store is not available on this service."
+        ) from None
+
+
+def _edit_checks_of(cell: RuntimeCell) -> EditChecks:
+    """The checks route 5 stores by (`definitions.stored_edit_checks`), over the runtime in
+    `cell`, which routes 4 and 7 check every edit they offer by.
+
+    Raises:
+        ProblemError: `service_unavailable` when no runtime is set, as before the live
+            runtime's startup.
+    """
+    try:
+        runtime = cell.get()
+    except RuntimeNotStarted:
+        raise ProblemError(
+            "service_unavailable", detail="The edit checks are not available on this service."
+        ) from None
+    return stored_edit_checks(runtime)
 
 
 def public_read_paths(app: FastAPI) -> tuple[str, ...]:

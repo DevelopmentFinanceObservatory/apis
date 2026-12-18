@@ -16,8 +16,8 @@ import time
 from collections.abc import AsyncGenerator, Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from functools import partial
 from typing import Protocol
 
@@ -180,6 +180,9 @@ class ResolveRecord:
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
+    `stages` lists each stage a route marks after the pipeline (`mark`), in order, with the
+    milliseconds from `started`, the record's creation. `metrics_noted` says the request's
+    metrics already have the line's fields (`note_metrics`).
     """
 
     cache: str = "inactive"
@@ -196,6 +199,13 @@ class ResolveRecord:
     parser_replay: ReplayRecord | None = None
     studio_route: RouteRecord | None = None
     graph_reads: ReadTally | None = None
+    started: float = field(default_factory=time.monotonic)
+    stages: list[tuple[str, int]] = field(default_factory=list)
+    metrics_noted: bool = False
+
+    def mark(self, stage: str) -> None:
+        """Record that `stage` ended now."""
+        self.stages.append((stage, round((time.monotonic() - self.started) * 1000)))
 
 
 @asynccontextmanager
@@ -350,6 +360,9 @@ def _log_resolve(
     whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
     `degraded_leg` tells it from a real miss.
 
+    `stages` lists `{stage, ms}` for each stage the route marked after the pipeline
+    (`ResolveRecord.mark`), in order, empty when it marks none.
+
     `query_hmac` is the HMAC-SHA-256 hex of `normalise_query(query).casefold()` for a raw_text
     query, the text the response cache keys on with case folded, under `SEARCH_QUERY_HMAC_KEY`.
     It is null for other input kinds, on a parser replay and when the key is unset. It counts
@@ -385,21 +398,8 @@ def _log_resolve(
         outcome = response.kind
     inp = request.input
     done = record.done
-    timed_out = done.timed_out if done is not None else None
-    if record.error_code == refusal.TIMEOUT_DEFAULT.code:
-        timed_out = True
-    if (metrics := current_metrics.get()) is not None:
-        metrics.fields.update(
-            cache_result=record.cache,
-            problem_code=record.error_code,
-            answered=response is not None and done is not None,
-            timed_out=timed_out,
-            degraded=done.degraded_leg if done is not None else None,
-            query_hmac=_query_hmac(inp) if record.parser_replay is None else None,
-            model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
-            if response is not None
-            else None,
-        )
+    timed_out = _timed_out(record)
+    note_metrics(request, record)
     graph_by_phase = (
         {
             phase: {"requests": reads.requests, "request_ms": round(reads.ms)}
@@ -478,9 +478,44 @@ def _log_resolve(
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
                 "query_hmac": _query_hmac(inp) if record.parser_replay is None else None,
+                "stages": [{"stage": stage, "ms": ms} for stage, ms in record.stages],
                 "trace": trace,
             }
         ),
+    )
+
+
+def _timed_out(record: ResolveRecord) -> bool | None:
+    """True for a request the hard cap or another timeout failed, else the `done` event's
+    flag, None before `done`."""
+    if record.error_code == refusal.TIMEOUT_DEFAULT.code:
+        return True
+    return record.done.timed_out if record.done is not None else None
+
+
+def note_metrics(request: ResolveRequest, record: ResolveRecord) -> None:
+    """Put the resolve's fields on the request's metrics (`current_metrics`) once.
+
+    `resolve_line` notes them when it writes the line. A route whose line follows the
+    response, which the metrics middleware logs when it ends, notes them before the response
+    leaves.
+    """
+    metrics = current_metrics.get()
+    if metrics is None or record.metrics_noted:
+        return
+    record.metrics_noted = True
+    response = record.response
+    done = record.done
+    metrics.fields.update(
+        cache_result=record.cache,
+        problem_code=record.error_code,
+        answered=response is not None and done is not None,
+        timed_out=_timed_out(record),
+        degraded=done.degraded_leg if done is not None else None,
+        query_hmac=_query_hmac(request.input) if record.parser_replay is None else None,
+        model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
+        if response is not None
+        else None,
     )
 
 
@@ -492,12 +527,15 @@ class RequestBudget:
     and answers with what it has. ``hard`` caps the whole request on both transports and
     bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
     partial answer has ``finalise_grace_s`` to land before it. Both are absolute
-    ``time.monotonic()`` values.
+    ``time.monotonic()`` values. ``day`` is the UTC day the request reads as today, read
+    once when the request starts, so every stage of a request that crosses midnight reads
+    the same day.
     """
 
     start_ms: int
     soft: float
     hard: float
+    day: date
 
 
 def request_budget(*, kind: str) -> RequestBudget:
@@ -514,7 +552,12 @@ def request_budget(*, kind: str) -> RequestBudget:
     last_read = soft
     if kind == "dataset_resubmit":
         last_read = origin + settings.resubmit_full_read_timeout_s
-    return RequestBudget(start_ms=start_ms, soft=soft, hard=last_read + settings.finalise_grace_s)
+    return RequestBudget(
+        start_ms=start_ms,
+        soft=soft,
+        hard=last_read + settings.finalise_grace_s,
+        day=datetime.now(UTC).date(),
+    )
 
 
 def _build_live_graph_client() -> LiveGraphClient:
@@ -659,6 +702,7 @@ async def resolve_events(
                     start_ms=start_ms,
                     deadline=budget.soft,
                     hard_deadline=budget.hard,
+                    day=budget.day,
                     stream_slot_options=stream_slot_options,
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
@@ -796,6 +840,7 @@ async def _resolve_pipeline_events(
     start_ms: int,
     deadline: float,
     hard_deadline: float,
+    day: date,
     stream_slot_options: bool = False,
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
@@ -828,6 +873,7 @@ async def _resolve_pipeline_events(
     Read ``shared_skills_index`` once. Every stage uses that request snapshot.
 
     ``deadline``, the request's soft deadline, governs every pipeline stage and thread hop.
+    ``day`` is the request's UTC day (``RequestBudget.day``), which both scopes key on.
     ``coverage_snapshot`` is the request's one coverage snapshot, shared by the cache key and every
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
@@ -871,7 +917,6 @@ async def _resolve_pipeline_events(
     # Parsed and raw-text doors use the same server-side PAC setting.
     pac: bool = config.settings().seam_default
 
-    day = datetime.now(UTC).date()
     today = day.isoformat()
 
     # The request's binder: the caller's when it injects one, else the one the request
@@ -1139,7 +1184,7 @@ async def resolve_async(
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
     definition_rows: DefinitionWriter | None = None,
-    on_offer: Callable[[RouteEvent, InterpretationEvent], None] | None = None,
+    on_interpretation: Callable[[InterpretationEvent, RouteEvent | None], None] | None = None,
 ) -> ResolveResponse:
     """Drain ``resolve_events`` into one buffered response.
 
@@ -1150,10 +1195,10 @@ async def resolve_async(
     ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
     ``definition_rows`` stores the definition rows of the ids each event names before the
     event is read (``definition_rows.definitions_first``), so before the response returns.
-    ``on_offer`` is called once with a raw-text request's Studio offer (``RouteEvent``) and
-    the interpretation that follows it, both sent before the fan-out, so a caller can act on
-    the offer while the run goes on. A run without an offer, a cache hit's included,
-    skips it.
+    ``on_interpretation`` is called once with the run's interpretation, sent before the
+    fan-out, and the Studio offer (``RouteEvent``) that precedes it on a raw-text request, or
+    ``None``, so a caller can act on both while the run goes on. A run that sends no
+    interpretation, a layer-1 cache hit's included, skips it.
 
     Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.
@@ -1185,6 +1230,7 @@ async def resolve_async(
     if definition_rows is not None:
         events = definitions_first(events, definition_rows)
     offer: RouteEvent | None = None
+    interpreted = False
     async for event in events:
         if isinstance(event, ResponseEvent):
             response = event.response
@@ -1192,10 +1238,10 @@ async def resolve_async(
             timed_out = event.timed_out
         elif isinstance(event, RouteEvent):
             offer = event
-        elif isinstance(event, InterpretationEvent) and offer is not None:
-            if on_offer is not None:
-                on_offer(offer, event)
-            offer = None
+        elif isinstance(event, InterpretationEvent) and not interpreted:
+            interpreted = True
+            if on_interpretation is not None:
+                on_interpretation(event, offer)
     assert response is not None, "resolve_events must yield exactly one response event"
     diagnostics = response.diagnostics.model_copy(update={"timed_out": timed_out})
     return response.model_copy(update={"diagnostics": diagnostics})

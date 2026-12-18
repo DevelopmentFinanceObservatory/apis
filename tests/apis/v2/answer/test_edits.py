@@ -1,0 +1,385 @@
+"""Route 4's ready edits (`dfo_apis.v2.answer.edits`): the scope option check reads each base's
+stored scope once, separates a refusal from a fault, and `edit_to` says why route 5 refuses
+an edit."""
+
+from __future__ import annotations
+
+import ast
+import contextvars
+import logging
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
+from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2.answer import edits
+from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from search.engine.entry import dataset_resubmit
+from tests.apis.search import test_dataset_resubmit as resubmit
+from tests.apis.search.scope import test_whole_option as option_fixture
+from tests.apis.search.support._harness import offline_resolve
+from tests.apis.v2.answer import test_projection as projection
+from tests.fixtures import FakeGraph
+
+pytestmark = pytest.mark.usefixtures("unchecked_edits")
+
+_BASE_ID = "spec_" + "a" * 32
+_REPO = Path(__file__).resolve().parents[4]
+
+
+@pytest.fixture
+def dac1(monkeypatch: pytest.MonkeyPatch) -> dict:
+    """US total ODA in 2019 on DAC1, as its engine identity document, over a coverage service
+    serving the fixture's snapshot."""
+    total, _ = option_fixture._total_base(monkeypatch)
+    coverage = option_fixture._facts().coverage
+    monkeypatch.setattr(
+        edits, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
+    )
+    return total.model_dump(mode="json", exclude_none=True)
+
+
+def _counting_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    reads: list[str] = []
+    real = dataset_resubmit.read_stored_scope
+
+    def counted(identity, *, coverage):
+        reads.append(identity.model_dump_json())
+        return real(identity, coverage=coverage)
+
+    monkeypatch.setattr(edits, "read_stored_scope", counted)
+    return reads
+
+
+def test_the_options_of_one_base_compile_from_one_read_of_its_stored_scope(
+    monkeypatch: pytest.MonkeyPatch, dac1: dict
+):
+    """Inside `option_checks` every option of a base compiles from one stored scope, and each
+    gives what it gives without the memo."""
+    reads = _counting_reads(monkeypatch)
+    options = ["provider:bilateral", "provider:multilateral", "measure_basis:net"]
+
+    alone = [edits.options_edit(_BASE_ID, dac1, option) for option in options]
+    assert len(reads) == len(options)
+    with edits.option_checks():
+        checked = [edits.options_edit(_BASE_ID, dac1, option) for option in options]
+
+    assert len(reads) == len(options) + 1
+    assert checked == alone
+    assert {"base": _BASE_ID, "options": ["provider:bilateral"]} in checked
+
+
+def test_a_refusal_is_a_reason_and_a_fault_raises_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, dac1: dict, caplog: pytest.LogCaptureFixture
+):
+    def refused(*_args, **_kwargs):
+        raise ProblemError("requested_option_unavailable", detail="no", cause="option_not_covered")
+
+    monkeypatch.setattr(edits, "options_definition", refused)
+    assert edits.options_edit(_BASE_ID, dac1, "provider:bilateral") == "option_not_covered"
+
+    def fault(*_args, **_kwargs):
+        raise KeyError("family")
+
+    monkeypatch.setattr(edits, "options_definition", fault)
+    with caplog.at_level(logging.ERROR, logger=edits.__name__), pytest.raises(KeyError):
+        edits.options_edit(_BASE_ID, dac1, "provider:bilateral")
+
+    assert any(
+        "provider:bilateral" in record.getMessage() and _BASE_ID in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_a_stored_scope_the_base_identity_cannot_take_makes_its_options_unavailable(
+    monkeypatch: pytest.MonkeyPatch, dac1: dict
+):
+    """A `ScopeTableError` raised while reading the base's stored scope makes each option
+    unavailable with `option_not_applicable`, the cause route 5 answers the same base with."""
+
+    def unread(*_args, **_kwargs):
+        raise ScopeTableError("the identity's source binds a set")
+
+    monkeypatch.setattr(edits, "read_stored_scope", unread)
+
+    assert edits.options_edit(_BASE_ID, dac1, "provider:bilateral") == "option_not_applicable"
+
+
+_PUBLIC = {
+    "identity_version": 2,
+    "shape": {"measure": "oda"},
+    "family": "dac1",
+    "roles": {"provider": ["country/USA"]},
+    "unit": {"currency": "USD"},
+}
+
+
+@pytest.mark.parametrize(
+    ("base", "target", "refusal"),
+    [
+        pytest.param(
+            edits.EditRefused("no_family"), _PUBLIC, edits.EditRefused("no_family"), id="held-base"
+        ),
+        pytest.param(
+            _PUBLIC, _PUBLIC, edits.EditRefused("request_invalid", "no_change"), id="equal"
+        ),
+        pytest.param(
+            _PUBLIC,
+            {**_PUBLIC, "family": "crs"},
+            edits.EditRefused("edit_changes_shape", "family"),
+            id="another-family",
+        ),
+        pytest.param(
+            _PUBLIC,
+            {k: v for k, v in _PUBLIC.items() if k != "unit"},
+            edits.EditRefused("request_invalid", "unit_not_clearable"),
+            id="drops-the-unit",
+        ),
+    ],
+)
+def test_edit_to_names_why_route_5_refuses_an_edit(
+    monkeypatch: pytest.MonkeyPatch, base, target, refusal
+):
+    monkeypatch.setattr(edits, "public_base", lambda document, rules: dict(target))
+
+    assert edits.edit_to(_BASE_ID, base, {}) == refusal
+
+
+def test_edit_to_gives_the_importer_s_reason_for_a_target_it_holds(monkeypatch: pytest.MonkeyPatch):
+    def held(document, rules):
+        raise ProblemError("no_family", detail="held")
+
+    monkeypatch.setattr(edits, "public_base", held)
+
+    assert edits.edit_to(_BASE_ID, _PUBLIC, {}) == edits.EditRefused("no_family")
+
+
+@pytest.mark.parametrize(
+    ("synthetic_axis", "expected"),
+    [
+        pytest.param(True, "edit", id="axis-the-rule-builds"),
+        pytest.param(False, "axis_absent", id="production-rules"),
+    ],
+)
+def test_a_scope_switch_on_a_stored_base_carries_the_edit_route_5_stores(
+    monkeypatch: pytest.MonkeyPatch, synthetic_axis: bool, expected: str
+):
+    """The `resubmit_scope_switch` scenario: GDP for India, whose sector axis over
+    `activitySource` comes from a synthetic rule (`_activity_source_rule`). The stored base
+    builds that axis as the answer's scope does, so the switch to `sector:2` carries the edit
+    route 5 compiles and prepares. Under the production rules GDP binds no sector code, and
+    the stored base has no sector axis."""
+    if synthetic_axis:
+        monkeypatch.setattr(scope_rules, "AXIS_RULES", {"sector": resubmit._activity_source_rule})
+    served = (
+        offline_resolve(
+            ResolveRequest(
+                input=DatasetResubmitInput(entries=[resubmit.gdp_entry(resubmit._INDIA, "GDP")])
+            )
+        )
+        .parts[0]
+        .spec
+    )
+    document = served.definition.identity.model_dump(mode="json", exclude_none=True)
+
+    with edits.option_checks():
+        switched = edits.options_edit(served.spec_id, document, resubmit._SOURCE_B)
+
+    assert switched == (
+        {"base": served.spec_id, "options": [resubmit._SOURCE_B]}
+        if expected == "edit"
+        else expected
+    )
+
+
+_GBR, _DEU = "country/GBR", "country/DEU"
+_CAPPED = [f"country/X{i:04d}" for i in range(1024)]
+"""A role at its member cap (`_MAX_VALUES_PER_ROLE`)."""
+
+
+@pytest.mark.parametrize(
+    ("providers", "opened", "ref", "expected"),
+    [
+        pytest.param(
+            [_DEU],
+            None,
+            _GBR,
+            {"add": {"base": _BASE_ID, "set": {"roles": {"provider": [_DEU, _GBR]}}}},
+            id="unbound-adds",
+        ),
+        pytest.param([_DEU], None, _DEU, {}, id="sole-member-offers-neither"),
+        pytest.param(
+            [_DEU, _GBR],
+            None,
+            _DEU,
+            {"remove": {"base": _BASE_ID, "set": {"roles": {"provider": [_GBR]}}}},
+            id="bound-removes",
+        ),
+        pytest.param(
+            None,
+            ["provider"],
+            _GBR,
+            {
+                "add": {
+                    "base": _BASE_ID,
+                    "set": {"roles": {"provider": [_GBR]}},
+                    "clear": ["open_roles.provider"],
+                }
+            },
+            id="open-role-adds-and-reopens",
+        ),
+        pytest.param(_CAPPED, None, _GBR, {}, id="capped-role-offers-no-add"),
+    ],
+)
+def test_member_toggle_edits_offer_what_route_5_stores(
+    monkeypatch: pytest.MonkeyPatch,
+    providers: list[str] | None,
+    opened: list[str] | None,
+    ref: str,
+    expected: dict,
+):
+    projection._use_fixture_rules(monkeypatch)
+    base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
+    base["roles"] = {"recipient": ["country/KEN"]} | ({"provider": providers} if providers else {})
+    if opened:
+        base["open_roles"] = opened
+    assert edits.member_toggle_edits(_BASE_ID, base, "provider", ref) == expected
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        pytest.param(
+            "provider", {"base": _BASE_ID, "clear": ["roles.provider"]}, id="bound-clears"
+        ),
+        pytest.param("place", None, id="unstated-offers-none"),
+    ],
+)
+def test_role_clearing_edit_leaves_a_stated_role_unstated(
+    monkeypatch: pytest.MonkeyPatch, role: str, expected: dict | None
+):
+    projection._use_fixture_rules(monkeypatch)
+    assert edits.role_clearing_edit(_BASE_ID, projection._FLOW_BASE, role) == expected
+
+
+_NOWHERE = "country/NOWHERE"
+"""An entity no code index party or membership group names, so the check reads its node."""
+
+
+@pytest.mark.parametrize(
+    ("nodes", "offered"),
+    [
+        pytest.param({_NOWHERE: {"type": "Country"}}, True, id="node-offered"),
+        pytest.param({}, False, id="no-node-refused"),
+    ],
+)
+def test_an_edit_inside_the_checks_is_checked_as_route_5_checks_it(
+    monkeypatch: pytest.MonkeyPatch, nodes: dict, offered: bool
+):
+    """Inside `edit_checks.checking`, an edit whose member the graph has no node for is not
+    offered, since route 5 refuses it `invalid_role_ref`."""
+    projection._use_fixture_rules(monkeypatch)
+    base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
+    base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=FakeGraph(nodes=nodes, obs={}))
+    with edit_checks.checking(checks, subject="a test"):
+        toggles = edits.member_toggle_edits(_BASE_ID, base, "provider", _NOWHERE)
+    assert ("add" in toggles) is offered
+
+
+def test_an_edit_offered_outside_any_checking_scope_raises(monkeypatch: pytest.MonkeyPatch):
+    """An edit producer called with no `checking` or `unchecked` scope open raises: no path
+    offers an edit route 5 has not checked."""
+    projection._use_fixture_rules(monkeypatch)
+    with pytest.raises(edit_checks.ChecksNotOpen):
+        # A fresh context, outside the module's `unchecked_edits` scope.
+        contextvars.Context().run(
+            edits.role_clearing_edit, _BASE_ID, projection._FLOW_BASE, "provider"
+        )
+
+
+def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """Route 4 offers no edit while the graph is down, and asks it, and logs the failure, once
+    per `checking` scope, not once per edit; the scope records the failure, and the next scope
+    asks again."""
+    projection._use_fixture_rules(monkeypatch)
+    base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
+    base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
+    calls: list[list[str]] = []
+
+    class _DownGraph:
+        def node_arcs_many(self, dcids, *, properties):
+            calls.append(list(dcids))
+            raise GraphReadError("down")
+
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=_DownGraph())
+    for count in (1, 2):
+        with (
+            caplog.at_level(logging.WARNING, logger=edit_checks.__name__),
+            edit_checks.checking(checks, subject="a test") as scope,
+        ):
+            offered = [
+                edits.member_toggle_edits(_BASE_ID, base, "provider", ref)
+                for ref in (_NOWHERE, "country/ELSEWHERE", "country/NOWHERE2")
+            ]
+        assert all("add" not in toggles for toggles in offered)
+        assert len(calls) == count
+        assert isinstance(scope.failure, GraphReadError)
+        warned = [r for r in caplog.records if r.name == edit_checks.__name__]
+        assert len(warned) == count
+
+
+_SWITCH_REFUSED = "On a unit or source switch route 5 refuses, the code it answers: "
+
+_REFUSING = {
+    "src/dfo_apis/v2/edits.py": "ProblemError",
+    "src/dfo_apis/v2/edit_checks.py": "ProblemError",
+    "src/dfo_apis/v2/answer/edits.py": "EditRefused",
+    "src/dfo_apis/v2/answer/projection.py": "EditRefused",
+    "src/dfo_apis/datasets/identities/import_v1.py": "Held",
+}
+"""The modules on the path from a unit or source switch to its `reason`, and the call whose
+first argument is the code they refuse with: route 5's edit and its checks
+(`edit_checks.checked_edit`), route 4's refusals of an edit (`answer.edits`, the projection's
+`_edit_base`), and the importer's held reasons (`v2.edits.public_base` raises each as its
+code)."""
+
+
+def _literal_codes(path: str, call: str) -> set[str]:
+    tree = ast.parse((_REPO / path).read_text())
+    return {
+        node.args[0].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == call)
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == call)
+        )
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    }
+
+
+def test_every_code_a_unit_or_source_switch_can_refuse_with_is_in_the_contracts_list():
+    """`projection._checked` sends a refused edit's code as a unit or source option's
+    `reason`, so the contract's list of those reasons holds every code the code on that path
+    refuses with, besides `dataset_unknown`, which the projection sends for a part with no
+    dataset."""
+    emitted = {"dataset_unknown"}
+    for path, call in _REFUSING.items():
+        emitted |= _literal_codes(path, call)
+    reason = contract.document()["components"]["schemas"]["AlternativeScope"]["properties"][
+        "reason"
+    ]
+    listed = reason["description"].split(_SWITCH_REFUSED, 1)[1].split(".", 1)[0]
+    assert emitted == set(re.findall(r"[a-z]+(?:_[a-z]+)+", listed))

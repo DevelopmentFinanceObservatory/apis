@@ -32,6 +32,16 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   definition the importer refuses answers `422` with its reason as the code, such as
   `no_family`, `pinned_variable` or `placement_error`.
 
+A new or restored definition, and an edit's `set`, have their role members and facet values
+checked against the bound release's graph before anything is stored
+(`edit_checks.check_graph_refs`, with the role rule the Datasets mint and route 4 refuse by),
+and the codes an edit's `set.slots` binds against its code index
+(`edit_checks.checked_edit`): a member the graph has no node for,
+such as a spoken name, under any role, or a node of a kind its flow role does not take answers
+`422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`, and a facet value the
+graph has no node for answers `422 requested_option_unavailable` at its axis, such as
+`/set/facets/unit`.
+
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
 dataset this call stored, its registry row or its dataset row, answers `201` with `Location`, so
@@ -115,7 +125,7 @@ from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
 from dfo_apis.v2.derive import check_restored, derive_definition
-from dfo_apis.v2.edits import edited_definition
+from dfo_apis.v2.edit_checks import EditChecks, check_graph_refs, checked_edit, edit_checks
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
@@ -165,6 +175,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
     inputs_at = "/derive" if isinstance(body, dict) and "derive" in body else "/definition"
     canonical: bytes | None
     whole: dict[str, Any] | None = None
+    stated: Mapping[str, Any] | None = None
     if isinstance(body, dict) and "whole" in body:
         dataset_id, canonical, whole = _whole_edited(runtime, body)
     elif isinstance(body, dict) and "base" in body:
@@ -180,6 +191,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             definition, supplied_id = _imported(runtime, body["import"])
         else:
             definition, supplied_id = _stored_form(body)
+            stated = definition
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
                 if "inputs" in definition or "steps" in definition:
@@ -190,6 +202,15 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             dataset_id, canonical = supplied_id, None
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+        if stated is not None:
+            with runtime.request_scope():
+                check_graph_refs(
+                    stored_edit_checks(runtime),
+                    roles=stated.get("roles"),
+                    facets=stated.get("facets"),
+                    pointer="/definition",
+                    aliases=enabled_rules().aliases,
+                )
     stored = V2Stored.EXISTING
     if canonical is not None:
         try:
@@ -340,14 +361,14 @@ def _v1_validator() -> jsonschema.protocols.Validator:
 
 def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
     """The id and canonical bytes of the edit `body`: its base's definition with its `options`
-    applied (`scope_edit.options_definition`), then its `set` and `clear`
-    (`edits.edited_definition`).
+    applied (`scope_edit.options_definition`), then its `set` and `clear`, checked as
+    `edit_checks.checked_edit` checks every edit routes 4, 5 and 7 offer or store.
 
     Raises:
         ProblemError: `400 request_invalid` for an edit of the wrong form, an edit with no
             change, or a base it cannot edit, `422 edit_changes_shape` for a set shape of
             another measure, each code `options_definition` refuses with, and as
-            `_edit_base` and `_canonical` raise.
+            `_edit_base`, `_canonical` and `checked_edit` raise.
     """
     if extra := sorted(frozenset(body) - _EDIT):
         raise ProblemError(
@@ -373,7 +394,19 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
         base = _options_definition(runtime, known, options)
     if "set" not in body and "clear" not in body:
         return _canonical(base, supplied_id=None, pointer="/options")
-    return edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
+    with runtime.request_scope():
+        return checked_edit(
+            stored_edit_checks(runtime), base, body, base_id=dataset_id, rules=enabled_rules()
+        )
+
+
+def stored_edit_checks(runtime: DatasetsRuntime) -> EditChecks:
+    """The checks route 5 judges every definition and edit it stores by, over the bound
+    release's code index and the Datasets graph (`edit_checks.edit_checks`). Routes 4 and 7
+    check the edits they offer by the same checks (`mount.build_v2_app`). Call where a
+    release is bound: inside `runtime.request_scope()` or Search's request scope."""
+    deps = runtime.definition_deps()
+    return edit_checks(code_index=deps.code_index, graph=deps.graph)
 
 
 def _whole_edited(

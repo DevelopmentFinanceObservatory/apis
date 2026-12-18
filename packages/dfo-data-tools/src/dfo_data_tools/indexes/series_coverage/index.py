@@ -48,6 +48,7 @@ from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     SERIES_COLUMNS,
     SeriesKey,
     code_runs,
+    decode_codes,
     dictionary_codes,
     int_values,
     key_is_in,
@@ -90,6 +91,7 @@ from dfo_data_tools.indexes.series_coverage.reads.latest import (
 from dfo_data_tools.indexes.series_coverage.reads.pair_rows import PairRows
 from dfo_data_tools.indexes.series_coverage.reads.rows import CoverageRows
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
+    FacetYears,
     KeptYears,
     SeriesRead,
     SeriesYears,
@@ -828,6 +830,102 @@ class CoverageIndex:
             return frozenset()
         found = cast("list[str]", pc.unique(filtered[ROLE_COLUMNS[axis]]).to_pylist())
         return frozenset(found) - {ABSENT_ENTITY}
+
+    def axis_years(
+        self,
+        *,
+        variables: Sequence[str],
+        axis: Role,
+        bound: BoundRoles = _NO_BINDING,
+        first_year: int | None = None,
+        last_year: int | None = None,
+        facets: Collection[str] | None = None,
+        include: frozenset[str] | None = None,
+    ) -> dict[str, tuple[int, int]]:
+        """The dcids `open_axis` gives, each with the first and last year any of its rows
+        has data within the window, counting only the rows of the facet ids `facets` when
+        given. With `include`, the years are those a read serves after the held-back cut
+        (`HeldBackCut.cut`), as `series_years` reads them."""
+        if include is not None:
+            found = self.axis_facet_years(
+                variables=variables,
+                bound=bound,
+                first_year=first_year,
+                last_year=last_year,
+                facets=facets,
+                include=include,
+            )
+            if found is None:
+                return {}
+            column = ROLE_COLUMNS[axis]
+            codes = dictionary_codes(found.rows[column])
+            order = np.argsort(codes, kind="stable")
+            ordered = codes[order]
+            starts = np.flatnonzero(np.r_[True, ordered[1:] != ordered[:-1]])
+            masks = np.bitwise_or.reduceat(found.masks[order], starts)
+            first, last = year_bounds(masks, self._horizon)
+            dictionary = cast("pa.DictionaryArray", found.rows[column].chunk(0)).dictionary
+            return {
+                dcid: (int(lo), int(hi))
+                for dcid, lo, hi in zip(
+                    decode_codes(dictionary, ordered[starts]), first, last, strict=True
+                )
+                if dcid != ABSENT_ENTITY
+            }
+        filtered = self._filtered(
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
+        )
+        if facets is not None:
+            filtered = filtered.filter(key_is_in(filtered[FACET_COLUMN], frozenset(facets)))
+        if filtered.num_rows == 0:
+            return {}
+        column = ROLE_COLUMNS[axis]
+        grouped = filtered.group_by([column], use_threads=False).aggregate(
+            ((FIRST_YEAR_COLUMN, "min"), (LAST_YEAR_COLUMN, "max"))
+        )
+        return {
+            dcid: (first, last)
+            for dcid, first, last in zip(
+                key_values(grouped[column]),
+                int_values(grouped[f"{FIRST_YEAR_COLUMN}_min"]),
+                int_values(grouped[f"{LAST_YEAR_COLUMN}_max"]),
+                strict=True,
+            )
+            if dcid != ABSENT_ENTITY
+        }
+
+    def axis_facet_years(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles = _NO_BINDING,
+        first_year: int | None = None,
+        last_year: int | None = None,
+        facets: Collection[str] | None = None,
+        include: frozenset[str] | None = None,
+    ) -> FacetYears | None:
+        """The coverage rows `axis_years` reads, each with its years within the window
+        (`FacetYears`), after the held-back cut with `include` (`HeldBackCut.cut`). None
+        when no row has a year there."""
+        filtered = self._filtered(
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
+        )
+        if facets is not None:
+            filtered = filtered.filter(key_is_in(filtered[FACET_COLUMN], frozenset(facets)))
+        if filtered.num_rows == 0:
+            return None
+        filtered = filtered.combine_chunks()
+        masks = mask_matrix(filtered, self._horizon)
+        if include is not None:
+            filtered, masks = self._cut.cut(filtered, masks, include)
+            held = masks.any(axis=1)
+            if not held.any():
+                return None
+            filtered, masks = filtered.filter(pa.array(held)), masks[held]
+        return FacetYears(
+            rows=filtered.select([VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN]),
+            masks=masks,
+        )
 
     def headline(
         self,

@@ -187,6 +187,9 @@ def test_a_decomposed_role_key_replaces_the_composed_one():
             },
             "/set/roles/dc~1" + normalize("NFD", "Agence_fran\u00e7aise"),
         ),
+        ({"set": {"slots": {}}}, "/set/slots"),
+        ({"set": {"slots": {f"p{i}": "c" for i in range(65)}}}, "/set/slots"),
+        ({"set": {"slots": {"sector": ""}}}, "/set/slots"),
     ],
     ids=[
         "neither",
@@ -205,6 +208,9 @@ def test_a_decomposed_role_key_replaces_the_composed_one():
         "role-set-decomposed-and-cleared-composed",
         "open-roles-set-and-cleared",
         "role-set-twice-in-two-forms",
+        "slots-empty",
+        "slots-past-64",
+        "slot-code-empty",
     ],
 )
 def test_an_edit_of_the_wrong_form_is_refused_at_its_member(edit: dict, pointer: str):

@@ -30,6 +30,7 @@ from collections.abc import Callable, Generator
 from concurrent.futures import Executor, Future
 from contextlib import contextmanager
 
+from dfo_data_tools.platform.runtime.executor import hold_submitted
 from dfo_data_tools.platform.telemetry.cloud_logging import end_replay_log_suppression
 
 _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
@@ -82,4 +83,6 @@ def submit_detached[**P, R](
     def run() -> R:
         return context.run(fn, *args, **kwargs)
 
-    return executor.submit(run)
+    future = executor.submit(run)
+    hold_submitted(executor, future)
+    return future

@@ -10,9 +10,13 @@ envelope.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from dfo_apis.search.families.places.place import REGION_MEMBER_TYPE, expand_places
 from dfo_apis.search.models.doors.options_door import (
@@ -24,6 +28,7 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import (
     SlotOption,
 )
@@ -37,7 +42,10 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
     IdentityFacetBinding,
+    IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
 )
@@ -73,6 +81,14 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.reads.series_years import FacetYears
+from dfo_data_tools.indexes.series_coverage.schema import (
+    DONOR_COLUMN,
+    MASK_WORD_BITS,
+    RECIPIENT_COLUMN,
+    VARIABLE_COLUMN,
+    RoleNames,
+)
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.facets import currency_native_matches
 from dfo_data_tools.materialise.rates.recipes import (
@@ -105,6 +121,12 @@ from search.engine.region.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
+from search.engine.region.facets import binding_admits_value
+from search.engine.region.observations.party_totals import (
+    LeftOutTotals,
+    cut_by_variable,
+    plan_party_totals,
+)
 from search.engine.region.resubmit_request import (
     _source_dcids_from_facets_provenance,
     options_definition_plan,
@@ -116,8 +138,10 @@ from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 from .resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
+    from dfo_apis.stores.specs.definition_plan import DefinitionPlan
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 
@@ -813,6 +837,8 @@ def _directional_options_set(
     graph: EngineGraphClient,
     axis: RoleAxis,
     coverage_snapshot: CoverageSnapshot,
+    with_years: bool = False,
+    party_totals: LeftOutTotals | None = None,
 ) -> OptionsSet:
     """Group coverage by `axis`, filtered by opposite-axis entities and the requested window.
 
@@ -820,21 +846,41 @@ def _directional_options_set(
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
-    for a party whose kind differs between them. No network cap applies to this local lookup,
-    so the set is never truncated.
+    for a party whose kind differs between them. With `with_years` each item's coverage
+    is the first and last year of its rows within the window, counting only the facets the
+    target's unit and method bindings admit (`_bound_facet_ids`) and the years the held-back
+    cut serves (`_held_back_include`), so an option is one whose edit, which keeps those
+    bindings, has data. Where the definition leaves party totals out
+    (`party_totals`), those years are the ones a build of the edit keeps, which binds `axis`
+    and cuts the totals of the roles it leaves open (`_cut_axis_years`). No network cap
+    applies to this local lookup, so the set is never truncated.
     """
     sv_dcids = list(target.population.stat_var_dcids)
     coverage_index = coverage_snapshot.index
     first_year, last_year = _directional_window_years(target.requested_window)
-    members = sorted(
-        coverage_index.open_axis(
+    years = coverage_index.axis_years(
+        variables=sv_dcids,
+        axis=_COVERAGE_ROLE_FOR_AXIS[axis],
+        bound=_directional_bound(target, axis=axis),
+        first_year=first_year,
+        last_year=last_year,
+        facets=_bound_facet_ids(target, coverage_snapshot) if with_years else None,
+        include=_held_back_include(target.requested_window) if with_years else None,
+    )
+    if with_years and party_totals is not None and years:
+        years = _cut_axis_years(
+            coverage_index,
+            years,
             variables=sv_dcids,
-            axis=_COVERAGE_ROLE_FOR_AXIS[axis],
+            axis=axis,
             bound=_directional_bound(target, axis=axis),
             first_year=first_year,
             last_year=last_year,
+            facets=_bound_facet_ids(target, coverage_snapshot),
+            include=_held_back_include(target.requested_window),
+            party_totals=party_totals,
         )
-    )
+    members = sorted(years)
     if not members:
         return OptionsSet(items=[], truncated=False)
 
@@ -849,11 +895,143 @@ def _directional_options_set(
         SlotOption(
             value=SlotValue(ref=GraphRef(ref=dcid, label=label), value_kind="entity"),
             party_kind=kinds.get((axis, dcid)),
+            coverage=_years_coverage(years[dcid]) if with_years else None,
         )
         for dcid in members
         if (label := labels.get(dcid)) is not None
     ]
     return OptionsSet(items=items, truncated=False)
+
+
+def _cut_axis_years(
+    coverage_index: CoverageIndex,
+    years: Mapping[str, tuple[int, int]],
+    *,
+    variables: Sequence[str],
+    axis: RoleAxis,
+    bound: BoundRoles,
+    first_year: int | None,
+    last_year: int | None,
+    facets: frozenset[str] | None,
+    include: frozenset[str] = frozenset(),
+    party_totals: LeftOutTotals,
+) -> dict[str, tuple[int, int]]:
+    """`years` narrowed to the first and last year each option keeps once an edit binding it
+    on `axis` cuts the totals of the party roles the definition leaves open
+    (`party_totals.coverage_cut`), each coverage row narrowed to the years it keeps. An option
+    whose rows hold no total on an open role keeps its years, and so do the rows of a variable
+    whose cut coverage cannot decide, which `coverage_cut` logs, each variable decided on its own
+    (`party_totals.cut_by_variable`). The rows read are those of
+    every dataset the target's facets admit, which can be more than an edit's build reads, so
+    a total's group can hold another party only those extra datasets list and lose years the
+    build would keep."""
+    found = coverage_index.axis_facet_years(
+        variables=variables,
+        bound=bound,
+        first_year=first_year,
+        last_year=last_year,
+        facets=facets,
+        include=include,
+    )
+    if found is None:
+        return dict(years)
+    edit = LeftOutTotals(open_axes=party_totals.open_axes - {axis})
+    column = _COVERAGE_ROLE_FOR_AXIS[axis]
+    variable_at = pc.cast(found.rows.column(VARIABLE_COLUMN), pa.string()).to_pylist()
+    keys = list(
+        zip(
+            variable_at,
+            *(
+                pc.cast(found.rows.column(name), pa.string()).to_pylist()
+                for name in (RECIPIENT_COLUMN, DONOR_COLUMN)
+            ),
+            strict=True,
+        )
+    )
+    masks = found.masks.copy()
+    by_names: dict[RoleNames, list[int]] = {}
+    for at, sv in enumerate(variable_at):
+        if (names := coverage_index.role_names.get(sv)) is not None:
+            by_names.setdefault(names, []).append(at)
+    for names, rows in by_names.items():
+        role_columns: dict[CoverageRole, str] = {
+            role: name
+            for role, name in (("recipient", names.recipient), ("donor", names.donor))
+            if name is not None
+        }
+        cut = edit.cut([tuple((name, "") for name in role_columns.values())])
+        if cut is None:
+            continue
+        taken = np.array(rows, dtype=np.int64)
+        kept, _refused = cut_by_variable(
+            FacetYears(rows=found.rows.take(taken), masks=found.masks[taken]),
+            role_columns=role_columns,
+            cut=cut,
+            facet_metadata=coverage_index.facet_metadata,
+            horizon=coverage_index.horizon,
+        )
+        masks[taken] = kept
+    narrowed: dict[str, tuple[int, int]] = {}
+    epoch = coverage_index.horizon.epoch_year
+    for (_sv, recipient, donor), row in zip(keys, masks.tolist(), strict=True):
+        dcid = recipient if column == "recipient" else donor
+        bits = 0
+        for word, value in enumerate(row):
+            bits |= value << (MASK_WORD_BITS * word)
+        if not bits or dcid not in years:
+            continue
+        first = epoch + (bits & -bits).bit_length() - 1
+        last = epoch + bits.bit_length() - 1
+        found_first, found_last = narrowed.get(dcid, (first, last))
+        narrowed[dcid] = (min(first, found_first), max(last, found_last))
+    return narrowed
+
+
+_KEPT_FACET_AXES = ("unit", "measurementMethod")
+"""The facet axes an entity edit on route 7 keeps bound. The provenance pin scopes every read
+already (`pinned_provenance_scope`)."""
+
+
+def _bound_facet_ids(
+    target: ResolvedOptionsTarget, coverage_snapshot: CoverageSnapshot
+) -> frozenset[str] | None:
+    """The coverage facet ids whose unit and method the target's ref, set and null-ref
+    bindings on those axes admit (`binding_admits_value`, the rule a pinned read serves by),
+    or `None` where neither axis has such a binding. A unit request or national-currency unit
+    converts across units and filters nothing."""
+    bindings = {
+        axis: binding
+        for axis, binding in (target.facets or {}).items()
+        if axis in _KEPT_FACET_AXES
+        and isinstance(
+            binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent
+        )
+    }
+    if not bindings:
+        return None
+    return frozenset(
+        facet_id
+        for facet_id, metadata in coverage_snapshot.index.facet_metadata.items()
+        if all(
+            binding_admits_value(
+                binding, metadata.unit if axis == "unit" else metadata.measurement_method
+            )
+            for axis, binding in bindings.items()
+        )
+    )
+
+
+def _held_back_include(window: RequestedWindow | None) -> frozenset[str]:
+    """The held-back periods an edit's build serves under `window`: those its range opts into
+    (`TimeWindow.opt_in`), none for a dateless or `latest` read, as an answer's count reads
+    them (`option_coverage.RoleServedFilter`)."""
+    return frozenset(window.opt_in) if isinstance(window, TimeWindow) else frozenset()
+
+
+def _years_coverage(years: tuple[int, int]) -> CoverageBare:
+    """The coverage of a party whose rows have data from the first to the last of `years`."""
+    start, end = years
+    return CoverageBare(has_data=True, window=TimeWindow(start_year=start, end_year=end))
 
 
 # ---------------------------------------------------------------------------
@@ -889,6 +1067,8 @@ def compute_options(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
+    plan: DefinitionPlan | None,
+    directional_coverage: bool = False,
 ) -> ComputedOptions:
     """Build the requested role's options, their warnings and whether a read failed.
 
@@ -899,12 +1079,14 @@ def compute_options(
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
-    base pin answers at a place a DFO table also contains. An identity version 2
-    `req.identity` reads under its definition plan's scope (`resubmit_request.
-    plan_scoped_reads`), bound here so every caller of the options response cache key
-    computes under it, a place-options prefetch included.
+    base pin answers at a place a DFO table also contains. `directional_coverage` gives each
+    flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
+    whose flow-axis options carry no coverage, leave it unset. `plan` is the definition plan
+    of an identity version 2 `req.identity` (`resubmit_request.options_definition_plan`),
+    `None` for a spec1 one; every read runs under its scope (`resubmit_request.
+    plan_scoped_reads`). The caller passes the same plan to the options response cache key,
+    so a result is keyed on the plan it was computed under.
     """
-    plan = options_definition_plan(req.identity)
     # A provenance pin scopes every read before DFO precedence, as resubmit reads it.
     with (
         recording_un_blocked_places() as un_blocked,
@@ -924,7 +1106,12 @@ def compute_options(
             )
         else:
             options = _directional_options_set(
-                target, graph=graph, axis=cast(RoleAxis, req.for_.role), coverage_snapshot=coverage
+                target,
+                graph=graph,
+                axis=cast(RoleAxis, req.for_.role),
+                coverage_snapshot=coverage,
+                with_years=directional_coverage,
+                party_totals=None if plan is None else plan_party_totals(plan),
             )
             probe_warning = None
 
@@ -961,8 +1148,9 @@ def build_options_response(
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
 ) -> OptionsResponse:
-    """`compute_options` in the response envelope. The diagnostics time this call alone.
-    `timing_by_step` is empty."""
+    """`compute_options` in the response envelope, under the definition plan of
+    `req.identity` (`resubmit_request.options_definition_plan`). The diagnostics time this
+    call alone. `timing_by_step` is empty."""
     start_ms = now_ms()
     computed = compute_options(
         req,
@@ -972,6 +1160,7 @@ def build_options_response(
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=coverage,
+        plan=options_definition_plan(req.identity),
     )
     diagnostics = make_diagnostics(build_commit(), list(computed.warnings), {}, now_ms() - start_ms)
     return OptionsResponse(diagnostics=diagnostics, for_=req.for_, options=computed.options)

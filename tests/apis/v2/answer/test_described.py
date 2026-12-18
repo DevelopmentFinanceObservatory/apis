@@ -42,6 +42,7 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
     monkeypatch.setattr(described, "_stored_definition", lambda _store, _id: stored)
     monkeypatch.setattr(described, "served_content_key", lambda: "release")
     monkeypatch.setattr(described, "base_definition", lambda _stored: None)
+    monkeypatch.setattr(described, "describe_entry", lambda _stored: SimpleNamespace(identity=None))
     monkeypatch.setattr(described, "describe_resolution", describe)
     monkeypatch.setattr(described, "_cut", lambda _resolution: False)
     deps = SimpleNamespace(generation=SimpleNamespace(stamp=lambda: SimpleNamespace(key="s1")))

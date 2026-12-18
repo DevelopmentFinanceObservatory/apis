@@ -11,13 +11,13 @@ is `no-store`, and a problem answering a request a limit counted has that count'
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.routing import Match, Route
+from starlette.routing import BaseRoute, Match, Route
 
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.contract import code_rules
@@ -151,13 +151,34 @@ def problem_response(
 
 
 def include_routes(app: FastAPI, router: APIRouter) -> None:
-    """Include `router` in `app` and record its routes for the `Allow` header of a 405.
+    """Include `router` in `app` and record its routes in `app.state.offered_routes`, which the
+    `Allow` header of a 405 and the public read paths (`mount.public_read_paths`) read.
 
-    FastAPI includes a router as one entry that does not list the router's routes, so the 405
-    handler reads the routes recorded here.
+    FastAPI includes a router as one entry that does not list the router's routes, in `app` and
+    in a router alike, so the routes recorded are those of `router` and of every router it
+    includes.
+
+    Raises:
+        ValueError: a router `router` includes has a prefix, which its routes' paths lack.
     """
     app.include_router(router)
-    app.state.offered_routes = (*getattr(app.state, "offered_routes", ()), *router.routes)
+    app.state.offered_routes = (
+        *getattr(app.state, "offered_routes", ()),
+        *_leaf_routes(router.routes),
+    )
+
+
+def _leaf_routes(routes: Sequence[BaseRoute]) -> Iterator[BaseRoute]:
+    """Each route in `routes`, with an included router replaced by the routes it holds."""
+    for route in routes:
+        included = getattr(route, "original_router", None)
+        if included is None:
+            yield route
+            continue
+        context = getattr(route, "include_context", None)
+        if context is not None and context.prefix:
+            raise ValueError("a router included with a prefix is not recorded by its paths")
+        yield from _leaf_routes(included.routes)
 
 
 def _allowed_methods(request: Request) -> str:

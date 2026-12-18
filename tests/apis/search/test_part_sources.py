@@ -151,6 +151,7 @@ from tests.apis.search.test_minted_sources import (
     minted_graph,
 )
 from tests.apis.search.test_response_cache_flow import _new_cache, make_scope
+from tests.apis.v2.answer.conftest import unchecked_edits  # noqa: F401  # fixture
 from tests.conftest import base_response, minimal_spec
 
 pytestmark = pytest.mark.usefixtures(
@@ -162,6 +163,7 @@ pytestmark = pytest.mark.usefixtures(
     "_coverage",
     "_extender_release",
     "listing",
+    "unchecked_edits",
 )
 
 _DAC1 = "provenance/OECDDAC1"

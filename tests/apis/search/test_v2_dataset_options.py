@@ -1,0 +1,1308 @@
+"""Route 7, `GET /v2/datasets/{id}/options`, over the engine and a fake dataset store.
+
+The datasets are CRS aid to Guatemala, the identity `test_served_slot_options` counts, against
+its coverage rows: gross ODA disbursements from Germany with purpose, modality and finance
+type open, and the same with the donor open. A picker opened on route 7 must show the row
+counts and parents the website's pickers show today, which come from the `slot_options`
+events a v1 resolve stream sends after its `response` when it asks for option coverage.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import logging
+from contextlib import nullcontext
+from types import SimpleNamespace
+from typing import Any
+
+import jsonschema
+import pytest
+from fastapi.testclient import TestClient
+
+import dfo_apis.v2.answer.described as described_module
+import dfo_apis.v2.options as options_module
+from dfo_apis.search.models.spec.resolved_facts import (
+    ConversionCurrency,
+    PriceBasisRoute,
+    ResolvedFacet,
+    UnitConversion,
+)
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2.answer import described
+from dfo_apis.v2.answer.described import PARTS, described_part
+from dfo_apis.v2.answer.identity_entry import base_definition
+from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+from dfo_apis.v2.edits import edited_definition
+from dfo_apis.v2.limits.ledger import CountExhausted, Window
+from dfo_apis.v2.limits.minute import MinuteBuckets
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.options import currency_items
+from dfo_apis.v2.search import bound_search_deps
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from search.engine.app import search_documents
+from search.engine.deps import SearchDepsCell, search_deps
+from tests.apis.search.support._axis_doubles import axis_confirming_reader
+from tests.apis.search.support._fake_coverage import patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import with_member_arcs
+from tests.apis.search.support._search_app import search_app
+from tests.apis.search.test_options_surface import (
+    _LIFE_EXPECTANCY_ARCS,
+    _LIFE_EXPECTANCY_SHAPE,
+    _materialise_graph_for,
+    _place_graph,
+)
+from tests.apis.search.test_served_slot_options import (
+    _DEU,
+    _FRA,
+    _GTM,
+    _ODA,
+    _PROJECT_EDUCATION,
+    _ROLE_NAMES,
+    _ROWS,
+    _index_member_nodes,
+)
+from tests.apis.v2.answer.test_route import _SKILLS, Ledger
+from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
+from tests.apis.v2.support import fake_graph_checks
+from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures.provenance import index_provenance
+
+pytestmark = pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+
+_PURPOSE = "crsPurpose"
+_MODALITY = "crsCooperationModality"
+_KEN = "country/KEN"
+_GBR = "country/GBR"
+_SOLOLA = "wikidataId/Q178136"
+_SHORT = "public, max-age=0, must-revalidate, s-maxage=60"
+_MEMBERS = list(dict.fromkeys(row[0] for row in _ROWS))
+
+
+def _aid_identity(entities: dict[str, list[str]]) -> dict[str, Any]:
+    """Gross ODA disbursements to `entities`, purpose, modality and finance type open."""
+    return {
+        "identity_version": "spec1",
+        "shape": {
+            "kind": "statvar_schema",
+            "population_type": "FinancialFlow",
+            "measured_property": "amount",
+            "stat_type": "measuredValue",
+            "measurement_qualifier": "Nominal",
+        },
+        "slots": [
+            {"property": _MODALITY, "binding": {"state": "unbound"}},
+            {"property": _PURPOSE, "binding": {"state": "unbound"}},
+            {"property": "crsTypeOfFinance", "binding": {"state": "unbound"}},
+            {"property": "crsTypeOfFlow", "binding": {"state": "value", "ref": _ODA}},
+            {
+                "property": "financialFlowType",
+                "binding": {"state": "value", "ref": "Disbursement"},
+            },
+            {"property": "nettingBasis", "binding": {"state": "value", "ref": "Gross"}},
+        ],
+        "entities": entities,
+        "requested_window": {"kind": "all"},
+    }
+
+
+GERMANY_TO_GUATEMALA = stored_definition(_aid_identity({"origin": [_DEU], "destination": [_GTM]}))
+ANY_DONOR_TO_GUATEMALA = stored_definition(_aid_identity({"destination": [_GTM]}))
+OPEN_DONOR_TO_GUATEMALA = stored_definition(
+    _aid_identity({"destination": [_GTM]}) | {"open_roles": ["origin"]}
+)
+OPEN_DONOR_TO_GUATEMALA_TO_2020 = stored_definition(
+    _aid_identity({"destination": [_GTM]})
+    | {
+        "open_roles": ["origin"],
+        "requested_window": {"kind": "range", "start_year": 2019, "end_year": 2020},
+    }
+)
+_NO_FAMILIES = runtime.Taxonomy(families=())
+_NO_FAMILY_RULES = runtime.IdentityRules(baseline=_NO_FAMILIES, working=_NO_FAMILIES, aliases={})
+# A stored definition `describe` cannot state: a derived definition, read back through
+# `registry_projection` while identity version 2 is on (`identity_version_2`).
+_DERIVED_ID, _DERIVED_BYTES = prepare_definition(
+    {
+        "identity_version": 2,
+        "inputs": {"aid": GERMANY_TO_GUATEMALA.spec_id},
+        "steps": [{"input": "aid", "as": "total", "op": "aggregate", "by": "region"}],
+    },
+    rules=_NO_FAMILY_RULES,
+)
+DERIVED = StoredDefinition(
+    spec_id=_DERIVED_ID,
+    schema_version=1,
+    identity=json.loads(_DERIVED_BYTES),
+    identity_bytes=_DERIVED_BYTES,
+    identity_digest="sha256:test",
+    identity_version="2",
+)
+UNKNOWN = "spec_" + "0" * 32
+
+_EDIT = jsonschema.Draft202012Validator(
+    {"$ref": "#/components/schemas/Edit", "components": contract.document()["components"]}
+)
+_OPTION_PAGE = jsonschema.Draft202012Validator(
+    {"$ref": "#/components/schemas/OptionPage", "components": contract.document()["components"]}
+)
+
+
+@pytest.fixture
+def identity_version_2(monkeypatch: pytest.MonkeyPatch):
+    """Identity version 2 on, over rules with no families."""
+    with monkeypatch.context() as patched:
+        patched.setattr(runtime, "runtime_rules", lambda: _NO_FAMILY_RULES)
+        patched.setenv("DFO_V2_IDENTITY", "true")
+        runtime.mint_version.cache_clear()
+        yield
+    runtime.mint_version.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_kept_parts():
+    PARTS.clear()
+    yield
+    PARTS.clear()
+
+
+@dataclasses.dataclass
+class Rig:
+    """The fixture's graph and coverage behind a v1 Search app and a `/v2` app with route 7.
+    `describes` records the coverage flag of each describe route 7 runs."""
+
+    graph: FakeGraph
+    materialise_graph: Any
+    cell: SearchDepsCell
+    generation: FakeGeneration
+    llm: FailingLLM
+    datasets: StoredDatasets
+    describes: list[bool]
+    ledger: Ledger = dataclasses.field(default_factory=Ledger)
+
+    def v1(self) -> TestClient:
+        return TestClient(
+            search_app(
+                graph=self.graph,
+                resolver=make_resolver(self.graph),
+                llm=FakeLLM(),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                materialise_graph=self.materialise_graph,
+            ),
+            raise_server_exceptions=True,
+        )
+
+    def v2(
+        self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,), *, graph: Any = None
+    ) -> TestClient:
+        """The `/v2` app over the rig, its Datasets runtime reading `graph`, the rig's graph
+        when omitted."""
+        services = AnswerServices(
+            callers=AnswerCallers.from_env(),
+            ledger=lambda: self.ledger,
+            # A frozen clock: no bucket refills while the reads run.
+            buckets=MinuteBuckets(clock=lambda: 1_000 * 10**9),
+        )
+        app = build_v2_app(
+            groups,
+            datasets=self.datasets.runtime(graph=graph or self.graph),
+            search_deps=self.cell,
+            edit_checks=fake_graph_checks(graph or self.graph),
+            search_answers=services,  # type: ignore[arg-type]
+        )
+        return TestClient(app, raise_server_exceptions=True)
+
+
+@pytest.fixture
+def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
+    members = list(dict.fromkeys(row[0] for row in _ROWS))
+    nodes = dict(_index_member_nodes())
+    nodes |= {
+        _DEU: {"label": "Germany", "type": "Country"},
+        _FRA: {"label": "France", "type": "Country"},
+        _GTM: {"label": "Guatemala", "type": "Country"},
+        _KEN: {"label": "Kenya", "type": "Country"},
+        _GBR: {"label": "United Kingdom", "type": "Country"},
+    }
+    graph = FakeGraph(nodes=nodes, obs={})
+    materialise_graph = with_member_arcs(
+        axis_confirming_reader(
+            *members,
+            graph=graph,
+            inner=FakeGraphReader(arcs=dict.fromkeys(members, CONVERTIBLE_STAT_VAR_ARCS)),
+        ),
+        graph,
+    )
+    patch_coverage(monkeypatch, _ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
+    generation = FakeGeneration(token="g1")
+    llm = FailingLLM()
+    cell = SearchDepsCell()
+    cell.set(
+        search_deps(
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=llm,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            documents=search_documents(),
+            generation=generation,
+            materialise_graph=materialise_graph,
+            skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
+        ),
+        request_scope=nullcontext,
+    )
+    datasets = StoredDatasets(
+        {
+            s.spec_id: s
+            for s in (
+                GERMANY_TO_GUATEMALA,
+                ANY_DONOR_TO_GUATEMALA,
+                OPEN_DONOR_TO_GUATEMALA,
+                OPEN_DONOR_TO_GUATEMALA_TO_2020,
+                DERIVED,
+            )
+        }
+    )
+    describes: list[bool] = []
+    real = described_module.describe_resolution
+
+    async def counted(stored, *, context, option_coverage=False, answer=False, budget=None):
+        describes.append(option_coverage)
+        return await real(
+            stored,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+
+    monkeypatch.setattr(described_module, "describe_resolution", counted)
+    return Rig(graph, materialise_graph, cell, generation, llm, datasets, describes)
+
+
+def _options(client: TestClient, stored: StoredDefinition, role: str, **params: Any):
+    return client.get(f"/v2/datasets/{stored.spec_id}/options", params={"role": role, **params})
+
+
+def _page(response) -> list[dict]:
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert list(_OPTION_PAGE.iter_errors(body)) == []
+    return body["items"]
+
+
+def _parse_sse(body: str) -> list[tuple[str, dict]]:
+    frames: list[tuple[str, dict]] = []
+    event: str | None = None
+    for line in body.splitlines():
+        if line.startswith("event:"):
+            event = line.removeprefix("event:").strip()
+        elif line.startswith("data:") and event is not None:
+            frames.append((event, json.loads(line.removeprefix("data:").strip())))
+            event = None
+    return frames
+
+
+def test_a_route_7_picker_shows_the_rows_and_parents_the_v1_stream_prefetches(rig: Rig):
+    entry = {
+        "entry_kind": "identity",
+        "variable_text": GERMANY_TO_GUATEMALA.spec_id,
+        "identity": dict(GERMANY_TO_GUATEMALA.identity),
+    }
+    streamed = rig.v1().post(
+        "/api/search/resolve",
+        json={
+            "input": {"kind": "dataset_resubmit", "entries": [entry]},
+            "response_options": {"include_option_coverage": True},
+        },
+        headers={"Accept": "text/event-stream"},
+    )
+    assert streamed.status_code == 200, streamed.text
+    prefetched = {
+        frame["key"]["property"]["ref"]: [
+            (
+                o["value"]["ref"]["ref"],
+                o.get("served_rows"),
+                o.get("served_rows_exact"),
+                o.get("parent"),
+            )
+            for o in frame["options"]
+        ]
+        for event, frame in _parse_sse(streamed.text)
+        if event == "slot_options" and frame["key"].get("property")
+    }
+    # Every option the fixture's menus list is counted, and purpose has parents.
+    assert set(prefetched) >= {_PURPOSE, _MODALITY}
+    assert all(rows is not None for menu in prefetched.values() for _, rows, _, _ in menu)
+    assert {parent for *_, parent in prefetched[_PURPOSE]} == {None, "CRSPurposeCode100"}
+
+    with rig.v2() as v2:
+        for prop, options in prefetched.items():
+            items = _page(_options(v2, GERMANY_TO_GUATEMALA, prop))
+            shown = [(i["id"], i.get("rows"), i.get("rows_exact"), i.get("parent")) for i in items]
+            assert shown == options, prop
+    assert rig.llm.calls == []
+
+
+def test_each_role_class_lists_its_options(rig: Rig):
+    with rig.v2() as v2:
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+        recipients = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "recipient"))
+        sources = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
+        purposes = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE))
+        # The dataset has no method or unit menu.
+        empty = {
+            role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role)) for role in ("method", "unit")
+        }
+    # Entity options carry coverage over the dataset's window, an edit and, on a provider
+    # role that binds no member, the edit that adds each, and never rows or a parent.
+    assert [(d["id"], d["coverage"], d.keys() - {"label"}) for d in donors] == [
+        (_DEU, {"from": 2019, "to": 2021}, {"id", "coverage", "edit", "add"}),
+        (_FRA, {"from": 2021, "to": 2021}, {"id", "coverage", "edit", "add"}),
+    ]
+    assert [(r["id"], r["coverage"]) for r in recipients] == [(_GTM, {"from": 2019, "to": 2021})]
+    assert sources == [
+        {
+            "id": "provenance/OECDCreditorReportingSystem",
+            "label": "provenance/OECDCreditorReportingSystem",
+        }
+    ]
+    assert all("rows" in p and "rows_exact" in p for p in purposes)
+    assert any("parent" in p for p in purposes)
+    assert all(items == [] for items in empty.values())
+    # One describe serves every role of a dataset.
+    assert rig.describes == [True]
+    assert rig.llm.calls == []
+
+
+# Germany also gives to Kenya, and the United Kingdom gives to Kenya alone.
+_PEER_ROWS = [
+    *_ROWS,
+    (_PROJECT_EDUCATION, "crs", _DEU, _KEN, [2020]),
+    (_PROJECT_EDUCATION, "crs", _GBR, _KEN, [2019]),
+]
+
+
+def test_a_bound_entity_role_lists_the_peers_with_data_and_the_edits_that_pick_them(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    members = list(dict.fromkeys(row[0] for row in _PEER_ROWS))
+    patch_coverage(monkeypatch, _PEER_ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
+    with rig.v2() as v2:
+        recipients = _page(_options(v2, GERMANY_TO_GUATEMALA, "recipient"))
+        providers = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+    # Germany's recipients, and Guatemala's providers: the United Kingdom gives to neither.
+    assert [(r["id"], r["label"], r["coverage"]) for r in recipients] == [
+        (_GTM, "Guatemala", {"from": 2019, "to": 2021}),
+        (_KEN, "Kenya", {"from": 2020, "to": 2020}),
+    ]
+    assert [(p["id"], p["coverage"]) for p in providers] == [
+        (_DEU, {"from": 2019, "to": 2021}),
+        (_FRA, {"from": 2021, "to": 2021}),
+    ]
+    assert recipients[1]["edit"] == {
+        "base": GERMANY_TO_GUATEMALA.spec_id,
+        "set": {"roles": {"recipient": [_KEN]}},
+    }
+    assert providers[1]["edit"] == {
+        "base": GERMANY_TO_GUATEMALA.spec_id,
+        "set": {"roles": {"provider": [_FRA]}},
+    }
+
+
+def test_an_open_entity_role_lists_the_entities_with_data_in_the_dataset_window(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    members = list(dict.fromkeys(row[0] for row in _PEER_ROWS))
+    patch_coverage(monkeypatch, _PEER_ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
+    with rig.v2() as v2:
+        providers = _page(_options(v2, OPEN_DONOR_TO_GUATEMALA_TO_2020, "provider"))
+    # France gives to Guatemala in 2021 alone, outside the window, and the United Kingdom
+    # gives to Kenya alone.
+    assert [(p["id"], p["coverage"]) for p in providers] == [(_DEU, {"from": 2019, "to": 2020})]
+    assert providers[0]["edit"] == {
+        "base": OPEN_DONOR_TO_GUATEMALA_TO_2020.spec_id,
+        "set": {"roles": {"provider": [_DEU]}},
+        "clear": ["open_roles.provider"],
+    }
+
+
+# Germany's grant-equivalent aid to Guatemala, the identity's method bound.
+GRANT_EQUIVALENT_TO_GUATEMALA = stored_definition(
+    _aid_identity({"origin": [_DEU], "destination": [_GTM]})
+    | {"facets": {"measurementMethod": {"state": "value", "ref": "GrantEquivalent"}}}
+)
+
+
+def test_a_peer_with_data_only_on_another_facet_is_not_listed(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The United Kingdom gives to Guatemala only under another measurement method, so the
+    edit that picks it, which keeps the bound method, would read no data, and it is not
+    listed; France gives under the bound method and is."""
+    rows = [*_ROWS, (_PROJECT_EDUCATION, "crs-flow", _GBR, _GTM, [2020])]
+    members = list(dict.fromkeys(row[0] for row in rows))
+    provenance = index_provenance(_PROJECT_EDUCATION)
+    patch_coverage(
+        monkeypatch,
+        rows,
+        role_names=dict.fromkeys(members, _ROLE_NAMES),
+        facet_metadata={
+            "crs": FacetMetadata(provenance_id=provenance, measurement_method="GrantEquivalent"),
+            "crs-flow": FacetMetadata(provenance_id=provenance, measurement_method="Disbursements"),
+        },
+    )
+    rig.datasets.stored[GRANT_EQUIVALENT_TO_GUATEMALA.spec_id] = GRANT_EQUIVALENT_TO_GUATEMALA
+    with rig.v2() as v2:
+        providers = _page(_options(v2, GRANT_EQUIVALENT_TO_GUATEMALA, "provider"))
+        unbound = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+    assert [p["id"] for p in providers] == [_DEU, _FRA]
+    assert [p["id"] for p in unbound] == [_DEU, _FRA, _GBR]
+
+
+def test_an_entity_role_reads_coverage_once_and_describes_nothing(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """An entity picker reads the stored identity and runs the options door's coverage read
+    once, with no describe of the dataset."""
+    index = patch_coverage(monkeypatch, _ROWS, role_names=dict.fromkeys(_MEMBERS, _ROLE_NAMES))
+    reads: list[str] = []
+    real = type(index).axis_years
+
+    def counted(self, **kwargs):
+        reads.append(kwargs["axis"])
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(type(index), "axis_years", counted)
+    with rig.v2() as v2:
+        providers = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    assert [p["id"] for p in providers] == [_DEU, _FRA]
+    assert len(reads) == 1
+    assert rig.describes == []
+
+
+def test_a_read_past_the_request_deadline_answers_503(rig: Rig, monkeypatch: pytest.MonkeyPatch):
+    async def stalled(*_args, **_kwargs):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(options_module, "role_options", stalled)
+    monkeypatch.setattr(options_module, "settings", lambda: SimpleNamespace(request_timeout_s=0.05))
+    with rig.v2() as v2:
+        refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+    assert (refused.status_code, refused.json()["code"]) == (503, "service_unavailable")
+
+
+# Life expectancy in Sololá, a department, whose type the options door's peers scope has no
+# peers for.
+SOLOLA_LIFE_EXPECTANCY = stored_definition(
+    {
+        "identity_version": "spec1",
+        "shape": _LIFE_EXPECTANCY_SHAPE,
+        "slots": [],
+        "entities": {"observationAbout": [_SOLOLA]},
+        "requested_window": {"kind": "all"},
+    }
+)
+
+
+def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+):
+    graph = _place_graph()
+    cell = SearchDepsCell()
+    cell.set(
+        search_deps(
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=rig.llm,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            documents=search_documents(),
+            generation=rig.generation,
+            materialise_graph=_materialise_graph_for(graph, arcs=_LIFE_EXPECTANCY_ARCS),
+            skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
+        ),
+        request_scope=nullcontext,
+    )
+    rig.cell = cell
+    rig.datasets.stored[SOLOLA_LIFE_EXPECTANCY.spec_id] = SOLOLA_LIFE_EXPECTANCY
+    with caplog.at_level(logging.INFO, logger=options_module.__name__), rig.v2() as v2:
+        response = _options(v2, SOLOLA_LIFE_EXPECTANCY, "place")
+    assert _page(response) == []
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "AdministrativeArea1" in caplog.text
+
+
+@pytest.mark.parametrize("role", ["crsSector", "place"])
+def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes(
+    rig: Rig, role: str
+):
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, role)
+    assert refused.status_code == 400
+    problem = refused.json()
+    assert (problem["code"], problem["pointer"]) == ("request_invalid", "/role")
+    for taken in ("provider", "source", "method", _PURPOSE, _MODALITY, "nettingBasis"):
+        assert taken in problem["detail"]
+
+
+def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: Rig):
+    """Each read takes a token from the caller's `read-heavy` bucket and adds one to its daily
+    `read-heavy` count; past the minute's tokens the read answers `429 rate_limited`, and past
+    the day's count `429 allowance_exhausted`, each before any describe."""
+    minute = contract.document()["x-limits"]["anonymous"]["read-heavy"]["minute"]
+    with rig.v2() as v2:
+        replies = [_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE) for _ in range(minute + 1)]
+    assert [r.status_code for r in replies[:minute]] == [200] * minute
+    assert rig.ledger.daily == {"read-heavy": minute}
+    assert (replies[-1].status_code, replies[-1].json()["code"]) == (429, "rate_limited")
+    assert replies[-1].headers["X-RateLimit-Remaining"] == "0"
+    assert "X-RateLimit-Limit" not in replies[0].headers
+
+    exhausted = CountExhausted(
+        metered_class="read-heavy", window=Window(limit=3_000, used=3_000, reset_seconds=60)
+    )
+
+    def refuse(*_: object, **__: object) -> None:
+        raise exhausted
+
+    rig.ledger.count = refuse  # type: ignore[method-assign]
+    describes = len(rig.describes)
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["X-RateLimit-Limit"] == "3000"
+    assert len(rig.describes) == describes
+
+
+def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):
+    with rig.v2() as v2:
+        whole = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        seen: list[dict] = []
+        response = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE, page_size=2)
+        while True:
+            seen += _page(response)
+            token = response.json().get("next_page_token")
+            if token is None:
+                assert "Link" not in response.headers
+                break
+            assert f"page_token={token}" in response.headers["Link"]
+            response = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE, page_size=2, page_token=token)
+        first = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE, page_size=1).json()
+        token = first["next_page_token"]
+        other_role = _options(v2, GERMANY_TO_GUATEMALA, _MODALITY, page_token=token)
+        other_dataset = _options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE, page_token=token)
+    assert len(whole) == 3
+    assert seen == whole
+    for other in (other_role, other_dataset):
+        assert (other.status_code, other.json()["code"]) == (400, "request_invalid")
+        assert other.json()["pointer"] == "/page_token"
+
+
+def test_a_token_from_the_moved_to_id_on_the_old_id_answers_308(rig: Rig):
+    """A client that follows a 308 and pages with the token appended to its original URL
+    is redirected again, since the id resolves before the token is compared with it."""
+    rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+    with rig.v2() as v2:
+        first = _options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE, page_size=1).json()
+        moved = v2.get(
+            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            params={"role": _PURPOSE, "page_size": 1, "page_token": first["next_page_token"]},
+            follow_redirects=False,
+        )
+    assert moved.status_code == 308
+
+
+def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
+    with rig.v2() as v2:
+        first = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
+        etag = first.headers["ETag"]
+        again = v2.get(
+            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            params={"role": _PURPOSE},
+            headers={"If-None-Match": etag},
+        )
+    assert first.json()["partial"] is False
+    assert first.headers["Cache-Control"] == _SHORT
+    assert (again.status_code, again.content, again.headers["ETag"]) == (304, b"", etag)
+
+
+def test_a_page_checks_its_edits_against_the_graph_route_5_checks_against(rig: Rig):
+    """Route 7 reads an entity page's `typeOf` through the Datasets runtime's graph, the one
+    route 5 checks every stored edit against."""
+    reads: list[list[str]] = []
+    arcs = rig.graph.node_arcs_many
+
+    class Datasets:
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            reads.append(list(dcids))
+            return arcs(dcids, properties=properties, deadline=deadline)
+
+    with rig.v2(graph=Datasets()) as v2:
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    assert reads
+    assert all({"edit", "add"} <= item.keys() for item in donors)
+
+
+def test_a_page_whose_edit_check_the_graph_did_not_answer_is_partial(rig, monkeypatch):
+    """A page decorated after the graph failed an edit check's `typeOf` read is partial and
+    is not cached."""
+    listed = options_module.role_listing
+    arcs = rig.graph.node_arcs_many
+
+    def down(dcids, *, properties, deadline=None):
+        if _NOWHERE in dcids:
+            raise GraphReadError("down")
+        return arcs(dcids, properties=properties, deadline=deadline)
+
+    def unanswered(*args, **kwargs):
+        listing = listed(*args, **kwargs)
+
+        def decorate(shown):
+            checks = edit_checks.current()
+            assert checks is not None
+            with pytest.raises(GraphReadError):
+                checks.types([_NOWHERE])
+            return listing.decorate(shown)
+
+        return dataclasses.replace(listing, decorate=decorate)
+
+    monkeypatch.setattr(rig.graph, "node_arcs_many", down)
+    monkeypatch.setattr(options_module, "role_listing", unanswered)
+    with rig.v2() as v2:
+        response = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
+    assert _page(response)
+    assert response.json()["partial"] is True
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "ETag" not in response.headers
+
+
+def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(rig, monkeypatch):
+    """An entity page whose one `typeOf` read the graph does not answer answers 200 as a
+    partial page, and an entity whose edit check needs that read, one no code index party or
+    membership group names, is listed with no edit, `add` or `remove`."""
+    listed = options_module.role_options
+    arcs = rig.graph.node_arcs_many
+
+    async def nowhere(request, deps, **kwargs):
+        computed = await listed(request, deps, **kwargs)
+        first = computed.options.items[0]
+        value = first.value.model_copy(
+            update={"ref": first.value.ref.model_copy(update={"ref": _NOWHERE})}
+        )
+        items = [*computed.options.items, first.model_copy(update={"value": value})]
+        return dataclasses.replace(
+            computed, options=computed.options.model_copy(update={"items": items})
+        )
+
+    def down(dcids, *, properties, deadline=None):
+        if list(properties) == ["typeOf"]:
+            raise GraphReadError("down")
+        return arcs(dcids, properties=properties, deadline=deadline)
+
+    monkeypatch.setattr(options_module, "role_options", nowhere)
+    monkeypatch.setattr(rig.graph, "node_arcs_many", down)
+    with rig.v2() as v2:
+        response = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+    (unknown,) = [item for item in _page(response) if item["id"] == _NOWHERE]
+    assert not {"edit", "add", "remove"} & unknown.keys()
+    assert response.json()["partial"] is True
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_a_page_checks_the_edits_of_its_own_items_only(rig, monkeypatch):
+    """Route 7 lists a role whole and checks only the page's items: walking the provider
+    role one item a page primes each page's `typeOf` read with that page's item alone, and
+    the pages hold the whole list's items in its order."""
+    primed: list[list[str]] = []
+    prime = edit_checks.EditChecks.prime
+
+    def counted(self, dcids, *, aliases):
+        primed.append(list(dcids))
+        return prime(self, primed[-1], aliases=aliases)
+
+    monkeypatch.setattr(edit_checks.EditChecks, "prime", counted)
+    with rig.v2() as v2:
+        whole = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+        primed.clear()
+        seen: list[dict] = []
+        response = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider", page_size=1)
+        while True:
+            seen += _page(response)
+            if (token := response.json().get("next_page_token")) is None:
+                break
+            response = _options(
+                v2, ANY_DONOR_TO_GUATEMALA, "provider", page_size=1, page_token=token
+            )
+    ids = {item["id"] for item in whole}
+    assert len(whole) > 1
+    assert seen == whole
+    assert [[dcid for dcid in batch if dcid in ids] for batch in primed] == [
+        [item["id"]] for item in whole
+    ]
+
+
+def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
+    counted = described_module.describe_resolution
+
+    async def timed_out(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        diagnostics = resolution.diagnostics.model_copy(update={"timed_out": True})
+        return resolution.model_copy(update={"diagnostics": diagnostics})
+
+    monkeypatch.setattr(described_module, "describe_resolution", timed_out)
+    with rig.v2() as v2:
+        responses = [_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE) for _ in range(2)]
+    for response in responses:
+        _page(response)
+        assert response.json()["partial"] is True
+        assert response.headers["Cache-Control"] == "no-store"
+        assert "ETag" not in response.headers
+    assert rig.describes == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("dataset_id", "code"),
+    [
+        pytest.param(UNKNOWN, "dataset_unknown", id="unregistered"),
+        pytest.param("spec_not_an_id", "dataset_unknown", id="malformed"),
+        pytest.param(DERIVED.spec_id, "not_found", id="derived"),
+    ],
+)
+def test_a_dataset_route_7_cannot_describe_answers_404(
+    rig: Rig, identity_version_2, dataset_id: str, code: str
+):
+    with rig.v2() as v2:
+        refused = v2.get(f"/v2/datasets/{dataset_id}/options", params={"role": "provider"})
+    assert (refused.status_code, refused.json()["code"]) == (404, code)
+    assert refused.headers["Cache-Control"] == "no-store"
+    assert rig.describes == []
+
+
+def test_a_quarantined_definition_answers_404(rig: Rig):
+    rig.datasets.quarantined.add(GERMANY_TO_GUATEMALA.spec_id)
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, "provider")
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+    assert rig.describes == []
+
+
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [pytest.param("move", 308, id="moved"), pytest.param("quarantine", 404, id="quarantined")],
+)
+def test_a_kept_part_never_answers_for_an_id_moved_or_quarantined_since(
+    rig: Rig, change: str, status: int
+):
+    with rig.v2() as v2:
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        if change == "move":
+            rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+        else:
+            rig.datasets.quarantined.add(GERMANY_TO_GUATEMALA.spec_id)
+        after = v2.get(
+            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            params={"role": _PURPOSE},
+            follow_redirects=False,
+        )
+    assert after.status_code == status
+    assert rig.describes == [True]
+
+
+def test_parts_are_kept_per_generation_and_a_coverage_part_serves_an_ask_without(rig: Rig):
+    async def ask(coverage: bool):
+        async with bound_search_deps(rig.cell) as deps:
+            return await described_part(
+                GERMANY_TO_GUATEMALA.spec_id,
+                coverage=coverage,
+                deps=deps,
+                store=rig.datasets,  # type: ignore[arg-type]
+            )
+
+    with rig.v2() as v2:
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _MODALITY))
+        assert v2.portal.call(ask, False).coverage is True
+        assert rig.describes == [True]
+        rig.generation.advance("g2")
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        assert rig.describes == [True, True]
+        # A part described without coverage serves no ask with it.
+        rig.generation.advance("g3")
+        assert v2.portal.call(ask, False).coverage is False
+        assert v2.portal.call(ask, True).coverage is True
+    assert rig.describes == [True, True, False, True]
+
+
+def test_a_part_kept_under_one_release_is_described_again_under_another_of_one_generation(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Two releases of one generation stamp that serve different views, such as a coverage
+    rebuild, share no described part: each option's availability reads the bound release."""
+    with rig.v2() as v2:
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        assert rig.describes == [True]
+        monkeypatch.setattr(described, "served_content_key", lambda: "another-release")
+        _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+    assert rig.describes == [True, True]
+
+
+def test_the_route_is_absent_without_the_search_group(rig: Rig):
+    with rig.v2(groups=(RouteGroup.DATASETS,)) as v2:
+        missing = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
+    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+    assert rig.describes == []
+
+
+@pytest.mark.parametrize(
+    ("stored", "clears"),
+    [
+        pytest.param(ANY_DONOR_TO_GUATEMALA, None, id="role-not-stated"),
+        pytest.param(OPEN_DONOR_TO_GUATEMALA, ["open_roles.provider"], id="role-open"),
+    ],
+)
+def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears):
+    with rig.v2() as v2:
+        donors = _page(_options(v2, stored, "provider"))
+    assert [d["id"] for d in donors] == [_DEU, _FRA]
+    base = base_definition(stored)
+    assert base is not None
+    for donor in donors:
+        edit = donor["edit"]
+        assert list(_EDIT.iter_errors(edit)) == []
+        assert edit == {
+            "base": stored.spec_id,
+            "set": {"roles": {"provider": [donor["id"]]}},
+            **({"clear": clears} if clears else {}),
+        }
+        _, canonical = edited_definition(
+            base, edit, base_id=stored.spec_id, rules=runtime.runtime_rules()
+        )
+        picked = json.loads(canonical)
+        assert picked["roles"]["provider"] == [donor["id"]]
+        assert "provider" not in picked.get("open_roles", [])
+
+
+def test_a_facet_item_has_no_edit_and_a_slot_item_binds_its_code(rig: Rig):
+    """A constraint-slot item carries the route 5 edit that binds the slot to its code, with
+    its rows and parent, and the edit keeps the measure and every other slot; a facet item
+    has no edit form and omits the member."""
+    with rig.v2() as v2:
+        slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        source = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
+    assert slot and source
+    assert all("edit" not in item for item in source)
+    base = base_definition(GERMANY_TO_GUATEMALA)
+    assert base is not None
+    assert any("parent" in item for item in slot)
+    for item in slot:
+        edit = item["edit"]
+        assert list(_EDIT.iter_errors(edit)) == []
+        assert edit == {
+            "base": GERMANY_TO_GUATEMALA.spec_id,
+            "set": {"slots": {_PURPOSE: item["id"]}},
+        }
+        _, canonical = edited_definition(
+            base, edit, base_id=GERMANY_TO_GUATEMALA.spec_id, rules=runtime.runtime_rules()
+        )
+        shape = json.loads(canonical)["shape"]
+        assert shape["slots"][_PURPOSE] == item["id"]
+        assert {k: v for k, v in shape.items() if k != "slots"} == {
+            k: v for k, v in base["shape"].items() if k != "slots"
+        }
+
+
+def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: pytest.MonkeyPatch):
+    """A slot option the probe left uncounted, and an entity option whose coverage is
+    unknown, are listed without an edit, `add` or `remove`, since route 5 would store a
+    dataset that may hold no rows."""
+    counted = described_module.describe_resolution
+    listed = options_module.role_options
+
+    async def uncounted(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        (part,) = resolution.parts
+        menus = [
+            menu.model_copy(
+                update={
+                    "options": [
+                        o.model_copy(update={"served_rows": None, "served_rows_exact": None})
+                        for o in menu.options
+                    ]
+                }
+            )
+            for menu in part.spec.resolved.slot_options
+        ]
+        resolved = part.spec.resolved.model_copy(update={"slot_options": menus})
+        spec = part.spec.model_copy(update={"resolved": resolved})
+        return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
+
+    async def unknown_coverage(request, deps, **kwargs):
+        computed = await listed(request, deps, **kwargs)
+        items = [o.model_copy(update={"coverage": None}) for o in computed.options.items]
+        options = computed.options.model_copy(update={"items": items})
+        return dataclasses.replace(computed, options=options)
+
+    monkeypatch.setattr(described_module, "describe_resolution", uncounted)
+    monkeypatch.setattr(options_module, "role_options", unknown_coverage)
+    with rig.v2() as v2:
+        slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    assert slot and donors
+    for item in [*slot, *donors]:
+        assert not {"edit", "add", "remove"} & item.keys()
+
+
+_NOWHERE = "country/NOWHERE"
+"""An entity no graph node, code index party or membership group names."""
+
+
+def test_an_option_route_5_would_refuse_carries_no_edit_and_a_page_reads_types_once(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Route 7 checks each edit as route 5 checks it (`edit_checks.checked_edit`): a slot
+    code the code index lacks and an entity the graph has no node for are listed with no
+    edit, `add` or `remove`, and an entity page reads `typeOf` in one batch."""
+    counted = described_module.describe_resolution
+    listed = options_module.role_options
+
+    async def unindexed(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        (part,) = resolution.parts
+        menus = []
+        for menu in part.spec.resolved.slot_options:
+            first = menu.options[0]
+            value = first.value.model_copy(
+                update={"ref": first.value.ref.model_copy(update={"ref": "CRSPurposeCode0"})}
+            )
+            menus.append(
+                menu.model_copy(
+                    update={"options": [*menu.options, first.model_copy(update={"value": value})]}
+                )
+            )
+        resolved = part.spec.resolved.model_copy(update={"slot_options": menus})
+        spec = part.spec.model_copy(update={"resolved": resolved})
+        return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
+
+    async def nowhere(request, deps, **kwargs):
+        computed = await listed(request, deps, **kwargs)
+        first = computed.options.items[0]
+        value = first.value.model_copy(
+            update={"ref": first.value.ref.model_copy(update={"ref": _NOWHERE})}
+        )
+        items = [*computed.options.items, first.model_copy(update={"value": value})]
+        options = computed.options.model_copy(update={"items": items})
+        return dataclasses.replace(computed, options=options)
+
+    reads: list[list[str]] = []
+    arcs = rig.graph.node_arcs_many
+
+    def recorded(dcids, *, properties, deadline=None):
+        if list(properties) == ["typeOf"]:
+            reads.append(list(dcids))
+        return arcs(dcids, properties=properties, deadline=deadline)
+
+    monkeypatch.setattr(described_module, "describe_resolution", unindexed)
+    monkeypatch.setattr(options_module, "role_options", nowhere)
+    monkeypatch.setattr(rig.graph, "node_arcs_many", recorded)
+    with rig.v2() as v2:
+        slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        reads.clear()
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    (unindexed_code,) = [item for item in slot if item["id"] == "CRSPurposeCode0"]
+    assert "edit" not in unindexed_code
+    assert all("edit" in item for item in slot if item is not unindexed_code)
+    (unknown,) = [item for item in donors if item["id"] == _NOWHERE]
+    assert not {"edit", "add", "remove"} & unknown.keys()
+    assert all({"edit", "add"} <= item.keys() for item in donors if item is not unknown)
+    assert len(reads) == 1
+
+
+_CONVERSION = UnitConversion(
+    currencies=[
+        ConversionCurrency(
+            code="EUR",
+            noun="euros",
+            current_years=TimeWindow(start_year=2015, end_year=2022),
+            constant_years=TimeWindow(start_year=2016, end_year=2022),
+            base_year_min=2019,
+            base_year_max=2021,
+        ),
+        ConversionCurrency(
+            code="GTQ",
+            noun="Guatemalan quetzales",
+            current_years=TimeWindow(start_year=2015, end_year=2022),
+            constant_years=None,
+            base_year_min=None,
+            base_year_max=None,
+        ),
+    ],
+    default_base_year=2022,
+    role_currencies={"destination": "GTQ"},
+)
+
+
+@pytest.fixture
+def converting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Describes state `_CONVERSION` as their part's unit conversion. The fixture binds no
+    conversion tables, so its describes state none."""
+    counted = described_module.describe_resolution
+
+    async def converted(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        (part,) = resolution.parts
+        resolved = part.spec.resolved.model_copy(update={"unit_conversion": _CONVERSION})
+        spec = part.spec.model_copy(update={"resolved": resolved})
+        return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
+
+    monkeypatch.setattr(described_module, "describe_resolution", converted)
+
+
+def _applied_unit(stored: StoredDefinition, edit: dict[str, Any]) -> dict[str, Any]:
+    """The unit the definition route 5 stores for `edit` of `stored` states."""
+    assert list(_EDIT.iter_errors(edit)) == []
+    base = base_definition(stored)
+    assert base is not None
+    _, canonical = edited_definition(
+        base, edit, base_id=stored.spec_id, rules=runtime.runtime_rules()
+    )
+    return json.loads(canonical)["unit"]
+
+
+@pytest.mark.usefixtures("converting")
+def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig: Rig):
+    with rig.v2() as v2:
+        currencies = _page(_options(v2, GERMANY_TO_GUATEMALA, "currency"))
+    edits = [
+        (c["id"], prices, c[prices].pop("edit"))
+        for c in currencies
+        for prices in ("current", "constant")
+        if prices in c
+    ]
+    # The default base year, 2022, lies past EUR's base years and completes to the last.
+    assert currencies == [
+        {
+            "id": "EUR",
+            "label": "euros",
+            "current": {"coverage": {"from": 2015, "to": 2022}, "active": False},
+            "constant": {
+                "coverage": {"from": 2016, "to": 2022},
+                "base_years": {"from": 2019, "to": 2021},
+                "base_year": 2021,
+                "active": False,
+            },
+        },
+        {
+            "id": "GTQ",
+            "label": "Guatemalan quetzales",
+            "roles": ["recipient"],
+            "current": {"coverage": {"from": 2015, "to": 2022}, "active": False},
+        },
+    ]
+    assert [
+        (code, prices, _applied_unit(GERMANY_TO_GUATEMALA, edit)) for code, prices, edit in edits
+    ] == [
+        ("EUR", "current", {"currency": "EUR", "prices": "current"}),
+        ("EUR", "constant", {"currency": "EUR", "prices": "constant", "base_year": 2021}),
+        ("GTQ", "current", {"currency": "GTQ", "prices": "current"}),
+    ]
+    assert rig.llm.calls == []
+
+
+@pytest.mark.usefixtures("converting")
+def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
+    with rig.v2() as v2:
+        years = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR"))
+        none = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="GTQ"))
+        first = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR", page_size=1)
+        token = first.json()["next_page_token"]
+        followed = _options(
+            v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR", page_size=1, page_token=token
+        )
+        other = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="GTQ", page_token=token)
+    assert [(y["id"], y["label"], y["active"]) for y in years] == [
+        (str(y), str(y), False) for y in (2019, 2020, 2021)
+    ]
+    assert [_applied_unit(GERMANY_TO_GUATEMALA, y["edit"]) for y in years] == [
+        {"currency": "EUR", "prices": "constant", "base_year": year} for year in (2019, 2020, 2021)
+    ]
+    assert none == []
+    assert _page(followed) == years[1:2]
+    assert (other.status_code, other.json()["pointer"]) == (400, "/page_token")
+
+
+@pytest.mark.parametrize(
+    ("role", "params"),
+    [
+        pytest.param("base_year", {}, id="base-year-without-currency"),
+        pytest.param("base_year", {"currency": "JPY"}, id="currency-not-converted"),
+        pytest.param("currency", {"currency": "EUR"}, id="currency-beside-another-role"),
+        pytest.param(_PURPOSE, {"currency": "EUR"}, id="currency-beside-a-slot"),
+    ],
+)
+@pytest.mark.usefixtures("converting")
+def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, role, **params)
+    problem = refused.json()
+    assert (refused.status_code, problem["code"], problem["pointer"]) == (
+        400,
+        "request_invalid",
+        "/currency",
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "served", "active", "base_year"),
+    [
+        pytest.param(
+            {"currency": "EUR", "prices": "constant", "base_year": 2020},
+            None,
+            ("EUR", "constant"),
+            "2020",
+            id="constant-euros",
+        ),
+        pytest.param(
+            {"currency": "EUR", "prices": "current"},
+            None,
+            ("EUR", "current"),
+            None,
+            id="current-euros",
+        ),
+        pytest.param(
+            {"currency": {"role": "recipient"}, "prices": "current"},
+            ("EUR", "current"),
+            ("GTQ", "current"),
+            None,
+            id="recipient-currency-over-the-facet",
+        ),
+        pytest.param(None, ("EUR", "current"), ("EUR", "current"), None, id="served-current"),
+        pytest.param(None, ("EUR", "constant"), ("EUR", "constant"), None, id="served-constant"),
+        pytest.param(None, ("GTQ", "constant"), None, None, id="served-unconverted-basis"),
+    ],
+)
+@pytest.mark.usefixtures("converting")
+def test_the_unit_the_definition_states_is_active(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, unit, served, active, base_year
+):
+    """The unit in force is the one the definition states, a role's currency read as the
+    conversion's code for that role whatever the unit facet's currency, and where the
+    definition states none, the unit facet's currency at the price basis the part serves
+    (`served`). A natively served constant-price unit states no base year a request names."""
+
+    # The fixture binds no conversion tables, so the part is described from the definition
+    # with no unit, and the route reads the unit from the definition it is handed.
+    async def stating(*args: Any, **kwargs: Any) -> described.DescribedPart:
+        part = await described_part(*args, **kwargs)
+        assert part.definition is not None
+        definition = {k: v for k, v in part.definition.items() if k != "unit"}
+        if served is not None:
+            code, prices = served
+            facet = ResolvedFacet(basis="bound", ref=f"Currency{code}", label=code, currency=code)
+            resolved = part.part.spec.resolved
+            resolved = resolved.model_copy(
+                update={
+                    "facets": dict(resolved.facets) | {"unit": facet},
+                    "price_bases": [PriceBasisRoute(prices=prices, via="served")],
+                }
+            )
+            spec = part.part.spec.model_copy(update={"resolved": resolved})
+            parts = [part.part.model_copy(update={"spec": spec})]
+            part = dataclasses.replace(
+                part, resolution=part.resolution.model_copy(update={"parts": parts})
+            )
+        return dataclasses.replace(part, definition=definition | ({"unit": unit} if unit else {}))
+
+    monkeypatch.setattr(options_module, "described_part", stating)
+    with rig.v2() as v2:
+        currencies = _page(_options(v2, GERMANY_TO_GUATEMALA, "currency"))
+        years = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR"))
+    marked = [
+        (c["id"], prices)
+        for c in currencies
+        for prices in ("current", "constant")
+        if c.get(prices, {}).get("active")
+    ]
+    assert marked == ([active] if active else [])
+    assert [y["id"] for y in years if y["active"]] == ([base_year] if base_year else [])
+    # The base year the definition states has no edit, since route 5 refuses no change.
+    assert all(("edit" in y) != y["active"] for y in years)
+
+
+def test_a_dataset_with_no_unit_conversion_lists_no_currency(rig: Rig):
+    with rig.v2() as v2:
+        assert _page(_options(v2, GERMANY_TO_GUATEMALA, "currency")) == []
+
+
+@pytest.mark.parametrize(
+    ("current", "constant", "offered"),
+    [
+        (TimeWindow(start_year=2015, end_year=2022), None, ["current"]),
+        (TimeWindow(start_year=2015, end_year=None), None, []),
+        (None, TimeWindow(start_year=None, end_year=2022), []),
+        (None, TimeWindow(start_year=2016, end_year=2022), ["constant"]),
+    ],
+    ids=["closed-current", "open-current", "open-constant", "closed-constant"],
+)
+def test_a_price_basis_whose_years_lack_a_bound_is_not_offered(current, constant, offered):
+    """`ConversionPrices.coverage` states both years, so a price basis whose conversion
+    window lacks either is left off its currency item."""
+    euros = _CONVERSION.currencies[0].model_copy(
+        update={"current_years": current, "constant_years": constant}
+    )
+    conversion = _CONVERSION.model_copy(update={"currencies": [euros]})
+    (item,) = currency_items(conversion, base_id=GERMANY_TO_GUATEMALA.spec_id, base=None)
+    assert [prices for prices in ("current", "constant") if prices in item] == offered
+    for prices in offered:
+        assert set(item[prices]["coverage"]) == {"from", "to"}
+
+
+def test_the_unit_a_base_states_has_no_edit():
+    base = base_definition(GERMANY_TO_GUATEMALA)
+    assert base is not None
+    stating = base | {"unit": {"currency": "EUR", "prices": "current"}}
+    with edit_checks.unchecked():
+        (euros, quetzales) = currency_items(
+            _CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=stating
+        )
+    assert "edit" not in euros["current"]
+    assert "edit" in euros["constant"] and "edit" in quetzales["current"]

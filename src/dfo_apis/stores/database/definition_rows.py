@@ -22,6 +22,10 @@ writes nothing (`dfo_apis.v2.known.known_definition`). A request that needs a re
 promotes it (`dfo_apis.v2.builds.stored_dataset`). Route 4 writes the row of every dataset id
 an event names before it sends the event (`dfo_apis.v2.naming`).
 
+A write given a deadline runs its statement under a `statement_timeout` of the time that
+deadline leaves, and is not started past it (`bound_statement`). Route 4 passes its answer's
+hard deadline; Search's writer passes none, so its writes run as they did before `/v2`.
+
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
 changes production behaviour, so it is off by default.
 """
@@ -31,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -47,6 +52,26 @@ _RENEWAL = "1 day"
 _RETENTION = "12 months"
 _EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
 
+
+class DeadlinePassed(TimeoutError):
+    """A statement was due after its deadline, so none started."""
+
+
+def bound_statement(tx: Transaction, deadline: float | None) -> None:
+    """Set the transaction's `statement_timeout` to the time `deadline`, a `time.monotonic`
+    instant, leaves. No deadline sets nothing.
+
+    Raises:
+        DeadlinePassed: `deadline` has passed.
+    """
+    if deadline is None:
+        return
+    remaining_ms = int((deadline - time.monotonic()) * 1000)
+    if remaining_ms <= 0:
+        raise DeadlinePassed
+    tx.execute("SELECT set_config('statement_timeout', %s, true)", (f"{remaining_ms}ms",))
+
+
 LAST_USED_THROTTLE = timedelta(days=1)
 """The least time between two writes of a dataset's `last_used_at` by a use: a route 8 request
 or an answer naming the dataset."""
@@ -61,7 +86,9 @@ class DefinitionRow:
     definition: Mapping[str, Any]
 
 
-def write_definition_rows(tx: Transaction, rows: Mapping[str, DefinitionRow]) -> None:
+def write_definition_rows(
+    tx: Transaction, rows: Mapping[str, DefinitionRow], *, deadline: float | None = None
+) -> None:
     """Insert the rows by dataset id in one statement, or update the rows that exist.
 
     Rows are inserted in id order, so two writers lock shared rows in the same order. A row
@@ -69,9 +96,16 @@ def write_definition_rows(tx: Transaction, rows: Mapping[str, DefinitionRow]) ->
     from the written one takes the written payload and is renewed. A `spec_` id hashes exactly
     one canonical document, so replacing a payload leaves a good row as it was and repairs a row
     stored in another form.
+
+    Under `deadline`, a `time.monotonic` instant, the statement's `statement_timeout` is the
+    time it leaves (`bound_statement`).
+
+    Raises:
+        DeadlinePassed: `deadline` has passed; nothing is written.
     """
     if not rows:
         return
+    bound_statement(tx, deadline)
     payloads = {
         dataset_id: {"identity_version": row.identity_version, "definition": row.definition}
         for dataset_id, row in rows.items()

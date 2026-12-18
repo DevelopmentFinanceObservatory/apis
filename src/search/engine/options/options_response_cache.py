@@ -42,6 +42,12 @@ The key has the read identity of the population's reader too
 (`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`), as the options population memo's key does:
 a release serving the same views from another import keeps the coverage cache key and can
 turn the catalogue's walk table off, which changes the members a walk finds.
+For an identity version 2 definition whose plan states a family or leaves party totals out,
+the key has the plan's `DefinitionPlan.read_key`, the digest of every input that changes
+what a read under the plan returns, so options computed with party totals kept never answer
+for a definition that leaves them out. The caller passes the one plan it computes under
+(`compute_options(plan=...)`). A spec1 key, and a version 2 one whose plan states neither,
+keep the bytes they had without it.
 
 The cache stores results whose reads all answered (`is_cacheable`), with their
 warnings. A coverage probe failure, a failed UN System Data Commons read and a UN
@@ -86,6 +92,7 @@ from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -173,6 +180,8 @@ def options_response_cache_key(
     coverage: CoverageSnapshot,
     catalogue: Catalogue,
     read: ReadIdentity,
+    plan: DefinitionPlan | None,
+    directional_coverage: bool = False,
 ) -> str:
     """The `OptionsResponseCache` key for `req`/`target`. See the module
     docstring for every ingredient and why each is there. `build_commit`,
@@ -186,6 +195,10 @@ def options_response_cache_key(
     (`read_identity.reader_identity`), which the caller builds once per request. The one
     ambient read is the conversion catalogue the request scope bound
     (`_national_currency_revision`), the same binding `compute_options` reads.
+    `directional_coverage` is `compute_options`'s. The key has it only when set, so a
+    version 1 door's key is the same with or without the parameter. `plan` is the definition
+    plan `compute_options` reads under, `None` for a spec1 identity; the key has its
+    `read_key` only where it states a family or leaves party totals out.
     """
     if req.for_.role == "observationAbout":
         axis_component: object = _observation_about_key_component(req, target)
@@ -222,6 +235,10 @@ def options_response_cache_key(
         "un_system_enabled": catalogue.un_system_enabled,
         "conversion_catalogue": _national_currency_revision(target),
     }
+    if directional_coverage:
+        document["directional_coverage"] = True
+    if plan is not None and (plan.family is not None or plan.party_totals_left_out):
+        document["definition"] = plan.read_key
     canonical = rfc8785.dumps(document)
     return f"opt_{hashlib.sha256(canonical).hexdigest()}"
 

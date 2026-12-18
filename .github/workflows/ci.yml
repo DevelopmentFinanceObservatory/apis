@@ -276,6 +276,15 @@ jobs:
         # `--shard` hook in tests/conftest.py does not split.
         run: uv run pytest -q -n auto --shard ${{ matrix.group }}/${{ strategy.job-total }} --store-durations --clean-durations tests
 
+      # `BaseIdentity` takes its fields from the identity version when it is
+      # imported, so the version 2 engine tests run in a process of their own.
+      # pytest exits 5 when it collects none, and their conftest fails a skip.
+      - name: Run the identity version 2 engine tests
+        if: matrix.group == 1
+        env:
+          DFO_V2_IDENTITY: "true"
+        run: uv run pytest -q tests/apis/search/v2_identity
+
       # The analysis engine package keeps its tests beside its source, outside the
       # `tests/` tree the shards split. One shard runs them, so the `test` fan-in
       # covers them through that shard's result.

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -153,6 +156,15 @@ class TestOptionsRoute:
         dcids = [i["value"]["ref"]["ref"] for i in resp.json()["options"]["items"]]
         assert dcids == ["country/CHN", "country/FRA"]
 
+    @pytest.mark.usefixtures("unlisted_index")
+    def test_a_flow_axis_ask_with_coverage_answers_as_the_base_release(self, monkeypatch):
+        """With every switch off the version 1 door answers a flow-axis ask with coverage
+        exactly as the base release did: the recorded `for` and `options`."""
+        payload = _ids_origin_options(monkeypatch, include_coverage=True)
+
+        recorded = json.loads(_V1_ORIGIN_WITH_COVERAGE.read_text())
+        assert {"for": payload["for"], "options": payload["options"]} == recorded
+
     def test_materialise_graph_uninitialised_refuses_503(self):
         """Every options request needs a materialise_graph: population
         derivation is load-bearing, so app.py's own route-entry None guard
@@ -173,6 +185,53 @@ class TestOptionsRoute:
         resp = client.post("/api/search/options", json=body)
         assert resp.status_code == 503
         assert resp.json()["code"] == "service_unavailable"
+
+
+_V1_ORIGIN_WITH_COVERAGE = (
+    Path(__file__).parents[2] / "fixtures" / "options_v1" / "ids_origin_with_coverage.json"
+)
+"""The version 1 options door's `for` and `options` for `_ids_origin_options` with coverage,
+recorded on the base release."""
+
+
+def _ids_origin_options(monkeypatch: pytest.MonkeyPatch, *, include_coverage: bool) -> dict:
+    """The options door's response to the origin ask of an IDS total bound to Kenya, whose
+    by-creditor twin's coverage lists China and France."""
+    patch_coverage(
+        monkeypatch,
+        [
+            (IDS_BY_CREDITOR, "f1", "country/CHN", KENYA_DCID, [2018, 2020]),
+            (IDS_BY_CREDITOR, "f1", "country/FRA", KENYA_DCID, [2020]),
+        ],
+        role_names={
+            IDS_BY_CREDITOR: RoleNames(donor="financingProvider", recipient="financingRecipient")
+        },
+    )
+    graph = FakeGraph(
+        nodes={
+            KENYA_DCID: {"label": "Kenya", "type": "Country"},
+            "country/CHN": {"label": "China", "type": "Country"},
+            "country/FRA": {"label": "France", "type": "Country"},
+        }
+    )
+    client = TestClient(
+        search_app(
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=FakeLLM(),
+            sdmx=FakeSdmxClient(observations={}),
+            materialise_graph=ids_reader(IDS_MEMBERS),
+        ),
+        raise_server_exceptions=False,
+    )
+    req = OptionsRequest(
+        identity=ids_identity({"destination": [KENYA_DCID]}),
+        include_coverage=include_coverage,
+        **{"for": OptionsFor(role="origin")},
+    )
+    resp = client.post("/api/search/options", json=req.model_dump(by_alias=True, mode="json"))
+    assert resp.status_code == 200, resp.text
+    return resp.json()
 
 
 def _nulls(payload, path: str = "") -> list[str]:

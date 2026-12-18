@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date
 from typing import Any
 
 import jsonschema
+import pytest
 
-from dfo_apis.v2 import contract
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer.projection import ProjectionContext
 
 RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
@@ -32,3 +34,11 @@ def schema_errors(answer: dict[str, Any]) -> list[str]:
     return [
         f"{'/'.join(map(str, e.absolute_path))}: {e.message}" for e in ANSWER.iter_errors(answer)
     ]
+
+
+@pytest.fixture
+def unchecked_edits() -> Iterator[None]:
+    """Edits applied alone (`edit_checks.unchecked`), for tests that call the projection or an
+    edit producer directly, outside a route's `checking` scope."""
+    with edit_checks.unchecked():
+        yield

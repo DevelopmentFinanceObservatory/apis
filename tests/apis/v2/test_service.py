@@ -32,6 +32,39 @@ def test_the_packaged_contract_is_the_repository_contract() -> None:
     assert openapi_bytes() == PACKAGED.read_bytes()
 
 
+_AT = "/components/schemas/S/properties/t"
+
+
+@pytest.mark.parametrize(
+    ("schema", "fault"),
+    [
+        (
+            "{ type: string, description: The words, as written. }",
+            f"{_AT}/as written.: not a schema keyword",
+        ),
+        ("{ type: string, maxLength: }", f"{_AT}/maxLength: null"),
+        ("{ type: string, description: { a: b } }", f"{_AT}/description: not a string"),
+        (
+            '{ type: string, description: "The words, as written.", x-note: n, enum: [a, null] }',
+            None,
+        ),
+    ],
+    ids=["unquoted-comma", "null", "description-object", "quoted"],
+)
+def test_the_contract_refuses_a_schema_member_that_is_no_keyword(
+    schema: str, fault: str | None
+) -> None:
+    source = (
+        f"openapi: 3.1.0\ncomponents:\n  schemas:\n    S:\n      properties:\n        t: {schema}\n"
+    )
+    if fault is None:
+        assert render(source)
+        return
+    with pytest.raises(ValueError, match="malformed members") as refused:
+        render(source)
+    assert fault in str(refused.value).splitlines()
+
+
 def test_the_service_document_names_the_release_and_the_contract_figures() -> None:
     response = _client().get("/v2")
     assert response.status_code == 200
