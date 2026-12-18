@@ -263,6 +263,48 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     assert "title" not in next_chart["stored_intent"]
 
 
+def test_publishing_a_private_drawing_starts_public_history_at_publication(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components import test_component_pass_live as publications
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+    dataset.copies.__wrapped__(store, tmp_path)
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    copies, jobs = rig.runtime.build_services.copies, rig.runtime.job_store
+    version = publications._A
+    publications._publish(store, copies, jobs, version)
+    source = {"kind": "table", "source": {"dataset": dataset._DATASET}, "published": False}
+    private = client.post(_PATH, json=source, headers=owner)
+    assert private.status_code == 201, private.text
+    path = private.headers["location"]
+    assert private.json()["history"][0]["revision"] == 1
+    assert client.get(path).status_code == 404
+    public = _patch(client, path, {"published": True}, owner, etag=private.headers["etag"])
+    assert public.status_code == 200, public.text
+    body = client.get(path).json()
+    assert [entry["revision"] for entry in body["revisions"]] == [2]
+    published = body["revisions"][0]["created_at"]
+    assert body["history"] == [{"revision": 2, "version": version, "since": published}]
+    assert body["drawn_on"]["since"] == published
+    assert client.get(path + "?revision=1").status_code == 404
+    assert client.get(path + "?revision=1", headers=owner).status_code == 200
+
+    next_version = publications._B
+    next_build = publications._publish(store, copies, jobs, next_version, step=1)
+    publications._run(presentation, store, copies, jobs, next_build)
+    switched = client.get(path).json()
+    assert switched["drawn_on"]["version"] == next_version
+    assert [(item["version"], item["revision"]) for item in switched["history"]] == [
+        (next_version, 2),
+        (version, 2),
+    ]
+    assert switched["history"][1]["since"] == published
+
+
 def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused(
     store, presentation, tmp_path, monkeypatch
 ):
