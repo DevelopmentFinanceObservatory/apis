@@ -25,6 +25,7 @@ from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareN
 from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
+from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 from dfo_data_tools.assembler.core.write_token import (
@@ -36,7 +37,13 @@ from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionS
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
-from tests.apis.datasets.test_component_retention_live import _DATASET, _DERIVED, _OTHER, _holders
+from tests.apis.datasets.test_component_retention_live import (
+    _DATASET,
+    _DERIVED,
+    _INPUT,
+    _OTHER,
+    _holders,
+)
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.stores.database.live_database import (
@@ -701,6 +708,126 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     else:
         (replacement,) = head.json()["items"]
         assert replacement["payload"]["rows"] == [{"legacy_revision": 2, "frame": _DERIVED}]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize(
+    "transition", ["legacy-before-map", "legacy-after-map", "snapshot", "native"]
+)
+def test_historical_live_page_keeps_refreshes_from_its_own_revision(
+    presentation, store, copies, tmp_path, transition
+):
+    old_id = "oldOneAb"
+    start = "2026-03-01T00:00:00+00:00"
+    refreshed = "2026-03-02T00:00:00+00:00"
+    end = "2026-03-03T00:00:00+00:00"
+    revision = 2 if transition == "legacy-before-map" else 1
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, old_id, mode="live", kind="canvas", version=_OTHER)
+
+    def served(version, at):
+        with presentation.transaction() as tx:
+            tx.execute(
+                "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, first_served_at) "
+                "VALUES (%s, 1, %s, 1, %s, %s, %s)",
+                (old_id, _CARD, _DATASET, version, at),
+            )
+
+    def page_time(number, at):
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.share_revision SET created_at = %s "
+                "WHERE share_id = %s AND revision = %s",
+                (at, old_id, number),
+            )
+
+    if revision == 2:
+        # A kept slot carries forward without a new served_frame entry.
+        prior = "2026-02-28T00:00:00+00:00"
+        page_time(1, prior)
+        served(_OTHER, prior)
+        _share(presentation, old_id, revision=revision, version=_OTHER)
+    else:
+        served(_OTHER, start)
+    page_time(revision, start)
+    if transition != "legacy-before-map":
+        assert _map(presentation, store, copies).deferred == 0
+    if transition == "legacy-before-map":
+        legacy_refresh = "cv_" + "4" * 32
+        with store.transaction() as tx:
+            insert_pinned_mapping(
+                tx, PinnedMapping(_DATASET, legacy_refresh, _DATASET, _DERIVED, "rows_equal")
+            )
+        served(legacy_refresh, refreshed)
+    else:
+        served(_DERIVED, refreshed)
+
+    if transition == "native":
+        page = mapping.mapped_component_id(presentation, old_id)
+        assert page is not None
+        owner = Owner(kind="user", subject="account")
+        write_component(
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            edit=Edit(
+                actor_key="user:account",
+                dedup_key="end-live-membership",
+                component_id=page,
+                base_seq=1,
+                owner=owner,
+                expected_owner=owner,
+                editing_state={"kind": "page", "published": True, "items": []},
+            ),
+        )
+        with presentation.transaction() as tx:
+            end = tx.fetch_one(
+                "SELECT created_at FROM presentation.v2_component_revision "
+                "WHERE component_id = %s AND revision = 2",
+                (page,),
+            )["created_at"]
+    elif transition == "snapshot":
+        LiveShareStore(store=presentation).snapshot_share(
+            share_id=old_id,
+            revision=revision,
+            frames={1: FrameRef(spec_id=_DATASET, content_version=_INPUT)},
+            renderings={},
+        )
+        page_time(revision + 1, end)
+    else:
+        _share(presentation, old_id, revision=revision + 1, version=_INPUT)
+        page_time(revision + 1, end)
+    # Keep the same card revision so only the page membership boundary excludes this draw.
+    served(_INPUT, end)
+    if transition != "native":
+        assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    assert page is not None
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    with TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+        )
+    ) as client:
+        result = client.get(f"/v2/components/{page}?revision={revision}&expand=items")
+
+    assert result.status_code == 200, result.text
+    (item,) = result.json()["items"]
+    assert item["payload"]["rows"] == [{"frame": _OTHER}]
+    assert item["drawn_on"] == {"version": _OTHER}
+    assert item["history"] == [
+        {"version": _DERIVED, "revision": 1, "since": refreshed},
+        {"version": _OTHER, "revision": 1, "since": start},
+    ]
+    assert _OTHER in result.headers["cache-tag"].split(",")
+    assert _INPUT not in result.headers["cache-tag"].split(",")
 
 
 @pytest.mark.live

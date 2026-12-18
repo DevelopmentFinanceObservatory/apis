@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
 import pyarrow as pa
@@ -15,8 +15,10 @@ from PIL import Image, ImageChops, ImageDraw
 from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
+from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version
 from dfo_apis.v2.component_export import component_png
+from dfo_apis.v2.component_render import attach_saved_history, component_draw_scope
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
 
@@ -378,7 +380,7 @@ def test_component_draw_scope_decodes_a_shared_frame_once(monkeypatch: pytest.Mo
         return decode(stream, version=version, datasets=datasets, enrichment=enrichment)
 
     monkeypatch.setattr(chart, "_read_frame", count_decode)
-    with chart.component_draw_scope():
+    with component_draw_scope():
         for recipient in (_ETH, _KEN):
             drawing = draw_chart(
                 stream, version=version, kind="line", intent={"select": {"recipient": recipient}}
@@ -496,6 +498,25 @@ def test_rolling_chart_names_a_series_missing_from_its_recorded_latest_period() 
 
     (warning,) = reply["provenance"]["warnings"]
     assert "2021" in warning["detail"] and _KEN in warning["detail"]
+
+
+@pytest.mark.parametrize("truncated", [True, False])
+def test_saved_history_adds_the_start_only_for_an_uncut_source(truncated: bool) -> None:
+    body = {"source": {"dataset": _DATASET}, "drawn_on": {"version": _VERSION}, "revision": 1}
+    later = "cv_" + "9" * 32
+    drawing = SavedDrawing(
+        frame_spec_id=_DATASET,
+        frame_content_version=later,
+        since=_TIME + timedelta(minutes=10),
+        truncated=truncated,
+    )
+    attach_saved_history(
+        body, [drawing], start=_TIME, versions={(_DATASET, later): (_DATASET, later)}
+    )
+
+    assert [entry["version"] for entry in body["history"]] == (
+        [later] if truncated else [later, _VERSION]
+    )
 
 
 def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:
