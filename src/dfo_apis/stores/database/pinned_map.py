@@ -93,6 +93,7 @@ def equivalent_frame_versions(
             ON m.old_dataset = frame.dataset AND m.old_version = frame.version
         JOIN datasets.v2_version v ON v.id = COALESCE(m.new_version, frame.version)
             AND v.dataset_id = COALESCE(m.dataset_id, frame.dataset)
+        WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)
         """,
         (list(datasets), list(versions)),
     )

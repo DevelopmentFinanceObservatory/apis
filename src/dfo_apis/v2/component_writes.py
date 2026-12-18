@@ -371,13 +371,14 @@ def _plain(
     component_id: str,
     window: Window,
     legacy_frames: Callable[[], LegacyFrames | None],
+    revision: int | None = None,
 ) -> Response:
     return _get(
         store=store,
         request=_plain_request(request),
         caller=caller,
         component_id=component_id,
-        revision=None,
+        revision=revision,
         expand=False,
         format_="json",
         window=window,
@@ -628,7 +629,7 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
         # Only the immutable mapped revision may substitute the legacy slot archive.
         state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     for key, value in patch.items():
-        if key == "fix":
+        if key in {"fix", "require_snapshot"}:
             continue
         if value is None:
             state.pop(key, None)
@@ -792,6 +793,12 @@ def _edit_batch(
             refs=refs,
             key=key,
         )
+        if patch.get("require_snapshot") is True and any(item.revision is None for item in refs):
+            raise ProblemError(
+                "request_invalid",
+                detail="Every page item must have a fixed revision.",
+                pointer="/require_snapshot",
+            )
     elif fix:
         if component.kind == "note":
             raise ProblemError(
@@ -810,16 +817,19 @@ def _edit_batch(
         # Keep the mapped archive and record guest frames for the move at sign-in.
         archived = _mapped_frames(presentation, component.id)
         with runtime.store.transaction() as tx:
-            archived.difference_update(
-                row.version_id for row in v2_versions.withdrawals_of(tx, sorted(archived))
-            )
             frozen_versions = {
                 _saved_version(tx, item.frame_spec_id, item.frame_content_version)
                 for item in refs
                 if item.frame_spec_id and item.frame_content_version
             }
+            saved = archived | frozen_versions
+            carried = v2_versions.available_roots(tx, sorted(saved))
+        # Keep archived references in the index. New drawings must still pass reservation checks.
         root = root.model_copy(
-            update={"versions": tuple(sorted({*versions, *archived, *frozen_versions}))}
+            update={
+                "versions": tuple(sorted(carried.union(versions))),
+                "snapshot_versions": tuple(sorted(saved.union(versions))),
+            }
         )
     # The page's foreign keys can refer to an item revision this batch inserted.
     return [*edits, root]
@@ -844,11 +854,18 @@ def _revise(
         _authorized_edit(component, caller)
     elif component.withdrawn_at is not None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
+    batch = component.kind == "page" and patch.get("fix") is True
+    require_snapshot = patch.get("require_snapshot") is True
+    if require_snapshot and not batch:
+        raise ProblemError(
+            "request_invalid",
+            detail="Use require_snapshot with fix on a page.",
+            pointer="/require_snapshot",
+        )
     match = _if_match(request)
     key = _request_key([component_id, match, patch])
-    batch = component.kind == "page" and patch.get("fix") is True
 
-    def plain() -> Response:
+    def plain(*, revision: int | None = None) -> Response:
         return _plain(
             request,
             store=presentation,
@@ -857,11 +874,12 @@ def _revise(
             component_id=component_id,
             window=window,
             legacy_frames=legacy_frames,
+            revision=revision,
         )
 
     try:
         with _write_errors(runtime):
-            previous = replay_component_write(
+            written = replay_component_write(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
@@ -870,7 +888,7 @@ def _revise(
                 component_id=component_id,
                 batch=batch,
             )
-            if previous is None:
+            if written is None:
                 current = plain().headers.get("etag")
                 if match != current:
                     raise _conflict(component_id, current)
@@ -882,7 +900,7 @@ def _revise(
                     patch=patch,
                     key=key,
                 )
-                write_components(
+                written = write_components(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
@@ -891,7 +909,15 @@ def _revise(
                 )
     except (EditConflict, LegacyOutOfDate):
         raise _conflict(component_id, plain().headers.get("etag")) from None
-    return _success(plain(), window=window, status=200)
+    response = plain()
+    if require_snapshot:
+        # The page is the last result in a fix batch.
+        confirmed = written[-1]
+        if json.loads(bytes(response.body))["revision"] != confirmed.revision:
+            if confirmed.replayed:
+                raise _conflict(component_id, response.headers.get("etag"))
+            response = plain(revision=confirmed.revision)
+    return _success(response, window=window, status=200)
 
 
 def component_writes_router(
