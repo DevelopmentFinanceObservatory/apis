@@ -1,13 +1,14 @@
 """The three `/v2` cache classes.
 
 `stored` and `short` responses are the same for every caller and have a strong `ETag`, the
-quoted SHA-256 of the body, and a `GET` whose `If-None-Match` names it answers `304`. A
-`no-store` response has no validator. The `Cache-Control` values are the contract's
-(`components.headers`).
+quoted SHA-256 of the body, and a `GET` whose `If-None-Match` names it answers `304`. Private
+component reads also supply a validator for conditional edits. The contract defines each
+`Cache-Control` value in `components.headers`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import StrEnum
 
 from fastapi import Request, Response
@@ -44,12 +45,20 @@ def _none_match(header: str | None, etag: str) -> bool:
 
 
 def cached_response(
-    request: Request, body: bytes, cache: CacheClass, *, media_type: str = "application/json"
+    request: Request,
+    body: bytes,
+    cache: CacheClass,
+    *,
+    media_type: str = "application/json",
+    tags: Iterable[str] = (),
+    validator_on_no_store: bool = False,
 ) -> Response:
     """`body` as a `200` in `cache`, or a bodiless `304` when the class has a validator and
     the request's `If-None-Match` names it."""
     headers = {"Cache-Control": cache.cache_control}
-    if cache is CacheClass.NO_STORE:
+    if unique := dict.fromkeys(tags):
+        headers["Cache-Tag"] = ",".join(unique)
+    if cache is CacheClass.NO_STORE and not validator_on_no_store:
         return Response(body, media_type=media_type, headers=headers)
     headers["ETag"] = strong_etag(body)
     if _none_match(request.headers.get("if-none-match"), headers["ETag"]):
