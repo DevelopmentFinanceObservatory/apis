@@ -429,12 +429,12 @@ def test_component_rollback_requires_drained_work(tmp_path, name, schema, live, 
 
 
 _PRESENTATION = """
-CREATE TABLE presentation.v2_component (id TEXT);
+CREATE TABLE presentation.v2_component (id TEXT, withdrawn_at TEXT);
 CREATE TABLE presentation.v2_component_map (comp_id TEXT, authority TEXT);
 CREATE TABLE presentation.component_write (state TEXT);
 CREATE TABLE presentation.component_subject (state TEXT);
 CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT, withdrawn_by TEXT, cause TEXT);
-INSERT INTO presentation.v2_component VALUES ('mapped');
+INSERT INTO presentation.v2_component VALUES ('mapped', NULL);
 INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
 """
 
@@ -450,7 +450,10 @@ INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
             "1001_component_write.sql",
             "INSERT INTO presentation.component_subject VALUES ('deleted');",
         ),
-        ("1002_v2_component_map.sql", "INSERT INTO presentation.v2_component VALUES ('native');"),
+        (
+            "1002_v2_component_map.sql",
+            "INSERT INTO presentation.v2_component VALUES ('native', NULL);",
+        ),
         ("1002_v2_component_map.sql", "UPDATE presentation.v2_component_map SET authority='v2';"),
         (
             "1003_component_withdrawal.sql",
@@ -466,6 +469,23 @@ def test_older_reader_requires_legacy_authority_and_completed_cleanup(tmp_path, 
     assert _rollback_across(tmp_path, name, _PRESENTATION, table=_PRESENTATION_TABLE) == []
     with pytest.raises(RollbackPreconditionError, match=name):
         _rollback_across(tmp_path, name, _PRESENTATION + change, table=_PRESENTATION_TABLE)
+
+
+def test_only_a_released_legacy_slot_can_lose_its_map(tmp_path):
+    state = _PRESENTATION + "INSERT INTO presentation.v2_component VALUES ('old','gone');"
+    check = "1003_component_withdrawal.sql"
+    with pytest.raises(RollbackPreconditionError, match=check):
+        _rollback_across(tmp_path, check, state, table=_PRESENTATION_TABLE)
+    marker = "INSERT INTO presentation.component_withdrawal VALUES ('old','done','v1','legacy_slot_empty');"
+    for name in ("1002_v2_component_map.sql", check):
+        assert _rollback_across(tmp_path, name, state + marker, table=_PRESENTATION_TABLE) == []
+    with pytest.raises(RollbackPreconditionError, match=check):
+        _rollback_across(
+            tmp_path,
+            check,
+            state + marker.replace("legacy_slot_empty", "legacy_deleted"),
+            table=_PRESENTATION_TABLE,
+        )
 
 
 def test_completed_legacy_deletion_is_visible_to_the_older_reader(tmp_path):
