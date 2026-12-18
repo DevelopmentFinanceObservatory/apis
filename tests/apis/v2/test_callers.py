@@ -7,10 +7,12 @@ from pydantic import SecretStr
 from starlette.requests import Request
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.v2.callers import Tier, v2_caller
+from dfo_apis.v2.callers import Tier, component_caller, v2_caller
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.wire.caller import VERIFIED_VISITOR_LOG_FIELDS, address_key
+from tests.apis.v2.token_support import ADDRESS, GUEST, JTI, KID, install_signer
 
 _SETTINGS = CallerSettings.model_construct(
     caller_principal=SecretStr("caller-secret"),
@@ -120,3 +122,62 @@ def test_an_ipv6_caller_is_keyed_by_its_56(other: str, same: bool) -> None:
         return v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS).key
 
     assert (key("2001:db8:0:1200::1") == key(other)) is same
+
+
+def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_path, monkeypatch):
+    headers = install_signer(tmp_path, monkeypatch)
+    token = headers(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
+    request = _request({**token, "x-dfo-principal": "first-party"})
+    caller = v2_caller(request, principals=_PRINCIPALS, caller=_SETTINGS)
+    assert (caller.tier, caller.subject, caller.count_keys) == (
+        Tier.ANONYMOUS,
+        GUEST,
+        (GUEST, ADDRESS),
+    )
+    assert caller.may("components") and not caller.may("listed")
+
+    direct = _request({**token, "x-forwarded-for": "203.0.113.9", "x-dfo-end-caller": ADDRESS})
+    caller = v2_caller(direct, principals=_PRINCIPALS, caller=_SETTINGS)
+    expected = address_key("203.0.113.9", hmac_key="k", ipv6_prefix=56)
+    assert caller.count_keys == (GUEST, expected)
+
+
+def test_only_a_first_party_visitor_with_the_listed_scope_can_list(tmp_path, monkeypatch):
+    headers = install_signer(tmp_path, monkeypatch)
+    requests = [
+        _request({"x-dfo-principal": "first-party"}),
+        _request({**headers(), "x-dfo-principal": "first-party"}),
+        _request(headers(tier="first-party", sub="website", scope="components")),
+        _request(headers(tier="first-party", scope="components listed")),
+    ]
+    callers = [v2_caller(req, principals=_PRINCIPALS, caller=_SETTINGS) for req in requests]
+    assert [caller.may("listed") for caller in callers] == [False, False, False, True]
+    assert callers[1].tier is Tier.SIGNED_IN
+    assert callers[1].subject == "website-user"
+    assert getattr(requests[1].state, VERIFIED_VISITOR_LOG_FIELDS) == {
+        "token_tier": "user",
+        "token_kid": KID,
+        "token_jti": JTI,
+        "sub": "website-user",
+    }
+
+
+def test_a_tokenless_component_write_uses_its_end_address_even_with_a_grant():
+    relay = {**_STUDIO, "x-dfo-principal": "first-party", "x-dfo-end-caller": ADDRESS}
+    writer = component_caller(_request(relay), principals=_PRINCIPALS, caller=_SETTINGS)
+    assert (writer.tier, writer.count_keys, writer.subject, writer.token) == (
+        Tier.ANONYMOUS,
+        (ADDRESS,),
+        None,
+        False,
+    )
+    with pytest.raises(ProblemError, match="unauthenticated"):
+        component_caller(
+            _request({"x-dfo-end-caller": ADDRESS}), principals=_PRINCIPALS, caller=_SETTINGS
+        )
+    with pytest.raises(ProblemError, match="request_invalid"):
+        component_caller(
+            _request({**relay, "x-dfo-end-caller": "user:" + "b" * 32}),
+            principals=_PRINCIPALS,
+            caller=_SETTINGS,
+        )

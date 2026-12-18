@@ -32,6 +32,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
+from dfo_apis.v2.access import token_verifier
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
@@ -143,6 +144,7 @@ def build_v2_app(
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         if graph_deps is not None and serves_graph and not graph_deps.is_set:
             raise RuntimeError("the /v2 graph group starts before the Graph surface's lifespan")
+        token_verifier()
         if search_deps is not None and searches and not search_deps.is_set:
             raise RuntimeError(
                 "the /v2 search group starts before the Search surface's lifespan set its "
