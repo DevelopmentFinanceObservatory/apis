@@ -7,13 +7,15 @@ store for a country is checked; anything else ("World", "Sub-Saharan Africa", "W
 passes. The query is split into words, and every run of words that is a country's stored name
 (in any language), its ISO3 code or an English adjective or people form (`country_adjectives`:
 "German", "Germans") is a match. Matches are taken longest first without overlap, so "Papua New
-Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". A country passes when a
-taken match is one of its names. Matching ignores casing, accents and punctuation, except that a
+Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". No match crosses a comma or
+semicolon, so "Korea, South Africa" names two countries. A country passes when a taken match is
+one of its names. Matching ignores casing, accents and punctuation, except that a
 name of three letters or fewer ("US", "DRC", "KEN") counts only in capitals.
 
-Known and accepted: typos, lower-case codes and unspaced scripts send a correct reading to the
-fallback. A region phrase passes the country inside it: "Latin American" names the United
-States, "Indian Ocean" India, "Latin America" the United States through its alias "America".
+Known and accepted: typos, lower-case codes, shared names ("North and South Sudan") and unspaced
+scripts send a correct reading to the fallback. A longer phrase passes the country inside it:
+"Latin American" names the United States, "Indian Ocean" India, "French-speaking" and "French
+Guiana" France, "Latin America" the United States through its alias "America".
 """
 
 from __future__ import annotations
@@ -33,7 +35,10 @@ from search.engine.entry.country_adjectives import ADJECTIVES
 
 _SHORT_NAME = 3
 
+# Short names that count in any casing.
+_ANY_CASING = frozenset({"lao"})
 
+_LIST_BREAK = re.compile(r"[,;]")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
 
 
@@ -84,8 +89,9 @@ def _longest_name() -> int:
 
 def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
     """The table keys `query` writes: every run of whole words that is a key, taken longest
-    first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea"."""
-    written = _fold(query, casefold=False).split()
+    first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
+    Commas and semicolons stay in the word list as ",", which no key holds, so no run crosses one."""
+    written = " , ".join(_fold(c, casefold=False) for c in _LIST_BREAK.split(query)).split()
     words = [word.casefold() for word in written]
     longest = _longest_name()
     runs = [
@@ -93,7 +99,11 @@ def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[s
         for start in range(len(words))
         for end in range(start + 1, min(start + longest, len(words)) + 1)
         if (key := " ".join(words[start:end])) in table
-        and (len(key) > _SHORT_NAME or " ".join(written[start:end]) == key.upper())
+        and (
+            len(key) > _SHORT_NAME
+            or key in _ANY_CASING
+            or " ".join(written[start:end]) == key.upper()
+        )
     ]
     taken: set[int] = set()
     named: set[str] = set()

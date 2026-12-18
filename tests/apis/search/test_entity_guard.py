@@ -56,6 +56,11 @@ def _target(*texts: str) -> Target:
         ("Niger", "Nigerien health spending", True),
         ("Nigeria", "Nigerien health spending", False),
         ("Canada", "Canadianesque aid", False),
+        ("South Africa", "GDP of Korea, South Africa and Brazil", True),
+        ("China", "GDP of Hong Kong, China and Japan", True),
+        ("Ireland", "Northern Irish aid", False),
+        ("Central African Republic", "health aid to Central African countries", False),
+        ("Laos", "Lao health aid", True),
     ],
     ids=[
         "misspelt-place-read-as-another",
@@ -87,6 +92,11 @@ def _target(*texts: str) -> Target:
         "nigerien-is-niger",
         "nigerien-is-not-nigeria",
         "adjective-inside-a-longer-word",
+        "name-across-a-comma",
+        "two-places-stored-as-one-name",
+        "irish-inside-northern-irish",
+        "central-african-is-the-region",
+        "three-letter-adjective",
     ],
 )
 def test_a_country_passes_only_when_the_query_names_it(text, query, supported):

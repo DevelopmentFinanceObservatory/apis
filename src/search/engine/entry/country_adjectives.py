@@ -5,6 +5,7 @@ country. Each form is exact: no stem or prefix rule, so "Nigerian" names Nigeria
 "Nigerien" Niger only. Each form sits under one country, the one it usually means: "Korean"
 under South Korea, "Congolese" under the Democratic Republic of the Congo and "Dominican" under
 the Dominican Republic, so the Republic of the Congo and Dominica have no forms.
+"Central African" is the region's adjective, so the Central African Republic has none either.
 """
 
 from __future__ import annotations
@@ -41,7 +42,6 @@ BRB: Barbadian, Barbadians, Bajan, Bajans
 BRN: Bruneian, Bruneians
 BTN: Bhutanese
 BWA: Botswanan, Botswanans, Motswana, Batswana
-CAF: Central African, Central Africans
 CAN: Canadian, Canadians
 CHE: Swiss
 CHL: Chilean, Chileans
@@ -75,7 +75,7 @@ FJI: Fijian, Fijians
 FRA: French
 FSM: Micronesian, Micronesians
 GAB: Gabonese
-GBR: British, Briton, Britons, Brit, Brits
+GBR: British, Briton, Britons, Brit, Brits, Northern Irish
 GEO: Georgian, Georgians
 GHA: Ghanaian, Ghanaians
 GIN: Guinean, Guineans
