@@ -8,18 +8,20 @@ passes. The query is split into words, and every run of words that is a country'
 (in any language), its ISO3 code or an English adjective or people form (`country_adjectives`:
 "German", "Germans") is a match. Matches are taken longest first without overlap, so "Papua New
 Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". No match crosses a comma or
-semicolon, so "Korea, South Africa" names two countries. A country passes when a taken match is
-one of its names. Matching ignores casing, accents and punctuation, except that a name of three
-letters or fewer ("US", "KEN") counts only in capitals, since many are everyday words ("can",
-"per", "us"). The few in `_ANY_CASING` count in any casing.
+other list mark (`_LIST_BREAK`), so "Korea, South Africa" names two countries. A country passes
+when a taken match is one of its names. Matching ignores casing, accents and punctuation, except
+that a name of three letters or fewer ("US", "KEN") counts only in capitals, since many are
+everyday words ("can", "per", "us"). The few in `_ANY_CASING` count in any casing.
 
-A misspelt word is first replaced by the one word of a country's name closest to it (`_spelt`), so
+A misspelt word is first replaced by the word of a country's name closest to it (`_spelt`), so
 "bangladseh" names Bangladesh and "Republic of Kennya" names Kenya alone. A word some name uses
 is never replaced, so "Austria" does not name Australia.
 
 Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
-shared names ("North and South Sudan") and unspaced scripts send a correct reading to the
-fallback. A longer phrase passes the country inside it: "Latin American" names the United States,
+shared names ("North and South Sudan"), a name with a comma ("Bonaire, Sint Eustatius and Saba")
+and unspaced scripts send a correct reading to the fallback. A word outside the names that is one
+letter from one passes that country unless `_NOT_TYPOS` lists it, and a longer phrase passes the
+country inside it: "Latin American" names the United States,
 "Indian Ocean" India, "French-speaking" and "French Guiana" France, "Latin America" the United
 States through its alias "America".
 """
@@ -50,10 +52,23 @@ _ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
 # ("women" into "Aomen", Macau). A word of `_LONG_WORD` letters may differ by two letters.
 _SHORTEST_TYPO = 6
 _LONG_WORD = 9
-# Topic words one letter from a name: "Malasia".
-_NOT_TYPOS = frozenset({"malaria"})
+# Words spelt right that are one or two letters from a name, as "malaria" is from "Malasia".
+_NOT_TYPOS = frozenset(
+    {
+        "americas",
+        "francs",
+        "hungry",
+        "kurdistan",
+        "malaria",
+        "manganese",
+        "siberia",
+        "standards",
+        "vienna",
+    }
+)
 
-_LIST_BREAK = re.compile(r"[,;]")
+# What separates the places of a list.
+_LIST_BREAK = re.compile(r"[,;:/|()\n\uff0c\u3001\u060c]")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
 
 
@@ -103,34 +118,40 @@ def _longest_name() -> int:
 
 
 @cache
-def _name_words() -> frozenset[str]:
-    """Every word of every key of `country_names`."""
-    return frozenset(word for name in country_names() for word in name.split())
+def _long_name_words() -> tuple[str, ...]:
+    """The words of the `country_names` keys that `_spelt` corrects to."""
+    words = {word for name in country_names() for word in name.split()}
+    return tuple(sorted(word for word in words if len(word) >= _SHORTEST_TYPO))
 
 
 def _spelt(word: str) -> str:
-    """`word`, or the word of a country's name it misspells: the only closest one, at most one
-    letter added, dropped, changed or swapped away (two in a word of `_LONG_WORD` letters)."""
+    """`word`, or the word of a country's name it misspells: the closest one, at most one letter
+    added, dropped, changed or swapped away (two in a word of `_LONG_WORD` letters). Where several
+    are as close, each must be a name of the same country."""
     folded = word.casefold()
-    known = _name_words()
-    if len(folded) < _SHORTEST_TYPO or folded in known or folded in _NOT_TYPOS:
+    if len(folded) < _SHORTEST_TYPO or folded in _NOT_TYPOS or folded in _long_name_words():
         return word
     near = process.extract(
         folded,
-        [name for name in known if len(name) >= _SHORTEST_TYPO],
+        _long_name_words(),
         scorer=OSA.distance,
         score_cutoff=1 if len(folded) < _LONG_WORD else 2,
-        limit=2,
+        limit=None,
     )
-    if not near or (len(near) == 2 and near[0][1] == near[1][1]):
+    closest = [name for name, distance, _ in near if distance == near[0][1]]
+    table = country_names()
+    if not closest or (
+        len(closest) > 1
+        and (closest[0] not in table or len({table.get(name) for name in closest}) > 1)
+    ):
         return word
-    return near[0][0]
+    return closest[0]
 
 
 def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
     """The table keys `query` writes: every run of whole words that is a key, taken longest
     first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
-    Commas and semicolons stay in the word list as ",", which no key contains, so no run crosses one."""
+    List marks stay in the word list as ",", which no key contains, so no run crosses one."""
     clauses = (_fold(clause, casefold=False) for clause in _LIST_BREAK.split(query))
     written = [_spelt(word) for word in " , ".join(clauses).split()]
     words = [word.casefold() for word in written]
