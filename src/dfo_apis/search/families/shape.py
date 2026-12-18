@@ -11,6 +11,7 @@ from typing import Literal
 
 from dfo_apis.search.families.axis import classify_axis
 from dfo_apis.search.families.count_units import is_count_unit, is_person_count_unit
+from dfo_apis.search.families.series.member_facts import MemberFacts
 from dfo_apis.search.families.series.reading_coverage import ReadingCoverage
 
 # dfo_apis.search.models.terms.vocab.Axis is the binder's slot axis (what/how/where/when), unrelated
@@ -55,16 +56,6 @@ class UpstreamSource:
 
     source: SourceRef
     data_commons: DataCommons
-
-
-@dataclass(frozen=True, slots=True)
-class FamilySample:
-    """Members of a shape's five-tuple family read from the graph beyond those it resolved to
-    (`promote_shape._family_axis_sample`), each with its out-arcs as a forward read returns
-    them. `whole` says the family has no other member."""
-
-    arcs: Mapping[str, Mapping[str, tuple[str, ...]]]
-    whole: bool
 
 
 @dataclass(frozen=True)
@@ -142,9 +133,12 @@ class ShapeDraft:
     # comes from recall-sampled sv_arc_facts. Bind display and SlotOptions.truncated
     # depend on this distinction. Directly built drafts default to False.
     slot_taxonomy_index_sourced: bool = field(default=False, compare=False)
-    # The family members a resubmit sampled to fill its bound slots' menus, which
-    # `option_coverage` elects each option's pick among. None on every other shape.
-    family_sample: FamilySample | None = field(default=None, compare=False)
+    # By bound property and option value, the members the mint resolves for a pick of the
+    # value, or None for a value whose members are undecided. A resubmit that counts its
+    # options sets it (`bound_options.read_bound_options`). None on every other shape.
+    bound_option_members: Mapping[str, Mapping[str, Mapping[str, MemberFacts] | None]] | None = (
+        field(default=None, compare=False)
+    )
     # Highest cosine score among the group's recalled members, or None when all
     # arrived through topic expansion. None supplies no strength evidence for margins or
     # confidence. Measure-family collapse may raise it to the family's max score.

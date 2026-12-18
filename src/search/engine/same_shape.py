@@ -280,8 +280,8 @@ def _union_slot_options(
 def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFact, ...]:
     """Union each property's counting fact across regions, option by option, so an observation group
     several members serve counts once, its year masks ORed (`measure_election.union_served`).
-    A property some member has no fact for is left out: that member's menu was not
-    counted, so the union cannot be."""
+    A property some member has no fact for is left out, and an option some member leaves
+    undecided stays undecided: that member did not count it, so the union cannot be."""
     shared = [
         fact.property
         for fact in group[0].option_axis_facts
@@ -290,12 +290,20 @@ def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFac
     merged: list[OptionServedFact] = []
     for prop in shared:
         served: dict[str, ServedSeriesRows] = {}
+        undecided: set[str] = set()
         for r in group:
             for fact in r.option_axis_facts:
                 if fact.property == prop:
+                    undecided |= fact.undecided
                     for value, found in fact.served.items():
                         served[value] = union_served(served.get(value, {}), found)
-        merged.append(OptionServedFact(property=prop, served=served))
+        merged.append(
+            OptionServedFact(
+                property=prop,
+                served={v: found for v, found in served.items() if v not in undecided},
+                undecided=frozenset(undecided),
+            )
+        )
     return tuple(merged)
 
 

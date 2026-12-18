@@ -31,7 +31,10 @@ import search.engine.core as search_core
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.v2 import contract
+from dfo_apis.v2.answer.described import PARTS
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -42,6 +45,7 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.resubmit import resolve_spec_resubmit
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_described_scope import _stored
@@ -343,16 +347,17 @@ def _debt_row(dcid: str) -> StatVarRow:
     )
 
 
-@pytest.mark.parametrize("listed", [True, False], ids=["listed", "sampled"])
+@pytest.mark.parametrize("source", ["listed", "walked", "lost"])
 def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
-    listed: bool, unlisted_index: CodeIndex, monkeypatch: pytest.MonkeyPatch
+    source: str, unlisted_index: CodeIndex, monkeypatch: pytest.MonkeyPatch
 ):
     """Debt service to Kenya is a family the code index does not decide. Route 7 lists its
     flow type's other values with rows, from the variables the index lists for the five-tuple
     or from the graph's, and the edit each carries stores a dataset route 4 describes with
-    those rows."""
+    those rows. When the graph read is lost, route 7 answers a partial page no cache may keep.
+    Route 4, which shows no menu, does not ask for it."""
     rows = [_debt_row(dcid) for dcid in _DEBT_FAMILY]
-    if listed:
+    if source == "listed":
         unlisted_index.listed_statvars = tuple(rows)
         unlisted_index.listed_by_five_tuple = {
             FiveTuple("FinancialFlow", "amount", "measuredValue", "Nominal"): tuple(rows)
@@ -403,6 +408,28 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
         stored = _stored(region.specs[0])
         app = _app(StoredDatasets({stored.spec_id: stored}), graph, FailingLLM())
         client = TestClient(app)
+        # The three sources describe one dataset, whose page the process keeps by its id.
+        PARTS.clear()
+
+        if source == "lost":
+            answer = FakeMintGraphReader.node_subjects
+            asked: list[str] = []
+
+            def lost_sample(reader, dcid, *, max_results, **read):
+                if max_results == settings().resubmit_axis_sample:
+                    asked.append(dcid)
+                    raise GraphInfraError("family sample")
+                return answer(reader, dcid, max_results=max_results, **read)
+
+            monkeypatch.setattr(FakeMintGraphReader, "node_subjects", lost_sample)
+            assert _described(app, stored.spec_id)["coverage"]["rows"] == 3
+            assert asked == []
+            page = client.get(f"/v2/datasets/{stored.spec_id}/options", params={"role": _FLOW_TYPE})
+            assert page.status_code == 200, page.text
+            assert [item["id"] for item in page.json()["items"]] == ["ServicingPayment"]
+            assert page.json()["partial"] is True
+            assert page.headers["Cache-Control"] == "no-store"
+            return
 
         items = {item["id"]: item for item in _items(client, stored.spec_id, _FLOW_TYPE)}
         assert {i: (item["rows"], item["rows_exact"]) for i, item in items.items()} == {

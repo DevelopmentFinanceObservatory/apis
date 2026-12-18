@@ -15,7 +15,7 @@ from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.runtime.errors import EngineInfraError
 from search.engine.region.promote_reread import _family_measurement_qualifier
-from search.engine.region.promote_shape import _axis_values, _five_tuple_members
+from search.engine.region.promote_shape import _confirm_axes_against_family
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
@@ -70,7 +70,6 @@ def test_provisional_qualifier_keeps_its_family_match_value():
     family_arcs = {
         "matching": {
             "populationType": ("Person",),
-            "measuredProperty": ("count",),
             "statType": ("measuredValue",),
             "measurementQualifier": ("DanglingQualifier",),
             "constraintProperties": ("gender",),
@@ -78,7 +77,6 @@ def test_provisional_qualifier_keeps_its_family_match_value():
         },
         "qualified-neighbour": {
             "populationType": ("Person",),
-            "measuredProperty": ("count",),
             "statType": ("measuredValue",),
             "measurementQualifier": ("OtherQualifier",),
             "constraintProperties": ("age",),
@@ -86,15 +84,15 @@ def test_provisional_qualifier_keeps_its_family_match_value():
         },
     }
 
-    members = _five_tuple_members(
+    confirmed = _confirm_axes_against_family(
+        ["gender", "age"],
         family_arcs,
         ft=ft,
         measurement_qualifiers=frozenset({_family_measurement_qualifier(raw_arcs)}),
     )
 
     assert ft.meas_qual_dcid is None
-    assert _axis_values("gender", members.values()) == ["Female"]
-    assert _axis_values("age", members.values()) == []
+    assert confirmed == {"gender": ["Female"]}
 
 
 def _family_reader():
