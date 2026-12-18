@@ -607,8 +607,8 @@ async def _place_members(
         table.at_place, node_id, catalogue=bound.catalogue, coverage=bound.coverage.index
     )
     page, token = variable_page(rows, binding, after, page_size)
-    # Presence is indexed only for the base scan and covered donor/recipient
-    # roles. The index cannot rule out other series at any place.
+    # Presence is indexed only for the base scan and the covered provider and
+    # recipient roles. The index cannot rule out other indicators at any place.
     return _page_body([{"id": r.ref, "label": r.label or r.ref} for r in page], token) | {
         "gaps": list(dict.fromkeys((*table.gaps, "variables_not_indexed"))),
     }

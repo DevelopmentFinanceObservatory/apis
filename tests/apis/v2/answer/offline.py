@@ -109,7 +109,8 @@ def _session() -> Iterator[None]:
 
 @contextmanager
 def offline_app() -> Iterator[FastAPI]:
-    """The `/v2` app serving every route group over the offline fixtures, on the pinned day."""
+    """The `/v2` app over the offline fixtures, on the pinned day, with every route group but
+    Graph, which no contract example reaches."""
     with ExitStack() as stack:
         stack.enter_context(_session())
         graph = FakeGraph()
@@ -149,7 +150,7 @@ def offline_app() -> Iterator[FastAPI]:
             stack.enter_context(patch(f"{module}.datetime", PinnedDatetime))
         stack.enter_context(patch.object(phase_rank_bind, "decide", _decide))
         yield build_v2_app(
-            set(RouteGroup),
+            set(RouteGroup) - {RouteGroup.GRAPH},
             release_id=lambda: RELEASE,
             datasets=runtime,
             search_deps=cell,

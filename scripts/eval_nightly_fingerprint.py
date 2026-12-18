@@ -11,9 +11,18 @@ JSON object:
   release format this tree reads.
 - ``catalogue``: the build id of the origin catalogue pointer under ``ORIGIN_CATALOGUE_URI``,
   for the catalogue root this tree reads.
+- ``served_release`` and ``served_catalogue``: every distinct graph release id and origin
+  catalogue build id the service at ``URL`` answered with, from ``data_builds`` on
+  ``GET /api/graph/capabilities``, read ``SERVED_READS`` times. Each instance swaps to a new
+  pointer only after a request reaches it, and the reads sample whichever instances answer,
+  so more than one id means instances disagree. A failed read leaves the others, but a
+  failure to mint the ID token ends the reading. The workflow compares and saves the served
+  ids, so a build counts as judged only once the service serves it.
 
-A reading it cannot take is ``null``, which the workflow counts as a change, so the run
-goes ahead. The script exits 0 either way.
+A reading it cannot take is ``null``. A null commit counts as a change, so the run goes
+ahead. The workflow compares the served ids, not the pointers; where it cannot pin a served id
+it carries the last judged one forward, or takes the pointer's when none was saved. The script
+exits 0 either way.
 
 Usage:
     uv run python -m scripts.eval_nightly_fingerprint https://dfo-dev-apis.example.run.app
@@ -40,6 +49,9 @@ RELEASE_ENV = "GRAPH_RELEASE_URI"
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"
 # What the image reports when it was built without a commit.
 _UNKNOWN_COMMIT = "unknown"
+# Reads of the served builds. Back-to-back reads often reach one warm instance, so
+# they sample the fleet; they do not prove every instance has swapped.
+SERVED_READS = 3
 
 
 def deployed_commit(url: str, *, client: httpx.Client | None = None) -> str | None:
@@ -57,6 +69,42 @@ def deployed_commit(url: str, *, client: httpx.Client | None = None) -> str | No
     return commit if commit and commit != _UNKNOWN_COMMIT else None
 
 
+def served_builds(url: str, *, client: httpx.Client | None = None) -> dict[str, list[str]]:
+    """Every distinct graph release id and origin catalogue build id ``SERVED_READS`` reads of
+    ``GET /api/graph/capabilities`` on the service at ``url`` answered with, in first-seen
+    order. A null id is left out, so an empty list means no read reported one."""
+    owned = client is None
+    client = client or httpx.Client(auth=apis_auth(), timeout=30)
+    served: dict[str, list[str]] = {"release": [], "catalogue": []}
+    fields = {"release": "coverage_index", "catalogue": "origin_catalogue"}
+    failures: list[Exception] = []
+    try:
+        for _ in range(SERVED_READS):
+            # One failed read leaves the others; only when every read fails is the
+            # reading lost.
+            try:
+                response = client.get(f"{url.rstrip('/')}/api/graph/capabilities")
+                response.raise_for_status()
+                builds = response.json().get("data_builds") or {}
+                values = {key: builds.get(field) for key, field in fields.items()}
+            except (httpx.HTTPError, ValueError, AttributeError) as exc:
+                failures.append(exc)
+                print(
+                    f"could not read the served builds (read {len(failures)} failed): {exc!r}",
+                    file=sys.stderr,
+                )
+                continue
+            for key, value in values.items():
+                if isinstance(value, str) and value and value not in served[key]:
+                    served[key].append(value)
+    finally:
+        if owned:
+            client.close()
+    if len(failures) == SERVED_READS:
+        raise failures[-1]
+    return served
+
+
 def release_id(release_uri: str) -> str | None:
     """The release id the graph release pointer under ``release_uri`` names."""
     pointer = read_pointer(release_uri)
@@ -69,9 +117,10 @@ def catalogue_build_id(catalogue_uri: str) -> str | None:
     return str(pointer["build_id"])
 
 
-def _reading(name: str, read: Callable[[], str | None]) -> str | None:
+def _reading[T](name: str, read: Callable[[], T | None]) -> T | None:
     """``read()``, or None with a message on stderr when it raises."""
-    # Any failure leaves the reading unknown, which only makes the nightly run.
+    # Any failure leaves the reading unknown; see the module docstring for what the
+    # workflow does with each.
     try:
         return read()
     except Exception as exc:
@@ -79,10 +128,15 @@ def _reading(name: str, read: Callable[[], str | None]) -> str | None:
         return None
 
 
-def fingerprint(url: str, *, release_uri: str, catalogue_uri: str) -> dict[str, str | None]:
+def fingerprint(
+    url: str, *, release_uri: str, catalogue_uri: str
+) -> dict[str, str | list[str] | None]:
     """Every reading the nightly's skip compares; see the module docstring."""
+    served = _reading("served builds", lambda: served_builds(url)) or {}
     return {
         "deployed": _reading("deployed commit", lambda: deployed_commit(url)),
+        "served_release": served.get("release"),
+        "served_catalogue": served.get("catalogue"),
         "release": _reading(
             "graph release id", lambda: release_id(release_uri) if release_uri else None
         ),

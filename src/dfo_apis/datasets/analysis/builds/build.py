@@ -137,6 +137,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
@@ -221,27 +222,43 @@ def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None
     return definition if "steps" in definition else None
 
 
-def input_lines(tx: Transaction, definition: Mapping[str, Any]) -> dict[str, Lines]:
-    """The lines of every input of the canonical derived `definition`, by input name, read from
-    the registry's definitions as route 5 read them."""
+def input_lines(
+    tx: Transaction,
+    definition: Mapping[str, Any],
+    *,
+    versions: Mapping[str, InputVersion] | None = None,
+) -> dict[str, Lines]:
+    """Read each input's lines from its owner's definition. A build follows the versions
+    it reads, including nested derives. A definition check has no versions yet."""
     aliases = enabled_rules().aliases
-    cache: dict[str, Lines] = {}
+    cache: dict[tuple[str, str | None], Lines] = {}
 
-    def lines_of(dataset_id: str) -> Lines:
-        if dataset_id not in cache:
+    def lines_of(dataset_id: str, version_id: str | None = None) -> Lines:
+        key = dataset_id, version_id
+        if key not in cache:
             _, stored = read_stored_definitions(tx, [dataset_id])
             document = json.loads(stored[dataset_id].identity_bytes)
             if "steps" in document:
-                inner = {
-                    name: lines_of(_dataset_of(value)) for name, value in document["inputs"].items()
-                }
-                cache[dataset_id] = line_rules.output_lines(document, inner)
+                if version_id is None:
+                    inputs = resolved_inputs(tx, document["inputs"])
+                    inner = {name: lines_of(_dataset_of(value)) for name, value in inputs.items()}
+                else:
+                    inner = recorded_lines(version_id, document["inputs"])
+                cache[key] = line_rules.output_lines(document, inner)
             else:
-                cache[dataset_id] = line_rules.base_lines(
+                cache[key] = line_rules.base_lines(
                     document, name=lambda word: column_name(word, aliases)
                 )
-        return cache[dataset_id]
+        return cache[key]
 
+    def recorded_lines(version_id: str, inputs: Mapping[str, Any]) -> dict[str, Lines]:
+        recorded = recorded_inputs(tx, version_id)
+        if recorded.keys() != inputs.keys():
+            raise InputUnreadable(f"version {version_id} lacks a recorded input")
+        return {name: lines_of(*owner) for name, owner in recorded.items()}
+
+    if versions is not None:
+        return {name: lines_of(v.dataset_id, v.version_id) for name, v in versions.items()}
     return {name: lines_of(_dataset_of(value)) for name, value in definition["inputs"].items()}
 
 
@@ -494,7 +511,7 @@ def build_derived(
         store=services.store, reads=services.reads, groupby_index=deps.code_index
     )
     with services.store.transaction() as tx:
-        lines = input_lines(tx, definition)
+        lines = input_lines(tx, definition, versions=versions)
     growth_from = dict(recorded.growth_from)
     for step_name, input_name in growth_inputs(definition):
         if step_name not in growth_from:
