@@ -2193,6 +2193,7 @@ def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_
     from tests.apis.presentation.store.conftest import FakePresentationStore
 
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.setenv("DFO_V2_ANSWER_SHARES", "true")
     version = _built(store, working)
     frames = _frame_store(store, copies)
     surface = presentation_surface(
