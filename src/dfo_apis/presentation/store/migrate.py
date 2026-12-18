@@ -13,7 +13,9 @@ from dfo_apis.stores.database import connection as dataset_store_connection
 from dfo_apis.stores.database.errors import DatasetStoreError
 from dfo_apis.stores.database.migrate import (
     OFFLINE_COMMANDS,
+    UNCHECKED_EXIT,
     apply_pending,
+    run_compatibility_check,
     run_offline_command,
     verify_rollback,
 )
@@ -24,12 +26,18 @@ _BOOKKEEPING_TABLE = "presentation.presentation_store_schema_migrations"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Apply migrations. Print configuration or migration errors to stderr and return 1."""
+    """Run a migration command. Configuration or migration errors print to stderr and return 1,
+    and `UNCHECKED_EXIT` for `verify-compatible`."""
     import argparse
 
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.presentation.store.migrate")
-    parser.add_argument("command", choices=["up", "verify-rollback", *OFFLINE_COMMANDS])
+    parser.add_argument(
+        "command", choices=["up", "verify-rollback", "verify-compatible", *OFFLINE_COMMANDS]
+    )
+    parser.add_argument("--other-manifest", type=Path, help="verify-compatible's other image")
     args = parser.parse_args(argv)
+    if (args.command == "verify-compatible") != (args.other_manifest is not None):
+        parser.error("--other-manifest goes with verify-compatible, and only with it")
     if args.command in OFFLINE_COMMANDS:
         return run_offline_command(
             args.command, migrations_dir=MIGRATIONS_DIR, bookkeeping_table=_BOOKKEEPING_TABLE
@@ -45,11 +53,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         runtime_user = os.environ["PRESENTATION_STORE_RUNTIME_DB_USER"]
     except (PresentationStoreConfigError, KeyError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+        return UNCHECKED_EXIT if args.command == "verify-compatible" else 1
 
     connector = (
         dataset_store_connection.build_connector() if settings.instance_connection_name else None
     )
+    if args.command == "verify-compatible":
+        return run_compatibility_check(
+            other_manifest=args.other_manifest,
+            connect=settings.connect_callable(connector=connector),
+            migrations_dir=MIGRATIONS_DIR,
+            bookkeeping_table=_BOOKKEEPING_TABLE,
+        )
     try:
         applied = run(
             connect=settings.connect_callable(connector=connector),

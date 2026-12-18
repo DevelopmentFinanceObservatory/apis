@@ -1051,10 +1051,12 @@ class LiveOperationStore:
             reset_spacing=reset_spacing,
         ):
             return existing, False, now
-        # The row being reset keeps its place, so only the others count.
+        # The row being reset keeps its place, so only the others count. The v1 backlog counts
+        # v1 rows alone: a v2 job (`kind` set) has a cap in `jobs.LiveJobStore`.
         live = live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         backlog_row = tx.fetch_one(
-            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE id <> %s AND {live}",
+            f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} "
+            f"WHERE id <> %s AND kind IS NULL AND {live}",
             (self._clock_param(), id),
         )
         in_flight = cast(int, backlog_row["n"]) if backlog_row is not None else 0

@@ -1,0 +1,281 @@
+"""`migrate verify-compatible` against a head-migrated Postgres clone, with the other image the
+last pre-v2 image, whose manifests `compatibility/pre_v2_*.json` hold: they were built with
+`git ls-tree` and `git cat-file blob` over that commit's two migration directories."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.presentation.store import migrate as presentation_migrate
+from dfo_apis.stores.database import migrate
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.migrate import (
+    _BOOKKEEPING_TABLE,
+    _PRESENTATION_TABLE,
+    REFUSED_EXIT,
+    apply_pending,
+    read_manifest,
+    run_compatibility_check,
+    verify_compatible,
+)
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    live_database,  # noqa: F401 (fixture)
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_MANIFESTS = Path(__file__).parent / "compatibility"
+_PRE_V2 = {
+    _BOOKKEEPING_TABLE: _MANIFESTS / "pre_v2_datasets.json",
+    _PRESENTATION_TABLE: _MANIFESTS / "pre_v2_presentation.json",
+}
+_DIRS = {
+    _BOOKKEEPING_TABLE: migrate.MIGRATIONS_DIR,
+    _PRESENTATION_TABLE: presentation_migrate.MIGRATIONS_DIR,
+}
+_T0 = datetime(2026, 12, 1, tzinfo=UTC)
+_DATASET = "spec_" + "d" * 32
+_COMPONENT = "comp_" + "0" * 26
+
+
+@pytest.fixture
+def store() -> LiveDatasetStore:
+    """The clone with the Presentation store's migrations applied beside the Datasets ones."""
+    apply_pending(
+        connect=connect_live,
+        migrations_dir=presentation_migrate.MIGRATIONS_DIR,
+        substitutions={
+            "RUNTIME_DB_USER": os.environ.get(
+                "DATASET_STORE_RUNTIME_DB_USER", "runtime-placeholder@ci.dev"
+            )
+        },
+        bookkeeping_schema="presentation",
+        bookkeeping_table=_PRESENTATION_TABLE,
+    )
+    pool = ConnectionPool(connect=connect_live, size=1)
+    yield LiveDatasetStore(connections=pool)
+    pool.close_all()
+
+
+def _codes(table: str) -> list[str]:
+    other = read_manifest(_PRE_V2[table].read_text(), bookkeeping_table=table)
+    refusals = verify_compatible(
+        connect=connect_live, other=other, migrations_dir=_DIRS[table], bookkeeping_table=table
+    )
+    return [refusal.code for refusal in refusals]
+
+
+@pytest.mark.parametrize("table", [_BOOKKEEPING_TABLE, _PRESENTATION_TABLE])
+def test_the_pre_v2_image_runs_beside_a_head_store_with_no_v2_state(store, table, capsys):
+    ran = run_compatibility_check(
+        other_manifest=_PRE_V2[table],
+        connect=connect_live,
+        migrations_dir=_DIRS[table],
+        bookkeeping_table=table,
+    )
+
+    assert ran == 0, capsys.readouterr().out
+    outcome = json.loads(capsys.readouterr().out)
+    assert outcome["compatible"] is True
+    assert {check.trigger for check in migrate.V2_STATE[table]} <= set(outcome["lacked"])
+
+
+def _v2_job(store: LiveDatasetStore) -> None:
+    jobs = LiveJobStore(store=store, now=lambda: _T0, backlog_max=20, deadline_seconds=3_600)
+    jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+    )
+
+
+def _v2_version(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+        "identity_digest) VALUES (%s, 'spec2', %s, '')",
+        (_DATASET, b"{}"),
+    )
+    v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec2")
+    v2.insert_version(
+        tx,
+        v2.Version(
+            version_id="cv_" + "1" * 32,
+            dataset_id=_DATASET,
+            built_at=_T0,
+            read_at=_T0,
+            release="rel-20261201-001",
+            release_read_at=_T0,
+            facts={"rows_sha256": "5e0d"},
+            files={"csv": v2.RecordedFile(object_name="working/1.csv", bytes=1, sha256="ab")},
+            expires_at=_T0 + timedelta(days=30),
+        ),
+    )
+
+
+def _account_pin(tx: Transaction) -> None:
+    # The pin's inventory and version rows play no part in the check, so the clone drops the
+    # foreign keys that would ask for them.
+    for row in tx.fetch_all(
+        "SELECT conname FROM pg_constraint "
+        "WHERE conrelid = 'datasets.artifact_reference'::regclass AND contype = 'f'"
+    ):
+        tx.execute(f'ALTER TABLE datasets.artifact_reference DROP CONSTRAINT "{row["conname"]}"')
+    tx.execute(
+        "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
+        "content_version, reference_kind, created_at) VALUES (%s, 'sha256:ab', %s, %s, 'pin', %s)",
+        ("account:svc@proj.iam.gserviceaccount.com", "spec_x", "cv_" + "2" * 32, _T0),
+    )
+
+
+def _v2_component(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO presentation.v2_component (id, kind, published, current_revision, state_seq) "
+        "VALUES (%s, 'chart', true, 1, 1)",
+        (_COMPONENT,),
+    )
+    tx.execute(
+        "INSERT INTO presentation.v2_component_revision (component_id, revision, editing_state) "
+        "VALUES (%s, 1, '{}'::jsonb)",
+        (_COMPONENT,),
+    )
+
+
+def _component_write(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO presentation.component_write (intent_key, actor_key, batch_id, ordinal, "
+        "attempt, component_id, base_seq, request, state, lease_until, result_revision) VALUES "
+        "(%s, 'user:a', gen_random_uuid(), 0, 1, %s, 0, '{}'::jsonb, 'settled', now(), 1)",
+        ("a" * 64, _COMPONENT),
+    )
+
+
+def _component_subject(tx: Transaction) -> None:
+    tx.execute(
+        "INSERT INTO presentation.component_subject (owner_kind, owner) VALUES ('user', 'a')"
+    )
+
+
+def _in_tx(seed: Callable[[Transaction], None]) -> Callable[[LiveDatasetStore], None]:
+    def run(store: LiveDatasetStore) -> None:
+        with store.transaction() as tx:
+            seed(tx)
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("table", "seed", "code"),
+    [
+        (_BOOKKEEPING_TABLE, _v2_job, "v2_jobs_present"),
+        (_BOOKKEEPING_TABLE, _in_tx(_v2_version), "v2_versions_present"),
+        (_BOOKKEEPING_TABLE, _in_tx(_account_pin), "account_pin_principals"),
+        (_PRESENTATION_TABLE, _in_tx(_v2_component), "v2_components_present"),
+        (_PRESENTATION_TABLE, _in_tx(_component_write), "component_writes_present"),
+        (_PRESENTATION_TABLE, _in_tx(_component_subject), "component_subjects_present"),
+    ],
+    ids=lambda value: value if isinstance(value, str) and "_" in value else None,
+)
+def test_v2_state_refuses_the_pre_v2_image_by_its_kind(store, table, seed, code, capsys):
+    seed(store)
+
+    assert code in _codes(table)
+    ran = run_compatibility_check(
+        other_manifest=_PRE_V2[table],
+        connect=connect_live,
+        migrations_dir=_DIRS[table],
+        bookkeeping_table=table,
+    )
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert ran == REFUSED_EXIT
+    assert code in {line["refused"] for line in lines}
+
+
+def test_a_v2_aware_image_is_not_refused_for_v2_state(store):
+    """The state check guards an image without the v2 marker migration alone."""
+    _v2_job(store)
+    with store.transaction() as tx:
+        _v2_version(tx)
+    other = migrate.migration_manifest(migrate.MIGRATIONS_DIR)
+
+    refusals = verify_compatible(connect=connect_live, other=other)
+
+    assert refusals == []
+
+
+def test_a_migration_the_store_never_applied_refuses_the_other_image(store):
+    other = read_manifest(
+        _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
+    )
+    other["0066_later_dev.sql"] = "0" * 64
+    changed = next(iter(other))
+    other[changed] = "f" * 64
+
+    refusals = verify_compatible(connect=connect_live, other=other)
+
+    assert {(r.code, r.subject) for r in refusals} == {
+        ("migration_unrecorded", "0066_later_dev.sql"),
+        ("migration_digest_differs", changed),
+    }
+
+
+def test_the_incoming_image_checks_the_serving_pre_v2_image_before_it_migrates(store, monkeypatch):
+    """Before `up`, the incoming image's unapplied files need its approval at their digest."""
+    with store.transaction() as tx:
+        tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version >= '1000'")
+    other = read_manifest(
+        _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
+    )
+
+    assert verify_compatible(connect=connect_live, other=other) == []
+
+    monkeypatch.delitem(migrate._ROLLBACK_SAFE, (_BOOKKEEPING_TABLE, "1019_held_id.sql"))
+    refusals = verify_compatible(connect=connect_live, other=other)
+    assert [(r.code, r.subject) for r in refusals] == [("migration_unapproved", "1019_held_id.sql")]
+
+
+def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
+    """An image with v2 components but without `1003_component_withdrawal.sql` reads no
+    withdrawal, so even a released v1 withdrawal, which its precondition allows, refuses it."""
+    with store.transaction() as tx:
+        _v2_component(tx)
+        tx.execute(
+            "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "
+            "withdrawn_by, purge_tags, released_at) "
+            "VALUES (%s, 2, 'legacy_deleted', 'v1', ARRAY[%s], now())",
+            (_COMPONENT, _COMPONENT),
+        )
+    other = {
+        name: digest
+        for name, digest in migrate.migration_manifest(presentation_migrate.MIGRATIONS_DIR).items()
+        if name < "1003"
+    }
+
+    refusals = verify_compatible(
+        connect=connect_live,
+        other=other,
+        migrations_dir=presentation_migrate.MIGRATIONS_DIR,
+        bookkeeping_table=_PRESENTATION_TABLE,
+    )
+
+    assert [(r.code, r.subject) for r in refusals] == [
+        ("component_withdrawals_present", "1003_component_withdrawal.sql")
+    ]
