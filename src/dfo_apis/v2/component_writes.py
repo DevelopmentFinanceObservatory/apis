@@ -26,6 +26,7 @@ from dfo_apis.presentation.components.write import (
     Edit,
     EditConflict,
     IntentAbandoned,
+    KeyReused,
     PageItem,
     replay_component_write,
     write_component,
@@ -36,6 +37,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     OwnerKind,
     component_revision,
     external_legacy_slots,
+    live_pages,
     page_items,
 )
 from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, Owner, SubjectInactive
@@ -71,6 +73,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
+_IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
 
@@ -109,6 +112,20 @@ def _request_key(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def _idempotency_key(request: Request) -> str:
+    values = request.headers.getlist("idempotency-key")
+    if len(values) != 1 or not _IDEMPOTENCY_KEY.fullmatch(values[0]):
+        raise ProblemError(
+            "request_invalid",
+            detail=(
+                "Send one Idempotency-Key header of 16 to 128 letters, digits, hyphens or "
+                "underscores. Use a new unique value for each create, and repeat it when you "
+                "retry that create."
+            ),
+        )
+    return values[0]
 
 
 def _actor(caller: V2Caller) -> str:
@@ -358,7 +375,17 @@ def _write_errors(runtime: DatasetsRuntime) -> Generator[None]:
             next_requests=[rebuild_request(dataset, exc.version_id)] if dataset else [],
         ) from None
     except SubjectInactive:
-        raise ProblemError("forbidden", detail="The component owner is no longer active.") from None
+        raise ProblemError(
+            "subject_inactive", detail="The component owner is no longer active."
+        ) from None
+    except KeyReused:
+        raise ProblemError(
+            "idempotency_key_reused",
+            detail=(
+                "You sent this Idempotency-Key with another body in the last 24 hours. Send a new "
+                "key to create another component."
+            ),
+        ) from None
     except (keeping.KeepUnfinished, IntentAbandoned, ReservationCancelled):
         raise ProblemError(
             "service_unavailable", detail="The component change did not finish. Retry it."
@@ -525,7 +552,8 @@ def _create(
     for optional_flag in ("listed", "cite"):
         if body.get(optional_flag) is False:
             body.pop(optional_flag)
-    key = _request_key(body)
+    key = _request_key({"key": _idempotency_key(request)})
+    body_hash = _request_key(body)
     body.pop("snapshot", None)
     with _write_errors(runtime):
         previous = replay_component_write(
@@ -534,6 +562,7 @@ def _create(
             copies=_copies(runtime),
             actor_key=_actor(caller),
             dedup_key=key,
+            body_hash=body_hash,
         )
         if previous is None:
             items = _creation_items(presentation, runtime.store, caller, payload)
@@ -543,7 +572,7 @@ def _create(
                 body=body,
                 key=key,
                 items=items,
-            )
+            ).model_copy(update={"body_hash": body_hash})
             if "snapshot" in payload:
                 versions = {drawing["version"] for drawing in payload["snapshot"]}
                 args = args.model_copy(update={"versions": tuple(sorted(versions))})
@@ -830,32 +859,6 @@ def _mapped_frames(presentation: DatasetStore, page_id: str) -> set[str]:
         }
 
 
-def _has_live_page_items(presentation: DatasetStore, refs: tuple[PageItem, ...]) -> bool:
-    if any(item.revision is None for item in refs):
-        return True
-    if not refs:
-        return False
-    with presentation.transaction() as tx:
-        # Fixed pages can contain other fixed pages. Follow their recorded revisions only.
-        return (
-            tx.fetch_one(
-                """
-            WITH RECURSIVE items(item_id, item_revision) AS (
-                SELECT * FROM unnest(%s::text[], %s::integer[])
-                UNION
-                SELECT child.item_id, child.item_revision
-                FROM items AS parent
-                JOIN presentation.v2_page_item AS child
-                  ON child.page_id = parent.item_id AND child.page_revision = parent.item_revision
-            )
-            SELECT 1 FROM items WHERE item_revision IS NULL LIMIT 1
-            """,
-                ([item.id for item in refs], [item.revision for item in refs]),
-            )
-            is not None
-        )
-
-
 def _edit_batch(
     *,
     runtime: DatasetsRuntime,
@@ -891,12 +894,15 @@ def _edit_batch(
             refs=refs,
             key=key,
         )
-        if require_snapshot and _has_live_page_items(presentation, refs):
-            raise ProblemError(
-                "request_invalid",
-                detail="Every page item must have a fixed revision.",
-                pointer="/require_snapshot",
-            )
+        if require_snapshot:
+            with presentation.transaction() as tx:
+                live = live_pages(tx, {component.id: [(item.id, item.revision) for item in refs]})
+            if live:
+                raise ProblemError(
+                    "request_invalid",
+                    detail="Every page item must have a fixed revision.",
+                    pointer="/require_snapshot",
+                )
     elif fix:
         if component.kind == "note":
             raise ProblemError(

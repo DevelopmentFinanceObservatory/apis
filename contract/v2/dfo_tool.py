@@ -24,6 +24,7 @@ import argparse
 import copy
 import json
 import re
+import secrets
 import sys
 import time
 from collections.abc import Callable
@@ -992,7 +993,13 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             headers={"If-Match": etag, "Content-Type": "application/merge-patch+json"},
         )
     else:
-        r = api.request("POST", "/v2/components", json_body=body)
+        # Each call makes its own component. The agent never sees the key.
+        r = api.request(
+            "POST",
+            "/v2/components",
+            json_body=body,
+            headers={"Idempotency-Key": secrets.token_urlsafe(24)},
+        )
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     component = r.json()

@@ -80,6 +80,9 @@ CACHE = {
     "short": "public, max-age=0, must-revalidate, s-maxage=60",
     "no-store": "no-store",
 }
+IDEMPOTENCY_KEY = re.compile(
+    SPEC["components"]["parameters"]["IdempotencyKey"]["schema"]["pattern"]
+)
 COMPONENT_STORED_CACHE = SPEC["components"]["headers"]["ComponentCacheStored"]["schema"]["const"]
 SIGNING_KEY = b"contract-trial-storage"
 PROBLEM_TYPE = "application/problem+json"
@@ -193,6 +196,8 @@ class World:
     components: dict = field(default_factory=dict)
     cited: set = field(default_factory=set)
     component_seq: int = 0
+    creates: dict[tuple[str | None, str], tuple[str, str]] = field(default_factory=dict)
+    """(owner, Idempotency-Key) -> (canonical body, component id)."""
     conflicted: bool = False
     answer_times: deque = field(default_factory=deque)
     answers_today: int = 0
@@ -1788,9 +1793,11 @@ def get_node_members(ctx: Ctx) -> Response:
 # ------------------------------------------------------------------ components
 
 
-def component_view(component: dict, revision: int | None = None) -> dict:
+def component_view(world: World, component: dict, revision: int | None = None) -> dict:
     body = copy.deepcopy(component["revs"][(revision or component["revision"]) - 1])
-    body.pop("_pins", None)
+    pins = body.pop("_pins", {})
+    if body["kind"] == "page":
+        body["live"] = has_live_item(world, body.get("items", []), pins)
     body["revisions"] = [
         {"revision": r["revision"], "created_at": r["created_at"]}
         | ({"version": r["drawn_on"]["version"]} if "drawn_on" in r else {})
@@ -1837,16 +1844,33 @@ def post_components(ctx: Ctx) -> Response:
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
     owner = "user_trial" if ctx.token else None
+    keys = ctx.request.headers.getlist("idempotency-key")
+    if len(keys) != 1 or not IDEMPOTENCY_KEY.fullmatch(keys[0]):
+        return ctx.problem(
+            "request_invalid",
+            "Send one Idempotency-Key header of 16 to 128 letters, digits, hyphens or underscores. "
+            "Use a new unique value for each create, and repeat it when you retry that create.",
+        )
+    sent = canonical(
+        {"published": True}
+        | {k: v for k, v in data.items() if k not in ("listed", "cite") or v is not False}
+    )
+    # The mock's clock stands still, so a key lasts as long as its component does.
+    made_from, made = ctx.world.creates.get((owner, keys[0]), (None, None))
+    if made is not None and not ctx.world.components[made].get("withdrawn"):
+        if made_from != sent:
+            return ctx.problem(
+                "idempotency_key_reused",
+                "You sent this Idempotency-Key with another body in the last 24 hours. "
+                "Send a new key to create another component.",
+            )
+        return ctx.json(component_view(ctx.world, ctx.world.components[made]), digest=True)
     if data.get("cite") and not owner:
         return ctx.problem(
             "request_invalid",
             "A citation needs a signed-in caller's token or key.",
             pointer="/cite",
         )
-    key = canonical({"owner": owner, "body": data})
-    for component in ctx.world.components.values():
-        if component["key"] == key and not component.get("withdrawn"):
-            return ctx.json(component_view(component), digest=True)
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
             "allowance_exhausted",
@@ -1885,14 +1909,15 @@ def post_components(ctx: Ctx) -> Response:
                 "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},
             }
         ]
-    component = {"id": cid, "owner": owner, "key": key, "revision": 1, "revs": [body]}
+    component = {"id": cid, "owner": owner, "revision": 1, "revs": [body]}
     ctx.world.components[cid] = component
+    ctx.world.creates[(owner, keys[0])] = (sent, cid)
     if data.get("cite"):
         ctx.world.cited.add(drawn["drawn_on"]["version"])
     if not owner:
         ctx.world.components_today += 1
     response = ctx.json(
-        component_view(component),
+        component_view(ctx.world, component),
         status=201,
         headers={"Location": f"/v2/components/{cid}"},
         digest=True,
@@ -1927,7 +1952,7 @@ def get_component(ctx: Ctx, id: str) -> Response:
     revision = int(rev) if rev and rev.isdigit() else None
     if revision is not None and not 1 <= revision <= component["revision"]:
         return ctx.problem("not_found", f"The component has no revision {rev}.")
-    body = component_view(component, revision)
+    body = component_view(ctx.world, component, revision)
     published = body.get("published", True)
     if not published and not (ctx.token and component["owner"]):
         return ctx.problem("not_found", f"No component has the id {id}.")
@@ -1943,7 +1968,7 @@ def get_component(ctx: Ctx, id: str) -> Response:
     if expand and body.get("items"):
         pins = component["revs"][body["revision"] - 1].get("_pins", {})
         body["items"] = [
-            component_view(ctx.world.components[i], pins.get(i))
+            component_view(ctx.world, ctx.world.components[i], pins.get(i))
             for i in body["items"]
             if i in ctx.world.components
         ]
@@ -1953,7 +1978,7 @@ def get_component(ctx: Ctx, id: str) -> Response:
 def plain_etag(ctx: Ctx, component: dict) -> str:
     """The ETag of the plain JSON read of a component, the one If-Match takes."""
     return digest_tag(
-        json.dumps(ctx.rewrite(component_view(component)), ensure_ascii=False).encode()
+        json.dumps(ctx.rewrite(component_view(ctx.world, component)), ensure_ascii=False).encode()
     )
 
 
@@ -2008,8 +2033,9 @@ def fixed_pins(ctx: Ctx, body: dict, owner: str) -> dict[str, int]:
     return pins
 
 
-def has_live_item(ctx: Ctx, items: list[str], pins: dict[str, int]) -> bool:
-    """Whether an item of a page, or of a page it contains, has no fixed revision."""
+def has_live_item(world: World, items: list[str], pins: dict[str, int]) -> bool:
+    """Whether an item of a page, or of a page inside it, has no fixed revision. An empty page
+    has none."""
     seen: set[tuple[str, int]] = set()
     queue = deque([(items, pins)])
     while queue:
@@ -2022,7 +2048,7 @@ def has_live_item(ctx: Ctx, items: list[str], pins: dict[str, int]) -> bool:
                 continue
             seen.add((item, revision))
             # A revision this fix would add has no items of its own.
-            for child in ctx.world.components[item]["revs"][revision - 1 : revision]:
+            for child in world.components[item]["revs"][revision - 1 : revision]:
                 queue.append((child.get("items", []), child.get("_pins", {})))
     return False
 
@@ -2070,7 +2096,7 @@ def patch_component(ctx: Ctx, id: str) -> Response:
         body["_pins"] = {i: r for i, r in body.get("_pins", {}).items() if i in kept}
         if fix:
             body["_pins"] = fixed_pins(ctx, body, component["owner"])
-        if strict and has_live_item(ctx, kept, body["_pins"]):
+        if strict and has_live_item(ctx.world, kept, body["_pins"]):
             return ctx.problem(
                 "request_invalid",
                 "Every page item must have a fixed revision.",
@@ -2096,7 +2122,7 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             member["revision"] = revision
     component["revs"].append(body)
     component["revision"] = body["revision"]
-    return ctx.json(component_view(component), digest=True)
+    return ctx.json(component_view(ctx.world, component), digest=True)
 
 
 def delete_component(ctx: Ctx, id: str) -> Response:
@@ -2112,7 +2138,7 @@ def list_components(ctx: Ctx) -> Response:
         if not ctx.token:
             return ctx.problem("unauthenticated", "owner=me needs a token.")
         items = [
-            component_view(c)
+            component_view(ctx.world, c)
             for c in ctx.world.components.values()
             if c["owner"] and not c.get("withdrawn")
         ]
@@ -2242,7 +2268,15 @@ def storage(world: World, request: Request, name: str) -> Response:
 # ------------------------------------------------------------------ app and log
 
 app = FastAPI(title="DFO /v2 contract-trial mock", docs_url=None, redoc_url=None, openapi_url=None)
-LOGGED_HEADERS = ("prefer", "if-match", "if-none-match", "content-type", "accept", "authorization")
+LOGGED_HEADERS = (
+    "prefer",
+    "if-match",
+    "idempotency-key",
+    "if-none-match",
+    "content-type",
+    "accept",
+    "authorization",
+)
 
 
 def log(

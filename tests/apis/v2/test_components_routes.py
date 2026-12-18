@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_ca
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
+from tests.apis.v2.support import schema_errors
 from tests.apis.v2.token_support import install_signer
 
 NOTE = "comp_" + "0" * 25 + "1"
@@ -39,6 +40,8 @@ NOW = datetime(2026, 12, 17, tzinfo=UTC)
 class Store:
     def __init__(self):
         self.snapshot_shares = set()
+        self.pinned = {NOTE: 1}
+        self.live_nested = set()
         self.heads = {
             key: {
                 "id": key,
@@ -96,17 +99,12 @@ class Store:
         assert (key, revision) == (PAGE, 1)
         return [
             {
-                "item_id": NOTE,
-                "item_revision": 1,
+                "item_id": item,
+                "item_revision": self.pinned.get(item),
                 "frame_spec_id": None,
                 "frame_content_version": None,
-            },
-            {
-                "item_id": OTHER,
-                "item_revision": None,
-                "frame_spec_id": None,
-                "frame_content_version": None,
-            },
+            }
+            for item in (NOTE, OTHER)
         ]
 
     def _entries(self, key, ceiling):
@@ -117,6 +115,13 @@ class Store:
         ]
 
     def fetch_all(self, sql, args=()):
+        if "RECURSIVE" in sql:
+            pages, items, _ = args
+            return [
+                {"page_id": page}
+                for page, item in zip(pages, items, strict=True)
+                if item in self.live_nested
+            ]
         if "unnest(" in sql:
             if "v2_page_item" in sql:
                 return [
@@ -246,6 +251,45 @@ def test_page_expansion_uses_the_saved_revision_and_requires_current_public_visi
     store.heads[NOTE].update(published=True, withdrawn_at=NOW)
     assert client.get(path).json()["items"][0] == NOTE
     assert client.get(f"/v2/components/{NOTE}").status_code == 410
+
+
+def test_a_page_body_states_whether_an_item_has_no_fixed_revision(tmp_path, monkeypatch):
+    owner = install_signer(tmp_path, monkeypatch)()
+    store = Store()
+    client = _client(store)
+    path = f"/v2/components/{PAGE}"
+    etag = None
+    for pinned, nested, live in (
+        ({NOTE: 1}, set(), True),
+        ({NOTE: 1, OTHER: 1}, set(), False),
+        ({NOTE: 1, OTHER: 1}, {OTHER}, True),
+    ):
+        store.pinned, store.live_nested = pinned, nested
+        read = client.get(path, headers={"If-None-Match": etag} if etag else {})
+        assert read.status_code == 200 and read.headers["etag"] != etag
+        etag = read.headers["etag"]
+        bodies = [
+            read.json(),
+            client.get(path, params={"expand": "items"}).json(),
+            client.get(path, params={"view": "presentation"}).json(),
+            *client.get("/v2/components?listed=true").json()["items"],
+        ]
+        mine = client.get("/v2/components?owner=me", headers=owner).json()["items"]
+        bodies += [item for item in mine if item["kind"] == "page"]
+        assert [body["live"] for body in bodies] == [live] * 5
+        assert all("live" not in item for item in mine if item["kind"] != "page")
+        assert not any(schema_errors("Component", body) for body in bodies)
+
+    # A saved item whose drawing is lost cannot change the page.
+    lost = {"item_id": OTHER, "item_revision": None, "available": False}
+    store.pinned, store.live_nested = {}, set()
+    store.heads[PAGE]["current_revision"] = 2
+    store.revisions[(PAGE, 1)] |= {
+        "legacy_share_id": "share",
+        "legacy_share_revision": 1,
+        "legacy_saved_items": [lost | {"frame_spec_id": None, "frame_content_version": None}],
+    }
+    assert client.get(path, params={"revision": 1}).json()["live"] is False
 
 
 def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_path, monkeypatch):

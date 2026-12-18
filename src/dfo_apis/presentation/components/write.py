@@ -46,6 +46,10 @@ class EditConflict(Exception):
         super().__init__(f"component {component_id} changed since it was read")
 
 
+class KeyReused(Exception):
+    """The actor's dedup key already identifies a request with another body."""
+
+
 class IntentAbandoned(Exception):
     """Recovery closed an expired intent before the writer could commit it."""
 
@@ -92,14 +96,16 @@ class LegacyProjection(BaseModel):
 class Edit(BaseModel):
     """A normalised, authorised edit and the versions it needs.
 
-    The caller scopes its canonical request key to the actor. On change, it supplies the
-    owner and watermark it read. On a guest move the owner is the destination user.
+    The caller scopes its canonical request key to the actor. A key the client chose comes with
+    the hash of the body it was sent with. On change, the caller supplies the owner and watermark
+    it read. On a guest move the owner is the destination user.
     """
 
     model_config = ConfigDict(frozen=True)
 
     actor_key: str = Field(min_length=1)
     dedup_key: str = Field(min_length=1)
+    body_hash: str | None = None
     component_id: str | None = None
     base_seq: int = Field(default=0, ge=0)
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit"
@@ -320,11 +326,16 @@ def replay_component_write(
     copies: NamedCopies,
     actor_key: str,
     dedup_key: str,
+    body_hash: str | None = None,
     component_id: str | None = None,
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
 ) -> tuple[WriteResult, ...] | None:
-    """Replay an accepted request before comparing its old edit validator."""
+    """Replay an accepted request before comparing its old edit validator.
+
+    Raises:
+        KeyReused: the key identifies a live or pending request with another body.
+    """
     key = (
         _digest({"request": dedup_key})
         if batch
@@ -339,6 +350,7 @@ def replay_component_write(
             and all(row.state in _TERMINAL for row in prior)
         ):
             return None
+        _check_same_body(prior, body_hash)
         _renew_pending_batch(tx, prior)
 
     replayed = any(row.state in {"committed", "settled", "withdrawn"} for row in prior)
@@ -351,6 +363,12 @@ def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:
         (actor, key),
     )
     return _batch(tx, cast(UUID, prior["batch_id"])) if prior else []
+
+
+def _check_same_body(prior: Sequence[_Intent], body_hash: str | None) -> None:
+    """A lost or abandoned attempt wrote nothing, so its key is free for another body."""
+    if prior[0].state not in {"lost", "abandoned"} and prior[0].edit.body_hash != body_hash:
+        raise KeyReused
 
 
 def _withdrawn_create(tx: Transaction, intents: Sequence[_Intent]) -> bool:
@@ -393,6 +411,7 @@ def _open_batch(
             and not all(row.state == "refunded" for row in old)
             and (not expired or not all(row.state in _TERMINAL for row in old))
         ):
+            _check_same_body(old, edits[0].body_hash)
             _renew_pending_batch(tx, old)
             return old, any(row.state in {"committed", "settled", "withdrawn"} for row in old)
 

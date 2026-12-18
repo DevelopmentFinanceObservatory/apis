@@ -226,6 +226,55 @@ def test_crash_recovery_finishes_the_recorded_outcome(
     assert write.recover_component_writes(presentation=presentation, datasets=store).settled == 0
 
 
+@pytest.mark.parametrize("crash", ["before_commit", "after_commit"])
+def test_a_key_keeps_its_body_through_a_crash_before_settlement(
+    presentation, store, copies, monkeypatch, crash
+):
+    commit = write._commit_batch
+    mine = _SOURCE.model_copy(update={"body_hash": "mine"})
+    other = _NOTE.model_copy(update={"dedup_key": _SOURCE.dedup_key, "body_hash": "other"})
+
+    def interrupted_commit(*args):
+        if crash == "after_commit":
+            commit(*args)
+        raise WriterStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", interrupted_commit)
+        with pytest.raises(WriterStopped):
+            _write(presentation, store, copies, mine)
+    interrupted = _states(presentation)
+    assert interrupted == ["committed" if crash == "after_commit" else "pending"]
+    with pytest.raises(write.KeyReused):
+        _write(presentation, store, copies, other)
+    with pytest.raises(write.KeyReused):
+        write.replay_component_write(
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            actor_key=other.actor_key,
+            dedup_key=other.dedup_key,
+            body_hash=other.body_hash,
+        )
+    assert _states(presentation) == interrupted
+    finished = _write(presentation, store, copies, mine)
+    assert finished.replayed is (crash == "after_commit")
+    assert _states(presentation) == ["settled"]
+    assert _counts(store)[("account", "cite")] == 1
+    assert _holders(store, _DERIVED) == {("component", finished.component_id)}
+
+
+def test_a_refused_create_leaves_its_key_free_for_another_body(presentation, store, copies):
+    refused = _NOTE.model_copy(
+        update={"body_hash": "refused", "counts": (("account", "component", 0),)}
+    )
+    with pytest.raises(component_retention.CountRefused):
+        _write(presentation, store, copies, refused)
+    corrected = _NOTE.model_copy(update={"body_hash": "corrected"})
+    assert _write(presentation, store, copies, corrected).replayed is False
+    assert _states(presentation) == ["refunded", "settled"]
+
+
 def test_recovery_withdraws_a_card_with_a_taken_down_historical_drawing(
     presentation, store, copies, monkeypatch
 ):

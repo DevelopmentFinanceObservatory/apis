@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
@@ -20,7 +19,7 @@ from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as version_fixtures
-from tests.apis.v2.support import schema_errors
+from tests.apis.v2.support import ComponentClient, schema_errors
 from tests.apis.v2.test_versions_live import _rig, _sql
 from tests.apis.v2.token_support import ADDRESS, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -49,25 +48,145 @@ def _writer_client(store, presentation, tmp_path, *, writes=True):
         allowed_origins=["https://site.test"],
     )
     app.add_middleware(BufferedGzipMiddleware)
-    return TestClient(app), rig
+    return ComponentClient(app), rig
 
 
-def test_a_create_replays_by_owner_and_body_and_can_be_read_while_writes_are_off(
+def _components(presentation):
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all("SELECT id FROM presentation.v2_component")
+    return {row["id"] for row in rows}
+
+
+def _component_count():
+    return _sql(
+        "SELECT COALESCE(sum(count), 0) FROM datasets.daily_count WHERE class = 'component'"
+    )[0][0]
+
+
+def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off(
     store, presentation, tmp_path, monkeypatch
 ):
-    headers = install_signer(tmp_path, monkeypatch)()
+    mint = install_signer(tmp_path, monkeypatch)
+    headers, key = mint(), {"Idempotency-Key": "a" * 16}
     client, _ = _writer_client(store, presentation, tmp_path)
-    first = client.post(_PATH, json={"kind": "note", "title": "Saved"}, headers=headers)
+    body = {"kind": "note", "title": "Saved"}
+    first = client.post(_PATH, json=body, headers=headers | key)
     assert first.status_code == 201, first.text
-    replay = client.post(
-        _PATH, json={"kind": "note", "published": True, "title": "Saved"}, headers=headers
-    )
-    assert replay.status_code == 200 and replay.json()["id"] == first.json()["id"]
-    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
+    path = first.headers["location"]
     assert first.headers["x-ratelimit-limit"] == "60"
+    edited = _patch(client, path, {"text": "Later"}, headers, etag=first.headers["etag"])
+    assert edited.status_code == 200, edited.text
+    replay = client.post(
+        _PATH, json={**body, "published": True, "cite": False}, headers=headers | key
+    )
+    assert (replay.status_code, replay.json()) == (200, edited.json())
+    assert _component_count() == 2
+
+    reused = client.post(_PATH, json={**body, "title": "Other"}, headers=headers | key)
+    assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
+    assert reused.json()["action"] == "fix" and path not in reused.text
+    assert _component_count() == 2 and _components(presentation) == {first.json()["id"]}
+
+    second = client.post(_PATH, json=body, headers=headers | {"Idempotency-Key": "A-_" + "z" * 125})
+    assert second.status_code == 201, second.text
+    guest = "guest_" + "a" * 26
+    for caller in (
+        mint(sub="other"),
+        mint(tier="guest", sub=guest, scope="components", adr=ADDRESS),
+        {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS},
+    ):
+        theirs = {**body, "title": "Theirs"}
+        replies = [client.post(_PATH, json=theirs, headers=caller | key) for _ in range(2)]
+        assert [reply.status_code for reply in replies] == [201, 200], replies[0].text
+        assert replies[0].json()["id"] == replies[1].json()["id"]
+    assert len(_components(presentation)) == 5
+    again = client.post(_PATH, json=body, headers=headers | key)
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"], again.text
+
     frozen, _ = _writer_client(store, presentation, tmp_path, writes=False)
     assert frozen.post(_PATH, json={"kind": "note"}, headers=headers).status_code == 405
-    assert frozen.get(first.headers["location"]).json()["title"] == "Saved"
+    assert frozen.get(path).json()["title"] == "Saved"
+
+
+def test_a_create_needs_one_well_formed_idempotency_key(store, presentation, tmp_path, monkeypatch):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    good = "a" * 16
+    for keys in ((), ("a" * 15,), ("a" * 129,), ("a" * 16 + ".",), (good, good)):
+        sent = [*headers.items(), *(("Idempotency-Key", key) for key in keys)]
+        refused = client.request("POST", _PATH, json={"kind": "note"}, headers=sent)
+        assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid"), keys
+        assert "Idempotency-Key" in refused.json()["detail"]
+    assert _components(presentation) == set() and _component_count() == 0
+
+
+def test_concurrent_creates_under_one_key_with_different_bodies_write_one_component(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.v2 import component_writes
+
+    headers = install_signer(tmp_path, monkeypatch)() | {"Idempotency-Key": "a" * 16}
+    client, _ = _writer_client(store, presentation, tmp_path)
+    replay, both = component_writes.replay_component_write, Barrier(2)
+
+    def replay_then_wait(**kwargs):
+        found = replay(**kwargs)
+        assert found is None
+        both.wait(5)
+        return found
+
+    monkeypatch.setattr(component_writes, "replay_component_write", replay_then_wait)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        requests = {
+            title: threads.submit(
+                client.post, _PATH, json={"kind": "note", "title": title}, headers=headers
+            )
+            for title in ("One", "Two")
+        }
+        replies = {title: request.result(10) for title, request in requests.items()}
+    won, lost = sorted(replies, key=lambda title: replies[title].status_code)
+    assert (replies[won].status_code, replies[won].json()["title"]) == (201, won)
+    assert (replies[lost].status_code, replies[lost].json()["code"]) == (
+        422,
+        "idempotency_key_reused",
+    )
+    assert _components(presentation) == {replies[won].json()["id"]} and _component_count() == 1
+
+
+def test_an_idempotency_key_lasts_24_hours(store, presentation, tmp_path, monkeypatch):
+    headers = install_signer(tmp_path, monkeypatch)() | {"Idempotency-Key": "a" * 16}
+    client, _ = _writer_client(store, presentation, tmp_path)
+    body = {"kind": "note", "title": "Saved"}
+    first = client.post(_PATH, json=body, headers=headers).json()["id"]
+    replies = []
+    for hours in (23, 25):
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.component_write SET created_at = now() - make_interval(hours => %s)",
+                (hours,),
+            )
+        replies.append(client.post(_PATH, json=body, headers=headers))
+    assert [reply.status_code for reply in replies] == [200, 201]
+    assert replies[0].json()["id"] == first != replies[1].json()["id"]
+
+
+def test_a_deleted_accounts_token_is_refused_as_inactive_and_a_missing_scope_as_forbidden(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.presentation.components.accounts import delete_account
+
+    mint = install_signer(tmp_path, monkeypatch)
+    client, _ = _writer_client(store, presentation, tmp_path)
+    delete_account(presentation=presentation, datasets=store, user="website-user")
+    gone = client.post(_PATH, json={"kind": "note"}, headers=mint())
+    assert (gone.status_code, gone.json()["code"], gone.json()["action"]) == (
+        410,
+        "subject_inactive",
+        "stop",
+    )
+    unscoped = client.post(_PATH, json={"kind": "note"}, headers=mint(sub="other", scope="builds"))
+    assert (unscoped.status_code, unscoped.json()["code"]) == (403, "forbidden")
+    assert _components(presentation) == set()
 
 
 def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gzip_client(
@@ -114,7 +233,7 @@ def test_live_runtime_keeps_component_files_and_accepts_edit_validators_for_a_gz
                 component_writes=writes,
             ),
         )
-        return TestClient(app)
+        return ComponentClient(app)
 
     body = {
         "kind": "source",
@@ -237,7 +356,7 @@ def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two
 ):
     from dfo_apis.datasets.serving.builds import component_retention
 
-    owner = install_signer(tmp_path, monkeypatch)()
+    owner = install_signer(tmp_path, monkeypatch)() | {"Idempotency-Key": "a" * 16}
     client, _ = _writer_client(store, presentation, tmp_path)
     payload = {"kind": "note", "title": "Same body"}
     first = client.post(_PATH, json=payload, headers=owner)
@@ -267,6 +386,15 @@ def test_recreating_a_withdrawn_component_starts_one_new_component_even_with_two
     assert len(ids) == 1 and first.json()["id"] not in ids
     assert client.get(original_path).json()["code"] == "component_withdrawn"
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(2,)]
+
+    monkeypatch.setattr(component_retention, "reserve", reserve)
+    second = next(response for response in responses if response.status_code == 201)
+    withdrawn = client.delete(
+        second.headers["location"], headers={**owner, "If-Match": second.headers["etag"]}
+    )
+    assert withdrawn.status_code == 204, withdrawn.text
+    other = client.post(_PATH, json={**payload, "title": "Other body"}, headers=owner)
+    assert other.status_code == 201 and other.json()["title"] == "Other body", other.text
 
 
 def test_an_owner_can_withdraw_an_expired_drawing_with_a_fresh_validator(
@@ -612,6 +740,66 @@ def test_a_strict_page_fix_requires_nested_page_items_to_be_fixed(
     assert outer_fixed.status_code == 200, outer_fixed.text
 
 
+def test_a_page_reads_live_exactly_when_a_strict_fix_of_the_same_items_is_refused(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    assert rig.post().status_code == 201
+    source = {"kind": "source", "source": {"dataset": rig.dataset}}
+
+    def create(body, headers=owner):
+        made = client.post(_PATH, json=body, headers=headers)
+        assert made.status_code == 201, made.text
+        assert schema_errors("Component", made.json()) == []
+        return made.json()
+
+    def page(*items):
+        return create({"kind": "page", "items": list(items)})
+
+    def fix(made, **options):
+        path = f"{_PATH}/{made['id']}"
+        etag = client.get(path).headers["etag"]
+        return _patch(client, path, {"fix": True, **options}, owner, etag=etag)
+
+    card, outside = create(source)["id"], create(source, mint(sub="other"))["id"]
+    assert "live" not in client.get(f"{_PATH}/{card}").json()
+    inner = page(card)
+    fixed_inner = page(card)
+    assert fix(fixed_inner).json()["live"] is False
+    pages = {
+        "empty": (page(), False, False),
+        "own": (page(card), True, False),
+        "other": (page(outside), True, True),
+        "nested live": (page(inner["id"]), True, True),
+        "nested fixed": (page(fixed_inner["id"]), True, False),
+    }
+    for name, (made, before, after) in pages.items():
+        path = f"{_PATH}/{made['id']}"
+        assert made["live"] is before, name
+        fixed = fix(made)
+        assert fixed.status_code == 200 and fixed.json()["live"] is after, name
+        assert fixed.headers["etag"] == strong_etag(fixed.content)
+        strict = fix(made, require_snapshot=True)
+        assert strict.status_code == (400 if after else 200), (name, strict.text)
+        reads = {
+            "owner": client.get(path, headers=owner),
+            "expanded": client.get(path, params={"expand": "items"}),
+        }
+        for read in reads.values():
+            assert read.json()["live"] is after, name
+            assert schema_errors("Component", read.json()) == []
+        assert client.get(path, params={"revision": 1}).json()["live"] is before, name
+    listed = client.get(_PATH, params={"owner": "me"}, headers=owner).json()["items"]
+    shown = {item["id"]: item["live"] for item in listed if item["kind"] == "page"}
+    assert {name: shown[made["id"]] for name, (made, _, _) in pages.items()} == {
+        name: after for name, (_, _, after) in pages.items()
+    }
+    nested = client.get(f"{_PATH}/{pages['nested live'][0]['id']}", params={"expand": "items"})
+    assert nested.json()["items"][0]["live"] is True
+
+
 def test_plain_and_strict_fix_conflict_when_a_mapped_live_page_was_snapshotted_in_v1(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -628,13 +816,16 @@ def test_plain_and_strict_fix_conflict_when_a_mapped_live_page_was_snapshotted_i
     page = legacy.mapping.mapped_component_id(presentation, "LivePage")
     path = f"{_PATH}/{page}"
     client, _ = _writer_client(store, presentation, tmp_path)
+    assert client.get(path, headers=owner).json()["live"] is True
     LiveShareStore(store=presentation).snapshot_share(
         share_id="LivePage",
         revision=1,
         frames={1: FrameRef(dataset._DATASET, dataset._DERIVED)},
         renderings={},
     )
-    etag = client.get(path, headers=owner).headers["etag"]
+    snapshotted = client.get(path, headers=owner)
+    assert snapshotted.json()["live"] is False
+    etag = snapshotted.headers["etag"]
     for patch in ({"fix": True}, {"fix": True, "require_snapshot": True}):
         result = _patch(client, path, patch, owner, etag=etag)
         assert (result.status_code, result.json()["code"]) == (412, "edit_conflict")
@@ -663,7 +854,7 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
     runtime = replace(
         rig.runtime, build_services=replace(rig.runtime.build_services, copies=copies)
     )
-    client = TestClient(
+    client = ComponentClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=runtime,
@@ -735,17 +926,20 @@ def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
 
     def snapshot(revision):
         body = {**page, "snapshot": [{"revision": revision, "version": version}]}
-        created = client.post(_PATH, json=body, headers=owner)
+        key = {"Idempotency-Key": f"snapshot-of-revision-{revision}"}
+        created = client.post(_PATH, json=body, headers=owner | key)
         assert created.status_code == 201, created.text
-        replay = client.post(_PATH, json=body, headers=owner)
+        assert created.json()["live"] is False
+        replay = client.post(_PATH, json=body, headers=owner | key)
         assert replay.status_code == 200 and replay.json()["id"] == created.json()["id"]
         return created.headers["location"] + "?expand=items"
 
     selected = {**page, "snapshot": [{"revision": 1, "version": version}]}
     assert client.post(_PATH, json=selected, headers=mint(sub="other")).status_code == 403
     first = snapshot(1)
-    ordinary = client.post(_PATH, json=page, headers=owner)
-    assert ordinary.status_code == 201
+    plain = {"Idempotency-Key": "page-of-the-live-card"}
+    ordinary = client.post(_PATH, json=page, headers=owner | plain)
+    assert ordinary.status_code == 201 and ordinary.json()["live"] is True
     stale = {**page, "snapshot": [{"revision": 99, "version": version}]}
     assert client.post(_PATH, json=stale, headers=owner).status_code == 400
     assert client.post(_PATH, json={**stale, "items": []}, headers=owner).status_code == 400
@@ -754,9 +948,10 @@ def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
     )
     assert changed.status_code == 200, changed.text
     second = snapshot(2)
-    replay = client.post(_PATH, json=page, headers=owner)
+    replay = client.post(_PATH, json=page, headers=owner | plain)
     assert replay.status_code == 200 and replay.json()["id"] == ordinary.json()["id"]
-    saved = client.post(_PATH, json=selected, headers=owner)
+    first_key = {"Idempotency-Key": "snapshot-of-revision-1"}
+    saved = client.post(_PATH, json=selected, headers=owner | first_key)
     assert saved.status_code == 200 and first.startswith(saved.headers["location"])
     assert first != second
     for url, revision, title in ((first, 1, "A"), (second, 2, "B")):
@@ -1028,7 +1223,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
         return project(*args)
 
     monkeypatch.setattr(components, "legacy_card_projection", without_presentation_borrow)
-    client = TestClient(
+    client = ComponentClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=rig.runtime,
@@ -1356,7 +1551,7 @@ def test_fixing_a_mapped_live_slot_on_its_own_drawing_keeps_the_legacy_drawing(
     assert legacy._map(presentation, store, copies).deferred == 0
     slot = legacy.mapping.mapped_component_id(presentation, "oldOneAb:1")
     owner = install_signer(tmp_path, monkeypatch)()
-    client = TestClient(
+    client = ComponentClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=_rig(store, tmp_path).runtime,

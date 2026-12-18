@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict
 from dfo_apis.stores.database.store import Transaction
 
 type OwnerKind = Literal["user", "guest", "first_party"]
+type ItemRef = tuple[str, int | None]
+"""A page item's component and the revision the page fixes it at, if any."""
 
 
 class ComponentRevision(BaseModel):
@@ -142,6 +144,39 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
             (component_id, revision),
         )
     ]
+
+
+def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[str]:
+    """The pages with an item that has no fixed revision, directly or through a page they contain.
+
+    An empty page is fixed. A fixed item that is a page counts by the items recorded for that
+    revision, so the result for a set of fixed references does not change.
+    """
+    refs = [(page, *ref) for page, items in pages.items() for ref in items]
+    live = {page for page, _, revision in refs if revision is None}
+    fixed = [ref for ref in refs if ref[0] not in live]
+    if not fixed:
+        return live
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE items(page_id, item_id, item_revision) AS (
+            SELECT * FROM unnest(%s::text[], %s::text[], %s::integer[])
+            UNION
+            SELECT parent.page_id, child.item_id, child.item_revision
+            FROM items AS parent
+            JOIN presentation.v2_page_item AS child
+              ON child.page_id = parent.item_id AND child.page_revision = parent.item_revision
+        )
+        SELECT DISTINCT page_id FROM items WHERE item_revision IS NULL
+        """,
+        tuple(list(column) for column in zip(*fixed, strict=True)),
+    )
+    return live | {cast(str, row["page_id"]) for row in rows}
+
+
+def shown_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
+    """The references of the items a page can draw. An unavailable item never changes."""
+    return [(item.item_id, item.item_revision) for item in items if item.available]
 
 
 def external_legacy_slots(
@@ -364,6 +399,7 @@ def list_components(
 class ListingDetails:
     entries: list[RevisionEntry] = field(default_factory=list)
     items: list[ReadPageItem] = field(default_factory=list)
+    live: bool = False
 
 
 def listing_details(
@@ -396,6 +432,10 @@ def listing_details(
         for page in pages:
             saved = details[page.id]
             saved.items = revision_page_items(tx, page, recorded_items=saved.items)
+        for page_id in live_pages(
+            tx, {page.id: shown_refs(details[page.id].items) for page in pages}
+        ):
+            details[page_id].live = True
     return details
 
 

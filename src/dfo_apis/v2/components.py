@@ -27,10 +27,12 @@ from dfo_apis.presentation.store.v2_component_reads import (
     historical_page_drawings,
     list_components,
     listing_details,
+    live_pages,
     mapped_revision,
     revision_entries,
     revision_page_items,
     sample_components,
+    shown_refs,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
@@ -71,6 +73,7 @@ class _Read:
     revision: ComponentRevision
     entries: list[RevisionEntry]
     items: list[ReadPageItem]
+    live: bool
 
 
 def component_href(component_id: str) -> str:
@@ -114,10 +117,12 @@ def _visible(revision: ComponentRevision, caller: V2Caller) -> None:
 
 
 def _read(tx: Transaction, revision: ComponentRevision) -> _Read:
+    items = revision_page_items(tx, revision) if revision.kind == "page" else []
     return _Read(
         revision=revision,
         entries=revision_entries(tx, revision),
-        items=revision_page_items(tx, revision) if revision.kind == "page" else [],
+        items=items,
+        live=bool(live_pages(tx, {revision.id: shown_refs(items)})),
     )
 
 
@@ -170,6 +175,7 @@ def _revision_body(read: _Read, *, private: bool, frozen: bool = False) -> dict[
     }
     if selected.kind == "page":
         body["items"] = [item.item_id for item in read.items]
+        body["live"] = read.live
     if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
         drawn: dict[str, Any] = {
             "version": selected.drawn_on,
@@ -249,7 +255,8 @@ def _list(
         details = listing_details(tx, page)
     items = [
         _revision_body(
-            _Read(row, entries=details[row.id].entries, items=details[row.id].items), private=mine
+            _Read(row, details[row.id].entries, details[row.id].items, details[row.id].live),
+            private=mine,
         )
         for row in page
     ]

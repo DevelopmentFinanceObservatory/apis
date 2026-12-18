@@ -868,7 +868,8 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
     strict = {"title": "Strict snapshot", "fix": True, "require_snapshot": True}
 
     def create(body, headers=owner):
-        made = httpx.post(collection, json=body, headers=headers)
+        key = {"Idempotency-Key": token_urlsafe(24)}
+        made = httpx.post(collection, json=body, headers=headers | key)
         assert made.status_code == 201, made.text
         return made.json()["id"]
 
@@ -887,6 +888,7 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
     # A fix pins a nested page as it is, so its live item keeps the outer page from being strict.
     for page in (outer, unowned):
         before = httpx.get(f"{collection}/{page}")
+        assert before.json()["live"] is True
         refused = patch(page, strict)
         assert refused.status_code == 400, refused.text
         assert refused.json()["code"] == "request_invalid"
@@ -901,15 +903,60 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
         assert revised.status_code == 200, revised.text
         assert (revised.json()["title"], revised.json()["revision"]) == ("Strict snapshot", 2)
         assert not schema_errors(revised.json(), "Component")
+        assert revised.json()["live"] is False
         assert {"fix", "require_snapshot"}.isdisjoint(revised.json())
+    empty = httpx.get(f"{collection}/{create({'kind': 'page', 'items': []})}").json()
+    assert empty["live"] is False and not schema_errors(empty, "Component")
+    assert schema_errors({k: v for k, v in empty.items() if k != "live"}, "Component")
     fixed = httpx.get(f"{collection}/{live}").json()
     assert fixed["revision"] == 2
     assert fixed["source"]["version"] == fixed["drawn_on"]["version"]
+    assert "live" not in fixed and schema_errors({**fixed, "live": False}, "Component")
 
     # The page shows the pinned revision of an item edited since.
     assert patch(live, {"title": "Later"}).status_code == 200
     (shown,) = httpx.get(f"{collection}/{inner}?expand=items").json()["items"]
     assert (shown["id"], shown["revision"]) == (live, 2)
+
+
+def test_a_create_is_identified_by_its_caller_and_idempotency_key():
+    collection = f"{base()}/{world('R01')}/v2/components"
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    note, key = {"kind": "note", "text": "Hi"}, "a" * 16
+
+    def create(body, *keys, headers=owner):
+        sent = [*headers.items(), *(("Idempotency-Key", key) for key in keys)]
+        return httpx.post(collection, json=body, headers=sent)
+
+    for keys in ((), ("a" * 15,), ("a" * 129,), ("a" * 15 + ".",), (key, key)):
+        refused = create(note, *keys)
+        assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
+    first = create(note, key)
+    assert first.status_code == 201, first.text
+    replay = create({**note, "published": True, "cite": False}, key)
+    assert (replay.status_code, replay.json()) == (200, first.json())
+    reused = create({**note, "text": "Other"}, key)
+    assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
+    others = create(note, "b" * 128), create(note, key, headers={})
+    assert [made.status_code for made in others] == [201, 201]
+    assert len({made.json()["id"] for made in (first, *others)}) == 3
+    etag = {"If-Match": first.headers["etag"]}
+    path = f"{collection}/{first.json()['id']}"
+    assert httpx.delete(path, headers=owner | etag).status_code == 204
+    again = create({**note, "text": "Other"}, key)
+    assert again.status_code == 201 and again.json()["id"] != first.json()["id"]
+
+
+def test_the_chart_tool_makes_the_idempotency_key_for_each_call():
+    name = world("R01")
+    args = {"kind": "line", "dataset": R01["roles"]}
+    made = [run("chart", args, name, token=True) for _ in range(2)]
+    assert len({m.structured["id"] for m in made}) == 2
+    sent = [h["headers"]["idempotency-key"] for h in http_log(name) if h["method"] == "POST"]
+    assert len(set(sent)) == 2
+    assert not any(key in m.text or key in json.dumps(m.structured) for key in sent for m in made)
+    tools = (Path(__file__).parent / "tool-schemas.json").read_text()
+    assert "idempotency" not in tools.lower().replace("idempotenthint", "")
 
 
 def test_the_two_503s_of_journey_i_are_served():

@@ -54,6 +54,7 @@ from tests.apis.stores.database.live_database import (
     connect_live,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.support import ComponentClient
 from tests.apis.v2.test_versions_live import _rig
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.assembler.pipeline import test_export_component as exports
@@ -959,7 +960,7 @@ def test_a_slot_card_refuses_only_a_frame_that_was_taken_down(
 
 
 def _component_client(store, presentation, tmp_path):
-    return TestClient(
+    return ComponentClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=_rig(store, tmp_path).runtime,

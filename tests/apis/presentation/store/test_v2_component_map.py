@@ -1017,6 +1017,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     assert item["payload"]["rows"] == [{"legacy_revision": 1, "frame": _OTHER}]
     assert item["drawn_on"] == {"version": _OTHER}
     assert "legacy_saved_items" not in historical.json()
+    assert historical.json()["live"] is False
     head = client.get(f"/v2/components/{page}?expand=items")
     assert head.status_code == 200, head.text
     if empty:

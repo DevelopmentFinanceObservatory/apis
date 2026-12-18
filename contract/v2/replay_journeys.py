@@ -45,6 +45,15 @@ class Replay:
             path = self.base.split("/w/")[0] + path
         return self.http.request(method, path, **kw)
 
+    def create(
+        self, body: dict, *, key: str | None = None, headers: dict | None = None
+    ) -> httpx.Response:
+        """Create a component under a new Idempotency-Key, or under `key` to retry a create."""
+        sent = (TOKEN if headers is None else headers) | {
+            "Idempotency-Key": key or token_urlsafe(24)
+        }
+        return self.call("POST", "/v2/components", json=body, headers=sent)
+
 
 def curl(args: list[str]) -> tuple[int, str, str]:
     out = subprocess.run(
@@ -309,23 +318,29 @@ def journey_f(r: Replay) -> str | None:
 
 
 def journey_g(r: Replay) -> str | None:
-    c = r.call(
-        "POST",
-        "/v2/components",
-        headers=TOKEN,
-        json={
-            "kind": "bar",
-            "title": "German aid to Kenya and Uganda by sector",
-            "source": {"dataset": IDS["ke_ug"]},
-            "select": {"series": "sector", "limit": 10},
-        },
-    )
+    body = {
+        "kind": "bar",
+        "title": "German aid to Kenya and Uganda by sector",
+        "source": {"dataset": IDS["ke_ug"]},
+        "select": {"series": "sector", "limit": 10},
+    }
+    key = token_urlsafe(24)
+    c = r.create(body, key=key)
     made = c.headers.get("etag", "")
     r.check(
         c.status_code == 201 and re.fullmatch(r'"[0-9a-f]{64}"', made) is not None,
         "create component -> 201, ETag a digest of the body",
     )
     cid = c.json()["id"]
+    again, reused = r.create(body, key=key), r.create({**body, "title": "Other"}, key=key)
+    r.check(
+        again.status_code == 200 and again.json()["id"] == cid,
+        "create with the same Idempotency-Key and body -> 200 with the same component",
+    )
+    r.check(
+        reused.status_code == 422 and reused.json()["code"] == "idempotency_key_reused",
+        "the same Idempotency-Key with another body -> 422 idempotency_key_reused",
+    )
     p = r.call(
         "PATCH",
         f"/v2/components/{cid}",
@@ -339,26 +354,20 @@ def journey_g(r: Replay) -> str | None:
     )
     n = r.call("PATCH", f"/v2/components/{cid}", headers=TOKEN, json={"title": "x"})
     r.check(n.status_code == 428, "PATCH without If-Match -> 428 precondition_required")
-    page = r.call(
-        "POST",
-        "/v2/components",
-        headers=TOKEN,
-        json={"kind": "page", "items": [cid], "text": "Two charts"},
-    )
+    page = r.create({"kind": "page", "items": [cid], "text": "Two charts"})
     opened = r.call("GET", f"/v2/components/{page.json()['id']}", params={"expand": "items"})
     r.check(
-        page.status_code == 201 and isinstance(opened.json()["items"][0], dict),
-        "page -> 201; one read with expand=items",
+        page.status_code == 201
+        and page.json()["live"] is True
+        and isinstance(opened.json()["items"][0], dict),
+        "page -> 201, live with an item of no fixed revision; one read with expand=items",
     )
     return "the 412 comes from the fixture's one-off edit by another session"
 
 
 def journey_h(r: Replay) -> str | None:
-    c = r.call(
-        "POST",
-        "/v2/components",
-        headers=TOKEN,
-        json={"kind": "source", "source": {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}},
+    c = r.create(
+        {"kind": "source", "source": {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}}
     )
     r.check(c.status_code == 201, "source component with a token -> 201")
     listing = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions")
@@ -368,27 +377,15 @@ def journey_h(r: Replay) -> str | None:
         "the versions list shows the version kept, not permanent, with its expires_at",
     )
     source = {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}
-    guest = r.call(
-        "POST", "/v2/components", json={"kind": "source", "source": source, "cite": True}
-    )
-    live = r.call(
-        "POST",
-        "/v2/components",
-        headers=TOKEN,
-        json={"kind": "source", "source": {"dataset": IDS["ke_ug"]}, "cite": True},
-    )
+    guest = r.create({"kind": "source", "source": source, "cite": True}, headers={})
+    live = r.create({"kind": "source", "source": {"dataset": IDS["ke_ug"]}, "cite": True})
     r.check(
         guest.status_code == 400
         and live.status_code == 400
         and guest.json()["code"] == live.json()["code"] == "request_invalid",
         "cite true from a guest, and on a live source -> 400 request_invalid",
     )
-    cite = r.call(
-        "POST",
-        "/v2/components",
-        headers=TOKEN,
-        json={"kind": "source", "source": source, "cite": True},
-    )
+    cite = r.create({"kind": "source", "source": source, "cite": True})
     one = r.call(
         "GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"version": IDS["ke_ug_cv"]}
     )
