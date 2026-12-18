@@ -353,8 +353,8 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
                 state.shape_draft, slot_taxonomy=merged_taxonomy
             )
 
-        # The resolved members include a bound slot's own value alone. Its other values take
-        # reads of their own, so only an answer that counts its options asks for them.
+        # The resolved members include only the value a slot is bound to. Its other values
+        # take further reads, so only an answer that counts its options asks for them.
         counts_options = state.include_option_coverage or state.stream_slot_options
         bound_axes = [
             identity_slot.property
@@ -373,8 +373,8 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
             for slot_key in state.shape_draft.slot_keys:
                 if found := offered.get(slot_key.property_dcid or ""):
                     key = f"{slot_key.axis}:{slot_key.property_dcid}"
-                    own = [value for value in taxonomy.get(key, []) if value not in found]
-                    taxonomy[key] = [*own, *found]
+                    resolved = [value for value in taxonomy.get(key, []) if value not in found]
+                    taxonomy[key] = [*resolved, *found]
             state.shape_draft = dataclasses.replace(
                 state.shape_draft, slot_taxonomy=taxonomy, bound_option_members=offered
             )
