@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
+from heapq import nlargest
 from itertools import islice
 from typing import BinaryIO, Literal
 
+import pyarrow as pa
 import pyarrow.parquet as pq
-from dfo_frame_grammar import STATUS_COLUMN, VALUE_COLUMN
+from dfo_frame_grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
 
 type FallbackReason = Literal["value_unmatched", "limit_exceeded", "version_incompatible"]
 
@@ -85,6 +87,14 @@ def _selected(
         yield row
 
 
+def _end_period(row: Mapping[str, object]) -> tuple[str, str]:
+    label = row.get(TIME_PERIOD_COLUMN)
+    if not isinstance(label, str):
+        return "", ""
+    period = parse_time_period(label)
+    return period.end, period.start
+
+
 def read_rows(
     stream: BinaryIO, *, kind: str, select: Mapping[str, object]
 ) -> list[dict[str, object]]:
@@ -92,8 +102,16 @@ def read_rows(
     if kind not in _ROWS_KINDS:
         return []
     limit = select.get("limit", 1 if kind == "key_number" else None)
-    if limit is not None and (type(limit) is not int or not 1 <= limit <= ROW_LIMIT):
-        raise SelectionRejected("limit_exceeded", f"Select at most {ROW_LIMIT} rows.")
+    if isinstance(limit, float) and limit.is_integer():
+        limit = int(limit)
+    if limit is not None and type(limit) is not int:
+        raise SelectionRejected(
+            "version_incompatible", "The row limit must be an integer.", pointer="/select/limit"
+        )
+    if limit is not None and not 1 <= limit <= ROW_LIMIT:
+        raise SelectionRejected(
+            "limit_exceeded", f"Select between 1 and {ROW_LIMIT} rows.", pointer="/select/limit"
+        )
     series = select.get("series")
     if series is not None and not isinstance(series, str):
         raise SelectionRejected(
@@ -101,11 +119,21 @@ def read_rows(
             "The series selector must name a column.",
             pointer="/select/series",
         )
-    parquet = pq.ParquetFile(stream)
-    if series is not None and series not in parquet.schema_arrow.names:
+    try:
+        parquet = pq.ParquetFile(stream)
+        if series is not None and series not in parquet.schema_arrow.names:
+            raise SelectionRejected(
+                "version_incompatible",
+                "The series column is absent from the source frame.",
+                pointer="/select/series",
+            )
+        rows = _selected(parquet_rows(parquet), kind=kind, series=series)
+        if kind == "key_number":
+            return bounded_rows(nlargest(limit or 1, rows, key=_end_period))
+        return bounded_rows(rows, limit=limit)
+    except MemoryError:
+        raise
+    except (pa.ArrowException, OSError, UnicodeDecodeError, ValueError):
         raise SelectionRejected(
-            "version_incompatible",
-            "The series column is absent from the source frame.",
-            pointer="/select/series",
-        )
-    return bounded_rows(_selected(parquet_rows(parquet), kind=kind, series=series), limit=limit)
+            "version_incompatible", "The source frame could not be read."
+        ) from None
