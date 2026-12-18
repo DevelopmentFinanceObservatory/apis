@@ -358,6 +358,11 @@ def test_a_bound_slot_the_graph_walk_decides_offers_the_edits_its_family_serves(
     Route 4, which shows no menu, does not ask for it."""
     rows = [_debt_row(dcid) for dcid in _DEBT_FAMILY]
     if source == "listed":
+
+        def unread(reader, dcid, **read):
+            raise AssertionError(f"a listed family read the graph for {dcid}")
+
+        monkeypatch.setattr(FakeMintGraphReader, "node_subjects", unread)
         unlisted_index.listed_statvars = tuple(rows)
         unlisted_index.listed_by_five_tuple = {
             FiveTuple("FinancialFlow", "amount", "measuredValue", "Nominal"): tuple(rows)

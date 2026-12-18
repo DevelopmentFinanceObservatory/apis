@@ -26,6 +26,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
@@ -70,9 +71,12 @@ class Var:
 @dataclass
 class _Reader(AxisConfirmingGraphReader):
     """Records each read of a family sample, fails it when `lost`, and drops each arc of
-    `dropped` from a read of several variables, as a batch read can."""
+    `dropped` from a read of several variables, as a batch read can. The mint's walk of an
+    option in `failing` fails, and one in `stalled` waits out the bound on its reads."""
 
     lost: bool = False
+    failing: frozenset[str] = frozenset()
+    stalled: frozenset[str] = frozenset()
     dropped: frozenset[tuple[str, str]] = frozenset()
     samples: list[dict[str, str]] = field(default_factory=list)
 
@@ -87,6 +91,14 @@ class _Reader(AxisConfirmingGraphReader):
             self.samples.append(dict(filters or {}))
             if self.lost:
                 raise GraphInfraError("family sample")
+        elif self.failing.intersection((filters or {}).values()):
+            raise GraphInfraError("option walk")
+        elif self.stalled.intersection((filters or {}).values()):
+            bound = bounded_deadline(deadline)
+            assert bound is not None
+            while (left := bound - time.monotonic()) > 0:
+                time.sleep(left)
+            raise TimeoutError("option walk")
         return super().node_subjects(
             dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
         )
@@ -113,6 +125,8 @@ def _describe(
     option_coverage: bool = True,
     lost: bool = False,
     dropped: frozenset[tuple[str, str]] = frozenset(),
+    failing: frozenset[str] = frozenset(),
+    stalled: frozenset[str] = frozenset(),
 ):
     """A resubmit of `bound` to Kenya over `family`: its region, each menu's rows by option
     value, the posted id and the reader. A family whose variables declare roles binds Kenya as
@@ -126,6 +140,7 @@ def _describe(
             "populationType": _nodes("TestPopulation"),
             "measuredProperty": _nodes("testAmount"),
             "statType": _nodes("measuredValue"),
+            "measurementQualifier": _nodes("Nominal"),
             **({"measurementDenominator": denominator} if per_capita else {}),
             "constraintProperties": _nodes(*var.constraints),
             **({"observationProperties": _nodes(*var.roles)} if var.roles else {}),
@@ -164,7 +179,15 @@ def _describe(
         obs=obs,
     )
     inner, materialise_sdmx = materialise_double_from_obs(obs)
-    reader = _Reader(family_arcs=arcs, inner=inner, graph=graph, lost=lost, dropped=dropped)
+    reader = _Reader(
+        family_arcs=arcs,
+        inner=inner,
+        graph=graph,
+        lost=lost,
+        dropped=dropped,
+        failing=failing,
+        stalled=stalled,
+    )
     coverage = build_coverage_index(
         [
             (
@@ -190,7 +213,7 @@ def _describe(
             pop_type_dcid="TestPopulation",
             meas_prop_dcid="testAmount",
             stat_type_dcid="measuredValue",
-            meas_qual_dcid=None,
+            meas_qual_dcid="Nominal",
             meas_denom_dcid=None,
             meas_denom_unresolved=per_capita,
         ),
@@ -276,20 +299,33 @@ _TYPED = {
 def test_a_truncated_sample_counts_no_option_over_a_part_of_its_total(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The sample holds bonds by provider and not the bond total a pick serves, so the bond
-    option is not offered at the rows of the part."""
+    """The sample holds bonds by provider and not the bond total a pick serves, so the menu
+    lists the bound value alone."""
     monkeypatch.setattr(settings(), "resubmit_axis_sample", 2)
 
-    _region, menus, _reader = _describe(_TYPED, {"instrument": "Loan"})
+    region, menus, reader = _describe(_TYPED, {"instrument": "Loan"})
 
-    assert menus["instrument"].get("Bond") is None
+    assert list(menus["instrument"]) == ["Loan"]
+    assert len(reader.samples) == 1
+    assert region.warnings == ()
 
 
-@pytest.mark.parametrize("prop", ["instrument", "constraintProperties", "observationProperties"])
-def test_an_arc_a_batch_read_drops_leaves_every_option_counted_over_its_total(prop: str):
+@pytest.mark.parametrize(
+    "prop",
+    [
+        "instrument",
+        "constraintProperties",
+        "populationType",
+        "measuredProperty",
+        "statType",
+        "measurementQualifier",
+    ],
+)
+def test_an_option_whose_one_variable_loses_an_arc_in_a_batch_read_stays_counted(prop: str):
     """A read of the bond total alone has the arc a read of several variables dropped."""
+    family = {name: _TYPED[name] for name in ("a_loans", "c_bonds")}
     _region, menus, _reader = _describe(
-        _TYPED, {"instrument": "Loan"}, dropped=frozenset({("c_bonds", prop)})
+        family, {"instrument": "Loan"}, dropped=frozenset({("c_bonds", prop)})
     )
 
     assert menus == {"instrument": {"Loan": 5, "Bond": 4}}
@@ -306,6 +342,58 @@ def test_an_option_the_mint_cannot_settle_stays_listed_beside_the_counted_ones()
     _region, menus, _reader = _describe(family, {"instrument": "Loan"})
 
     assert menus == {"instrument": {"Loan": 5, "Bond": 4, "Grant": None}}
+
+
+@pytest.mark.parametrize("listed", [False, True], ids=["walked", "listed"])
+def test_a_variable_the_mint_cannot_admit_leaves_the_other_options_counted(
+    listed: bool, unlisted_index: CodeIndex
+):
+    """A grant variable names the subject among its observation properties, which the mint
+    refuses. It gives the menu no value, and the request still answers."""
+    family = {**_TYPED, "d_grants": Var({"instrument": "Grant"}, 2, ("observationAbout",))}
+    if listed:
+        rows = tuple(
+            StatVarRow(
+                dcid=name,
+                population_type="TestPopulation",
+                measured_property="testAmount",
+                stat_type="measuredValue",
+                measurement_qualifier="Nominal",
+                measurement_denominator=None,
+                observation_properties=var.roles,
+                constraint_properties=dict(var.constraints),
+            )
+            for name, var in family.items()
+        )
+        unlisted_index.listed_statvars = rows
+        unlisted_index.listed_by_five_tuple = {
+            FiveTuple("TestPopulation", "testAmount", "measuredValue", "Nominal"): rows
+        }
+
+    region, menus, reader = _describe(family, {"instrument": "Loan"})
+
+    assert menus == {"instrument": {"Loan": 5, "Bond": 4}}
+    assert region.warnings == ()
+    assert len(reader.samples) == (0 if listed else 1)
+
+
+@pytest.mark.parametrize("loss", ["failing", "stalled"])
+def test_an_option_whose_walk_is_lost_is_uncounted_beside_the_resolved_ones(
+    loss: str, monkeypatch: pytest.MonkeyPatch
+):
+    """One option's read fails, or waits until the budget ends. Loans and bonds keep their
+    counts, grants stay listed, and the warning keeps the answer out of every cache."""
+    monkeypatch.setattr(settings(), "fail_open_read_budget_s", 1.0)
+    family = {**_TYPED, "d_grants": Var({"instrument": "Grant"}, 2, (_RECIPIENT,))}
+
+    region, menus, _reader = _describe(
+        family, {"instrument": "Loan"}, **{loss: frozenset({"Grant"})}
+    )
+
+    assert menus == {"instrument": {"Loan": 5, "Bond": 4, "Grant": None}}
+    [warning] = region.warnings
+    assert warning.code == "option_coverage_probe_failed"
+    assert _is_unstorable_warning(warning, refused_at_build=frozenset())
 
 
 def test_an_answer_that_counts_no_options_reads_none_and_warns_of_none():
@@ -384,8 +472,8 @@ def test_a_first_answer_counts_a_bound_slots_options_from_the_rows_the_index_lis
     unlisted_index: CodeIndex,
 ):
     """A debt family's variables are listed in the code index, so a first answer counts a
-    bound slot's options without a graph read. An option no listed variable includes stays
-    undecided."""
+    bound slot's options without a graph read. An option no listed variable includes serves
+    nothing."""
     rows = (_debt_row("Servicing"), _debt_row("Interest"))
     unlisted_index.listed_statvars = rows
     unlisted_index.listed_by_five_tuple = {
@@ -400,8 +488,9 @@ def test_a_first_answer_counts_a_bound_slots_options_from_the_rows_the_index_lis
     assert {value: len(found) for value, found in fact.served.items()} == {
         "Servicing": 1,
         "Interest": 1,
+        "Principal": 0,
     }
-    assert fact.undecided == {"Principal"}
+    assert fact.undecided == frozenset()
 
 
 def test_a_merged_menu_leaves_an_option_one_member_did_not_count_uncounted():

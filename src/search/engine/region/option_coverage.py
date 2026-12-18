@@ -125,6 +125,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     SourceNotInFamily,
     eligible_datasets,
     index_decides,
+    listed_family_arcs,
     listed_group,
     option_families,
 )
@@ -138,7 +139,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
 )
-from dfo_data_tools.indexes.statvar_members.role_elections import covers_role_keys
+from dfo_data_tools.indexes.statvar_members.role_elections import confirm_member, covers_role_keys
 from dfo_data_tools.materialise.facets.candidates import (
     role_bearing_facet_candidates_of,
 )
@@ -630,8 +631,9 @@ def _known_option_members(
     """For each of `values` whose members are known, the members a pick of it on the bound
     slot `prop` reads where the graph walk decides the family: those a resubmit's walks
     resolved (`ShapeDraft.bound_option_members`), or those the mint elects from the variables
-    the code index lists for the five-tuple (`listed_group`). Reads no graph. A value left out
-    is undecided."""
+    the code index lists for the five-tuple (`listed_group`). Reads no graph. A listed
+    five-tuple's variables are whole, so a value none of them includes beside the other bound
+    slots has no members and serves nothing. A value left out is undecided."""
     if shape.bound_option_members is not None and prop in shape.bound_option_members:
         walked = shape.bound_option_members[prop]
         return {value: dict(found) for value in values if (found := walked.get(value))}
@@ -666,6 +668,11 @@ def _known_option_members(
             known[value] = {
                 m.stat_var: walked_member_facts(query.five_tuple, m) for m in group.members
             }
+        elif not any(
+            confirm_member(dcid, arcs, five_tuple=query.five_tuple, slots=query.slots).member
+            for dcid, arcs in (listed_family_arcs(index, query) or {}).items()
+        ):
+            known[value] = {}
     return known
 
 

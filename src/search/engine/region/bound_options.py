@@ -25,8 +25,11 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     SINGLE_READ_CONCURRENCY,
+    DegenerateObservationProperties,
     ProvisionalDenominatorReader,
     candidate_properties,
+    filter_covered_expectations,
+    matches_filter_covered,
 )
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding, reverse_request
 from dfo_data_tools.indexes.statvar_members.role_elections import confirm_member, read_alone
@@ -45,39 +48,48 @@ def read_bound_options(
     (`_offered_values`), and the members the mint resolves for a pick of each
     (`_option_members`). A slot whose values cannot be listed whole is left out.
 
-    Every read runs under `fail_open_read_budget_s`. A lost one leaves every slot out and adds
-    the `option_coverage_probe_failed` warning, which keeps the answer out of every cache and
-    marks a page built from it partial."""
-    options: BoundOptions | None = None
+    Every read runs under `fail_open_read_budget_s`. A lost read, or the end of the budget,
+    starts no further one: a slot whose values were not yet listed is left out, and a value
+    whose members were not yet resolved is undecided. The `option_coverage_probe_failed`
+    warning then keeps the answer out of every cache and marks a page built from it partial.
+    The bound values resolve first, from the walk that elected the answer."""
+    options: BoundOptions = {}
+    complete = False
     with fail_open_reads(
         "bound slot options",
         budget_s=settings().fail_open_read_budget_s,
         about={"shape_id": state.regenerated_shape_id, "axes": list(axes)},
     ):
-        offered = {axis: _offered_values(state, query, axis) for axis in axes}
-        picks = [(axis, value) for axis, values in offered.items() for value in values or ()]
-        members = map_in_threads(
-            lambda pick: _option_members(state, query, *pick, walks),
+        for axis in axes:
+            values = _offered_values(state, query, axis)
+            if values is not None:
+                options[axis] = dict.fromkeys(values)
+        picks = [(axis, value) for axis, values in options.items() for value in values]
+        picks.sort(key=lambda pick: query.slots[pick[0]] != ("value", pick[1]))
+
+        def resolve(pick: tuple[str, str]) -> None:
+            axis, value = pick
+            options[axis][value] = _option_members(state, query, axis, value, walks)
+
+        map_in_threads(
+            resolve,
             picks,
             max_workers=SINGLE_READ_CONCURRENCY,
             thread_name_prefix="bound-option",
         )
-        options = {axis: {} for axis, values in offered.items() if values is not None}
-        for (axis, value), found in zip(picks, members, strict=True):
-            options[axis][value] = found
-    if options is not None:
-        return options
-    state.warnings.append(
-        Warning(
-            code=OPTION_COVERAGE_PROBE_FAILED,
-            severity="warn",
-            message=(
-                "the other options of this answer's bound slots could not be read; each "
-                "lists the bound value alone."
-            ),
+        complete = True
+    if not complete:
+        state.warnings.append(
+            Warning(
+                code=OPTION_COVERAGE_PROBE_FAILED,
+                severity="warn",
+                message=(
+                    "some other options of this answer's bound slots could not be read; "
+                    "they are missing or listed without a row count."
+                ),
+            )
         )
-    )
-    return {}
+    return options
 
 
 def _offered_values(state: _PromoteState, query: FamilyQuery, axis: str) -> list[str] | None:
@@ -87,15 +99,30 @@ def _offered_values(state: _PromoteState, query: FamilyQuery, axis: str) -> list
     The code index lists some five-tuples whole (`listed_family_arcs`). For any other, one
     reverse read takes the variables that name `axis` as a constraint and match the other
     value-bound slots, and one batch read takes their arcs. A batch read can drop an arc, so
-    a variable whose arcs lack what the reverse read established, or whose rejection rests on
-    an absent arc, is read again alone, as the mint's walk reads one."""
+    a variable is read again alone when its arcs lack what the reverse read established
+    (`matches_filter_covered`, and `axis` in `constraintProperties`) or when its rejection
+    rests on an absent arc.
+
+    A variable the mint cannot admit gives no value: one whose `observationProperties` names
+    `observationAbout` (`DegenerateObservationProperties`, the one error `confirm_member`
+    raises for an untrusted read), and one with several values for a constraint."""
     slots: dict[str, SlotBinding] = {**query.slots, axis: ("unbound",)}
 
+    scalars, constraints = filter_covered_expectations(query.five_tuple, slots)
+
     def value_of(dcid: str, arcs: Mapping[str, tuple[str, ...]] | None) -> tuple[str | None, bool]:
-        """The value `dcid` gives `axis`, and whether an absent arc decided there is none."""
-        if arcs is None or axis not in arcs.get("constraintProperties", ()):
+        """The value `dcid` gives `axis`, and whether an arc a read may have dropped decided
+        there is none."""
+        if (
+            arcs is None
+            or axis not in arcs.get("constraintProperties", ())
+            or not matches_filter_covered(arcs, scalars, constraints)
+        ):
             return None, True
-        found = confirm_member(dcid, arcs, five_tuple=query.five_tuple, slots=slots)
+        try:
+            found = confirm_member(dcid, arcs, five_tuple=query.five_tuple, slots=slots)
+        except DegenerateObservationProperties:
+            return None, False
         if found.member is None:
             return None, found.absence_rejected
         return found.member.constraints[axis], False
