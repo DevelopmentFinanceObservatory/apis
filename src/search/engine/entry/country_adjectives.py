@@ -2,7 +2,9 @@
 
 `entity_guard` counts a form written as whole words ("German aid", "Germans") as naming the
 country. Each form is exact: no stem or prefix rule, so "Nigerian" names Nigeria only and
-"Nigerien" Niger only. A form two countries share ("Korean", "Congolese") appears under both.
+"Nigerien" Niger only. Each form sits under one country, the one it usually means: "Korean"
+under South Korea, "Congolese" under the Democratic Republic of the Congo and "Dominican" under
+the Dominican Republic, so the Republic of the Congo and Dominica have no forms.
 """
 
 from __future__ import annotations
@@ -47,7 +49,6 @@ CHN: Chinese
 CIV: Ivorian, Ivorians, Ivoirian, Ivoirians
 CMR: Cameroonian, Cameroonians
 COD: Congolese
-COG: Congolese
 COK: Cook Islander, Cook Islanders
 COL: Colombian, Colombians
 COM: Comoran, Comorans, Comorian, Comorians
@@ -60,7 +61,6 @@ CYP: Cypriot, Cypriots
 CZE: Czech, Czechs
 DEU: German, Germans
 DJI: Djiboutian, Djiboutians
-DMA: Dominican, Dominicans
 DNK: Danish, Dane, Danes
 DOM: Dominican, Dominicans
 DZA: Algerian, Algerians
@@ -108,7 +108,7 @@ KGZ: Kyrgyz, Kyrgyzstani, Kyrgyzstanis
 KHM: Cambodian, Cambodians
 KIR: I-Kiribati, Kiribati
 KNA: Kittitian, Kittitians, Nevisian, Nevisians
-KOR: Korean, Koreans
+KOR: South Korean, South Koreans, Korean, Koreans
 KWT: Kuwaiti, Kuwaitis
 LAO: Lao, Laotian, Laotians
 LBN: Lebanese
@@ -161,7 +161,7 @@ PLW: Palauan, Palauans
 PNG: Papua New Guinean, Papua New Guineans
 POL: Polish, Pole, Poles
 PRI: Puerto Rican, Puerto Ricans
-PRK: Korean, Koreans, North Korean, North Koreans
+PRK: North Korean, North Koreans
 PRT: Portuguese
 PRY: Paraguayan, Paraguayans
 PSE: Palestinian, Palestinians

@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.runtime.clients.parser_contract import Target
+from search.engine.entry.country_adjectives import ADJECTIVES
 from search.engine.entry.entity_guard import unsupported_entities
 
 
@@ -44,8 +45,12 @@ def _target(*texts: str) -> Target:
         ("Netherlands", "Dutch development finance", True),
         ("United Kingdom", "British aid", True),
         ("South Korea", "Korean ODA", True),
-        ("North Korea", "Korean ODA", True),
+        ("North Korea", "South Korean aid", False),
         ("Democratic Republic of the Congo", "Congolese health aid", True),
+        ("Dominica", "aid to the Dominican Republic", False),
+        ("United Kingdom", "aid to the British Virgin Islands", False),
+        ("Guinea", "Equatorial Guinean aid", False),
+        ("Guinea", "aid to Papua New Guinea", False),
         ("Niger", "Nigerien health spending", True),
         ("Nigeria", "Nigerien health spending", False),
         ("Canada", "Canadianesque aid", False),
@@ -69,8 +74,12 @@ def _target(*texts: str) -> Target:
         "dutch-is-the-netherlands",
         "british-is-the-uk",
         "korean-is-south-korea",
-        "korean-is-north-korea",
-        "congolese-is-either-congo",
+        "south-korean-is-not-north-korea",
+        "congolese-is-the-drc",
+        "dominica-inside-dominican-republic",
+        "british-inside-british-virgin-islands",
+        "guinean-inside-equatorial-guinean",
+        "guinea-inside-papua-new-guinea",
         "nigerien-is-niger",
         "nigerien-is-not-nigeria",
         "adjective-inside-a-longer-word",
@@ -94,3 +103,11 @@ def test_unsupported_entities_points_into_every_list():
         "parts/0/entities/1",
         "parts/1/entities/0",
     ]
+
+
+def test_each_adjective_form_names_one_country():
+    owners: dict[str, set[str]] = {}
+    for iso3, forms in ADJECTIVES.items():
+        for form in forms:
+            owners.setdefault(form.casefold(), set()).add(iso3)
+    assert {form: iso3s for form, iso3s in owners.items() if len(iso3s) > 1} == {}
