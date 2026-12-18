@@ -306,7 +306,7 @@ class Variables:
                 for ref, variable in tables.base_variables.items()
                 if variable.places & mask and ref not in held_units
             )
-        # The role index can hold more variables than the public listing admits.
+        # The role index can list more variables than the public listing admits.
         ids = list(coverage.role_names)
         entities = frozenset({place})
         indexed.update(coverage.variables_with_rows(variables=ids, bound={"recipient": entities}))

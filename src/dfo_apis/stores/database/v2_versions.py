@@ -1258,9 +1258,36 @@ def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -
     return [cast(str, row["id"]) for row in rows]
 
 
+def lock_pinned_copy(tx: Transaction, version: Version, *, job_id: str, attempt: int) -> bool:
+    """Start a copy only for the kept build and file attempt that requested it.
+    A delete, a rebuild under the same id, or a new claim can win between the
+    first check and the grant. Keep a KEY SHARE lock on the version alone during
+    the copy so takedown can fail the job and tombstone its registered name.
+    The caller fences the attempt and build again before recording the file."""
+    row = tx.fetch_one(
+        "SELECT v.id FROM datasets.v2_version v WHERE v.id = %s AND v.kept_at IS NOT NULL "
+        "AND v.files -> 'parquet' ->> 'object' IS NOT DISTINCT FROM %s::text "
+        "AND EXISTS (SELECT 1 FROM datasets.operation WHERE id = %s "
+        "AND state = 'running' AND attempt_count = %s) "
+        "FOR KEY SHARE OF v SKIP LOCKED",
+        (version.version_id, version.build_token, job_id, attempt),
+    )
+    return row is not None
+
+
+def lock_pinned_delete(tx: Transaction, version_id: str) -> bool:
+    """Take the same UPDATE lock as the marking pass. Leave a busy version marked
+    for the next run, including one whose late file still has a KEY SHARE lock."""
+    row = tx.fetch_one(
+        "SELECT id FROM datasets.v2_version WHERE id = %s FOR UPDATE SKIP LOCKED",
+        (version_id,),
+    )
+    return row is not None
+
+
 def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelta) -> bool:
     """Whether the version's pinned objects may still be deleted (`_DELETABLE`). The caller
-    locks the version row first (`lock_version`), so a keep that committed before the lock has
+    locks the version row first (`lock_pinned_delete`), so a keep that committed before the lock has
     cleared the mark or placed a live `hold`, and one that comes later waits."""
     row = tx.fetch_one(
         f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_DELETABLE}",

@@ -28981,5 +28981,1803 @@
     "operations": [],
     "dropped_qualifiers": [],
     "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:44bda4df717743acc86f73df5a35e93288de945b": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:36951a43cc5539f99907a1dce5d536d59e8f2047": {
+    "kind": "resolution",
+    "variables": [
+      "tax-to-GDP ratio"
+    ],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:a27701e4efc0845e2f9259c2ae60f3681555653c": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:47d97719049f34b6064fcd37f894e60773d88e02": {
+    "kind": "resolution",
+    "variables": [
+      "tax revenue"
+    ],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:a9e904f6a236ffff44f98986cf32bab05c06ad26": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:1dac92612e33714f70ed34f76e649b49ba712957": {
+    "kind": "resolution",
+    "variables": [
+      "domestic general government health expenditure per capita"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:04407cbc95f280bb41f112ba6e9fb8a5e9672584": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:7f2b5ce953e3940224fa88259fcd5cb16ccf669e": {
+    "kind": "resolution",
+    "variables": [
+      "government health spending per person"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:b57d34f1dca342060ff864cfc1585a1621f1053e": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:49acd542633aafd7ec833be5dabf1fb787dd578e": {
+    "kind": "resolution",
+    "variables": [
+      "government health expenditure per capita"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria's",
+        "variables": [
+          0
+        ],
+        "cue": "Nigeria's",
+        "role": "debtor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:43541a3eab5a27db8c4543540102d71e2a30a1d7": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:80a4c9a02cf95dab2ff0aa822e6a81e3c706d5de": {
+    "kind": "resolution",
+    "variables": [
+      "foreign direct investment net inflows, % of GDP"
+    ],
+    "entities": [
+      {
+        "text": "Ethiopia",
+        "span": "Ethiopia",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:c7fa7ea6093c9494ad29b6f9b85a161a3dfe3819": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:d4c72e9aab37b7e7ca75106c111d32ce88e0e38d": {
+    "kind": "resolution",
+    "variables": [
+      "foreign direct investment"
+    ],
+    "entities": [
+      {
+        "text": "Ethiopia",
+        "span": "Ethiopia",
+        "variables": [
+          0
+        ],
+        "cue": "in",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:8a239c139794604cd4b41325d02c6b494d80f074": {
+    "exclusions": [],
+    "requests": [
+      {
+        "phrase": "IDS",
+        "items": [
+          {
+            "span": "IDS",
+            "text": "International Debt Statistics",
+            "kind": "source",
+            "publisher": true
+          }
+        ],
+        "edition": ""
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:fcdf9d9e0ce7c18a0b1dfdb59b315df35134e287": {
+    "kind": "resolution",
+    "variables": [
+      "PPG external debt"
+    ],
+    "entities": [
+      {
+        "text": "China",
+        "span": "China",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "creditor",
+        "members": false
+      },
+      {
+        "text": "Sub-Saharan Africa",
+        "span": "Sub-Saharan African",
+        "variables": [
+          0
+        ],
+        "cue": "debtors",
+        "role": "debtor",
+        "members": true
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:70690210ec8ef52b9000bb0d576d9c6957dd94b3": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:181ba74726b5e60bda313241dd3a6a15a5e1169b": {
+    "kind": "resolution",
+    "variables": [
+      "bilateral external debt"
+    ],
+    "entities": [
+      {
+        "text": "Africa",
+        "span": "African countries",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": true
+      },
+      {
+        "text": "China",
+        "span": "China",
+        "variables": [
+          0
+        ],
+        "cue": "owe to",
+        "role": "creditor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:14114657f49ae1fb3cdee70eb27cdd133a3855e8": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:c8450670c861b33805ecbbf56c282d85ff6a20d8": {
+    "kind": "resolution",
+    "variables": [
+      "debt"
+    ],
+    "entities": [
+      {
+        "text": "China",
+        "span": "China",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "creditor",
+        "members": false
+      },
+      {
+        "text": "Africa",
+        "span": "African countries",
+        "variables": [
+          0
+        ],
+        "cue": "by",
+        "role": "debtor",
+        "members": true
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:1011bbfc74206bd1bb10b9aadb4625ad68dc165e": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:da21b8616c76552d0e29caae28d51f3722ef805e": {
+    "kind": "resolution",
+    "variables": [
+      "lending"
+    ],
+    "entities": [
+      {
+        "text": "China",
+        "span": "Chinese",
+        "variables": [
+          0
+        ],
+        "cue": "Chinese",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Africa",
+        "span": "African",
+        "variables": [
+          0
+        ],
+        "cue": "African",
+        "role": "recipient",
+        "members": true
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:5b7e297036ed0a7d18c83690ae45c53c7ba182e9": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:fa99e3b219500e5bd049a205b9d9a5414035ef0f": {
+    "kind": "catalogue",
+    "variables": [],
+    "entities": [],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:0281b1549d4c2003fd50fbd7221b6dfddf17010d": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:eb0054b8bad4245d9baf8da7e6ead557d1885a15": {
+    "kind": "resolution",
+    "variables": [
+      "climate finance data"
+    ],
+    "entities": [],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:a52c9dc605eb083ce086dda25e90a32a2d416419": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:bb4b3916de458dc20e0425d06e01857c6fafd1e1": {
+    "kind": "catalogue",
+    "variables": [],
+    "entities": [],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:51025d9b17d118787550ef3072e16e6b520a8170": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:de12151ff7ee831210997f23a8625a6311e83f98": {
+    "kind": "resolution",
+    "variables": [
+      "external debt"
+    ],
+    "entities": [],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:3c85218a2ddf63d25e77ac7ca84e2727a11c95b8": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:ae51aea968d9184948841782071b79ae0a44588b": {
+    "kind": "resolution",
+    "variables": [
+      "ODA"
+    ],
+    "entities": [
+      {
+        "text": "Least Developed Countries",
+        "span": "LDCs",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": true
+      },
+      {
+        "text": "DAC members",
+        "span": "DAC members",
+        "variables": [
+          0
+        ],
+        "cue": "from",
+        "role": "source",
+        "members": true
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2023",
+        "end": "2023"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:6b86a6661141f33466ccff9c3f8e49fe92e7321c": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:8825ab220e7d03b87d9d2d07ad159dfb410cc460": {
+    "kind": "resolution",
+    "variables": [
+      "grant-equivalent ODA"
+    ],
+    "entities": [
+      {
+        "text": "Least Developed Countries",
+        "span": "least developed countries",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2023",
+        "end": "2023"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:7b456567be211bf42b5c27c8ddfb00b622a05beb": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:bcf15a72448ea0a36d1d30743d48cac20827dfc3": {
+    "kind": "resolution",
+    "variables": [
+      "aid"
+    ],
+    "entities": [
+      {
+        "text": "rich countries",
+        "span": "rich countries",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": true
+      },
+      {
+        "text": "poorest countries",
+        "span": "poorest countries",
+        "variables": [
+          0
+        ],
+        "cue": "the",
+        "role": null,
+        "members": true
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:5899b4780eb20846b65b96622aa686a7d5c35d72": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:11aab67aaf16157770f66e10f6127ffa20facd5a": {
+    "kind": "resolution",
+    "variables": [
+      "CRS purpose code 12220 disbursements"
+    ],
+    "entities": [
+      {
+        "text": "Uganda",
+        "span": "Uganda",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:ff81156efdfb30e7c61d5b70e19452f5b5a53086": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:7c632907128ff3b53b009988e50436cc951369f9": {
+    "kind": "resolution",
+    "variables": [
+      "basic health care aid"
+    ],
+    "entities": [
+      {
+        "text": "Uganda",
+        "span": "Uganda",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:08ac9987a41206672b4d43f5f72c348bba3a5b5b": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:6bb49b0839c7f30f2f6fdb33d0adac91d969d240": {
+    "kind": "resolution",
+    "variables": [
+      "aid for clinics"
+    ],
+    "entities": [
+      {
+        "text": "Uganda",
+        "span": "Uganda",
+        "variables": [
+          0
+        ],
+        "cue": "received",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:628cdd525e91bb91e447f5566fe48a87204b616f": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:8c2e204450b68d3ae47154e37ee6f5a4a573f2a4": {
+    "kind": "resolution",
+    "variables": [
+      "ODA"
+    ],
+    "entities": [
+      {
+        "text": "United Kingdom",
+        "span": "UK",
+        "variables": [
+          0
+        ],
+        "cue": "UK",
+        "role": "source",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "constant prices"
+    ],
+    "dates": [
+      {
+        "kind": "range",
+        "start": "2020",
+        "end": "2024"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:f4c09e33d9c9a665c7561d4ec7fc71693fbb4f33": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:1438854caad64f440a666954ef84d143290508b5": {
+    "kind": "resolution",
+    "variables": [
+      "aid"
+    ],
+    "entities": [
+      {
+        "text": "United Kingdom",
+        "span": "UK",
+        "variables": [
+          0
+        ],
+        "cue": "UK",
+        "role": "source",
+        "members": false
+      }
+    ],
+    "operations": [
+      {
+        "verb": "growth",
+        "variable": 0,
+        "phrase": "cut",
+        "over": null
+      }
+    ],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "range",
+        "start": "2020",
+        "end": null
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:58e4f1c01f85261c791092e24766ffdf4cee2a9e": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:8ec7b13a0d3c5c073e74c34845a5d25241451b3f": {
+    "kind": "resolution",
+    "variables": [
+      "gross disbursements"
+    ],
+    "entities": [
+      {
+        "text": "International Development Association",
+        "span": "IDA",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      },
+      {
+        "text": "Ethiopia",
+        "span": "Ethiopia",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:e9bb941b48b7a7c15fddf33f813a1f31fa202673": {
+    "exclusions": [],
+    "requests": [
+      {
+        "phrase": "World Bank",
+        "items": [
+          {
+            "span": "World Bank",
+            "text": "World Bank",
+            "kind": "organisation",
+            "publisher": false
+          }
+        ],
+        "edition": ""
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:8bafdf0e6368af7f32df6782e64b98df517eec38": {
+    "kind": "resolution",
+    "variables": [
+      "IDA disbursements"
+    ],
+    "entities": [
+      {
+        "text": "World Bank",
+        "span": "World Bank",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      },
+      {
+        "text": "Ethiopia",
+        "span": "Ethiopia",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:d3edbcd79366977b99326a3f4f8d7c269f28566f": {
+    "exclusions": [],
+    "requests": [
+      {
+        "phrase": "the World Bank",
+        "items": [
+          {
+            "span": "World Bank",
+            "text": "World Bank",
+            "kind": "organisation",
+            "publisher": false
+          }
+        ],
+        "edition": ""
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:0fa11ea6331f9e0b4f47f97c6c3cd3de719b4f9e": {
+    "kind": "resolution",
+    "variables": [
+      "aid"
+    ],
+    "entities": [
+      {
+        "text": "World Bank",
+        "span": "World Bank",
+        "variables": [
+          0
+        ],
+        "cue": "does",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Ethiopia",
+        "span": "Ethiopia",
+        "variables": [
+          0
+        ],
+        "cue": "give",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:2f7a52ef530bd88a43a75b509cb08e8c5725b9cb": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:7948564d8ae42ab0154850a5a65a8e95bfdc4fbc": {
+    "kind": "resolution",
+    "variables": [
+      "under-5 mortality rate"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "range",
+        "start": "2000",
+        "end": null
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:2744c118d057b39cb70e9f61082ef5057213a493": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:adb46bee8959477dc2b74ad26c3f5816d6705ed5": {
+    "kind": "resolution",
+    "variables": [
+      "under-five mortality"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "range",
+        "start": "2000",
+        "end": null
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:dcd7eb8fd8629a3519f538782a476757de815f98": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:c94e54c3cbd4eec16661613929e5700708642210": {
+    "kind": "resolution",
+    "variables": [
+      "child mortality rate"
+    ],
+    "entities": [
+      {
+        "text": "Nigeria",
+        "span": "Nigeria",
+        "variables": [
+          0
+        ],
+        "cue": "in",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [
+      "are fewer children dying ... than before"
+    ],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:39f9bd3661020c05896334fd21cd6449a71dbe28": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:57a02773bc1b0d0d9d76b1416ad358feedacecac": {
+    "kind": "resolution",
+    "variables": [
+      "debt service"
+    ],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "GHANA",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      },
+      {
+        "text": "Commercial Banks",
+        "span": "COMMERCIAL BANKS",
+        "variables": [
+          0
+        ],
+        "cue": "TO",
+        "role": "creditor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:c0a8b1b0e583d0f2d873b2095bbed4867a7e4801": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:236f3be1e26f4bcda8b5e03cba53700ea13b61fd": {
+    "kind": "resolution",
+    "variables": [
+      "debt service"
+    ],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      },
+      {
+        "text": "Commercial banks",
+        "span": "commercial banks",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "creditor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:a3c3b2e79e0938c4a94155e3c9001a8a22ea13da": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:bbab0d35cef80a697d6167a4b973eb0487a68f22": {
+    "kind": "resolution",
+    "variables": [
+      "debt service"
+    ],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      },
+      {
+        "text": "commercial banks",
+        "span": "commercial banks",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "creditor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:ce1670b2a8737f6c991da1a75ecdde8e409aade9": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:acf05775ae1fee7b51b32a5e02f9666e263a2229": {
+    "kind": "resolution",
+    "variables": [
+      "energy aid"
+    ],
+    "entities": [
+      {
+        "text": "Japan",
+        "span": "Japan",
+        "variables": [
+          0
+        ],
+        "cue": "From",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Bangladesh",
+        "span": "Bangladesh",
+        "variables": [
+          0
+        ],
+        "cue": "To",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:2d19fe70766d9fd79c02fe235a7a87438d5e6375": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:74d9657d8929443f011b899e00e30b12210d59df": {
+    "kind": "resolution",
+    "variables": [
+      "energy aid"
+    ],
+    "entities": [
+      {
+        "text": "Japan",
+        "span": "Japan",
+        "variables": [
+          0
+        ],
+        "cue": "from",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Bangladesh",
+        "span": "Bangladesh",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:77a766182e2c41a88114052956e4b4cccbb12598": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:037568a8c192135285e16595bd2121543778aa42": {
+    "kind": "resolution",
+    "variables": [
+      "energy aid"
+    ],
+    "entities": [
+      {
+        "text": "Japan",
+        "span": "Japan",
+        "variables": [
+          0
+        ],
+        "cue": "from",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Bangladesh",
+        "span": "Bangladesh",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:5beaecde62b3abc8b9697f10d7175549d9e5a15a": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:57e995a4384057d957c25490c0de713746f02321": {
+    "kind": "resolution",
+    "variables": [
+      "Grant Equivalent Aid"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:fb46ef47d27f72e12044ba95d8ee0ea599c2fc48": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:1ffc5ab45b08c4a010d0ab1a7de1423ebb168b45": {
+    "kind": "resolution",
+    "variables": [
+      "grant equivalent aid"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:58c686b24e607754042815a89b53f0f7b3ca069c": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:6aed10b171e5da3bb8442bcbd99a6281c899130f": {
+    "kind": "resolution",
+    "variables": [
+      "grant equivalent aid"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:9e02dd0ae8b6f79cd3ff105712fd8e0fac7d02ee": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:3956ab71c072ad2dce4d0446ffc8c4c926bae326": {
+    "kind": "resolution",
+    "variables": [
+      "GDP per capita"
+    ],
+    "entities": [
+      {
+        "text": "Vietnam",
+        "span": "vietnam",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2023",
+        "end": "2023"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:32c33559ae862ca2a3ad14f077e2344e914b1f2e": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:eaa0583e0983deef81bbe5e33a1aa701ad7509c3": {
+    "kind": "resolution",
+    "variables": [
+      "GDP per capita"
+    ],
+    "entities": [
+      {
+        "text": "Vietnam",
+        "span": "Vietnam",
+        "variables": [
+          0
+        ],
+        "cue": "of",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2023",
+        "end": "2023"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:fbd21c962a294e56b0033271d9f8a7c9e6b0ee2f": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:e1ff58d2e56aeadd1a9ecc1c608c5aa3a597c093": {
+    "kind": "resolution",
+    "variables": [
+      "GDP per capita"
+    ],
+    "entities": [
+      {
+        "text": "Vietnam",
+        "span": "Vietnam",
+        "variables": [
+          0
+        ],
+        "cue": "of",
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "point",
+        "start": "2023",
+        "end": "2023"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:a5bfb1e1c1148f948e6bf910e8643386da6106af": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:20d2fe50696c1650ce2d6cbede3c21312dd9933a": {
+    "kind": "resolution",
+    "variables": [
+      "external debt"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "KENYA",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:e56d87b6b2bc0a7a1b5294fa9a3ec360b53bac27": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:8731e73ff765133949eec565ec9d2d122a5951dd": {
+    "kind": "resolution",
+    "variables": [
+      "external debt"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:cf5012b706600ad9e74ea13559610aa3f4a4c77b": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:a4e8888f33e85c29d7808929f8d7f55f033487a0": {
+    "kind": "resolution",
+    "variables": [
+      "external debt"
+    ],
+    "entities": [
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:71cbdf537d0d3c4e53aa171cc0d7950367bfd3e3": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:3af2018fbd752268d639be1f9548023cf6f5123f": {
+    "kind": "resolution",
+    "variables": [
+      "official development assistance",
+      "malaria deaths"
+    ],
+    "entities": [
+      {
+        "text": "Malawi",
+        "span": "Malawi",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      },
+      {
+        "text": "Malawi",
+        "span": "Malawi",
+        "variables": [
+          1
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:cdcac1db1bb2b1cc708f30fd27a90a69ee8e56fd": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:3ed7f073bc6ef279b503d22fad4ba8212016091a": {
+    "kind": "resolution",
+    "variables": [
+      "aid",
+      "malaria deaths"
+    ],
+    "entities": [
+      {
+        "text": "Malawi",
+        "span": "Malawi",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      },
+      {
+        "text": "Malawi",
+        "span": "there",
+        "variables": [
+          1
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:06c4ca70201ea4760ffb59af805bddabd38a43e8": {
+    "exclusions": [],
+    "requests": [
+      {
+        "phrase": "IDS",
+        "items": [
+          {
+            "span": "IDS",
+            "text": "International Debt Statistics",
+            "kind": "source",
+            "publisher": true
+          }
+        ],
+        "edition": ""
+      }
+    ]
+  },
+  "Extraction@840d8db0c01a:3dcc2a0ccdf0d6e9ad8df66f3136c7c28a1b5e26": {
+    "kind": "resolution",
+    "variables": [
+      "PPG debt service"
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "span": "Zambia",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [
+      {
+        "verb": "forecast",
+        "variable": 0,
+        "phrase": "projections 2026 to 2030",
+        "over": null
+      }
+    ],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:d767385c3fbedf3984b6f01dc2b91687502f2e6c": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:ba75fba452f2081c093ab8d548395398405ca09f": {
+    "kind": "resolution",
+    "variables": [
+      "debt service"
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "span": "Zambia",
+        "variables": [
+          0
+        ],
+        "cue": "Zambia's",
+        "role": "debtor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": [
+      {
+        "kind": "range",
+        "start": "2026",
+        "end": "2030",
+        "relative": "over the next five years"
+      }
+    ]
+  },
+  "ExclusionRead@2785fd57f0e6:e2d934f1c3b67922c713311cc0b3780755b29309": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:22690aeed58685c4defdf146ed0d33743baee07a": {
+    "kind": "resolution",
+    "variables": [
+      "debt service payments"
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "span": "Zambia",
+        "variables": [
+          0
+        ],
+        "cue": "its",
+        "role": "debtor",
+        "members": false
+      }
+    ],
+    "operations": [
+      {
+        "verb": "forecast",
+        "variable": 0,
+        "phrase": "in coming years",
+        "over": null
+      }
+    ],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:cf37fc3e54524e33253a901554892e82dcb81ee9": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:9cc296cf1bbb609b00cc0447422460a50f2befe8": {
+    "kind": "resolution",
+    "variables": [
+      "risk of debt distress"
+    ],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [
+          0
+        ],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:708121815bac4d1824cef47657bc66da0109e237": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:1c18d770b300248554fbaf0d6281bbdf561bb1a9": {
+    "kind": "requires_analysis",
+    "variables": [],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [],
+        "cue": "Ghana's",
+        "role": "debtor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:22fa8c232d75fbeddc26106f12740d73eeaad8fe": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:57ed1e31dcb1b634908fac540b04d36661d864fb": {
+    "kind": "requires_analysis",
+    "variables": [],
+    "entities": [
+      {
+        "text": "Ghana",
+        "span": "Ghana",
+        "variables": [],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:1419255e01761babdb3129935a510b0d181c7e4b": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:76a2bcf9d1cafc0a6ffdef21f598dadd6109acb3": {
+    "kind": "resolution",
+    "variables": [
+      "DT.TDS.DECT.EX.ZS"
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "span": "Zambia",
+        "variables": [],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:e0ad49f5247bdb84367cfce230bce76818644d54": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:4fa595de6d24e3e8604a5a7920a63d8b7b1457fe": {
+    "kind": "resolution",
+    "variables": [
+      "debt service as a share of exports"
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "span": "Zambia",
+        "variables": [],
+        "cue": null,
+        "role": null,
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:e88ad665a95673b464ad4db22b753f6e24e9476c": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:7f262b828ec8951b7bab3edb044b338be1ceee9e": {
+    "kind": "resolution",
+    "variables": [
+      "debt service to exports ratio"
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "span": "Zambia's",
+        "variables": [],
+        "cue": "Zambia's",
+        "role": "debtor",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "ExclusionRead@2785fd57f0e6:8e7cc171072807caecfda1b39ab27095c1b013a9": {
+    "exclusions": [],
+    "requests": []
+  },
+  "Extraction@840d8db0c01a:182676253593845d4bb4bb1bf9dc39a095adc6d7": {
+    "kind": "resolution",
+    "variables": [
+      "climate finance"
+    ],
+    "entities": [
+      {
+        "text": "Saudi Arabia",
+        "span": "Saudi Arabia",
+        "variables": [
+          0
+        ],
+        "cue": "from",
+        "role": "source",
+        "members": false
+      },
+      {
+        "text": "Kenya",
+        "span": "Kenya",
+        "variables": [
+          0
+        ],
+        "cue": "to",
+        "role": "recipient",
+        "members": false
+      }
+    ],
+    "operations": [],
+    "dropped_qualifiers": [],
+    "dates": []
+  },
+  "_UniversalBindOutput@7105c7d81a38:62e47ea7567f64d524d842cd78768f531d1eb31f": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "dac2aAidType",
+        "kind": "value",
+        "value_dcids": [
+          "DAC2aAidType206"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "dacTypeOfFinance",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:ad00c1ce704520b28163a7a0347a97a5f9b18f54": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "dac1AidType",
+        "kind": "value",
+        "value_dcids": [
+          "DAC1AidType1010"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "dacTypeOfFinance",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:00974496f7df342e787d0e6f97ee5e38509884bd": {
+    "chosen_shape_index": 3,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "age",
+        "kind": "value",
+        "value_dcids": [
+          "SDG_AgeEnum_Y0T4"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "sdg_sex",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": [
+      4
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 3,
+        "rating": 1.0
+      },
+      {
+        "index": 4,
+        "rating": 0.8
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:6b6a7e581a23d0f47aa6869887f60175338fb03a": {
+    "chosen_shape_index": 2,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "age",
+        "kind": "value",
+        "value_dcids": [
+          "YearsUpto4"
+        ],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": [
+      1,
+      3,
+      0
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 0.8
+      },
+      {
+        "index": 1,
+        "rating": 0.85
+      },
+      {
+        "index": 2,
+        "rating": 1.0
+      },
+      {
+        "index": 3,
+        "rating": 0.9
+      }
+    ]
   }
 }

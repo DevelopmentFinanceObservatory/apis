@@ -644,23 +644,23 @@ def record_later_file(
                 return completed is not None
         if copies is None:
             raise ValueError(f"version {version_id} is kept and its {kind} needs the pinned copy")
-        withdrawal = _copy_pinned(store, copies, version, file)
-        if withdrawal is not None:
+        result = _copy_pinned(store, copies, version, file, job=job)
+        if isinstance(result, v2_versions.Withdrawal):
             with store.transaction() as tx:
                 if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                     return False
-                problem = _withdrawal_problem(tx, withdrawal, version_id=version_id)
+                problem = _withdrawal_problem(tx, result, version_id=version_id)
                 fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
             return False
-        copied = True
+        copied = result
 
 
 def _copy_pinned(
-    store: DatasetStore, copies: NamedCopies, version: Version, file: RecordedFile
-) -> v2_versions.Withdrawal | None:
-    """Register `file`'s name in the pinned tier and copy it there. Return the withdrawal of
-    the version or an input that the registration met, or that a tombstone under the name
-    stands for, with nothing copied, else `None`.
+    store: DatasetStore, copies: NamedCopies, version: Version, file: RecordedFile, *, job: Job
+) -> bool | v2_versions.Withdrawal:
+    """Register the name before copying so takedown can tombstone it. Return True
+    when the pinned copy exists, False when the caller must recheck the job and version, or
+    the withdrawal that refused the registration or took the name.
 
     Raises:
         ObjectNameTaken: The name is taken and neither the version nor an input is withdrawn.
@@ -673,13 +673,18 @@ def _copy_pinned(
     if isinstance(grant, v2_versions.Withdrawal):
         return grant
     try:
-        copies.copy(file.object_name, grant=grant, size=file.bytes, sha256=file.sha256)
+        with store.transaction() as tx:
+            if not v2_versions.lock_pinned_copy(
+                tx, version, job_id=job.id, attempt=job.attempt_count
+            ):
+                return False
+            copies.copy(file.object_name, grant=grant, size=file.bytes, sha256=file.sha256)
     except ObjectNameTaken:
         withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
         if withdrawal is None:
             raise
         return withdrawal
-    return None
+    return True
 
 
 __all__ = [

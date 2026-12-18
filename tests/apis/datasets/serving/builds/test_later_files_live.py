@@ -16,6 +16,7 @@ import sys
 import threading
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -29,7 +30,7 @@ import pytest
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job
-from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds import expiry, keeping, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import attempt_prefix
 from dfo_apis.datasets.serving.builds.keeping import Holder, keep
@@ -328,6 +329,137 @@ def test_a_file_written_after_the_keep_goes_to_the_pinned_bucket(
     assert copies.target.sha256(recorded.object_name) == recorded.sha256
 
 
+def _marked_for_delete(store, jobs, copies, services) -> tuple[str, str]:
+    dataset, version_id = _published(store, jobs, services)
+    holder = Holder(kind="component", id="cmp_a")
+    keep(store, copies, version_id=version_id, holder=holder)
+    keeping.release(store, version_id=version_id, holder=holder)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+        version_id,
+    )
+    assert expiry.mark_expired(store) == 1
+    _sql(
+        "UPDATE datasets.v2_version SET delete_marked_at = now() - interval '25 hours' "
+        "WHERE id = %s",
+        version_id,
+    )
+    return dataset, version_id
+
+
+def test_a_late_xlsx_cannot_copy_into_a_rebuilt_keep(store, jobs, copies, services, monkeypatch):
+    dataset, version_id = _marked_for_delete(store, jobs, copies, services)
+    copy = later_files._copy_pinned
+
+    def rebuild_first(*args, **kwargs):
+        assert expiry.delete_marked(store, copies.target).versions == [version_id]
+        assert _built_again(store, jobs, services, dataset, labels=LABELS) == version_id
+        keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_b"))
+        return copy(*args, **kwargs)
+
+    monkeypatch.setattr(later_files, "_copy_pinned", rebuild_first)
+    old = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert (old.status, old.problem and old.problem["code"]) == ("failed", "version_expired")
+    version = _version(store, version_id)
+    assert version.kept_at is not None
+    assert "xlsx" not in version.files
+    assert copies.target.names() == sorted(f.object_name for f in version.files.values())
+
+
+def test_a_late_xlsx_cannot_copy_after_a_new_attempt_claims_the_job(
+    store, jobs, copies, services, clock, monkeypatch
+):
+    dataset, version_id = _published(store, jobs, services)
+    keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
+    job_id = _file_jobs(dataset, version_id)["xlsx"][0]
+    copy = later_files._copy_pinned
+
+    def reclaim_first(*args, **kwargs):
+        current = jobs.get(job_id)
+        assert current is not None
+        clock.ahead = timedelta(hours=2)
+        assert jobs.claim(job_id, submission_count=current.submission_count) is not None
+        return copy(*args, **kwargs)
+
+    monkeypatch.setattr(later_files, "_copy_pinned", reclaim_first)
+    final = _run_file(jobs, store, services, job_id)
+
+    assert (final.state, final.attempt_count) == ("running", 2)
+    version = _version(store, version_id)
+    assert copies.target.names() == sorted(f.object_name for f in version.files.values())
+
+
+@pytest.mark.parametrize("delete_first", [True, False], ids=["delete-first", "copy-first"])
+def test_a_late_xlsx_cannot_outlive_the_pinned_delete(
+    store, jobs, copies, services, monkeypatch, delete_first
+):
+    dataset, version_id = _marked_for_delete(store, jobs, copies, services)
+    # Stop just after the worker sees the keep, or inside the server-side copy.
+    target, name = (later_files, "_copy_pinned") if delete_first else (copies, "copy")
+    original = getattr(target, name)
+    passes = []
+
+    def competing_delete(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(expiry.delete_marked, store, copies.target).result()
+        passes.append((result.versions, result.deferred))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, competing_delete)
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "succeeded"
+    if delete_first:
+        assert passes == [([version_id], [])]
+    else:
+        assert passes == [([], [version_id])]
+        recorded = _version(store, version_id).files["xlsx"]
+        assert copies.target.sha256(recorded.object_name) == recorded.sha256
+        retry = expiry.delete_marked(store, copies.target)
+        assert (retry.versions, retry.deferred) == ([version_id], [])
+    assert copies.target.names() == []
+    version = _version(store, version_id)
+    assert (version.kept_at, version.delete_marked_at) == (None, None)
+
+
+def test_a_late_xlsx_skips_a_pinned_delete_in_progress(store, jobs, copies, services, monkeypatch):
+    dataset, version_id = _marked_for_delete(store, jobs, copies, services)
+    entered, release = threading.Event(), threading.Event()
+    delete = copies.target.delete
+    lock = v2.lock_pinned_copy
+    skipped = []
+
+    def pause_delete(name):
+        entered.set()
+        assert release.wait(10)
+        return delete(name)
+
+    def try_copy(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            deletion = pool.submit(expiry.delete_marked, store, copies.target)
+            try:
+                assert entered.wait(10)
+                acquired = lock(*args, **kwargs)
+                skipped.append(not acquired)
+            finally:
+                release.set()
+            result = deletion.result()
+            assert (result.versions, result.failed, result.deferred) == ([version_id], [], [])
+            return acquired
+
+    monkeypatch.setattr(copies.target, "delete", pause_delete)
+    monkeypatch.setattr(v2, "lock_pinned_copy", try_copy)
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert skipped == [True]
+    assert final.status == "succeeded"
+    assert copies.target.names() == []
+    version = _version(store, version_id)
+    assert version.kept_at is None
+    assert "xlsx" in version.files
+
+
 def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, version_id: str):
     return take_down(
         store,
@@ -345,6 +477,7 @@ def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, versio
         pytest.param("write_later_file", id="before-the-upload"),
         # The object is in the working bucket; the takedown commits before the record.
         pytest.param("record_later_file", id="between-upload-and-record"),
+        pytest.param("copy", id="during-pinned-copy"),
     ],
 )
 def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
@@ -352,14 +485,16 @@ def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
 ):
     dataset, version_id = _published(store, jobs, services)
     keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
-    original = getattr(v2_jobs, patched)
+    target = copies if patched == "copy" else v2_jobs
+    original = getattr(target, patched)
 
     def taken_down_first(*args, **kwargs):
-        _take_down(store, objects, copies, version_id)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(_take_down, store, objects, copies, version_id).result()
         assert objects.live_names() == [] and copies.target.live_names() == []
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(v2_jobs, patched, taken_down_first)
+    monkeypatch.setattr(target, patched, taken_down_first)
 
     final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
 
@@ -711,13 +846,18 @@ def test_a_refresh_while_an_xlsx_renders_fails_its_job_and_the_new_job_writes_fr
     assert labels == ["Kenya renamed", "Kenya renamed"]
 
 
+@pytest.mark.parametrize("before_copy", [False, True], ids=["unkept", "pinned"])
 def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_failing_it(
-    store, jobs, objects, services, monkeypatch
+    store, jobs, copies, services, monkeypatch, before_copy
 ):
     # An image that rewrites the build columns and fails no file job, such as one rolled back
     # past the rewrite's job failure, leaves the old attempt live.
     dataset, version_id = _published(store, jobs, services)
-    record = v2_jobs.record_later_file
+    if before_copy:
+        keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
+    pinned = copies.target.names()
+    target, name = (later_files, "_copy_pinned") if before_copy else (v2_jobs, "record_later_file")
+    original = getattr(target, name)
 
     def rewritten_first(*args, **kwargs):
         _sql(
@@ -726,9 +866,9 @@ def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_faili
             f"{version_id}/job_other.1/canonical.parquet",
             version_id,
         )
-        return record(*args, **kwargs)
+        return original(*args, **kwargs)
 
-    monkeypatch.setattr(v2_jobs, "record_later_file", rewritten_first)
+    monkeypatch.setattr(target, name, rewritten_first)
 
     final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
 
@@ -737,6 +877,7 @@ def test_a_file_job_records_nothing_on_a_row_another_build_rewrote_without_faili
         "version_expired",
     )
     assert "xlsx" not in _version(store, version_id).files
+    assert copies.target.names() == pinned
 
 
 def _bundle_again(

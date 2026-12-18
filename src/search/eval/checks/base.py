@@ -13,8 +13,9 @@ applies to it. Registering one also registers a case check that runs it over eve
 (``over_parts``), and the ``parts`` check runs every part check on each part in order.
 
 ``expected_parts`` pairs each expected part with the response in one pass, and every check
-reads the pairing from it. A part whose status the expectation does not accept pairs with
-no block, and so does an expected part the response did not return: one past the last part
+reads the pairing from it. A definite part of an expectation that accepts candidates and
+no definite answer pairs with the candidate set (``status_block``). A part whose status
+the expectation does not accept pairs with no block, and so does an expected part the response did not return: one past the last part
 returned, or any part of an answer whose kind the case does not accept. No check scores an
 unpaired part. A check reads UNREACHED for it when an applicable expectation block for that
 part asserts the check (``cases.assertion_checks``), and n/a when none does. The declined
@@ -526,9 +527,14 @@ def by_part(case: Case, scored: Iterable[tuple[int, Result]], missed: Result) ->
 
 def status_block(expectation: Expect | PartExpect, status: object) -> StatusExpect | None:
     """The block ``expectation`` for a returned ``status``, or None when it does not
-    accept that status."""
+    accept that status. A definite answer to an expectation with candidates and no
+    ``definite`` block meets the candidate set (``definite_from_candidates``)."""
     key = next((key for key in STATUS_KEYS if key == status), None)
-    return expectation.for_status(key) if key is not None else None
+    if key is None:
+        return None
+    if key == "definite" and expectation.definite is None:
+        return expectation.definite_from_candidates()
+    return expectation.for_status(key)
 
 
 def over_parts(fn: PartCheckFn, *, name: CheckName) -> CheckFn:
