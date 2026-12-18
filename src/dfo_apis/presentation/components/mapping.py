@@ -427,16 +427,27 @@ class _Mapper:
     def retained_page_versions(self, source: _Source) -> set[str]:
         if source.mapped_id is None or source.deleted_at is not None:
             return set()
-        # A legacy edit replaces the live slots while earlier page revisions still
-        # draw their saved frames under the same page id.
+        # Carry forward saved frames, not the transitive inputs in the Datasets holds.
+        with self.presentation.transaction() as tx:
+            roots = [
+                cast(str, row["version_id"])
+                for row in tx.fetch_all(
+                    "SELECT version_id FROM presentation.v2_component_version "
+                    "WHERE comp_id = %s AND revision = %s AND role = 'snapshot'",
+                    (source.mapped_id, source.mapped_revision),
+                )
+            ]
+        if not roots:
+            return set()
         with self.datasets.transaction() as tx:
             return {
                 cast(str, row["version_id"])
                 for row in tx.fetch_all(
                     "SELECT h.version_id FROM datasets.hold h "
                     "WHERE h.holder_kind = 'component' AND h.holder_id = %s AND h.released_at IS NULL "
+                    "AND h.version_id = ANY(%s) "
                     "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = h.version_id)",
-                    (source.mapped_id,),
+                    (source.mapped_id, roots),
                 )
             }
 

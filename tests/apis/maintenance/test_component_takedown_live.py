@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.presentation.components import mapping, write
 from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
@@ -176,12 +176,7 @@ def test_writers_racing_takedown_cannot_acknowledge_a_citation(
     assert _counts(store).get(("account", "cite"), 0) == (0 if stage == "before_reserve" else 1)
 
 
-@pytest.mark.parametrize("transition", ["mapped-edit", "guest-move"])
-@pytest.mark.parametrize("crash", [False, True])
-@pytest.mark.parametrize("save_input", [False, True], ids=["orphan-input", "saved-input"])
-def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
-    presentation, store, copies, monkeypatch, transition, crash, save_input
-):
+def _add_second_input(store, copies):
     name = f"{_SECOND_INPUT}/job_1.1/csv"
     data = (_SECOND_INPUT + "\n").encode()
     with copies.source.create(
@@ -207,6 +202,15 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
             "UPDATE datasets.v2_version SET inputs = %s WHERE id = %s",
             ({"member": _INPUT, "second": _SECOND_INPUT}, _DERIVED),
         )
+
+
+@pytest.mark.parametrize("transition", ["mapped-edit", "guest-move"])
+@pytest.mark.parametrize("crash", [False, True])
+@pytest.mark.parametrize("save_input", [False, True], ids=["orphan-input", "saved-input"])
+def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
+    presentation, store, copies, monkeypatch, transition, crash, save_input
+):
+    _add_second_input(store, copies)
     owner = Owner(kind="user", subject="account")
     survivor = _write(
         presentation,
@@ -341,6 +345,102 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
             "SELECT drawn FROM datasets.component_hold WHERE component_id = %s", (page_id,)
         )
     assert retained == {"drawn": [_OTHER, _SECOND_INPUT] if save_input else [_OTHER]}
+
+
+@pytest.mark.parametrize("mapped", [False, True], ids=["native", "mapped"])
+@pytest.mark.parametrize("save_input", [False, True], ids=["orphan-input", "saved-input"])
+def test_takedown_prunes_settled_page_holds(
+    presentation, store, copies, monkeypatch, mapped, save_input
+):
+    _add_second_input(store, copies)
+    roots = (_DERIVED, _OTHER, _SECOND_INPUT) if save_input else (_DERIVED, _OTHER)
+    legacy = "oldOneAb"
+    if mapped:
+        for revision, version in enumerate(roots, start=1):
+            map_fixtures._card_revision(presentation, revision, version)
+            map_fixtures._share(
+                presentation, legacy, revision=revision, card_revision=revision, version=version
+            )
+            assert map_fixtures._map(presentation, store, copies).deferred == 0
+        page_id = mapping.mapped_component_id(presentation, legacy)
+        assert page_id is not None
+    else:
+        page_id = _write(
+            presentation,
+            store,
+            copies,
+            Edit(
+                actor_key="user:account",
+                dedup_key="settled-page",
+                owner=_SOURCE.owner,
+                editing_state={"kind": "page"},
+                versions=roots,
+            ),
+        ).component_id
+
+    assert ("component", page_id) in _holders(store, _SECOND_INPUT)
+    if mapped:
+
+        def fail_reconciliation(*args, **kwargs):
+            raise RuntimeError("reconciliation interrupted")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(component_retention, "reconcile_page_holds", fail_reconciliation)
+            assert _takedown(store, copies, presentation).failed == (page_id,)
+        assert ("component", page_id) in _holders(store, _SECOND_INPUT)
+    impact = _takedown(store, copies, presentation)
+    assert page_id in impact.pages and not impact.failed
+    assert _takedown(store, copies, presentation) == impact
+    assert ("component", page_id) in _holders(store, _OTHER)
+    assert (("component", page_id) in _holders(store, _SECOND_INPUT)) is save_input
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert writer_fixtures._component(presentation, page_id)["withdrawn_at"] is None
+    if mapped:
+        assert LiveShareStore(store=presentation).read_share(share_id=legacy).id == legacy
+
+
+def test_takedown_preserves_a_pending_edit_hold(presentation, store, copies, monkeypatch):
+    _add_second_input(store, copies)
+    owner = _SOURCE.owner
+    page = _write(
+        presentation,
+        store,
+        copies,
+        Edit(
+            actor_key="user:account",
+            dedup_key="settled-page",
+            owner=owner,
+            editing_state={"kind": "page"},
+            versions=(_DERIVED, _OTHER),
+        ),
+    )
+    commit = write._commit_batch
+
+    def withdraw_before_commit(*args):
+        impact = _takedown(store, copies, presentation)
+        assert impact.pages == (page.component_id,) and not impact.failed
+        (hold,) = _holders(store, _SECOND_INPUT)
+        assert hold[0] == "component_attempt"
+        return commit(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", withdraw_before_commit)
+        _write(
+            presentation,
+            store,
+            copies,
+            Edit(
+                actor_key="user:account",
+                dedup_key="save-the-input",
+                component_id=page.component_id,
+                base_seq=page.state_seq,
+                owner=owner,
+                expected_owner=owner,
+                editing_state={"kind": "page"},
+                versions=(_OTHER, _SECOND_INPUT),
+            ),
+        )
+    assert _holders(store, _SECOND_INPUT) == {("component", page.component_id)}
 
 
 def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
