@@ -9,12 +9,12 @@ import json
 import os
 import socket
 import sys
-from collections.abc import Generator
-from contextlib import AsyncExitStack, ExitStack, contextmanager
+from collections.abc import AsyncGenerator, Callable, Generator, Mapping
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, time, tzinfo
 from pathlib import Path
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 from unittest.mock import patch
 
 import httpx
@@ -31,6 +31,11 @@ from search.eval.bank import (
 )
 from search.eval.bank_memo import ReplayStore
 
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+    from search.engine.deps import SearchDepsCell
+
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 # The Search settings, in seconds, that join auxiliary reads within the run's external
 # watchdog, so a busy runner records and replays the same reads. Ordinary transport
@@ -45,6 +50,12 @@ JOINED_READS: dict[str, int] = {
     "nearest_real_budget_s": 86400,
     "llm_second_sample_settle_s": 86400,
 }
+
+
+def reads_path(root: Path, metadata: Mapping[str, Any]) -> Path:
+    """The reads file of the bank in `root`: the file its manifest names under `reads`, which
+    a top-up writes under a new name, or `reads.json.gz`, the file a recording writes."""
+    return root / metadata.get("reads", "reads.json.gz")
 
 
 def staged_inputs(root: Path) -> dict[str, str]:
@@ -206,9 +217,17 @@ def recorded_skills(bank: Bank) -> Generator[None]:
         yield
 
 
-async def run_cases(
-    bank: Bank, *, requests: dict[str, dict[str, Any]] | None = None, concurrency: int = 3
-) -> dict[str, dict[str, Any]]:
+@asynccontextmanager
+async def serving_app(
+    bank: Bank,
+    *,
+    deps_cell: SearchDepsCell | None = None,
+    mount: Callable[[FastAPI], None] | None = None,
+) -> AsyncGenerator[tuple[Any, httpx.AsyncClient, Any]]:
+    """Search's app on the bank, with its lifespan entered and its skills index built from
+    the bank: the app, a client posting to it, and its `SearchDeps`. `deps_cell` receives the
+    `SearchDeps` the lifespan publishes, and `mount` composes other routes onto the app before
+    its lifespan is entered."""
     from fastapi import Request
 
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
@@ -227,9 +246,11 @@ async def run_cases(
             bank.snapshot(f"rate-{key}", admitted.version)
             return admitted
 
-    if requests is None:
-        requests = case_requests(())
-    app = create_app(llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates())
+    app = create_app(
+        llm=BankModel(bank), generation=UNKNOWN_GENERATION, rate_cache=Rates(), deps_cell=deps_cell
+    )
+    if mount is not None:
+        mount(app)
     async with AsyncExitStack() as stack:
         stack.enter_context(recorded_skills(bank))
         await stack.enter_async_context(app.router.lifespan_context(app))
@@ -245,6 +266,17 @@ async def run_cases(
         if deps.skills_index.index is None or deps.skills_index.index.failed_reads:
             raise BankError("skills build failed")
         bank.snapshot("skills", asdict(deps.skills_index.index))
+        yield app, client, deps
+
+
+async def run_cases(
+    bank: Bank, *, requests: dict[str, dict[str, Any]] | None = None, concurrency: int = 3
+) -> dict[str, dict[str, Any]]:
+    from search.engine.deps import SEARCH_DEPS_SLOT
+
+    if requests is None:
+        requests = case_requests(())
+    async with serving_app(bank) as (app, client, deps):
         from dfo_data_tools.platform.memo import memo_enabled
 
         memo = None
@@ -268,6 +300,65 @@ async def run_cases(
                 raise BankError("no complete answers replayed from the memo")
             print(f"{memo.hits} warm memo hits verified")
         return answers
+
+
+def configure(root: Path, metadata: Mapping[str, Any]) -> None:
+    """Point Search at the staged inputs and the recorded graph base, before it reads its
+    settings."""
+    for key, directory in _DATA.items():
+        os.environ[key] = (root / directory).resolve().as_uri()
+    resolver_cache = root / ".resolvekit"
+    resolver_cache.mkdir(exist_ok=True)
+    os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
+    os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
+    os.environ["SEARCH_BINDER"] = "gemini"
+    os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
+    os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
+    os.environ["SEARCH_EXTRACT_STORE"] = "off"
+    for setting, seconds in JOINED_READS.items():
+        os.environ["SEARCH_" + setting.upper()] = str(seconds)
+
+
+@contextmanager
+def replay_inputs(bank: Bank, metadata: Mapping[str, Any], *, recording: bool) -> Generator[None]:
+    """Serve every read and model sample from `bank` on the recorded day, with the staged
+    release bound. Refuses a bank recorded against other model stages."""
+    with ExitStack() as stack:
+        if not recording:
+            stack.enter_context(offline(bank))
+        stack.enter_context(data_reads(bank))
+        stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
+        from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
+        from dfo_data_tools.indexes.binding.release import (
+            bound_release_or_none,
+            bound_served_release,
+        )
+        from dfo_data_tools.release.serving.service import (
+            get_release_service,
+            release_release_service,
+        )
+        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
+
+        async def wait_for_rates(service: ConversionCatalogueService) -> None:
+            if not await asyncio.to_thread(service.wait_first_load, 600):
+                raise BankError("conversion catalogue unavailable")
+
+        stack.enter_context(
+            patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
+        )
+        stack.enter_context(decision_reads(bank))
+        stack.enter_context(finish_samples(bank))
+
+        versions = stage_versions()
+        if not recording and metadata["stages"] != versions:
+            raise BankError("model contract changed, re-record the bank")
+        # A dataset resubmission builds its identity against the code index
+        # before the request enters the app. Reuse that release during lifespan.
+        if bound_release_or_none() is None:
+            service = get_release_service()
+            stack.callback(release_release_service, service)
+            stack.enter_context(bound_served_release(service))
+        yield
 
 
 def run(
@@ -306,57 +397,16 @@ def run(
         concurrency = 3 if recording else metadata["concurrency"]
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
-    for key, directory in _DATA.items():
-        os.environ[key] = (root / directory).resolve().as_uri()
-    resolver_cache = root / ".resolvekit"
-    resolver_cache.mkdir(exist_ok=True)
-    os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
-    os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
-    os.environ["SEARCH_BINDER"] = "gemini"
-    os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
-    os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
-    os.environ["SEARCH_EXTRACT_STORE"] = "off"
-    for setting, seconds in JOINED_READS.items():
-        os.environ["SEARCH_" + setting.upper()] = str(seconds)
-    reads = root / "reads.json.gz"
+    configure(root, metadata)
+    reads = reads_path(root, metadata)
     if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     bank = Bank(reads, recording=recording)
     with ExitStack() as stack:
-        if not recording:
-            stack.enter_context(offline(bank))
-        stack.enter_context(data_reads(bank))
-        stack.enter_context(fixed_day(date.fromisoformat(metadata["day"])))
-        from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
-        from dfo_data_tools.indexes.binding.release import (
-            bound_release_or_none,
-            bound_served_release,
-        )
-        from dfo_data_tools.release.serving.service import (
-            get_release_service,
-            release_release_service,
-        )
-        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
-
-        async def wait_for_rates(service: ConversionCatalogueService) -> None:
-            if not await asyncio.to_thread(service.wait_first_load, 600):
-                raise BankError("conversion catalogue unavailable")
-
-        stack.enter_context(
-            patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
-        )
-        stack.enter_context(decision_reads(bank))
-        stack.enter_context(finish_samples(bank))
+        stack.enter_context(replay_inputs(bank, metadata, recording=recording))
+        from search.eval.bank_model import stage_versions
 
         versions = stage_versions()
-        if not recording and metadata["stages"] != versions:
-            raise BankError("model contract changed, re-record the bank")
-        # A dataset resubmission builds its identity against the code index
-        # before the request enters the app. Reuse that release during lifespan.
-        if bound_release_or_none() is None:
-            service = get_release_service()
-            stack.callback(release_release_service, service)
-            stack.enter_context(bound_served_release(service))
         requests = case_requests(case_ids)
         if not recording and (
             requests.keys() != metadata["answers"].keys()

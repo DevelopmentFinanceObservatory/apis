@@ -19,6 +19,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import (
     _QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,
 )
+from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from search.eval.bank_cli import JOINED_READS, fixed_day, offline, staged_inputs
@@ -49,11 +50,13 @@ def test_year_normalisation_preserves_the_query_and_seed() -> None:
 
 def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
     def read(bank: Bank) -> tuple[QuantityOutput, dict | None]:
-        return asyncio.run(
-            BankModel(bank).generate_structured(
-                system=_QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
+        # The test calls the model client directly, so it is the entry that states the scope.
+        with spend.unmetered():
+            return asyncio.run(
+                BankModel(bank).generate_structured(
+                    system=_QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
+                )
             )
-        )
 
     path = tmp_path / "reads.gz"
     recording = Bank(path, recording=True)
@@ -156,7 +159,7 @@ def test_app_round_trip_without_credentials(
         )
         return result.model_dump_json(), usage
 
-    def app(*, llm, generation, rate_cache):
+    def app(*, llm, generation, rate_cache, deps_cell=None):
         graph = FakeGraph()
         skills = Mock(spec=SharedSkillsIndex)
         skills.index = SkillsIndex(
@@ -344,3 +347,49 @@ def test_interrupted_recording_reuses_inputs_only_on_same_snapshot(tmp_path: Pat
     with pytest.raises(BankError, match="inputs changed"):
         Bank(target, recording=True).resume_recording({"release": "two"})
     assert not target.exists()
+
+
+def test_top_up_records_only_missing_reads_and_keeps_every_recording(tmp_path: Path) -> None:
+    path = tmp_path / "reads.json.gz"
+    bank = Bank(path, recording=True)
+    bank.remember("model-key", ["recorded", None])
+    with (
+        patch.object(
+            httpx.HTTPTransport,
+            "handle_request",
+            return_value=httpx.Response(200, content=b"recorded"),
+        ),
+        data_reads(bank),
+    ):
+        httpx.get("https://example.invalid/held")
+    bank.save()
+    before = json.loads(gzip.decompress(path.read_bytes()))
+
+    top_up = Bank(path, recording=True, top_up=True)
+    with (
+        patch.object(
+            httpx.HTTPTransport,
+            "handle_request",
+            return_value=httpx.Response(200, content=b"live"),
+        ) as fetch,
+        data_reads(top_up),
+    ):
+        assert httpx.get("https://example.invalid/held").content == b"recorded"
+        fetch.assert_not_called()
+        assert httpx.get("https://example.invalid/missing").content == b"live"
+        fetch.assert_called_once()
+    assert asyncio.run(top_up.sample("model-key", _never)) == ["recorded", None]
+    assert top_up.remember("model-key", ["overwrite", None]) == ["recorded", None]
+    top_up.save()
+
+    after = json.loads(gzip.decompress(path.read_bytes()))
+    assert top_up.added == sorted(after.keys() - before.keys())
+    assert len(top_up.added) == 1
+    assert {key: after[key] for key in before} == before
+    replay = Bank(path, recording=False)
+    with offline(replay), data_reads(replay):
+        assert httpx.get("https://example.invalid/missing").content == b"live"
+
+
+async def _never() -> object:
+    raise AssertionError("a recorded sample is fetched again")

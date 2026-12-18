@@ -74,9 +74,9 @@ posted one asking for the latest year reads the year its tables elect, as a comp
 (`scope.provider.elect_latest_window`).
 
 A described dataset (`entry.describe.DescribeEntry`) takes the identity entry's promote with
-none of a fresh search's choices: its stored definition is read as stored
+none of a fresh search's choices. Its stored definition is read as stored
 (`_described_entry`), with no words or origin, and its Spec is minted as that definition
-(`ResubmitIdentityPayload.minted_as`). Its scope sets each axis to the option the
+(`ResubmitIdentityPayload.minted_as`). Its scope sets every axis to the option the
 definition selects and compiles to the definition (`_described_scope`).
 
 A part whose answer stands on less than a later request may read
@@ -345,10 +345,10 @@ def _described_scope(identity: BaseIdentity, *, coverage: CoverageSnapshot) -> P
 
 @dataclasses.dataclass(frozen=True)
 class StoredScope:
-    """What the scope of the stored definition `identity` is built over, read once: the basis
+    """What the scope of the stored definition `identity` is built over, read once. These are the basis
     record it reads (`basis.identity_basis_record`) in `records`, the facts of its dataset
-    alone in `facts`, since a stored definition states no operation, group or excluded
-    source, and its axis tables (`scope.build.part_tables`). `compile` builds its scope
+    alone in `facts`, and its axis tables (`scope.build.part_tables`). A stored definition states no operation, group or excluded
+    source. `compile` builds its scope
     under any entries from them."""
 
     identity: BaseIdentity
@@ -357,13 +357,13 @@ class StoredScope:
     tables: PartTables
 
     def compile(self, entries: Sequence[Entry] = ()) -> PartScope | Refusal:
-        """The scope of the definition under `entries`, or the refusal of an entry. Each axis
+        """The scope of the definition under `entries`, or the refusal of an entry. Every axis
         takes the option the definition selects (`PartTables.held`) unless an entry settles it
-        or conflicts with that option, so the definition compiles to itself with no entry, a
+        or conflicts with that option. The definition compiles to itself with no entry. A
         dataset minted under an option other than its axis's first preference describes
-        with that option active, and a switch of one axis keeps every other option it does
+        with that option active. A switch of one axis keeps every other option it does
         not conflict with (`scope.compile.HeldEntry`). A definition asking for the latest
-        year keeps its `latest` window while its source stays the one it selects, and reads
+        year keeps its `latest` window while its source stays the one it selects. It reads
         the one year its tables both cover where `entries` switch it onto a composite,
         whose mint refuses `latest` (`scope.build.build_part_scope`)."""
         return build_part_scope(
@@ -975,10 +975,10 @@ async def handle(
     )
 
     def _promote(index: int, entry: ResubmitIdentityEntry | DescribeEntry) -> _Promoted:
-        """`entry` promoted in one worker thread: a posted identity read as a fresh search
+        """`entry` promoted in one worker thread. The steps are a posted identity read as a fresh search
         would serve it and its scope compiled (`_served_entry`), both of which read coverage
-        and scan families, a described dataset as stored (`_described_entry`), then the part
-        memo's region for its payload or a fresh `resolve_spec_resubmit`."""
+        and scan families, or a described dataset as stored (`_described_entry`). Then it takes the part
+        memo's region for its payload or runs a fresh `resolve_spec_resubmit`."""
         started = now_ms()
         served = (
             _described_entry(entry, coverage=params.coverage)

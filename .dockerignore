@@ -179,6 +179,7 @@
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-without-dataset-rejected.json
 !packages/client-contract/src/dfo_client_contract/scenario-source.json
 !packages/client-contract/src/dfo_client_contract/scenario.schema.json
+!packages/client-contract/src/dfo_client_contract/scenarios-v2/*.json
 !packages/client-contract/src/dfo_client_contract/scenarios/analysis-aggregate-sparse-breakdowns.json
 !packages/client-contract/src/dfo_client_contract/scenarios/analysis-party-totals-cut.json
 !packages/client-contract/src/dfo_client_contract/scenarios/analysis-rank-partitioned.json

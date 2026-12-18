@@ -28,8 +28,9 @@ from dfo_apis.search.reading.model_reads.quantity_read import (
     _QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,
 )
+from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
-from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, schema_digest
+from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, _input_bound, schema_digest
 from dfo_apis.search.runtime.config import SearchSettings
 from search.eval.bank import Bank, BankError, digest
 
@@ -82,6 +83,10 @@ class BankModel(LLM):
 
     The engine shallow-copies this client for stage thinking and the second seed.
     Both copies intentionally share the bank.
+
+    A replayed sample under a metered spend scope reserves and settles as the live call does
+    (`LLM._fetch_text`), its settlement the recorded usage, so a replay of the `/v2` answer
+    route runs its spend scope. A recording reserves in the live call itself.
     """
 
     def __init__(self, bank: Bank) -> None:
@@ -100,7 +105,21 @@ class BankModel(LLM):
         except BankError as exc:
             self.bank.fail(str(exc))
         live = super()._fetch_text
+        scope = spend.active_scope()
+        if scope is None or self.bank.recording:
+            saved = await self.bank.sample(key, lambda: live(prompt=prompt, config=config))
+            return saved[0], saved[1]
+        hold = await scope.reserve(
+            model=self._model, input_tokens=_input_bound(prompt, config), capped=True
+        )
         saved = await self.bank.sample(key, lambda: live(prompt=prompt, config=config))
+        usage = saved[1] or {}
+        await scope.settle(
+            hold,
+            input_tokens=usage.get("input_tokens", 0),
+            output_tokens=usage.get("output_tokens", 0),
+            calls=1,
+        )
         return saved[0], saved[1]
 
 

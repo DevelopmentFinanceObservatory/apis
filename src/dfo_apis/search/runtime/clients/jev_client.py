@@ -228,10 +228,10 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
 
 
 class _ModelTransport(httpx2.AsyncBaseTransport):
-    """Measure each chunk and SDK retry separately, and count each request a chunk sends on
+    """Measure every chunk and SDK retry separately, and count every request a chunk sends on
     its `_Attempt` (`_SENDING`), its SDK retry included, by the shared definition of sent
     (`sent.SentRequests`). Under a metered scope a request that follows a sent one is a retry
-    that reserves its own request just before it is sent (`_reserve_requests`), and settles
+    that reserves its request before it is sent (`_reserve_requests`), and settles
     that reservation to nothing when it was never sent."""
 
     def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
@@ -258,7 +258,7 @@ class _ModelTransport(httpx2.AsyncBaseTransport):
                 return await self._transport.handle_async_request(request)
         finally:
             if hold is not None and attempt.scope is not None and attempt.requests == before:
-                # Shielded, so a cancellation that ended the retry still releases it.
+                # Shielded, so the release runs even when a cancellation ended the retry.
                 attempt.retries.remove(hold)
                 await asyncio.shield(
                     attempt.scope.settle(hold, input_tokens=0, output_tokens=0, calls=0)
@@ -516,15 +516,15 @@ async def ask(
     where that is shorter than `Settings.jev_ceiling_s`.
 
     The call runs under the request's spend scope (`spend.active_scope`), and raises
-    `NoSpendScope` unsent outside one. Jev bills input only, so the client sends no cap.
+    `NoSpendScope` unsent outside one. Jev bills input only, so the client puts no cap on output.
     Under a metered scope a call the breaker admits first reserves one request of every
     chunk at Jev's documented per-request maximum (`JEV_REQUEST_TOKENS`), and a retry
     `_send` makes reserves one more request as it is sent (`_ModelTransport`). The call then
-    settles each chunk's first request to the usage its response reports, and keeps the share
-    of a first request a retry followed, whose usage no response reports; each retry settles
+    settles every chunk's first request to the usage its response reports. It keeps the share
+    of a first request a retry followed, whose usage no response reports. Every retry settles
     to its response's usage (`_settlement`). A response that reports no usage keeps its
     request's share. A call that ends, by any failure or by cancellation, releases the share
-    of every chunk that sent no request and keeps the rest, since their cost is unknown.
+    of every chunk that sent nothing and keeps the rest, since their cost is unknown.
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
@@ -576,8 +576,8 @@ async def ask(
         breaker.leave(ok, probe=probe)
         sent = sum(1 for a in attempts if a.requests)
         if scope is not None and hold is not None and not settled and sent < len(attempts):
-            # Shielded, so a cancellation that ended the call still releases the share of
-            # every chunk that sent nothing. A chunk that sent keeps its share.
+            # Shielded, so the share of every chunk that sent nothing is released even when a
+            # cancellation ended the call. A chunk that sent keeps its share.
             await asyncio.shield(
                 scope.settle(hold, input_tokens=0, output_tokens=0, calls=0, unmeasured=sent)
             )
@@ -586,8 +586,8 @@ async def ask(
 async def _reserve_requests(
     scope: spend.SpendScope, *, model: str, requests: int
 ) -> spend.SpendHold:
-    """Reserve `requests` Jev requests, each at its documented maximum input
-    (`JEV_REQUEST_TOKENS`). Jev bills no output, so the client sends no cap."""
+    """Reserve `requests` Jev requests, at their documented maximum input
+    (`JEV_REQUEST_TOKENS`). Jev bills no output, so the client puts no cap on output."""
     return await scope.reserve(
         model=model,
         input_tokens=requests * JEV_REQUEST_TOKENS,
@@ -603,7 +603,7 @@ async def _settle(
     responses: list[SystemOneResponse],
     attempts: list[_Attempt],
 ) -> None:
-    """Settle the first requests' reservation `hold` and each retry's (`_settlement`)."""
+    """Settle the first requests' reservation `hold` and every retry's (`_settlement`)."""
     first, retries = _settlement(responses, attempts)
     if first is not None:
         await scope.settle(hold, **first)
@@ -615,8 +615,8 @@ def _settlement(
     responses: list[SystemOneResponse], attempts: list[_Attempt]
 ) -> tuple[dict[str, int] | None, list[tuple[spend.SpendHold, dict[str, int]]]]:
     """What a call's reservations settle to. The first requests' reservation settles to the
-    usage of each chunk answered by its first request, and keeps one request's share for each
-    chunk whose first request a retry followed, or whose response reports no usage; `None`
+    usage of every chunk answered by its first request. It keeps one request's share for every
+    chunk whose first request a retry followed, or whose response reports no usage. It is `None`
     when no first request answered with usage, so the whole reservation stands. A chunk's
     last retry settles to its response's usage; a retry before it, or one whose response
     reports none, keeps its reservation and is not listed."""

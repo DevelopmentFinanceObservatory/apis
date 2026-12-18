@@ -119,11 +119,19 @@ class _CaptureStream(httpx.SyncByteStream):
 
 
 class Bank:
-    """The first recorded response for a key also serves repeats during recording."""
+    """The first recorded response for a key also serves repeats during recording.
 
-    def __init__(self, path: Path, *, recording: bool) -> None:
+    A `top_up` bank records over the reads already at `path`. A recorded key serves its
+    recording, and only a key the bank lacks is fetched live and added (`added`). `save`
+    then replaces the file, every earlier recording unchanged.
+    """
+
+    def __init__(self, path: Path, *, recording: bool, top_up: bool = False) -> None:
+        if top_up and not recording:
+            raise BankError("a top-up records")
         self.path = path
         self.recording = recording
+        self.top_up = top_up
         self._lock = Lock()
         self._faults: set[str] = set()
         # Model calls share one app loop. Graph and SDMX reads use worker threads.
@@ -131,8 +139,15 @@ class Bank:
         self._samples: dict[str, asyncio.Lock] = {}
         self._requests: dict[str, Lock] = {}
         self._reads: dict[str, Any] = (
-            {} if recording else json.loads(gzip.decompress(path.read_bytes()))
+            json.loads(gzip.decompress(path.read_bytes())) if top_up or not recording else {}
         )
+        self._recorded = frozenset(self._reads)
+
+    @property
+    def added(self) -> list[str]:
+        """The keys this run recorded that the bank did not have when it opened."""
+        with self._lock:
+            return sorted(self._reads.keys() - self._recorded)
 
     def fail(self, reason: str) -> Never:
         with self._lock:
@@ -167,7 +182,7 @@ class Bank:
                 key, value = json.loads(gzip.decompress(path.read_bytes()))
                 if path.name != digest(key) + ".json.gz":
                     raise BankError("invalid recording checkpoint")
-                self._reads[key] = value
+                self._reads.setdefault(key, value)
         else:
             binding.write_text(fingerprint)
         self._journal = folder
@@ -217,10 +232,19 @@ class Bank:
                 raise
             return self.remember(key, value)
 
-    def save(self) -> None:
+    def save(self, to: Path | None = None) -> None:
+        """Write every read to `to`, by default the file the bank opened. A recording writes a
+        file that does not exist yet. A top-up replaces `to` whole."""
         self.check()
-        with self.path.open("xb") as stream:
-            stream.write(gzip.compress(canonical(self._reads).encode(), mtime=0))
+        target = self.path if to is None else to
+        payload = gzip.compress(canonical(self._reads).encode(), mtime=0)
+        if not self.top_up:
+            with target.open("xb") as stream:
+                stream.write(payload)
+            return
+        tmp = target.with_suffix(".tmp")
+        tmp.write_bytes(payload)
+        tmp.replace(target)
 
     def upstream(
         self, request: httpx.Request, fetch: Callable[[], httpx.Response]

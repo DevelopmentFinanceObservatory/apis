@@ -846,10 +846,10 @@ def _directional_options_set(
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
-    for a party whose kind differs between them. With `with_years` each item's coverage
-    is the first and last year of its rows within the window, counting only the facets the
-    target's unit and method bindings admit (`_bound_facet_ids`) and the years the held-back
-    cut serves (`_held_back_include`), so an option is one whose edit, which keeps those
+    for a party whose kind differs between them. With `with_years` every item's coverage
+    is the first and last year of its rows within the window. It counts only the facets the
+    target's unit and method bindings admit (`_bound_facet_ids`) and the years the withheld-period
+    cut serves (`_held_back_include`). So an option is one whose edit, which keeps those
     bindings, has data. Where the definition leaves party totals out
     (`party_totals`), those years are the ones a build of the edit keeps, which binds `axis`
     and cuts the totals of the roles it leaves open (`_cut_axis_years`). No network cap
@@ -916,14 +916,14 @@ def _cut_axis_years(
     include: frozenset[str] = frozenset(),
     party_totals: LeftOutTotals,
 ) -> dict[str, tuple[int, int]]:
-    """`years` narrowed to the first and last year each option keeps once an edit binding it
+    """`years` narrowed to the first and last year every option keeps once an edit binding it
     on `axis` cuts the totals of the party roles the definition leaves open
-    (`party_totals.coverage_cut`), each coverage row narrowed to the years it keeps. An option
-    whose rows hold no total on an open role keeps its years, and so do the rows of a variable
-    whose cut coverage cannot decide, which `coverage_cut` logs, each variable decided on its own
+    (`party_totals.coverage_cut`). Every coverage row is narrowed to the years it keeps. An option
+    whose rows have no total on an open role keeps its years, and so do the rows of a variable
+    whose cut coverage cannot decide, which `coverage_cut` logs, and every variable decided alone
     (`party_totals.cut_by_variable`). The rows read are those of
-    every dataset the target's facets admit, which can be more than an edit's build reads, so
-    a total's group can hold another party only those extra datasets list and lose years the
+    every dataset the target's facets admit, which can be more than an edit's build reads. So
+    a total's group can have another party only those extra datasets list and lose years the
     build would keep."""
     found = coverage_index.axis_facet_years(
         variables=variables,
@@ -996,8 +996,8 @@ def _bound_facet_ids(
     target: ResolvedOptionsTarget, coverage_snapshot: CoverageSnapshot
 ) -> frozenset[str] | None:
     """The coverage facet ids whose unit and method the target's ref, set and null-ref
-    bindings on those axes admit (`binding_admits_value`, the rule a pinned read serves by),
-    or `None` where neither axis has such a binding. A unit request or national-currency unit
+    bindings on those axes admit (`binding_admits_value`, the rule a pinned read serves by).
+    It is `None` where neither axis has such a binding. A unit request or national-currency unit
     converts across units and filters nothing."""
     bindings = {
         axis: binding
@@ -1022,7 +1022,7 @@ def _bound_facet_ids(
 
 
 def _held_back_include(window: RequestedWindow | None) -> frozenset[str]:
-    """The held-back periods an edit's build serves under `window`: those its range opts into
+    """The withheld periods an edit's build serves under `window`: those its range opts into
     (`TimeWindow.opt_in`), none for a dateless or `latest` read, as an answer's count reads
     them (`option_coverage.RoleServedFilter`)."""
     return frozenset(window.opt_in) if isinstance(window, TimeWindow) else frozenset()
@@ -1079,9 +1079,9 @@ def compute_options(
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
-    base pin answers at a place a DFO table also contains. `directional_coverage` gives each
+    base pin answers at a place a DFO table also contains. `directional_coverage` gives every
     flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
-    whose flow-axis options carry no coverage, leave it unset. `plan` is the definition plan
+    whose flow-axis options have no coverage, leave it unset. `plan` is the definition plan
     of an identity version 2 `req.identity` (`resubmit_request.options_definition_plan`),
     `None` for a spec1 one; every read runs under its scope (`resubmit_request.
     plan_scoped_reads`). The caller passes the same plan to the options response cache key,

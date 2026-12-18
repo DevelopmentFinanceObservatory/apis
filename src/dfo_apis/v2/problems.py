@@ -169,7 +169,7 @@ def include_routes(app: FastAPI, router: APIRouter) -> None:
 
 
 def _leaf_routes(routes: Sequence[BaseRoute]) -> Iterator[BaseRoute]:
-    """Each route in `routes`, with an included router replaced by the routes it holds."""
+    """Every route in `routes`, with an included router replaced by the routes it contains."""
     for route in routes:
         included = getattr(route, "original_router", None)
         if included is None:

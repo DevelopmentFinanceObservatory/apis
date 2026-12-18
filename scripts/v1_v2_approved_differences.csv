@@ -89,16 +89,13 @@
 #               surface: a key relation (`KEY_RELATIONS` in the script) that gives, from one
 #               v1 part and its v2 part, the concrete keys each side alone may offer:
 #               readings (where every candidate is v1's answer to its reading: v1's
-#               ambiguity refusal and each candidate's dataset), served_provenance_panel
-#               (the served provenance and each source v2 names excluded that v1 excludes, on
-#               v2; a slot-bound source on v1), asked_sources (each v2 source name asked or
-#               excluded whose node a v1 restated source of that polarity holds), over_cap
-#               (the v1 sources past the cap), derived_flags (loose_match where v1 grades its
-#               reading medium or low, expanded_to_children where a v1 slot expansion added
-#               the children), gap_departures (each departure code that is a v1 unbound
-#               qualifier or dropped scope entry of its code), group_total_differs (the
-#               warning where it names members of a v1 group whose sum differs), slot_nodes
-#               (each v2 slot name's node), component_warnings (sums_components and
+#               ambiguity refusal and each candidate's dataset), asked_sources (each v2
+#               source name asked or excluded whose node a v1 restated source of that
+#               polarity holds), over_cap (the v1 sources past the cap), derived_flags
+#               (loose_match where v1 grades its reading medium or low,
+#               expanded_to_children where a v1 slot expansion added the children),
+#               gap_departures (each departure code that is a v1 unbound qualifier or
+#               dropped scope entry of its code), component_warnings (sums_components and
 #               splices_components where v1's stat_vars sets that flag), served_years (an
 #               exact coverage's years where v1's states no window because no years were
 #               asked, and they are v1's data date range)
@@ -117,7 +114,6 @@ catalogue_place_in_next,row,GraphRef.ref GraphRef.label,answer,-,-,,,catalogue_p
 declined_place_dropped,row,GraphRef.ref GraphRef.label,answer,-,-,,,declined_place,A declined answer drops scope.place: the question names no data to show.
 source_token_is_served_provenance,row,ProvenanceRef.ref ProvenanceRef.label ResolutionTrace.resolved_sources,part,definite,definite,,,served_provenance,"Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read."
 source_basis_is_asked,row,ResolvedFacet.basis,part,definite,definite,,,facet_basis,A bound source facet is an asked source name holding the served provenance; a unit or method basis is the role of its name.
-source_token_is_served_provenance_panel,surface,why_panel,part,definite,definite,node:provenance/,node:provenance/,served_provenance_panel,The Why panel's source node is the served facet's provenance.
 asked_source_named,surface,why_panel,part,*,*,,node:,asked_sources,"A source the question asks or excludes is a v2 name of that role on its node, which v1 restates as a source of that polarity."
 concept_label_stated_where_v1_states,row,ResolvedSpec.concept_label,part,definite,definite,,,stated_where_v1_states,The concept label has no member beyond the question and the tokens.
 scope_active_on_digest,row,ScopeChoice.active,part,definite,definite,,,active_scope,"The active scope choice is the active scope alternative on its axis, by label."
@@ -126,16 +122,15 @@ parse_group_named_where_kept,row,EntityGroup.label EntityGroup.group_id EntityGr
 time_text_stated_where_v1_states,row,ParsedPart.time_text,part,*,*,,,stated_where_v1_states,The parsed time text is in the part's tokens where v1's sentence states it.
 sources_at_the_cap,row,Part.sources PartSource.label,part,definite,definite,,,capped,"Source options stop at the contract's six per axis: v1's first six, in v1's order."
 sources_at_the_cap_panel,surface,why_panel,part,definite,definite,source:,,over_cap,The Why panel's source options stop at six where v1 lists more than six.
-flags_only_v2_states,surface,digest why_panel,part,*,*,,warning:loose_match assumption:expanded_to_children,derived_flags,loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.
+flags_only_v2_states,surface,digest,part,*,*,,warning:loose_match assumption:expanded_to_children,derived_flags,loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.
+expanded_children_in_panel,surface,why_panel,part,*,*,,assumption:expanded_to_children,derived_flags,"expanded_to_children appears only in v2, since v1 dropped it from its part; the Why panel leaves out loose_match."
 gap_departures,surface,digest why_panel,part,*,*,,departure:carried_choice_not_applied departure:measure_not_applied departure:measure_not_recognised departure:stated_choice_not_applied,gap_departures,"An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2."
-group_total_warning,surface,digest,part,*,*,,warning:group_total_differs,group_total_differs,A group whose total differs from its members' sum states group_total_differs with its members.
 open_axis_values_at_the_cap,row,OpenAxisValueCount.value,part,definite,definite,,,axis_capped,An open axis lists its first values up to the contract's cap and states the distinct count.
 rows_are_download_rows,row,Coverage.observation_count ResolvedSpec.coverage,part,definite,definite,,,download_rows,"coverage.rows is the download's row count where the read states one, which can differ from the observation count."
 gate_is_the_refusal_code,row,NoData.reason,part,no_data:no_observations,no_data,,,gate_code,"The refusal code is the gate the elected reading failed, which refines v1's no_observations."
 price_basis_not_served,row,ResolvedSpec.price_bases,part,definite,definite,,,unit_basis_unserved,"A price basis the part's conversion states no year of in its served currency is no unit option, and one route 5 refuses is an unavailable unit option with route 5's refusal, so no edit sets it."
 role_currency_as_ask,row,NoData.unit_alternatives UnitAlternative.currency UnitAlternative.label,part,no_data:unit_not_resolved,no_data:unit_not_resolved,,,unit_choices,"A unit choice in a role's currency, or any unit choice on a part with no elected reading to edit, is a new question (ask), because a definition's unit states a fixed currency."
 coverage_dates_are_years,row,DateRange.start DateRange.end ResolvedStatVars.data_date_range,part,definite,definite,,,years,Coverage from and to are calendar years: the years of a monthly or quarterly series' first and last periods.
-slot_node_in_panel,surface,why_panel,part,definite,definite,,node:,slot_nodes,"A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none."
 problem_is_the_part_refusal,row,code,answer,-,unsupported:facet_binding_unsupported,,,problem_code,"v2 answers the request with one unsupported part refused with the code of v1's whole-request problem."
 part_sentence_closes_with_its_clauses,row,ResolvedSpec.rendered_sentence,part,definite,definite,,,spec_sentence,"A definite part's sentence is its Spec's sentence, its heading, byline and coverage tokens, followed by the part's own departures and assumptions."
 component_flags_as_warnings,surface,digest,part,*,*,,warning:sums_components warning:splices_components,component_warnings,"A variable summed or spliced from components is a stat_vars flag in v1 and a warning of the same code in v2."

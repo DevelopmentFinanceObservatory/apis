@@ -6,14 +6,14 @@ returns the v2 answer as its wire form. The `ProjectionContext` gives what the e
 does not state: the release id, the UTC day relative dates were read against, and the Studio
 route thresholds.
 
-A member with no value is omitted, as the contract rules. Each relation of alternatives is
+A member with no value is omitted, as the contract rules. Every relation of alternatives is
 capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
 cut the list. Dataset ids come from `named_dataset`, a source row's from the id its identity
 mints (`_source_dataset`), and edits from `edits`.
 
 `project_named` returns the answer with the request's `naming.Named` map (`Projected`), into
 which the projection puts every id it mints with the identity document it minted the id from.
-Route 4 writes the row of each id an event names from that map before it sends the event.
+Route 4 writes the row of every id an event names from that map before it sends the event.
 """
 
 from __future__ import annotations
@@ -86,8 +86,8 @@ class ProjectionContext:
     """What the v2 answer states that the engine answer does not.
 
     `release` is the release id (64 hex), `as_of` the UTC day a relative date was read
-    against, `question` the question of the request (the engine's echo when `None`), and
-    `route_auto` and `route_offer` the probabilities at which the Studio route is `auto` and
+    against, and `question` the question of the request (the engine's echo when `None`).
+    `route_auto` and `route_offer` are the probabilities at which the Studio route is `auto` and
     `offer`. `described` is true for the answer that describes a stored dataset, whose scope
     options are the ones the dataset has (`settled_by: held`).
     """
@@ -321,12 +321,13 @@ def _part(
         _put(out, "guides", res.get("skills"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
-    tokens = _tokens(plan, assumed, res, measure_asked=measure_asked)
+    unnamed = _unnamed_wholes(p)
+    tokens = _tokens(plan, assumed, res, measure_asked=measure_asked, unnamed=unnamed)
     # The tokens are the sentence. A part with no sentence plan has no tokens, and its
     # sentence is the engine's rendered words.
     joined = "".join(t["text"] for t in tokens)
     _put(out, "sentence", joined or own_sentence or res.get("rendered_sentence"))
-    names = _sentence_names(plan, tokens, res, measure_asked=measure_asked)
+    names = _sentence_names(plan, tokens, res, measure_asked=measure_asked, unnamed=unnamed)
     if status == "candidates":
         names += _asked_measure(index, top_plan, assumed, res, names, measure_asked=measure_asked)
     if flagged:
@@ -393,9 +394,9 @@ def _part(
 def _spec_plan(
     p: Mapping[str, Any], res: Mapping[str, Any], *, definite: bool
 ) -> list[dict[str, Any]] | None:
-    """The sentence plan of the reading a part states: a definite part's sentence, its
+    """The sentence plan of the reading a part states. For a definite part it is the part's sentence, its
     Spec's heading and byline closed by the part's departures and assumptions
-    (`part_sentence_plan`), else the reading's Spec plan as it stands. None when the Spec
+    (`part_sentence_plan`). Otherwise it is the reading's Spec plan as it stands. None when the Spec
     states no plan."""
     plan = res.get("sentence_plan")
     if plan is None or not definite:
@@ -414,11 +415,13 @@ def _tokens(
     res: Mapping[str, Any],
     *,
     measure_asked: bool,
+    unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """The sentence's tokens, in order, each in its segment. Their texts concatenate to the
-    part's sentence. A group's token reads the group's published total, the source token
-    of a report by the provider has the origin `provider_reported`, and the measure token
-    is `assumed` unless `measure_asked` (`words_named_measure`)."""
+    """The sentence's tokens, in order, with a segment for every one. Their texts concatenate to the
+    part's sentence. A group's token reads the group's published total. The source token
+    of a report by the provider has the origin `provider_reported`. The measure token is
+    `assumed` unless `measure_asked` (`words_named_measure`). A token that reads a total
+    of a side the question named nothing on (`unnamed`, `_unnamed_wholes`) is `assumed`."""
     totals = _totals(res)
     by_axis = res.get("facets") or {}
     reported = _reported(res)
@@ -444,6 +447,8 @@ def _tokens(
         if kind == "source" and reported:
             origin = "provider_reported"
         node = _entity_node(refs, totals, (res.get("entity_groups") or {}).get(tok.get("role")))
+        if node is not None and node in unnamed:
+            origin = "assumed"
         if node is None and kind in _FACET_AXES:
             node = (by_axis.get(_FACET_AXES[kind]) or {}).get("ref")
         if node is None and kind == "measure":
@@ -459,17 +464,17 @@ def _tokens(
 
 def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any]] | None) -> bool:
     """Whether the request named what sets the measure a reading `res` elected apart from
-    every other count of the flow it offers, each `alternative_measures` entry of axis
-    `what`. `asked` is the part's `asked.measure`, each measure-axis value the reading has,
-    `named` where the question's words name it ("commitments" names FinancialObligation and
-    Commitment, "gross" names Gross), a measure-basis entry binds it or a posted identity
-    binds it, else `elected`.
+    every other count of the flow it offers, an `alternative_measures` entry of axis
+    `what`. `asked` is the part's `asked.measure`, the measure-axis values the reading has.
+    An entry is `named` where the question's words name it ("commitments" names FinancialObligation and
+    Commitment, "gross" names Gross). Otherwise a measure-basis entry binds it or a posted identity
+    binds it, else it is `elected`.
 
-    It did when, for each such count, the reading's value on some axis where the count's
+    It did when, for every such count, the reading's value on some axis where the count's
     `measure_axis_values` differ is named. "germany adaptation disbursements" names
     Disbursement, which sets it apart from commitments, though the engine elected the
     population type. A reading whose every value the engine elected (gross disbursements
-    for "DAC2b other official flows", with net offered) is not, and nor is one beside a
+    for "DAC2b other official flows", with net offered) is not. Nor is one beside a
     count with no `measure_axis_values`, whose values no word can be shown to differ from.
     A reading with no other count is named by its words."""
     others = [
@@ -495,7 +500,7 @@ def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any
 
 
 def _axis_values(values: Sequence[Mapping[str, Any]] | None) -> dict[str, str | None]:
-    """A `measure_axis_values` list as the value node on each axis property."""
+    """A `measure_axis_values` list as the value node on every axis property."""
     return {
         v["axis"]: (v.get("value") or {}).get("ref") or None for v in values or [] if v.get("axis")
     }
@@ -510,7 +515,7 @@ def group_node(group: Mapping[str, Any]) -> str | None:
 
 
 def _totals(res: Mapping[str, Any]) -> dict[str, str]:
-    """The published total of each group the part resolved that has one, by the group's
+    """The published total of every group the part resolved that has one, by the group's
     node (`group_node`)."""
     return {node: g["total"] for g in _groups(res) if (node := group_node(g)) and g.get("total")}
 
@@ -532,12 +537,26 @@ def _sentence_names(
     res: Mapping[str, Any],
     *,
     measure_asked: bool,
+    unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """A name for each token of the sentence other than its text, its label the token's words
+    """A name for every token of the sentence other than its text. Its label is the token's words
     and its role the token's origin, except that the served source has the role `served`
-    (`provider_reported` for a report by the provider). The names `_unstated` gives follow.
-    The name of a group's published total states the group as `total_of` (`_total_of`)."""
+    (`provider_reported` for a report by the provider). A token whose words name a set of
+    entities ("Ghana and Kenya") has the set's first member, and that member's name is
+    labelled by the entity, as every later member's is (`_unstated`). The names `_unstated`
+    gives follow. The name of a group's published total states the group as `total_of`
+    (`_total_of`)."""
     reported = _reported(res)
+    totals = _totals(res)
+    groups = res.get("entity_groups") or {}
+    firsts = {
+        refs[0]
+        for tok in plan or []
+        if len(refs := tok.get("entity_refs") or []) > 1
+        and refs[0] not in totals
+        and _entity_node(refs, totals, groups.get(tok.get("role"))) == refs[0]
+    }
+    labels = {e["ref"]: e.get("label") for e in res.get("entities") or [] if e.get("ref")}
     out = []
     for token in tokens:
         if token["kind"] == "text":
@@ -545,23 +564,35 @@ def _sentence_names(
         role = token["origin"]
         if token["kind"] == "source" and token.get("node"):
             role = _served_role(reported)
+        node = token.get("node")
+        label = (labels.get(node) or node) if node in firsts else token["text"]
         out.append(
-            _compact({"kind": token["kind"], "node": token.get("node"), "label": token["text"]})
+            _compact({"kind": token["kind"], "node": node, "label": label})
             | _compact({"role": role, "about": token.get("about")})
         )
     # A group's published total stands for every member its token names.
-    totals = _totals(res)
     named = {t["node"] for t in tokens if t.get("node")} | {
         ref
         for tok in plan or []
         if (refs := tok.get("entity_refs") or []) and refs[0] in totals
         for ref in refs
     }
-    return _total_of(out + _unstated(res, named, reported, measure_asked=measure_asked), res)
+    unstated = _unstated(res, named, reported, measure_asked=measure_asked, unnamed=unnamed)
+    return _total_of(out + unstated, res)
+
+
+def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
+    """The totals the part binds on every side it reads whole that the question named nothing
+    on (`AskedQuestion.whole_sides`). DFO chose them, so their tokens and names are
+    `assumed` (a question that names no provider shows the official providers (DAC))."""
+    question = (p.get("asked") or {}).get("question") or {}
+    return frozenset(
+        ref for side in question.get("whole_sides") or [] for ref in side.get("entities") or []
+    )
 
 
 def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """`names`, each entity name whose node is a total (`name_totals`) with the group it
+    """`names`, with every entity name whose node is a total (`name_totals`) with the group it
     stands for as `total_of`. The code index lists a total apart from its group's members
     (`PartyRow.totals`), so a total is not a member and does not have `member_of`."""
     totals = name_totals(res)
@@ -575,7 +606,7 @@ def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[
 
 
 def group_totals(res: Mapping[str, Any]) -> dict[str, str]:
-    """The group each published total stands for, by the total's node: each group the
+    """The group every published total stands for, by the total's node: every group the
     resolved Spec `res` lists (`entity_groups`) with a total and a node (`group_node`). A
     group the parse named and resolution did not keep has no entry, nor has a whole
     population with no group ("official providers (DAC)")."""
@@ -583,10 +614,10 @@ def group_totals(res: Mapping[str, Any]) -> dict[str, str]:
 
 
 def name_totals(res: Mapping[str, Any]) -> dict[str, str]:
-    """The group each total the resolved Spec `res` names stands for, by the total's node:
-    the group's node for a group's published total ("DAC countries, total" for DAC
+    """The group every total the resolved Spec `res` names stands for, by the total's node.
+    It is the group's node for a group's published total ("DAC countries, total" for DAC
     countries, `group_totals`), the group's node where the dataset publishes the total
-    under it (the Group of Seven), and the total's node for a resolved entity that is a
+    under it (the Group of Seven). It is the total's node for a resolved entity that is a
     total no group names, the whole population of its side ("Official Providers, Total")."""
     own = {
         e["ref"]: e["ref"]
@@ -597,9 +628,9 @@ def name_totals(res: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """A name for each source the part's parse names: role `asked` for a source it includes,
+    """A name for every source the part's parse names: role `asked` for a source it includes,
     `excluded` for one it excludes, its node the reference the words name and its label the
-    words, else the reference. Each provenance a declared composite reads as a component
+    words, else the reference. Every provenance a declared composite reads as a component
     table that the exclusions remove, and that no excluded source name lists, is an
     `excluded` name. The served source's name comes from `_sentence_names`,
     beside these, so a source the question asks and the source the part serves are two
@@ -625,8 +656,8 @@ def _entity_node(
 ) -> str | None:
     """The node of a token whose words name the entities `refs`: the entity's node, or the
     published total of the group it is. Words that name a group's members ("the 7 Group of
-    Seven members") name the group, so their token has the group's total, else the group's
-    node (`group_node`), else none for a group with no node. Each member then has a name
+    Seven members") name the group, so their token has the group's total. Failing that it has the group's
+    node (`group_node`), and none where the group has no node. Every member then has a name
     (`_unstated`). `group` is the group of the token's role."""
     if not refs:
         return None
@@ -638,14 +669,20 @@ def _entity_node(
 
 
 def _unstated(
-    res: Mapping[str, Any], named: set[str], reported: bool, *, measure_asked: bool
+    res: Mapping[str, Any],
+    named: set[str],
+    reported: bool,
+    *,
+    measure_asked: bool,
+    unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
-    """A name for each entity, group, facet and the measure the part resolved whose node no
-    sentence token has: a token names one node, so the members of a group and the second
-    and later members of a set its words name each have one here. Its label is the node's
-    label. A unit or method the question bound is asked, one DFO chose is assumed. The
+    """A name for every entity, group, facet and the measure the part resolved whose node no
+    sentence token has. A token names one node, so the members of a group and the second
+    and later members of a set its words name have one apiece here. Its label is the node's
+    label. A unit or method the question bound is asked, one DFO chose is assumed, and so is
+    a total of a side the question named nothing on (`unnamed`). The
     measure is asked when the question's words settle it (`words_named_measure`). The
-    source is the one the part serves, or each source the trace lists when the part has no
+    source is the one the part serves, or every source the trace lists when the part has no
     provenance facet (`_served_sources`)."""
     out: list[dict[str, Any]] = []
     groups = {
@@ -664,8 +701,9 @@ def _unstated(
             continue
         kind = _ROLE_KIND.get(entity.get("role") or "", "place")
         label = entity.get("label") or ref
+        role = "assumed" if ref in unnamed else "asked"
         out.append(
-            {"kind": kind, "node": ref, "label": label, "role": "asked"}
+            {"kind": kind, "node": ref, "label": label, "role": role}
             | _compact({"member_of": entity.get("member_of")})
         )
         named.add(ref)
@@ -693,9 +731,9 @@ def _unstated(
 def _served_sources(
     res: Mapping[str, Any], named: set[str], reported: bool
 ) -> list[dict[str, Any]]:
-    """A served name for each source the trace lists (`trace.resolved_sources`) that no
+    """A served name for every source the trace lists (`trace.resolved_sources`) that no
     token names, for a part with no provenance facet: an answer serving several
-    provenances, each of which it reads from."""
+    provenances, every one of which it reads from."""
     out: list[dict[str, Any]] = []
     for source in (res.get("trace") or {}).get("resolved_sources") or []:
         ref = source.get("ref")
@@ -719,10 +757,10 @@ def _expanded(group: Mapping[str, Any] | None, entity: Mapping[str, Any]) -> str
 
 
 def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> list[dict]:
-    """A name for each entity the question named, on a part that elected no reading: the
+    """A name for every entity the question named, on a part that elected no reading: the
     resolved names beside the ones DFO could not resolve, which have no node. An entity a
     name of `names` already has, by its node or by its kind and words, has its name
-    already. `_source_names` gives each source its name."""
+    already. `_source_names` gives every source its name."""
     form = (p.get("entry") or {}).get("form") or {}
     named = {n["node"] for n in names if n.get("node")}
     worded = {(n["kind"], n.get("label")) for n in names}
@@ -779,7 +817,7 @@ def _replaced_measure(
     names: Sequence[Mapping[str, Any]],
 ) -> list[dict]:
     """A measure name with no node, giving the measure words the question asked, on a
-    no_data part that elected a reading in their place: the answer's heading measure slot
+    no_data part that elected a reading in their place. It is the answer's heading measure slot
     for the part ("No indicator for aid per person is in the form it asks for. The closest
     indicator is ..."). The part's tokens state the elected reading, whose measure is a
     different fact. A measure name of `names` already lists those words and has their name."""
@@ -925,7 +963,7 @@ def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
     """A departure per scope entry the part left out (`scope_choices.dropped_entries`), coded
     as v1 codes it: `stated_choice_not_applied` for an option the request's words stated,
     `carried_choice_not_applied` for one an earlier part brought forward. `asked` is the option
-    left out and `served` the option the axis has instead, each `{id, label}`, the label
+    left out and `served` the option the axis has instead, as `{id, label}` objects, the label
     absent where the axis's choice does not list such an option."""
     scope = res.get("scope_choices") or {}
     choices = {c.get("axis"): c for c in scope.get("choices") or []}
@@ -1010,7 +1048,7 @@ _FLOW_ROLES = frozenset({"origin", "destination"})
 
 
 def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Each role the part names no entity on, with how many entities the dataset has on
+    """Every role the part names no entity on, with how many entities the dataset has on
     it (`members`, null where Search could not count them), sorted by role. A flow side's
     count is its `role_axis_facts` entry, which leaves out the group totals. The place
     axis, and a flow side with no count, count the members the defaulted `scope` lists,
@@ -1040,7 +1078,7 @@ def _year(value: object) -> int | None:
 
 
 def _coverage(res: Mapping[str, Any]) -> dict | None:
-    """The part's coverage. A part with `download` facts counts its rows and series from
+    """The part's coverage. A part with `download` facts counts its rows and indicators from
     them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
     A part with none counts the coverage's `observation_count`, exact when the coverage is."""
     cov = res.get("coverage") or {}
@@ -1122,9 +1160,9 @@ def _preview(res: Mapping[str, Any]) -> dict | None:
 
 
 def _open_axes(res: Mapping[str, Any]) -> list[dict]:
-    """Each constraint axis that varies across the part's members, with its values, and
-    whether a build sums its members over the axis into one complete indicator: the
-    `summable` of the slot on the axis's property."""
+    """Every constraint axis that varies across the part's members, with its values. It also says
+    whether a build sums its members over the axis into one complete indicator, which the
+    `summable` of the slot on the axis's property says."""
     summable = {
         ((slot.get("key") or {}).get("property") or {}).get("ref"): bool(slot.get("summable"))
         for slot in res.get("slots") or []
@@ -1152,7 +1190,7 @@ def _open_axes(res: Mapping[str, Any]) -> list[dict]:
 
 def _licence(p: Mapping[str, Any], res: Mapping[str, Any]) -> dict | None:
     """The licence of the source the part serves, with the terms page the catalogue gives
-    its provenance, else the first upstream source the trace names (a DFO table derived from
+    its provenance. Failing that, the licence of the first upstream source the trace names (a DFO table derived from
     an upstream source has the upstream's licence). A licence without a terms page is
     omitted, since the contract requires both."""
     label = ((res.get("download") or {}).get("licence") or {}).get("label")
@@ -1311,7 +1349,7 @@ def _groups(res: Mapping[str, Any]) -> list[dict]:
 
 
 def _residual_ids(group: str | None) -> dict[str, str]:
-    """The dcid of each residual the published total of `group` counts beside its members,
+    """The dcid of every residual the published total of `group` counts beside its members,
     keyed by the label the engine states it under (`EntityGroup.left_out`), from the bound
     release's code index. Empty when no release is bound or the group has no total."""
     from dfo_data_tools.indexes.binding.release import ReleaseNotBound
@@ -1391,7 +1429,7 @@ def _alternatives(
     base: dict | None,
     base_document: Mapping[str, Any] | None,
 ) -> tuple[list[dict], bool]:
-    """Every alternative of a part, each relation capped and the active option of every
+    """Every alternative of a part, every relation capped and the active option of every
     scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
     whose public definition is `base`, `None` where route 5 refuses every edit of it."""
     edit_base = _edit_base(base, base_document)
@@ -1473,21 +1511,21 @@ def _unit_alternatives(
     base: Mapping[str, Any] | None,
     edit_base: Mapping[str, Any] | edits.EditRefused,
 ) -> list[dict[str, Any]]:
-    """The part's options on the unit axis, each a `scope` alternative: the unit it serves,
-    active, and each other unit its binding can serve, in this order:
+    """The part's options on the unit axis, as `scope` alternatives: the unit it serves,
+    active, and every other unit its binding can serve, in this order:
 
-    - each price basis of `price_bases` a unit request reaches, in the served currency;
-    - each `unit` entry of `alternative_measures`, a definition counted in another unit;
-    - each currency of `unit_conversion.role_currencies`, the national currency of an
-      entity the part binds, at each price basis that currency converts.
+    - every price basis of `price_bases` a unit request reaches, in the served currency;
+    - every `unit` entry of `alternative_measures`, a definition counted in another unit;
+    - every currency of `unit_conversion.role_currencies`, the national currency of an
+      entity the part binds, at every price basis that currency converts.
 
     A price or currency row states the definition's `unit` member: `currency`, `prices`,
     and at constant prices the conversion's `default_base_year` clamped to the currency's
-    base years. Each row is available with the edit route 5 stores, else unavailable with
+    base years. Every row is available with the edit route 5 stores, else unavailable with
     the code and cause route 5 refuses it with (`_unit_choice`, `_switch`). A row covers
     the years its conversion states (`years`) where they are fewer than the part serves.
-    Each row whose label is built from a unit (`_unit_label`) states that unit and its noun
-    as `params.unit` (`_with_unit`), the served one included; a row of another definition,
+    Every row whose label is built from a unit (`_unit_label`) states that unit and its noun
+    as `params.unit` (`_with_unit`), the served one included. A row of another definition,
     labelled by it, and a served unit whose price basis is unknown, labelled by its name,
     state none. A part with no other unit does not list its served one.
 
@@ -1688,9 +1726,9 @@ def _scope_option(
     base: dict | None,
     document: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Whether a scope option serves, why not, and its ready edit when it is not active: the
-    `set` and `clear` of a binding the definition states (`edits.option_edit`), else, for an
-    option the answer calls available, the edit that switches it on by its id where route 5
+    """Whether a scope option serves, why not, and its ready edit when it is not active. The ready edit is the
+    `set` and `clear` of a binding the definition states (`edits.option_edit`). Otherwise, for an
+    option the answer calls available, it is the edit that switches it on by its id where route 5
     compiles and stores it (`edits.options_edit`). An option route 5 refuses is unavailable
     with the compile's reason, so every available option that is not active has its edit."""
     availability = option.get("availability") or {}
@@ -1733,10 +1771,10 @@ def _source_alternative(
     """A source of the part as a `scope` alternative on the `source` axis, `base` the part's
     public definition or the refusal route 5 answers every edit of it with (`_edit_base`).
     The current row is the one active option. An offered row that is not current has
-    the identity the part reads from it (`PartSource.identity`), and its alternative has
-    one action: where reading from it keeps the family and the measure, the edit that turns
-    the part's definition into that identity (`_switch`), and where it changes them
-    (`_NEW_QUESTION`), the dataset the identity mints (`_source_dataset`). An offered row
+    the identity the part reads from it (`PartSource.identity`). Its alternative has
+    one action. Where reading from it keeps the family and the measure, it is the edit that turns
+    the part's definition into that identity (`_switch`). Where it changes them
+    (`_NEW_QUESTION`), it is the dataset the identity mints (`_source_dataset`). An offered row
     route 5 or the identity rules refuse is unavailable with the refusal's code and cause
     (`_switch`). A row whose identity is the part's definition reads the same dataset as
     the active row: it is `None` once an active row is listed (`active_listed`), and the
