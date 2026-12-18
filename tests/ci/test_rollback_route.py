@@ -232,11 +232,11 @@ def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
 
 
 def test_the_rollback_check_runs_three_times_in_the_serving_image_around_the_stage_and_switch():
-    """The first check comes before the build and every catalogue step; the second reuses the
-    serving image the first read and runs right after the search catalogue step and right before the
-    stage, whose revision writes to the store as it starts; the third runs right before traffic
-    moves. No migration job runs on a rollback. The checkout keeps full history, which the manifest
-    builder reads."""
+    """The first check comes before the build and every catalogue step. The second reuses the
+    serving image the first read and runs right after the search catalogue step and before the
+    stage, whose revision writes to the store as it starts. The third runs after the warm probe
+    and before the worker, the maintenance job and traffic move. No migration job runs on a
+    rollback. The checkout keeps full history, which the manifest builder reads."""
     names = [step.get("name") for step in _steps()]
     first, again = _step("rollback_check"), _step("rollback_check_again")
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
@@ -254,9 +254,10 @@ def test_the_rollback_check_runs_three_times_in_the_serving_image_around_the_sta
     )
     last = _step("rollback_check_last")
     assert (
-        names.index("Point the datasets worker at the new image") + 1
+        names.index("Fail on errors the candidate revision answered while warming") + 1
         == names.index(last["name"])
-        == names.index("Move traffic to the candidate revision") - 1
+        == names.index("Point the datasets worker at the new image") - 1
+        == names.index("Move traffic to the candidate revision") - 2
     )
     assert last["env"]["SERVING_IMAGE"] == again["env"]["SERVING_IMAGE"]
     for step in (first, again, last):

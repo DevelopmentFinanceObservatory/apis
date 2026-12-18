@@ -25,8 +25,9 @@
 #   REGION       Cloud Run region (vars.REGION) -- required
 #   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
 #
-# Exits non-zero when the service, a serving revision or a job can't be read,
-# or when an update fails. Exits 0 when traffic splits across images.
+# Exits non-zero when the service or a serving revision can't be read, and,
+# after trying every job, when any job could not be read or updated. Exits 0
+# when traffic splits across images.
 
 set -euo pipefail
 
@@ -50,14 +51,18 @@ elif [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 
+# Every job is tried, so one that cannot be read or updated leaves no later
+# job behind; the script fails at the end naming each one that failed.
+failed=()
 for job in "${jobs[@]}"; do
-  job_image="$(gcloud run jobs describe "$job" \
+  if ! job_image="$(gcloud run jobs describe "$job" \
     --region="$REGION" \
     --project="$PROJECT_ID" \
-    --format='value(spec.template.spec.template.spec.containers[0].image)')" || {
+    --format='value(spec.template.spec.template.spec.containers[0].image)')"; then
     echo "::error::gcloud run jobs describe failed for job '$job'."
-    exit 1
-  }
+    failed+=("$job")
+    continue
+  fi
 
   if [ "$job_image" = "$serving" ]; then
     echo "Job '$job' runs the serving image $serving."
@@ -65,10 +70,17 @@ for job in "${jobs[@]}"; do
   fi
 
   echo "::notice::Job '$job' runs ${job_image:-no image}, not the serving image $serving. Pointing it at the serving image."
-  gcloud run jobs update "$job" \
+  if ! gcloud run jobs update "$job" \
     --image="$serving" \
     --region="$REGION" \
     --project="$PROJECT_ID" \
-    --quiet
+    --quiet; then
+    echo "::error::gcloud run jobs update failed for job '$job'."
+    failed+=("$job")
+  fi
 done
 echo "Checked ${#jobs[@]} scheduled jobs."
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo "::error::Could not point ${#failed[@]} job(s) at the serving image $serving: ${failed[*]}."
+  exit 1
+fi

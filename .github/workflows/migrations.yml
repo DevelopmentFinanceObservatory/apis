@@ -78,6 +78,8 @@ on:
       - .github/workflows/migrations.yml
       - scripts/rollback_rehearsal.py
       - .github/scripts/migration_manifests.py
+      - .github/scripts/deploy_compatibility.sh
+      - .github/scripts/serving_image.sh
       - scripts/rollback_rehearsal_data/**
       - tests/ci/test_rollback_rehearsal.py
       - tests/ci/test_rollback_route.py
@@ -163,6 +165,8 @@ on:
       - .github/workflows/migrations.yml
       - scripts/rollback_rehearsal.py
       - .github/scripts/migration_manifests.py
+      - .github/scripts/deploy_compatibility.sh
+      - .github/scripts/serving_image.sh
       - scripts/rollback_rehearsal_data/**
       - tests/ci/test_rollback_rehearsal.py
       - tests/ci/test_rollback_route.py

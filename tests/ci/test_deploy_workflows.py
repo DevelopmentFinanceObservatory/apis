@@ -602,8 +602,8 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
-        "Point the datasets worker at the new image",
         "Check the store can take the rollback target before traffic moves",
+        "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
         "Settle rows the previous image wrote",
@@ -1207,9 +1207,9 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     names = [step.get("name") for step in _steps()]
 
     assert (
-        names.index("Fail on errors the candidate revision answered while warming") + 1
+        names.index("Fail on errors the candidate revision answered while warming") + 2
         == names.index("Point the datasets worker at the new image")
-        == names.index("Move traffic to the candidate revision") - 2
+        == names.index("Move traffic to the candidate revision") - 1
     )
 
 

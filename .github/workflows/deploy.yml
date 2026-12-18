@@ -158,10 +158,12 @@ jobs:
           DEPLOY_BRANCH: ${{ inputs.environment == 'production' && 'main' || inputs.environment }}
         run: |
           set -euo pipefail
-          # A dispatch deploys only a commit on the environment's branch, its
-          # tip or an older commit a rollback names, so every image a
-          # rollback can reach was built from that branch. Pushes and CI runs
-          # deploy that branch already.
+          # A dispatched commit, the tip or the older commit a rollback names,
+          # must be on the environment's branch. This guards against a
+          # mistyped target_sha. It binds only refs whose workflow carries it;
+          # what binds every ref is the Environment's deployment-branch rule
+          # and the deployer's Workload Identity binding to the branch
+          # (deploy/README.md). Pushes and CI runs deploy that branch already.
           if [[ -n "$TARGET_SHA" && ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::target_sha must be a full 40-character commit, not '$TARGET_SHA'."
             exit 1
@@ -958,6 +960,29 @@ jobs:
           echo "::error::The candidate revision answered a probe with an error, or could not be probed where the probe is required. Traffic stays on the previous revision. See the 'Warm the candidate revision' step."
           exit 1
 
+      # The last rollback check, after the warm probe and before the worker,
+      # the maintenance job and traffic move, so on a rollback nothing that
+      # writes to a store or serves a caller runs the target before a check
+      # approves it, and only the seconds of the worker, maintenance and
+      # traffic updates lie between this check and the switch. A forward
+      # deploy keeps the same order: its worker has no reason to move before
+      # this point. A refusal stops the run before any of them moves, and the
+      # return step points every job back at the serving image.
+      - name: Check the store can take the rollback target before traffic moves
+        id: rollback_check_last
+        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          MODE: rollback
+          TARGET: ${{ steps.target.outputs.sha }}
+          SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ inputs.override_compatibility }}
+        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
+
       # The async operations worker (the `infra` repository's google_cloud_run_v2_service
       # .datasets_worker) runs the same image as the apis service. It moves
       # onto the new one after the candidate revision passes its probe and
@@ -992,25 +1017,6 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
-
-      # The last rollback check, right before traffic moves, so only the
-      # seconds of the traffic update lie between a check and the switch. A
-      # refusal stops the run before the move, and the return step points
-      # every job and the worker back at the serving image.
-      - name: Check the store can take the rollback target before traffic moves
-        id: rollback_check_last
-        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
-        env:
-          MODE: rollback
-          TARGET: ${{ steps.target.outputs.sha }}
-          SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
-          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
-          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
-          SERVICE: ${{ vars.SERVICE_APIS }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-          OVERRIDE: ${{ inputs.override_compatibility }}
-        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
       # Moves all traffic to the probed revision by name, so no other
       # revision can take it while settle and backfill run.

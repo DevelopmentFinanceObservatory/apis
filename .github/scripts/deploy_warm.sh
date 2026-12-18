@@ -9,8 +9,10 @@
 #
 #   /v2                                the v2 service document, in place of
 #                                      /api/skills, when the revision mounts
-#                                      it (DFO_V2_MOUNT_SERVICE=true); it
-#                                      must answer 200 in every environment
+#                                      it (DFO_V2_MOUNT_SERVICE on, read as
+#                                      the app reads it); it must answer 200
+#                                      in every environment, and a probe that
+#                                      cannot authenticate is then an error
 #   /api/skills                        the skills index's first build (up to
 #                                      30 s, then 503), when it does not
 #   /api/graph/schema                  the schema document (up to 10 s, then
@@ -112,8 +114,15 @@ stated_scope_body='{"texts": ["total aid to Kenya in 2022"]}'
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+mount_service=""
 finish() {
   local status="$1"
+  # With the mount on, /v2 must answer 200 everywhere, so a probe that could
+  # not read it fails in every environment.
+  if [ "$mount_service" = true ] && { [ "$status" = unavailable ] || [ "$status" = forbidden ]; }; then
+    echo "::error::Revision $REVISION mounts /v2, and the probe ended as $status without reading it."
+    status=error
+  fi
   if [ "$require_probe" = true ] && [ "$status" != warm ] && [ "$status" != error ]; then
     echo "::error::Revision $REVISION ended the probe as $status, and this environment requires every route to answer 200 before traffic moves."
     status=error
@@ -140,6 +149,34 @@ pause() {
     sleep "$wait_seconds"
   fi
 }
+
+# The revision's own environment decides whether it serves the v2 service
+# document, read as the app reads DFO_V2_MOUNT_SERVICE (revision_flag.py), so
+# a deploy with the mount off never reads `/v2`. What the script cannot
+# settle, such as a value from a secret, is an error, never off.
+mount_service=""
+if revision_json="$(gcloud run revisions describe "$REVISION" \
+  --region="$REGION" \
+  --project="$PROJECT_ID" \
+  --format=json 2>"$work/revision.err")"; then
+  mount_service="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SERVICE \
+    <<<"$revision_json" 2>"$work/revision.err")" || mount_service=""
+fi
+if [ -z "$mount_service" ]; then
+  echo "::error::Could not settle DFO_V2_MOUNT_SERVICE on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
+  finish error
+fi
+service_probe=/api/skills
+if [ "$mount_service" = true ]; then
+  service_probe=/v2
+fi
+echo "DFO_V2_MOUNT_SERVICE is $mount_service on revision $REVISION, so the first probe reads $service_probe."
+probes=(
+  "GET $service_probe"
+  "GET /api/graph/schema"
+  "GET /api/graph/schema/terms/un_system"
+  "POST /api/search/stated-scope"
+)
 
 described="$(gcloud run services describe "$SERVICE" \
   --region="$REGION" \
@@ -173,39 +210,6 @@ if [ -z "$probe_url" ]; then
 fi
 echo "Probing revision $REVISION at the URL of its '$PROBE_TAG' tag."
 
-# The revision's own environment decides whether it serves the v2 service
-# document, so a deploy with the mount off never reads `/v2`.
-revision_json="$(gcloud run revisions describe "$REVISION" \
-  --region="$REGION" \
-  --project="$PROJECT_ID" \
-  --format=json 2>"$work/revision.err")" || revision_json=""
-mount_service="$(python3 -c '
-import json, sys
-try:
-    spec = json.loads(sys.argv[1]).get("spec") or {}
-except ValueError:
-    sys.exit(1)
-containers = spec.get("containers") or []
-if not containers:
-    sys.exit(1)
-env = {e.get("name"): e.get("value") for e in containers[0].get("env") or []}
-print("true" if (env.get("DFO_V2_MOUNT_SERVICE") or "").lower() == "true" else "false")
-' "$revision_json")" || mount_service=""
-if [ -z "$mount_service" ]; then
-  echo "::error::Could not read the environment of revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
-  finish error
-fi
-service_probe=/api/skills
-if [ "$mount_service" = true ]; then
-  service_probe=/v2
-fi
-echo "DFO_V2_MOUNT_SERVICE=$mount_service on revision $REVISION, so the first probe reads $service_probe."
-probes=(
-  "GET $service_probe"
-  "GET /api/graph/schema"
-  "GET /api/graph/schema/terms/un_system"
-  "POST /api/search/stated-scope"
-)
 
 access_token="$(gcloud auth print-access-token 2>"$work/token.err")" || access_token=""
 if [ -z "$access_token" ]; then
