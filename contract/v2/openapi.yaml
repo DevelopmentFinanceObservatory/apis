@@ -1255,7 +1255,7 @@ paths:
       summary: Route 18. A component drawn on its data
       x-route: 18
       x-cache-class:
-        - { class: no-store, when: unpublished or view=legacy or an old alias }
+        - { class: no-store, when: unpublished or view given or an old alias }
         - { class: stored, when: published and revision= given and view omitted }
         - { class: short, when: published and no revision= and view omitted }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
@@ -1281,13 +1281,13 @@ paths:
           schema: { type: string, enum: [json, png, csv] }
         - name: view
           in: query
-          description: legacy reads a public mapped card's exact saved drawing and public facts in the original card format. Requires unexpanded JSON. Returns 404 if the mapping is stale, the frame has advanced, or the selected revision has no exact public legacy drawing.
-          schema: { type: string, enum: [legacy] }
+          description: presentation draws the requested revision on its recorded version for Studio. Both views require unexpanded JSON and return no editing validator. legacy reads a public mapped card's exact saved drawing and public facts in the original card format. Requires unexpanded JSON. Returns 404 if the mapping is stale, the frame has advanced, or the selected revision has no exact public legacy drawing.
+          schema: { type: string, enum: [legacy, presentation] }
         - $ref: "#/components/parameters/IfNoneMatch"
       x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, not_found, component_withdrawn, version_withdrawn, version_replaced, binding_invalid, select_limit_exceeded, capacity_exhausted, internal_error, service_unavailable, version_expired]
       responses:
         "200":
-          description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.
+          description: The component, with format=png its image, with format=csv its shown rows. By default an older revision has its editing state and no payload. With view=presentation the saved revision includes its original drawing when available. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.
           headers:
             Cache-Control:
               {
