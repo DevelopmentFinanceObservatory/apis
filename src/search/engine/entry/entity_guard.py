@@ -4,13 +4,19 @@ The parser writes every place under its English name with the spelling fixed, so
 misspelt name can come back as a confident, wrong country: a GNI question with "bangladseh"
 read as Canada. An entity text that is a name resolvekit's geo modules (`GEO_MODULE_IDS`)
 store for a country is checked; anything else ("World", "Sub-Saharan Africa", "World Bank")
-passes. A country passes when the query writes one of its stored names, in any language, or
-its ISO3 code, as whole words, casing, accents and punctuation aside. A name of three letters
-or fewer ("US", "DRC", "KEN") counts only in capitals.
+passes. The query is split into words, and every run of words that is a country's stored name
+(in any language), its ISO3 code or an English adjective or people form (`country_adjectives`:
+"German", "Germans") is a match. Matches are taken longest first without overlap, so "Papua New
+Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". No match crosses a comma or
+other list mark (`_LIST_BREAK`), so "Korea, South Africa" names two countries. A country passes
+when a taken match is one of its names. Matching ignores casing, accents and punctuation, except
+that a name of three letters or fewer ("US", "DRC", "KEN") counts only in capitals.
 
-Known and accepted: typos, demonyms ("Canadian"), lower-case codes and unspaced scripts send a
-correct reading to the fallback, and a name inside a longer one ("Guinea" in "Papua New
-Guinea") passes.
+Known and accepted: typos, lower-case codes, shared names ("North and South Sudan"), a name with
+a comma ("Bonaire, Sint Eustatius and Saba") and unspaced scripts send a correct reading to the
+fallback. A longer phrase passes the country inside it: "Latin American" names the United States,
+"Indian Ocean" India, "French-speaking" and "French Guiana" France, "Latin America" the United
+States through its alias "America".
 """
 
 from __future__ import annotations
@@ -26,10 +32,15 @@ from resolvekit.core.api import RoutingMode
 
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
+from search.engine.entry.country_adjectives import ADJECTIVES
 
 _SHORT_NAME = 3
 
+# Short names that count in any casing.
+_ANY_CASING = frozenset({"lao"})
 
+# What separates the places of a list.
+_LIST_BREAK = re.compile(r"[,;:/|()\n\uff0c\u3001\u060c]")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
 
 
@@ -37,19 +48,19 @@ def _fold(text: str, *, casefold: bool = True) -> str:
     """`text` with dotted initials joined ("U.S." as "US"), accents dropped and punctuation
     read as spaces, casefolded if `casefold`."""
     text = _DOTTED.sub(lambda m: m[0].replace(".", ""), text)
-    decomposed = unicodedata.normalize("NFKD", text.casefold() if casefold else text)
     kept = (
         " " if unicodedata.category(char)[0] in "PZS" else char
-        for char in decomposed
+        for char in unicodedata.normalize("NFKD", text)
         if not unicodedata.combining(char)
     )
-    return " ".join("".join(kept).split())
+    folded = " ".join("".join(kept).split())
+    return folded.casefold() if casefold else folded
 
 
 @cache
 def country_names() -> dict[str, tuple[frozenset[str], ...]]:
-    """Every folded country name or ISO3 code, with the folded names of every country it names.
-    The app builds it at startup, so a failure stops startup."""
+    """Every folded country name, ISO3 code or adjective form, with the folded names of every
+    country it names. The app builds it at startup, so a failure stops startup."""
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     resolver = Resolver.lite(
         module_ids=list(GEO_MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, warm=False
@@ -61,7 +72,9 @@ def country_names() -> dict[str, tuple[frozenset[str], ...]]:
     table: defaultdict[str, list[frozenset[str]]] = defaultdict(list)
     for country in countries:
         texts = [n.value for n in country.names]
-        texts += [c.value for c in country.codes if c.system == "iso3"]
+        codes = [c.value for c in country.codes if c.system == "iso3"]
+        texts += codes
+        texts += (form for code in codes for form in ADJECTIVES.get(code, ()))
         names = frozenset(filter(None, map(_fold, texts)))
         for name in names:
             table[name].append(names)
@@ -70,12 +83,37 @@ def country_names() -> dict[str, tuple[frozenset[str], ...]]:
     return {name: tuple(entries) for name, entries in table.items()}
 
 
-def _named(names: frozenset[str], query: str) -> bool:
-    folded, written = f" {_fold(query)} ", f" {_fold(query, casefold=False)} "
-    return any(
-        f" {name.upper()} " in written if len(name) <= _SHORT_NAME else f" {name} " in folded
-        for name in names
-    )
+@cache
+def _longest_name() -> int:
+    """The word count of the longest key of `country_names`, which bounds the runs to try."""
+    return max(len(name.split()) for name in country_names())
+
+
+def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
+    """The table keys `query` writes: every run of whole words that is a key, taken longest
+    first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
+    List marks stay in the word list as ",", which no key contains, so no run crosses one."""
+    written = " , ".join(_fold(c, casefold=False) for c in _LIST_BREAK.split(query)).split()
+    words = [word.casefold() for word in written]
+    longest = _longest_name()
+    runs = [
+        (end - start, start, end, key)
+        for start in range(len(words))
+        for end in range(start + 1, min(start + longest, len(words)) + 1)
+        if (key := " ".join(words[start:end])) in table
+        and (
+            len(key) > _SHORT_NAME
+            or key in _ANY_CASING
+            or " ".join(written[start:end]) == key.upper()
+        )
+    ]
+    taken: set[int] = set()
+    named: set[str] = set()
+    for _, start, end, key in sorted(runs, key=lambda run: (-run[0], run[1])):
+        if taken.isdisjoint(range(start, end)):
+            taken.update(range(start, end))
+            named.add(key)
+    return named
 
 
 def unsupported_entities(target: Target, query: str) -> list[str]:
@@ -86,9 +124,9 @@ def unsupported_entities(target: Target, query: str) -> list[str]:
     for p, part in enumerate(target.parts):
         entries.extend((f"parts/{p}/entities/{i}", e.text) for i, e in enumerate(part.entities))
     table = country_names()
+    named = _names_in(query, table)
     return [
         pointer
         for pointer, text in entries
-        if (countries := table.get(_fold(text)))
-        and not any(_named(names, query) for names in countries)
+        if (countries := table.get(_fold(text))) and not any(names & named for names in countries)
     ]
