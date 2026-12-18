@@ -1,7 +1,8 @@
 """Gzip buffered JSON and CSV responses for clients that accept gzip.
 
 A response is eligible when its whole body arrives in one ASGI message, its media type is
-JSON or CSV, it has no `Content-Encoding`, and its body is at least `MINIMUM_SIZE` bytes.
+JSON or CSV, it has no `Content-Encoding` or `no-transform` cache directive, and its body is
+at least `MINIMUM_SIZE` bytes.
 Whatever the client accepts, an eligible response leaves with one `Vary` line listing every
 value the route set plus `Accept-Encoding`, so an outer layer that rewrites `Vary` from its
 first line keeps them all.
@@ -51,10 +52,12 @@ def _is_compressible(content_type: str) -> bool:
     return media_type in ("text/csv", "application/json") or media_type.endswith("+json")
 
 
-def _is_candidate(start: Message) -> bool:
-    """Return whether the response start has a compressible media type and no encoding."""
-    headers = Headers(raw=start["headers"])
-    return "content-encoding" not in headers and _is_compressible(headers.get("content-type", ""))
+def _allows_transform(headers: Headers) -> bool:
+    return not any(
+        directive.strip().lower() == "no-transform"
+        for value in headers.getlist("cache-control")
+        for directive in value.split(",")
+    )
 
 
 _ENTITY_TAG = re.compile(r'(?:W/)?"[^"]*"')
@@ -177,11 +180,15 @@ class BufferedGzipMiddleware:
             # the response is buffered, since encoding rewrites the start's headers.
             nonlocal held_start
             if message["type"] == "http.response.start":
-                if message["status"] == 304:
-                    _match_revalidated_etag(message, if_none_match=if_none_match)
-                elif _is_candidate(message):
-                    held_start = message
-                    return
+                headers = Headers(raw=message["headers"])
+                if _allows_transform(headers):
+                    if message["status"] == 304:
+                        _match_revalidated_etag(message, if_none_match=if_none_match)
+                    elif "content-encoding" not in headers and _is_compressible(
+                        headers.get("content-type", "")
+                    ):
+                        held_start = message
+                        return
             if held_start is None:
                 await send(message)
                 return

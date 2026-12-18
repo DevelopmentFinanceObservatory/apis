@@ -26,6 +26,7 @@ from tests.apis.v2 import test_versions_live as versions
 from tests.apis.v2.answer.doubles import Ledger
 from tests.apis.v2.answer.test_route import _SKILLS, _pinned_date, _query, _SpendingBank
 from tests.apis.v2.support import fake_graph_checks
+from tests.apis.v2.test_components_routes import NOTE, Store
 from tests.apis.v2.test_versions_live import (
     _SIGNED_IN,
     _enable_v2_identity,
@@ -155,7 +156,7 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
     rig = _rig(database, tmp_path, sync_budget_rows=1, dataset=dataset)
     _store_definition(database, rig.dataset, definition)
     serve_catalogue(origin_snapshot(tmp_path))
-    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE"):
+    for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
         monkeypatch.setenv(f"DFO_V2_MOUNT_{group}", "true")
     for surface in ("GRAPH", "DATASETS", "PRESENTATION", "SKILLS"):
         monkeypatch.setenv(f"DFO_{surface}_SURFACE", "true")
@@ -211,6 +212,7 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
             *a,
             **kw,
             edit_checks=fake_graph_checks(),
+            component_store=Store(),
             search_answers=AnswerServices(
                 callers=AnswerCallers(
                     principals=rig.runtime.principals, caller=rig.runtime.settings.caller
@@ -253,3 +255,5 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
         assert batch.status_code == 200 and batch.json()["items"][0]["label"] == "Kenya", batch.text
         detail = client.get("/v2/graph/node/detail", params={"id": "country/KEN"})
         assert detail.status_code == 200 and detail.json()["label"] == "Kenya", detail.text
+        component = client.get(f"/v2/components/{NOTE}")
+        assert component.status_code == 200 and component.json()["id"] == NOTE, component.text

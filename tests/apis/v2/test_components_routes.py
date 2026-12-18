@@ -175,7 +175,7 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
 
     read = client.get(path, headers=headers())
     assert read.status_code == 200, read.text
-    assert read.headers["cache-control"] == "no-store"
+    assert read.headers["cache-control"] == "no-store, no-transform"
     assert read.headers["etag"].startswith('"')
     assert read.headers["cache-tag"] == NOTE
     assert read.headers["x-ratelimit-limit"] == "120"
@@ -395,7 +395,7 @@ def test_stored_component_cache_limits_browser_reuse_and_revalidates():
     path = f"/v2/components/{NOTE}"
     stored = client.get(path, params={"revision": 1})
     assert stored.status_code == 200
-    assert stored.headers["cache-control"] == "public, max-age=60, s-maxage=86400"
+    assert stored.headers["cache-control"] == "public, max-age=60, s-maxage=86400, no-transform"
     checked = client.get(
         path, params={"revision": 1}, headers={"If-None-Match": stored.headers["etag"]}
     )

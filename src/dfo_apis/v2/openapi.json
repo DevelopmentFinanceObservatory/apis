@@ -131,7 +131,7 @@
   },
   "not_kept": {
    "severity": "warn",
-   "params": [
+   "optional-params": [
     "version",
     "expires_at"
    ]
@@ -3313,6 +3313,7 @@
     "x-route": 20,
     "x-cache-class": "no-store",
     "x-caller": "owner",
+    "x-metered": "write by minute",
     "x-reads-headers": [
      "Authorization",
      "X-API-Key",
@@ -3344,6 +3345,7 @@
      "component_withdrawn",
      "edit_conflict",
      "precondition_required",
+     "rate_limited",
      "internal_error",
      "service_unavailable"
     ],
@@ -3372,6 +3374,9 @@
      },
      "500": {
       "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"

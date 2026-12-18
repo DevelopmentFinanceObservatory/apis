@@ -277,20 +277,20 @@ def attach_drawing(
         body.pop("history", None)
         if version is not None:
             body["drawn_on"] = {"version": version.version_id}
+    if component.owner_kind in {None, "guest"}:
+        warning: dict[str, Any] = {
+            "code": "not_kept",
+            "severity": "warn",
+            "detail": "This component does not keep its version.",
+        }
+        if version is not None and version.expires_at is not None:
+            warning["params"] = {
+                "version": version.version_id,
+                "expires_at": wire_time(version.expires_at),
+            }
+        body["warnings"] = [warning]
     if version is None:
         return None
     links = body.setdefault("links", {})
     links["data"] = data_href(version.dataset_id, version.version_id, "csv")
-    if version.expires_at is not None and component.owner_kind in {None, "guest"}:
-        body["warnings"] = [
-            {
-                "code": "not_kept",
-                "severity": "warn",
-                "detail": "This component does not keep its version.",
-                "params": {
-                    "version": version.version_id,
-                    "expires_at": wire_time(version.expires_at),
-                },
-            }
-        ]
     return version.version_id

@@ -65,7 +65,7 @@ x-warning-codes:
   description: Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
-  not_kept: { severity: warn, params: [version, expires_at] }
+  not_kept: { severity: warn, optional-params: [version, expires_at] }
   loose_match: { severity: info, params: [label] }
   members_left_out: { severity: warn, params: [members], x-members: The members of the group the answer left out. }
   group_total_differs: { severity: warn, params: [members], x-members: The members of the group whose sum differs from the group's published total. The total is the node of the group's token. }
@@ -1322,6 +1322,7 @@ paths:
       x-route: 20
       x-cache-class: no-store
       x-caller: owner
+      x-metered: write by minute
       x-reads-headers: [Authorization, X-API-Key, If-Match]
       security:
         - bearerAuth: [components]
@@ -1329,7 +1330,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
-      x-problem-codes: [unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, internal_error, service_unavailable]
+      x-problem-codes: [unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
       responses:
         "204":
           description: Withdrawn.
@@ -1341,6 +1342,7 @@ paths:
         "412": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 

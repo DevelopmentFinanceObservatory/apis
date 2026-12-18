@@ -143,6 +143,13 @@ def _revision_body(read: _Read, *, private: bool, frozen: bool = False) -> dict[
     return body
 
 
+def validator_cache_control(cache: CacheClass) -> str:
+    """Preserve the exact bytes named by a strong component validator."""
+    if cache is CacheClass.STORED:
+        return "public, max-age=60, s-maxage=86400, no-transform"
+    return f"{cache.cache_control}, no-transform"
+
+
 def _origin_headers(cache: CacheClass, window: Window) -> Mapping[str, str]:
     return window.headers() if cache is CacheClass.NO_STORE else {}
 
@@ -341,8 +348,7 @@ def _get(
     result = cached_response(
         request, raw_body, cache, media_type=media_type, tags=tags, validator_on_no_store=True
     )
-    if cache is CacheClass.STORED:
-        result.headers["Cache-Control"] = "public, max-age=60, s-maxage=86400"
+    result.headers["Cache-Control"] = validator_cache_control(cache)
     result.headers.update(_origin_headers(cache, window))
     return result
 

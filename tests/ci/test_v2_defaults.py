@@ -101,6 +101,19 @@ def test_service_account_principals_default_to_secret_mode_with_shadow_logging_o
     assert settings.service_token_audience == "https://api.step6.test"
 
 
+def test_component_writes_are_disabled_independently_of_the_reader_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.app import _SurfaceFlags
+
+    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
+    monkeypatch.delenv("DFO_V2_COMPONENT_WRITES", raising=False)
+    assert _SurfaceFlags().v2_mount_components
+    assert not _SurfaceFlags().v2_component_writes
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    assert _SurfaceFlags().v2_component_writes
+
+
 def test_migration_numbers_advance_in_separate_blocks() -> None:
     base = {"0065_existing.sql", "1001_existing.sql"}
     check(base, base | {"0066_dev.sql", "1002_v2.sql"})

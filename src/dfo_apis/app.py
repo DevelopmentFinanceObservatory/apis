@@ -41,6 +41,7 @@ from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface, within_prefix
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
+from dfo_data_tools.platform.wire.caller import CLIENT_HEADER
 from search.engine.app import search_surface
 from search.engine.deps import SearchDepsCell
 
@@ -80,6 +81,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_search: bool = False
     v2_mount_graph: bool = False
     v2_mount_components: bool = False
+    v2_component_writes: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -97,6 +99,7 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_search",
         "v2_mount_graph",
         "v2_mount_components",
+        "v2_component_writes",
         mode="before",
     )
     @classmethod
@@ -413,6 +416,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
         )
     else:
         groups = v2_route_groups()
+        component_writes = "components" in groups and flags.v2_component_writes
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
         search_deps = SearchDepsCell() if "search" in groups else None
@@ -440,6 +444,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             v2 = build_v2_app(
                 [RouteGroup(group) for group in groups],
                 datasets_deps=link.cell if link is not None else None,
+                component_writes=component_writes,
                 search_deps=search_deps,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
@@ -448,6 +453,12 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             # OpenAPI documents included, allows any origin, and browser scripts read the
             # `/v2` rate headers.
             v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
+        cors_methods = ("GET", "POST", "OPTIONS")
+        cors_headers = ("Content-Type", CLIENT_HEADER)
+        if component_writes:
+            cors_methods = (*cors_methods, "PATCH", "DELETE")
+            cors_headers = (*cors_headers, "Authorization", "X-API-Key", "If-Match")
+            v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(
                 with_doors=with_doors,
@@ -459,6 +470,8 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
+            cors_methods=cors_methods,
+            cors_headers=cors_headers,
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
             public_paths=v2_reads,
             title="DFO APIs",
