@@ -20,6 +20,7 @@ import yaml
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.runtime.clients.parser_contract import (
     PROMPT,
     Target,
@@ -227,3 +228,32 @@ def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
             misses.update(_misses(read, again))
     assert (read_count, compared) == (_READ, _COMPARED)
     assert dict(misses) == _GAPS
+
+
+def test_a_part_the_normal_form_grows_past_a_cap_still_restates() -> None:
+    """A part posting the most qualifiers the door admits, whose source names no admitted
+    source, keeps the door's cap in its normal form: the source's words join the
+    qualifiers past the cap and are not applied, with a warning, so the part still
+    restates, and its restatement reposts as it was read."""
+    qualifiers = ["bilateral", "net", "gross", "total", "core", "grant", "loan", "humanitarian"]
+    query = f"{' '.join(qualifiers)} ODA to Kenya from the Ministry of Magic statistics"
+    target = {
+        "kind": "resolution",
+        "parts": [
+            {
+                "measure": "ODA",
+                "qualifiers": qualifiers,
+                "sources": [{"name": "Ministry of Magic statistics"}],
+            }
+        ],
+        "entities": [{"text": "Kenya", "role": "destination"}],
+    }
+    request = _read("parser", query, target)
+    assert request is not None
+    (part,) = request.parts
+    assert part.restatement is not None
+    assert part.restatement.qualifiers == qualifiers
+    assert part.restatement.sources == []
+    assert QUERY_QUALIFIER_DROPPED in {warning.code for warning in part.warnings}
+    (again,) = interpret_parts([part.restatement], pointer_prefixes=["/input/parts/0"]).parts
+    assert again.restatement == part.restatement

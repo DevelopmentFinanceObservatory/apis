@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from dfo_apis.search.models.doors.request import Operation, ParsedPart
+from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.reading.words.dates import is_forecast_target
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.time_bind import parse_time_text
@@ -26,9 +27,12 @@ from search.engine.entry.parsed_fields import (
     with_price_basis,
     without_unmatched_sources,
 )
+from search.engine.entry.part_caps import within_caps
 
 
-def normalise_read(parts: Sequence[ParsedPart], *, reader: ReaderContext) -> list[ParsedPart]:
+def normalise_read(
+    parts: Sequence[ParsedPart], *, reader: ReaderContext
+) -> tuple[list[ParsedPart], list[list[Warning]]]:
     """`parts`, read by `reader`, in the normal form.
 
     - A currency the query writes as the measure's qualifier joins the qualifiers
@@ -44,7 +48,10 @@ def normalise_read(parts: Sequence[ParsedPart], *, reader: ReaderContext) -> lis
       the same ranks without the query's words. A share of a sibling part is read from the
       parts alone on every door, so it is left to `parsed.interpret_parts`.
 
-    Each step leaves a part in the normal form as it is."""
+    Each step leaves a part in the normal form as it is. A part the steps grow past one of
+    the door's caps keeps the first entries of that list (`part_caps.within_caps`), so it
+    and its restatement stay within them, and warns for the rest; each part's warnings
+    come back beside the parts."""
     year = current_year()
     normal = []
     for part in parts:
@@ -55,10 +62,13 @@ def normalise_read(parts: Sequence[ParsedPart], *, reader: ReaderContext) -> lis
         normal.append(part)
     dates = [_dates(part, year=year) for part in normal]
     derived = read_operations(normal, dates, query=reader.query, read=True, today_year=year)
-    return [
-        with_operations(part, tuple(op for op in read.operations if op.verb != "share_of"))
+    capped = [
+        within_caps(
+            with_operations(part, tuple(op for op in read.operations if op.verb != "share_of"))
+        )
         for part, read in zip(normal, derived, strict=True)
     ]
+    return [part for part, _ in capped], [warnings for _, warnings in capped]
 
 
 def _dates(part: ParsedPart, *, year: int) -> list[ExtractedDate]:

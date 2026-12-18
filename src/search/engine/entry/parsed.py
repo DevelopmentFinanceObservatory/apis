@@ -408,8 +408,9 @@ def interpret_parts(
             message=None, part_texts=[scope_text(part) for part in posted]
         )
     parser_query = reader.query if reader is not None else None
+    normal_warnings: list[list[Warning]] = [[] for _ in posted]
     if reader is not None:
-        posted = normalise_read(posted, reader=reader)
+        posted, normal_warnings = normalise_read(posted, reader=reader)
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -497,6 +498,8 @@ def interpret_parts(
     )
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
+    for i, cut in enumerate(normal_warnings):
+        warnings[i].extend(cut)
     for i, unit in enumerate(unit_readings):
         warnings[i].extend(qualifier_dropped_warning(member) for member in unit.dropped)
     measures = [
@@ -622,8 +625,13 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
     restates them with their resolved references once the leg has run.
 
     Use the stripped text sent to resolution. Return `None` when it is empty,
-    since a posted whitespace-only part cannot pass `ParsedPart` validation.
+    since a posted whitespace-only part cannot pass `ParsedPart` validation. A part past
+    any other limit of the door also restates as `None`, and logs where it failed, never
+    the values, which are the user's words; a reader's normal form keeps its parts within
+    the caps (`normal_form.normalise_read`).
     """
+    if not variable_text:
+        return None
     try:
         return ParsedPart(
             variable_text=variable_text,
@@ -642,7 +650,14 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
             breakdowns=part.breakdowns,
             purpose_codes=part.purpose_codes,
         )
-    except ValidationError:
+    except ValidationError as exc:
+        logger.warning(
+            "part restatement refused by the parsed door: %s",
+            "; ".join(
+                f"{'.'.join(str(step) for step in error['loc'])}: {error['type']}"
+                for error in exc.errors()
+            ),
+        )
         return None
 
 

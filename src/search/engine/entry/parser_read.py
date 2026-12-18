@@ -29,17 +29,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
-    PARSED_MAX_PART_BREAKDOWNS,
-    PARSED_MAX_PART_ENTITIES,
-    PARSED_MAX_PART_OPERATIONS,
-    PARSED_MAX_PART_PURPOSE_CODES,
-    PARSED_MAX_PART_QUALIFIERS,
-    PARSED_MAX_PART_SOURCES,
     PARSED_MAX_PARTS,
     ParsedInput,
 )
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients import parser_service
@@ -51,6 +44,7 @@ from dfo_apis.search.runtime.errors import EngineInputError, LLMOutputRefused
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
+from search.engine.entry.part_caps import PART_CAPS, dropped_warnings
 from search.engine.entry.studio_routing import RouteRecord
 
 logger = logging.getLogger(__name__)
@@ -105,21 +99,11 @@ def expected_reader() -> tuple[str, str | None]:
     return parser_reader(), None
 
 
-# Each list a part caps, with its cap and the words its warning counts one and several by.
-_PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
-    ("qualifiers", PARSED_MAX_PART_QUALIFIERS, "unsupported qualifier", "unsupported qualifiers"),
-    ("breakdowns", PARSED_MAX_PART_BREAKDOWNS, "breakdown", "breakdowns"),
-    ("purpose_codes", PARSED_MAX_PART_PURPOSE_CODES, "purpose code", "purpose codes"),
-    ("entities", PARSED_MAX_PART_ENTITIES, "entity", "entities"),
-    ("sources", PARSED_MAX_PART_SOURCES, "source", "sources"),
-    ("operations", PARSED_MAX_PART_OPERATIONS, "operation", "operations"),
-)
-
-
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
     """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
     `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, purpose codes,
-    entities, sources and operations up to the door's cap on each (`_PART_CAPS`), and a warning for each cut,
+    entities, sources and operations up to the door's cap on each (`part_caps.PART_CAPS`),
+    and a warning for each cut,
     worded as the raw-text door words its clamps: `variables_clamped` for the parts,
     `query_qualifier_dropped` naming how many of a list's entries were past the cap. A
     part's dates arrive within their cap (`parser_contract.door_dates`). A request past
@@ -139,28 +123,17 @@ def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]
             )
         )
         parts = parts[:cap]
-    overflow = dict.fromkeys((field for field, *_ in _PART_CAPS), 0)
+    overflow = dict.fromkeys((field for field, *_ in PART_CAPS), 0)
     kept: list[Any] = []
     for part in parts:
         if isinstance(part, dict):
-            for field, part_cap, _, _ in _PART_CAPS:
+            for field, part_cap, _, _ in PART_CAPS:
                 entries = part.get(field)
                 if isinstance(entries, list) and len(entries) > part_cap:
                     overflow[field] += len(entries) - part_cap
                     part = {**part, field: entries[:part_cap]}
         kept.append(part)
-    for field, _, one, several in _PART_CAPS:
-        if count := overflow[field]:
-            warnings.append(
-                Warning(
-                    code=QUERY_QUALIFIER_DROPPED,
-                    severity="degraded",
-                    message=(
-                        f"{count} additional {one if count == 1 else several} "
-                        f"{'was' if count == 1 else 'were'} not applied."
-                    ),
-                )
-            )
+    warnings.extend(dropped_warnings(overflow))
     if not warnings:
         return parsed, ()
     return {**parsed, "parts": kept}, tuple(warnings)
