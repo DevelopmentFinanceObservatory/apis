@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
 from functools import cache
@@ -724,6 +725,36 @@ def _saved_items(tx: Transaction, page: ComponentRevision) -> tuple[PageItem, ..
     )
 
 
+def _edited_items(
+    tx: Transaction,
+    caller: V2Caller,
+    page_id: str,
+    refs: tuple[PageItem, ...],
+    requested: list[str],
+) -> tuple[PageItem, ...]:
+    """Keep distinct drawings of the same card in their saved order."""
+    saved: dict[str, deque[PageItem]] = defaultdict(deque)
+    for item in refs:
+        saved[item.id].append(item)
+    counts = Counter(requested)
+    new_ids = [item_id for item_id in counts if item_id not in saved]
+    for member in _visible_members(tx, caller, new_ids, component_id=page_id):
+        saved[member.id].append(PageItem(id=member.id))
+    for item_id, count in counts.items():
+        drawings = saved[item_id]
+        if len(drawings) != count and len(set(drawings)) > 1:
+            raise ProblemError(
+                "request_invalid",
+                detail="Keep all occurrences of a card with different saved drawings or remove them all.",
+                pointer="/items",
+            )
+    result: list[PageItem] = []
+    for item_id in requested:
+        drawings = saved[item_id]
+        result.append(drawings.popleft() if len(drawings) > 1 else drawings[0])
+    return tuple(result)
+
+
 def _fix_items(
     *,
     runtime: DatasetsRuntime,
@@ -850,12 +881,7 @@ def _edit_batch(
                 raise LegacyOutOfDate(legacy_share)
             refs = _saved_items(tx, component)
             if "items" in patch:
-                saved = {item.id: item for item in refs}
-                requested = patch["items"]
-                new_ids = [item_id for item_id in requested if item_id not in saved]
-                members = _visible_members(tx, caller, new_ids, component_id=component.id)
-                saved.update((item.id, item) for item in _items(members))
-                refs = tuple(saved[item_id] for item_id in requested)
+                refs = _edited_items(tx, caller, component.id, refs, patch["items"])
     edits: list[Edit] = []
     versions: tuple[str, ...] = ()
     if fix and refs is not None:

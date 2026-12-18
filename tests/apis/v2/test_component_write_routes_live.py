@@ -1218,6 +1218,58 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert client.get(f"{_PATH}/{item['id']}?view=legacy").status_code == 404
 
 
+def test_mapped_canvas_keeps_each_occurrence_of_a_card_on_an_items_edit(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    copies = dataset.copies.__wrapped__(store, tmp_path)
+    legacy._card_revision(presentation, 1, dataset._DERIVED)
+    legacy._card_revision(presentation, 2, dataset._OTHER)
+    legacy._share(presentation, "twoDraws", kind="canvas", owner="website-user")
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot "
+            "(share_id, revision, slot, component_id, component_revision, frame_spec_id, frame_content_version) "
+            "VALUES ('twoDraws', 1, 2, %s, 2, %s, %s)",
+            (legacy._CARD, dataset._DATASET, dataset._OTHER),
+        )
+    assert legacy._map(presentation, store, copies).deferred == 0
+    page = legacy.mapping.mapped_component_id(presentation, "twoDraws")
+    card = legacy.mapping.mapped_component_id(presentation, legacy._CARD)
+    assert page and card
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    path = f"{_PATH}/{page}"
+
+    def drawings():
+        with presentation.transaction() as tx:
+            return [
+                (row["item_revision"], row["frame_content_version"])
+                for row in tx.fetch_all(
+                    "SELECT item_revision, frame_content_version FROM presentation.v2_page_item "
+                    "JOIN presentation.v2_component ON id = page_id AND current_revision = page_revision "
+                    "WHERE page_id = %s ORDER BY position",
+                    (page,),
+                )
+            ]
+
+    expected = [(1, dataset._DERIVED), (2, dataset._OTHER)]
+    assert drawings() == expected
+    edit = {"title": "Two versions", "items": [card, card]}
+    updated = _patch(client, path, edit, owner, etag=client.get(path).headers["etag"])
+    assert updated.status_code == 200, updated.text
+    assert drawings() == expected
+    for version in (dataset._DERIVED, dataset._OTHER):
+        assert ("component", page) in dataset._holders(store, version)
+
+    ambiguous = _patch(client, path, {"items": [card]}, owner, etag=updated.headers["etag"])
+    assert ambiguous.status_code == 400
+    assert ambiguous.json()["code"] == "request_invalid"
+    assert drawings() == expected
+
+
 def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
     store, presentation, tmp_path, monkeypatch
 ):
