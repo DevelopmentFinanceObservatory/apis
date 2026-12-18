@@ -107,7 +107,9 @@ def _run(coro: Coroutine[Any, Any, Any]) -> Any:
     return asyncio.run(coro)
 
 
-async def _slow_resolver_resolve(self, texts: list[str]) -> list[NotFound]:
+async def _slow_resolver_resolve(
+    self, texts: list[str], *, near_matches: bool = False
+) -> list[NotFound]:
     """Stand-in for EntityResolver.resolve that blocks past the shared
     deadline, for the entity pre-resolution deadline tests below.
     fanout._resolve_entities_bounded calls resolver.resolve() to resolve a
