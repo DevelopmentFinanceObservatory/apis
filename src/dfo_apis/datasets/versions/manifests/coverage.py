@@ -44,6 +44,7 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 )
 from dfo_data_tools.indexes.source_facts.held_back import (
     HeldKind,
+    HeldRun,
     Judgement,
     judge,
     last_year_before,
@@ -53,7 +54,6 @@ from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
 from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
-from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.frames.reported_share import (
     ReportedShareFigure,
     YearTotals,
@@ -545,11 +545,12 @@ def held_back_coverage(
     except CatalogueNotBound:
         return []
     window = requests[0].window
+    bounds = window if window.kind == "range" else None
     return [
         _stated_run(
             result,
             run=run,
-            served=run.kind in window.include and window_holds(window, run),
+            served=run.served(bounds, include=window.include),
             catalogue=catalogue,
         )
         for run in result.held_runs
@@ -585,14 +586,8 @@ def _stated_run(
 
 
 def window_holds(window: RequestedWindow, run: HeldRun) -> bool:
-    """Whether a read of `window` has a year of `run`: every date, `latest` (which serves
-    each observation group's newest year, including an excluded run's newest year when the window opts in), or a range
-    sharing a year with it."""
-    if window.kind != "range":
-        return True
-    return (window.end_year is None or window.end_year >= run.start_year) and (
-        window.start_year is None or window.start_year <= run.end_year
-    )
+    """Whether the read window and run share a year."""
+    return run.overlaps(window if window.kind == "range" else None)
 
 
 def _component_of(result: MintFacts) -> dict[str, str]:

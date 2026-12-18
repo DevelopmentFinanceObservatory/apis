@@ -33,14 +33,13 @@ a mint reads.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator, Sequence
-from dataclasses import dataclass
 from functools import partial
 from typing import Protocol
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, Undocumented
-from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue
+from dfo_data_tools.indexes.source_facts.held_back import HeldKind, HeldRun, cut_catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection, partial_mark
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from dfo_data_tools.materialise.facets.candidates import (
@@ -60,16 +59,6 @@ __all__ = [
     "projected_runs",
     "read_runs",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class HeldRun:
-    """One run of excluded years of `kind` from `source`: `start_year` to `end_year`."""
-
-    kind: HeldKind
-    source: str
-    start_year: int
-    end_year: int
 
 
 class DatedFacet(Protocol):
