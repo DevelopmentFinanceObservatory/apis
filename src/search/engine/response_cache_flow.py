@@ -63,7 +63,6 @@ from search.engine.response_cache_keys import (
     is_region_storable,
     is_storable,
     layer1_key,
-    names_refused_bind,
     parsed_key,
     part_memo_key,
     refresh_response,
@@ -595,9 +594,6 @@ class CacheScope:
             self._catalogue_drift = any(
                 w.code == "catalogue_index_drift" for w in event.response.diagnostics.warnings
             )
-            # Read from the answer, so one served from layer 2 is judged as the run that made it.
-            if names_refused_bind(event.response):
-                self.durable.sample_refused = True
         if self.durable is not None and isinstance(event, DoneEvent):
             self.note_health(timed_out=event.timed_out, degraded_leg=event.degraded_leg)
         if not self._bundle:
@@ -682,8 +678,10 @@ class CacheScope:
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`). Publishing layer 1 also stores the answer in the
         durable memo, when the reader looked up is the one that read the query
-        (`note_reader`) and no model sample it rests on was refused
-        (`MemoRequest.sample_refused`).
+        (`note_reader`) and the run had no model sample refused
+        (`MemoRequest.sample_refused`). Such an answer is not stored on layer 2 either, where
+        a later request would take it without the mark. Followers waiting there still get it,
+        with the verdict that it is not storable.
         Layer 2 abandons its lease when the answer used request text absent
         from the key (`_unkeyed_words`). Entry lifetime comes from the generation stamp
         captured before lookup.
@@ -734,12 +732,17 @@ class CacheScope:
                     await self._cache.retain_for_recovery(
                         key, answer, size, max_age_s=self._stamp.max_age_s
                     )
+            storable = final.storable
+            if self.durable is not None:
+                # Without a purge generation we can only serve current waiters.
+                storable = storable and not self.durable.unavailable
+                if layer == 2:
+                    storable = storable and not self.durable.sample_refused
             await self._cache.publish(
                 lease,
                 entry,
                 size,
-                # Without a purge generation we can only serve current waiters.
-                storable=final.storable and (self.durable is None or not self.durable.unavailable),
+                storable=storable,
                 timed_out=final.timed_out,
                 degraded_leg=final.degraded_leg,
                 max_age_s=self._stamp.max_age_s,

@@ -216,6 +216,7 @@ from dfo_apis.search.runtime.degraded_reads import (
     note_words_read,
     recording_degraded_reads,
 )
+from dfo_apis.search.runtime.durable_memo import note_sample_refused
 from dfo_apis.search.runtime.errors import (
     GraphInfraError,
     LLMOutputRefused,
@@ -6546,6 +6547,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
             # infrastructure failure.
             logger.info("bind answer refused at parse for %r: %s", state.variable, exc)
             refusal = exc
+            # Noted here because a later pass may replace this one and drop its warnings.
+            note_sample_refused()
             if policies.calls:
                 breach = f"house policies ran {policies.calls} times on a refusal"
         except PolicyContractError as exc:

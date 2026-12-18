@@ -34,6 +34,15 @@ def current() -> MemoRequest | None:
     return active_request.get()
 
 
+def note_sample_refused() -> None:
+    """Mark the running request's answer as resting on a refused model sample
+    (`MemoRequest.sample_refused`). Tasks and threads that copied the request's context share
+    its one `MemoRequest`, so a mark made in any of them reaches the request. Does nothing
+    without an active memo."""
+    if (memo := current()) is not None:
+        memo.sample_refused = True
+
+
 def today() -> date:
     """The UTC day a search request reads as today: its memo's day when one is active, else
     the day the pipeline read for the request (`request_day`), else the UTC day now. Every
@@ -142,10 +151,10 @@ class MemoRequest:
     today: str
     dated: bool = True
     read_day: bool = False
-    # Whether the answer rests on a model sample that was refused: the fallback's one reading
-    # of the query (`parser_read.QueryRead.request`), or a part's bind reply
-    # (`response_cache_keys.names_refused_bind`). Another sample may be accepted, so the
-    # shared memo keeps none of it (`CacheScope._publish`).
+    # Whether the run had a model sample refused (`note_sample_refused`): the fallback's one
+    # reading of the query (`parser_read.QueryRead.request`), or the bind reply of any pass of
+    # a part, whether or not that pass answers. Another sample may be accepted, so neither
+    # the shared memo nor layer 2 keeps the answer (`CacheScope._publish`).
     sample_refused: bool = False
     failed: bool = False
     outage_epoch: str | None = None

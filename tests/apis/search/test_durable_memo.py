@@ -7,6 +7,10 @@ from functools import partial
 import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
+from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
+from dfo_apis.search.binding.binders.house_policy import PolicyPool
+from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
+from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest
 from dfo_apis.search.runtime.errors import LLMOutputRefused
@@ -18,12 +22,20 @@ from dfo_data_tools.platform.generation.source import (
     GenerationSourceError,
 )
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
-from search.engine import core
+from search.engine import core, response_cache_flow
 from search.engine.core import resolve_async
-from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader, wire_parts
+from search.engine.response_cache_keys import layer1_key
+from tests.apis.search import test_pool_election as pool_election
+from tests.apis.search.support._harness import (
+    EMPTY_SDMX,
+    member_walk_reader,
+    observe_answer,
+    wire_parts,
+)
 from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader, make_request
 from tests.apis.search.test_response_cache_e2e import _run as run_resolve
+from tests.apis.search.test_response_cache_flow import _READING, READER, make_scope
 from tests.fixtures import FakeGraph
 
 _run = partial(run_resolve, generation=FakeGeneration(token="gen-a"))
@@ -135,6 +147,132 @@ def test_an_answer_on_a_refused_sample_stays_in_its_instance(refusing, warned) -
     assert metrics["memo_result"] == "miss"
     assert (answer.status, other.queries) == ("definite", [QUERY_A])
     assert len(rows.writes) == 1
+
+
+class _LiteracyModel(LLM):
+    """Reads "literacy rate in Kenya" and elects the UN variable where a menu lists it. With
+    `refuses_un_pass`, the bind schema refuses its reply to each menu that lists no variable
+    of ours: the UN pass, which runs when our variable has no data."""
+
+    def __init__(self, *, refuses_un_pass: bool) -> None:
+        super().__init__(seed=1)
+        self._elects = pool_election.ElectLLM(pool_election._UN)
+        self._refuses_un_pass = refuses_un_pass
+        # A list, which the copies `uncached` makes share.
+        self.binds = []
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is Target:
+            reading = target(measures=["literacy rate"], entities=["Kenya"])
+            return Target.model_validate(reading), {}
+        if schema is StatedWordsOutput:
+            # An unrated word marks the answer degraded, which no cache stores.
+            return StatedWordsOutput(words=[StatedWord(index=i, stated=True) for i in range(4)]), {}
+        if issubclass(schema, _UniversalBindOutput):
+            self.binds.append(schema)
+            ours = any(pool_election.OURS in block for block in pool_election.menu_blocks(prompt))
+            if self._refuses_un_pass and not ours:
+                raise LLMOutputRefused("a binding that names no value")
+        return await self._elects.generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+@pytest.mark.parametrize("refused", [True, False], ids=["un_pass_refused", "every_bind_accepted"])
+def test_an_answer_whose_second_pass_was_refused_stays_in_its_instance(refused, monkeypatch):
+    """The answer keeps our pass's `no_observations` and warns of no refused bind, since the UN
+    pass that was refused does not stand. Neither it nor a repeat in the same instance, with
+    the layer-1 entry and the memo row gone, reaches the shared memo. With every bind accepted
+    the one run writes one row, and layer 2 serves the repeat."""
+    layer1_keys = set()
+
+    def noting(**kwargs):
+        key = layer1_key(**kwargs)
+        layer1_keys.add(key)
+        return key
+
+    monkeypatch.setattr(response_cache_flow, "layer1_key", noting)
+    rows, cache = Rows(), ResponseCache()
+    cache.durable = Memo(rows)
+    llm = _LiteracyModel(refuses_un_pass=refused)
+
+    def ask():
+        (part,) = _run(
+            make_request("literacy rate in Kenya"),
+            llm=llm,
+            cache=cache,
+            graph=pool_election._graph(),
+            sdmx=EMPTY_SDMX,
+        ).parts
+        return part
+
+    part = ask()
+    assert len(llm.binds) == 2
+    if refused:
+        assert part.no_data.reason == "no_observations"
+        assert part.warnings == []
+    else:
+        assert part.status == "definite"
+    assert len(rows.writes) == (0 if refused else 1)
+
+    rows.rows.clear()
+    for key in layer1_keys & set(cache._store):
+        del cache._store[key]
+    assert ask().status == part.status
+    assert len(llm.binds) == (4 if refused else 2)
+    assert len(rows.writes) == (0 if refused else 2)
+
+
+class _BreachingBinder(GeminiBinder):
+    """Runs the house policies, then raises for a reply the bind schema refuses."""
+
+    async def bind(self, request, *, llm):
+        request.apply_policies(PolicyPool(measuring=(0,)))
+        raise LLMOutputRefused("a binding that names no value")
+
+
+def test_a_refused_bind_that_breaks_the_policy_contract_stays_in_its_instance(monkeypatch):
+    """The part refuses for the breach, with no warning of the refused reply."""
+    monkeypatch.setattr(core, "configured_binder", lambda _text: _BreachingBinder())
+    rows = Rows()
+    answer, _, _ = resolve(rows)
+    (part,) = answer.parts
+    assert part.no_data.reason == "variable_not_resolved"
+    assert part.warnings == []
+    assert not rows.writes
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_a_follower_of_a_refused_run_writes_no_memo_row(refused) -> None:
+    """A request waiting on layer 2 takes the leader's answer. It writes the memo under its own
+    query only where the leader had no sample refused."""
+    answer, _, _ = resolve(Rows())
+
+    async def run() -> Rows:
+        rows, cache = Rows(), ResponseCache()
+        cache.durable = Memo(rows)
+        generation = FakeGeneration(token="gen-a")
+        leader, follower = (make_scope(cache, generation=generation) for _ in range(2))
+        for scope, query in ((leader, "one wording"), (follower, "another wording")):
+            assert await scope.lookup_raw(query, reader=READER) is None
+            await scope.note_reader(READER)
+        assert await leader.lookup_parsed_input(_READING) is None
+        waiting = asyncio.create_task(follower.lookup_parsed_input(_READING))
+        await asyncio.sleep(0)
+        assert not waiting.done()
+        leader.durable.sample_refused = refused
+        await observe_answer(leader, answer)
+        served = await waiting
+        assert served is not None
+        await observe_answer(follower, served)
+        return rows
+
+    assert len(asyncio.run(run()).writes) == (0 if refused else 2)
 
 
 @pytest.mark.parametrize("dated", [True, False])

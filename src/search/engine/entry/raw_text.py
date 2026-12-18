@@ -194,7 +194,8 @@ async def handle(
         await scope.note_reader(read.by.reader)
     if (memo := durable_memo.current()) is not None:
         memo.dated = _reads_a_date(read.request)
-        memo.sample_refused = read.request is None
+    if read.request is None:
+        durable_memo.note_sample_refused()
     yield StepEvent(variable_index=None, step="extract", ran=True, ms=read.by.ms)
     route = parsed.studio_route(read.request) if read.request is not None else None
     if route is not None and route.mode == "offer":

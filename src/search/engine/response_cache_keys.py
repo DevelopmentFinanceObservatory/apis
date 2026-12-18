@@ -44,7 +44,6 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     AVAILABILITY_PROBE_FAILED,
-    DEGENERATE_BINDING_DETECTED,
     MEMBERS_ABSENT_FROM_GRAPH,
     MEMBERSHIP_UNVERIFIED,
     OBSERVATIONS_BULK_FETCH_FAILED,
@@ -532,16 +531,6 @@ def _has_unstorable_warning(
 
 def _is_unresolved_placeholder(part: Part) -> bool:
     return isinstance(part, NoDataPart) and part.no_data.reason == "variable_not_resolved"
-
-
-def names_refused_bind(response: ResolveResponse) -> bool:
-    """Whether the bind schema refused the model's reply for a part of `response`, which warns
-    `degenerate_binding_detected`."""
-    return response.kind == "resolution" and any(
-        warning.code == DEGENERATE_BINDING_DETECTED
-        for part in response.parts
-        for warning in part.warnings
-    )
 
 
 def is_bundle_storable(
