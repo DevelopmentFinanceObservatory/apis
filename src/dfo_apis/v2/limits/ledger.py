@@ -49,7 +49,6 @@ The ledger is synchronous over a `DatasetStore`. Async callers run it in a worke
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import math
 import time
@@ -66,7 +65,7 @@ from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
@@ -538,14 +537,12 @@ class SpendLedger:
         a deadline passed before the first statement raises `_StoreFailed` after the
         transaction rolls back."""
         failed = False
-        # The store cuts its borrow to the bound deadline.
         if cleanup:
             deadline = narrowed = time.monotonic() + CLEANUP_BOUND_S
         else:
             narrowed = bounded_deadline(deadline)
-        bound = request_deadline(narrowed) if narrowed is not None else contextlib.nullcontext()
         try:
-            with bound, self._store.transaction() as tx:
+            with self._store.transaction(deadline=narrowed) as tx:
                 lock_timeout, statement_timeout = LOCK_TIMEOUT, STATEMENT_TIMEOUT
                 if deadline is not None:
                     left_ms = int((deadline - time.monotonic()) * 1000)

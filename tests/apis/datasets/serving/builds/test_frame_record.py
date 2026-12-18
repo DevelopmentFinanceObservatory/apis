@@ -21,7 +21,7 @@ class _FailingStore:
     def __init__(self, error: Exception) -> None:
         self._error = error
 
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise self._error
 
 

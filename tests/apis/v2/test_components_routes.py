@@ -64,7 +64,7 @@ class Store:
         }
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         yield self
 
     def fetch_one(self, sql, args=()):

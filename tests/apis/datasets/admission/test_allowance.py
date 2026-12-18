@@ -720,7 +720,7 @@ class _Unreachable:
     bounds = FakeVersionRecordDatasetStore.bounds
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise OSError("connection reset")
         yield
 

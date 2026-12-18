@@ -1550,7 +1550,7 @@ class _CountingDatasetStore:
         self.transactions = 0
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         self.transactions += 1
         yield object()
 

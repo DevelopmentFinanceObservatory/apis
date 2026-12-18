@@ -6481,7 +6481,7 @@ def test_release_pin_leaves_the_pinned_copy_in_place():
 class _UnavailableV2Store:
     """A dataset store whose every transaction fails, as the v2 store's does while it is down."""
 
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise DatasetStoreConnectionError("the v2 store is down")
 
 

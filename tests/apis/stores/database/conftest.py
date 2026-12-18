@@ -117,7 +117,7 @@ class FakeDatasetStore:
         self._conn.row_factory = sqlite3.Row
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         try:
             yield FakeTransaction(self._conn)
         except BaseException:

@@ -133,7 +133,7 @@ class _CountingStore:
         self._budget = budget
 
     @contextmanager
-    def transaction(self) -> Generator[Transaction, None, None]:
+    def transaction(self, *, deadline: float | None = None) -> Generator[Transaction, None, None]:
         count("db_transactions")
         with self._budget.borrow(), self._inner.transaction() as tx:
             yield tx

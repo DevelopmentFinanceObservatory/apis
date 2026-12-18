@@ -320,7 +320,7 @@ def test_concurrent_first_writes_borrow_the_shared_pool_once(monkeypatch):
         def __init__(self, connections: object) -> None:
             self.connections = connections
 
-        def transaction(self):
+        def transaction(self, *, deadline: float | None = None):
             return nullcontext(None)
 
     monkeypatch.setattr(definition_rows_store, "shared_pool", borrow)
@@ -476,7 +476,7 @@ def test_a_write_past_a_bound_request_deadline_runs_as_v1_wrote_it():
 
     class _Store:
         @contextmanager
-        def transaction(self):
+        def transaction(self, *, deadline: float | None = None):
             yield _Transaction()
 
     writer = DefinitionRows()

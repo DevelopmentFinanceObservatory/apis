@@ -260,7 +260,9 @@ class FakeDatasetStore:
         self.state = state if state is not None else FakeRegistryState()
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         # Serialises each transaction's full body -- see module docstring.
         with self.state.lock:
             yield FakeTransaction(self.state)
