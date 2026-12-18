@@ -66,16 +66,16 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     normalize,
+    slot_default_answers,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     QualifierReadings,
     QualifierTie,
 )
-from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
-from dfo_apis.search.reading.model_reads.extracted import slot_default_answers
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -198,7 +198,7 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     (`ResolveState.settled_measure_unnamed`), and the part goes on answering either way.
     "Kenya census" names no population count. The binder can elect that count as the closest
     measure, and the entry door chooses between the Kenya Census catalogue and the part's
-    answer (`raw_text._answers_as_catalogue`).
+    answer (`region.result.read_as_catalogue`).
     Buffered `frame` and `shape` events wait for the part's final result
     (`fanout._stream_one_variable`), which records whether the words name a measure it
     rests on (`elected_measure_unnamed`).

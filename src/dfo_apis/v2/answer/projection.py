@@ -28,7 +28,6 @@ from urllib.parse import quote
 
 from dfo_spec_kit.identity import IdentityError
 
-import dfo_apis.search.runtime.config as config
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -87,15 +86,12 @@ class ProjectionContext:
 
     `release` is the release id (64 hex), `as_of` the UTC day a relative date was read
     against, and `question` the question of the request (the engine's echo when `None`).
-    `route_auto` and `route_offer` are the probabilities at which the Studio route is `auto` and
-    `offer`. `described` is true for the answer that describes a stored dataset, whose scope
+    `described` is true for the answer that describes a stored dataset, whose scope
     options are the ones the dataset has (`settled_by: held`).
     """
 
     release: str
     as_of: date
-    route_auto: float
-    route_offer: float
     question: str | None = None
     described: bool = False
 
@@ -103,16 +99,8 @@ class ProjectionContext:
 def projection_context(
     *, release: str, as_of: date, question: str | None = None, described: bool = False
 ) -> ProjectionContext:
-    """A context with the Studio route thresholds of the search settings."""
-    settings = config.settings()
-    return ProjectionContext(
-        release=release,
-        as_of=as_of,
-        route_auto=settings.studio_router_auto,
-        route_offer=settings.studio_router_offer,
-        question=question,
-        described=described,
-    )
+    """The context of an answer read on `release` at `as_of`."""
+    return ProjectionContext(release=release, as_of=as_of, question=question, described=described)
 
 
 def project(response: ResolveResponse | Expanded, *, context: ProjectionContext) -> dict[str, Any]:
@@ -144,7 +132,7 @@ def _project(
     )
     answer: dict[str, Any] = {"release": context.release, "question": question}
     answer["as_of"] = context.as_of.isoformat()
-    _put(answer, "route", project_route(wire.get("route"), context))
+    _put(answer, "route", project_route(wire.get("route")))
     _put(answer, "warnings", _warnings((wire.get("diagnostics") or {}).get("warnings"), None))
     match wire.get("kind"):
         case "declined":
@@ -202,20 +190,13 @@ def _named_definition(definition: Mapping[str, Any]) -> tuple[str, dict[str, Any
 # ---------------------------------------------------------------- answer level
 
 
-def project_route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict | None:
-    """The Studio offer, its mode set from the probability by the context's thresholds. A
-    route with no probability, which the first parse sets when it reads the question as
-    requiring analysis, keeps the engine's mode."""
+def project_route(route: Mapping[str, Any] | None) -> dict | None:
+    """The Studio offer in the engine's mode, with the probability when the route states one."""
     if route is None:
         return None
-    probability = route.get("probability")
-    if probability is None:
-        return {"mode": route["mode"]}
-    if probability >= context.route_auto:
-        return {"mode": "auto", "probability": probability}
-    if probability >= context.route_offer:
-        return {"mode": "offer", "probability": probability}
-    return None
+    projected = {"mode": route["mode"]}
+    _put(projected, "probability", route.get("probability"))
+    return projected
 
 
 DECLINED_DETAIL = {
@@ -757,8 +738,9 @@ def _expanded(group: Mapping[str, Any] | None, entity: Mapping[str, Any]) -> str
 
 
 def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> list[dict]:
-    """A name for every entity the question named, on a part that elected no reading: the
-    resolved names beside the ones DFO could not resolve, which have no node. An entity a
+    """A name for every entity the question asked about, on a part that elected no reading: the
+    resolved names beside the ones DFO could not resolve, which have no node. A place the
+    question left out (`ParsedEntity.excluded`) has no name here: a warning names it. An entity a
     name of `names` already has, by its node or by its kind and words, has its name
     already. `_source_names` gives every source its name."""
     form = (p.get("entry") or {}).get("form") or {}
@@ -767,6 +749,8 @@ def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> l
     out: list[dict[str, Any]] = []
     for data in form.get("entities") or []:
         entity = ParsedEntity.model_validate(data)
+        if entity.excluded:
+            continue
         row = request_map._v2_entity(entity.model_copy(update={"role_text": None}))
         if row.get("node") in named:
             continue

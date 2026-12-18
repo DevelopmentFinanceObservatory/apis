@@ -611,9 +611,11 @@ def compile_sources(
 
 
 def compile_part_sources(
-    part: ParsedPart, *, catalogue: Catalogue, pointer_prefix: str
+    part: ParsedPart, *, catalogue: Catalogue, pointer_prefix: str, refuse_empty: bool = True
 ) -> SourceScope | SourceRefusal | None:
-    """Compile a parsed part's mentions (`compile_sources`), pointing a refusal at the
-    field each mention was posted in (`ParsedPart.mention_field`)."""
+    """Compile a parsed part's mentions (`compile_sources`, under `refuse_empty`), pointing
+    a refusal at the field each mention was posted in (`ParsedPart.mention_field`)."""
     pointers = [f"{pointer_prefix}/{part.mention_field(i)}" for i in range(len(part.sources))]
-    return compile_sources(part.sources, catalogue=catalogue, pointers=pointers)
+    return compile_sources(
+        part.sources, catalogue=catalogue, pointers=pointers, refuse_empty=refuse_empty
+    )

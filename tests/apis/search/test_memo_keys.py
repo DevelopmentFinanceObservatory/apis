@@ -1,4 +1,4 @@
-"""What changes the answer and reading shared between Search processes."""
+"""What changes the answer shared between Search processes."""
 
 from __future__ import annotations
 
@@ -20,17 +20,11 @@ def _key(
     *,
     query: str = "GDP in Kenya",
     day: str | None = None,
-    reading: str | None = None,
     route: bool = False,
 ) -> str:
     material = memo_scope(scope, route=route)
     assert material is not None
-    return memo_key(
-        scope=material,
-        query=query,
-        as_of=day,
-        reading=reading,
-    )
+    return memo_key(scope=material, query=query, as_of=day)
 
 
 def test_memo_separates_identity_versions_and_rule_changes(monkeypatch) -> None:
@@ -65,15 +59,14 @@ def test_undated_answer_survives_new_image_day_and_equivalent_release() -> None:
 
 
 @pytest.mark.parametrize("view", ["code_and_measure_index", "origin", "coverage", "entities"])
-def test_changed_view_invalidates_both_entries(view: str) -> None:
+def test_changed_view_invalidates_an_answer(view: str) -> None:
     release = current_release()
     assert view in release.inputs
-    for reading in (None, "extract"):
-        first = _key(_scope(), reading=reading)
-        with bound_release(replace(release, inputs={**release.inputs, view: "new"})):
-            assert first != _key(_scope(), reading=reading)
-        with bound_release(replace(release, unkeyed=(view,))):
-            assert memo_scope(_scope(), route=False) is None
+    first = _key(_scope())
+    with bound_release(replace(release, inputs={**release.inputs, view: "new"})):
+        assert first != _key(_scope())
+    with bound_release(replace(release, unkeyed=(view,))):
+        assert memo_scope(_scope(), route=False) is None
 
 
 def test_catalogue_content_survives_republication() -> None:
@@ -88,7 +81,7 @@ def test_catalogue_content_survives_republication() -> None:
     assert held("first", "a") != held("first", "b")
 
 
-def test_reading_answer_route_date_and_model_keys_are_distinct(
+def test_reader_route_date_and_model_keys_are_distinct(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     scope = _scope()
@@ -98,12 +91,11 @@ def test_reading_answer_route_date_and_model_keys_are_distinct(
             {
                 first,
                 _key(scope, query="gdp in Kenya"),
-                _key(scope, reading="extract"),
-                _key(scope, reading="exclude"),
+                _key({**scope, "reader": "parser:a"}),
+                _key({**scope, "reader": "parser:b"}),
                 _key(scope, day="2026-09-20"),
                 _key(scope, day="2026-09-21"),
                 _key(scope, route=True),
-                _key(_scope(model="gemini-v2"), reading="extract"),
                 _key(_scope(binder="jev")),
                 _key(_scope(model="other")),
                 _key(_scope(engine_model="other")),
@@ -112,7 +104,7 @@ def test_reading_answer_route_date_and_model_keys_are_distinct(
                 _key(_scope(conversion_catalogue="other")),
             }
         )
-        == 14
+        == 13
     )
     with monkeypatch.context() as patch:
         patch.setattr(config.settings(), "bind_top_k", 99)
@@ -121,36 +113,11 @@ def test_reading_answer_route_date_and_model_keys_are_distinct(
     assert _key(scope) != first
 
 
-def test_restoring_router_credentials_moves_only_routed_entries(monkeypatch) -> None:
-    from pydantic import SecretStr
-
-    settings = config.settings()
-    scope = {**_scope(), "studio_routing": {"version": "route-v1"}}
-
-    def set_key(value: str) -> None:
-        monkeypatch.setattr(
-            config,
-            "settings",
-            lambda: settings.model_copy(update={"jev_api_key": SecretStr(value)}),
-        )
-
-    set_key("")
-    unavailable = _key(scope, route=True)
-    plain = _key(_scope())
-    set_key("first")
-    available = _key(scope, route=True)
-    assert available != unavailable
-    assert plain == _key(_scope())
-    set_key("replacement")
-    assert available == _key(scope, route=True)
-
-
-@pytest.mark.parametrize("reading", [None, "extract"])
-def test_mixer_and_clock_change_independently_of_the_bound_views(reading):
-    first = _key(_scope(), reading=reading)
-    assert first != _key(_scope(graph_generation="gen-b"), reading=reading)
-    assert first != _key(_scope(today="2027-01-01"), reading=reading)
-    assert first == _key(_scope(graph_generation="gen-a@other-build"), reading=reading)
+def test_mixer_and_clock_change_independently_of_the_bound_views():
+    first = _key(_scope())
+    assert first != _key(_scope(graph_generation="gen-b"))
+    assert first != _key(_scope(today="2027-01-01"))
+    assert first == _key(_scope(graph_generation="gen-a@other-build"))
 
 
 def test_stage_policy_and_postprocessing_move_keys_without_a_version_bump(monkeypatch, tmp_path):
@@ -174,22 +141,12 @@ def test_registry_only_change_invalidates_answer(tmp_path):
 
 
 @pytest.mark.parametrize("field", ["model", "engine_model", "move_decision_model"])
-def test_answer_and_reading_follow_model_pins(field):
-    changed = _scope(**{field: "different-pin"})
-    for reading in (None, "extract"):
-        assert _key(_scope(), reading=reading) != _key(changed, reading=reading)
+def test_answer_follows_model_pins(field):
+    assert _key(_scope()) != _key(_scope(**{field: "different-pin"}))
     assert memo_scope(_scope(**{field: "gemini-flash-latest"}), route=False) is None
 
 
-def test_router_pin_only_changes_routed_keys(monkeypatch):
-    from types import SimpleNamespace
-
-    routed = {**_scope(), "studio_routing": {"version": "route-v1"}}
-    first = _key(routed, route=True)
-    plain = _key(_scope())
-    monkeypatch.setattr(memo_keys, "ROUTER_QUESTIONS", SimpleNamespace(model="other-pin"))
-    assert first != _key(routed, route=True)
-    assert plain == _key(_scope())
-    monkeypatch.setattr(memo_keys, "ROUTER_QUESTIONS", SimpleNamespace(model="latest"))
-    assert memo_scope(routed, route=True) is None
-    assert plain == _key(_scope())
+@pytest.mark.parametrize("field", ["parser_service_model", "parser_fallback_model"])
+def test_a_floating_reader_alias_is_never_shared(monkeypatch, field):
+    monkeypatch.setattr(config.settings(), field, "reader-latest")
+    assert memo_scope(_scope(), route=False) is None

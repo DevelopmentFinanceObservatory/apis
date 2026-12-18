@@ -47,7 +47,7 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     TimeWindow,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIndex
@@ -1230,9 +1230,7 @@ def _offline(pac: bool | None) -> Iterator[None]:
         if pac is None:
             yield
             return
-        base = config.settings().model_dump(
-            exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
-        )
+        base = config.settings().model_dump(exclude={"capability_version_override", "jev_api_key"})
         overridden = config.SearchSettings.model_validate({**base, "seam_default": pac})
         with patch.object(config, "SETTINGS", overridden):
             yield

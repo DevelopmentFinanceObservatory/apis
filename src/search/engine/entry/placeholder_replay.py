@@ -27,7 +27,6 @@ from collections.abc import Mapping
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.models.doors.request import (
@@ -36,7 +35,6 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.reading.matches.entity_checks import entity_count
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.unit_text import (
     UnitDefaultPolicy,
     UnitNotResolved,
@@ -113,11 +111,6 @@ class _WithheldModel:
     def _refuse(self) -> _ModelWithheld:
         self.reached = True
         return _ModelWithheld("a replayed placeholder form reached a model call")
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        raise self._refuse()
 
     async def bind(
         self, request: BindRequest, *, llm: SupportsLLM
@@ -268,7 +261,7 @@ def choice_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult |
     )
     pointer = f"/input/entries/{index}/form"
     try:
-        interpretation = interpret_parts([form], pointer_prefixes=[pointer])
+        (read,) = interpret_parts([form], pointer_prefixes=[pointer]).parts
     except EngineInputError as exc:
         logger.warning(
             "placeholder entry %d restated as a stub: the parsed door refuses its form: %s",
@@ -293,8 +286,8 @@ def choice_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult |
     )
     region = with_entity_words(
         region,
-        interpretation.entity_words[0],
-        surfaces=interpretation.entity_surfaces[0],
+        dict(read.entity_words),
+        surfaces=dict(read.entity_surfaces),
     )
     if entry.reason == "unit_not_resolved":
         assert form.unit_text is not None, "the entry's validator requires the unit text"

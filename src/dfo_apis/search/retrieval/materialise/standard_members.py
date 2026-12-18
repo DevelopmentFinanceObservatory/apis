@@ -51,7 +51,7 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
-    from dfo_apis.search.reading.model_reads.extracted import DateRequest
+    from dfo_apis.search.reading.words.dates import DateRequest
     from dfo_data_tools.datacommons.graph.wire.facets import Facet
 
 

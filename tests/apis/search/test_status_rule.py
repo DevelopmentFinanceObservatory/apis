@@ -23,8 +23,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -43,7 +42,7 @@ from tests.apis.search import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import RatingBinder, nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -406,8 +405,6 @@ class _FixedBindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return _UniversalBindOutput(
             chosen_shape_index=self._chosen,
             bindings=[],

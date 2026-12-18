@@ -16,10 +16,7 @@ from dfo_apis.search.binding.binders.gemini import decision as gemini_decision
 from dfo_apis.search.binding.binders.jev import menu as jev_menu
 from dfo_apis.search.binding.binders.jev import request as jev_request
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
-from dfo_apis.search.reading.model_reads import quantity_read
-from dfo_apis.search.reading.model_reads.exclusion_read import EXCLUSION_READ_VERSION
-from dfo_apis.search.reading.model_reads.extract import EXTRACT_VERSION, _extraction_system
-from dfo_apis.search.reading.model_reads.studio_router import ROUTER_QUESTIONS
+from dfo_apis.search.runtime.clients import parser_contract
 from scripts.check_answer_version import check_version
 from search.engine import memo_keys
 from search.engine.events import Event
@@ -42,9 +39,7 @@ def _prompt_builders(module: ModuleType, *functions: str) -> str:
 
 def _fingerprint() -> str:
     contract = {
-        "extract": (EXTRACT_VERSION, _extraction_system(2000)),
-        "exclude": EXCLUSION_READ_VERSION,
-        "route": (ROUTER_QUESTIONS.version, ROUTER_QUESTIONS.state("question")),
+        "read": parser_contract.PROMPT_DIGEST,
         "bind": _prompt_builders(
             bind,
             "_build_universal_bind_prompt",
@@ -59,7 +54,6 @@ def _fingerprint() -> str:
             "_taxonomy_labels_line",
             "_inserted",
         ),
-        "quantity": _prompt_builders(quantity_read),
         "stated_words": _prompt_builders(stated_words_read),
         "jev": _prompt_builders(jev_request),
         "menu": _prompt_builders(jev_menu),
@@ -69,7 +63,7 @@ def _fingerprint() -> str:
             for model in (
                 bind.bind_schema(0),
                 bind.bind_schema(1),
-                quantity_read.QuantityOutput,
+                parser_contract.Target,
                 stated_words_read.StatedWordsOutput,
             )
         ],

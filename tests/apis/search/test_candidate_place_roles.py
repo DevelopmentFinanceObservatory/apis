@@ -45,13 +45,12 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, ReadPlan
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError, GraphReadFailure
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -109,7 +108,7 @@ from tests.apis.search.support._fake_coverage import (
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
 from tests.apis.search.support._presence import raw_presence
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import target
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
@@ -203,8 +202,6 @@ class _ElectFirstWithAlternate:
     """Elects the first shape on the menu and names the second as also plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[1]), None
 
@@ -384,8 +381,6 @@ class _ElectFirstOnly:
     """Elects the first shape on the menu and names no alternate."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[]), None
 
@@ -3313,14 +3308,8 @@ class _GniRequestLLM(scenarios.Bind):
         super().__init__(0, (1,))
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is Extraction:
-            return Extraction(
-                kind="resolution",
-                variables=[scenarios.GNI],
-                entities=[],
-                dates=[],
-                dropped_qualifiers=[],
-            ), None
+        if schema is Target:
+            return Target.model_validate(target(measures=[scenarios.GNI])), None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 

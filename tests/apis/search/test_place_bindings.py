@@ -20,7 +20,6 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
 )
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -35,7 +34,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.apis.search.test_role_bearing_pipeline_e2e import declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver
@@ -77,8 +75,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

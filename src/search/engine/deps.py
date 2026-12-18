@@ -158,8 +158,6 @@ class PipelineDeps(TypedDict):
     resolver: EntityResolver
     admission: Admission | None
     llm: SupportsLLM
-    # Present only on a parser replay, so an ordinary request calls the pipeline as before.
-    extract_llm: NotRequired[SupportsLLM]
     sdmx: EngineSdmxClient
     materialise_graph: GraphReader | None
     materialise_sdmx: MaterialiseSdmxClient | None
@@ -176,8 +174,8 @@ class PipelineDeps(TypedDict):
 def pipeline_deps(deps: SearchDeps, *, uncached: bool = False) -> PipelineDeps:
     """The clients, caches and memos one resolve run reads from `deps`.
 
-    An `uncached` run reads and writes no LLM memo, extraction store, cached response or part
-    memo. A durable response cache shares one memo loop.
+    An `uncached` run, which measures a first-time run, reads and writes no LLM memo, cached
+    response or part memo. A durable response cache shares one memo loop.
     """
     bound: PipelineDeps = {
         "graph": deps.graph,

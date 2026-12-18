@@ -115,7 +115,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
         GraphRef,
     )
-    from search.engine.region.result import RegionResult
 
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"
@@ -257,23 +256,6 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
             if not offers_basis_of(served, alternative.definition.identity)
         ]
     return spec.model_copy(update={"resolved": spec.resolved.model_copy(update=update)})
-
-
-def _surviving_qualifier_warnings(
-    qualifier_warnings: Sequence[Warning],
-    phrases: Sequence[str],
-    regions: Sequence[RegionResult],
-) -> list[Warning]:
-    """Keep dropped-qualifier warnings that remain true across all regions.
-
-    Each warning stays paired with its extracted phrase. One region admitting a phrase
-    makes the request-wide warning false. A part's departures read its region's
-    admission (`unapplied_qualifier_warnings`, `RegionResult.unapplied_qualifier_warnings`).
-    """
-    admitted = frozenset(
-        phrase for region in regions for phrase in region.admitted_qualifier_phrases
-    )
-    return unapplied_qualifier_warnings(qualifier_warnings, phrases, admitted=admitted)
 
 
 def unapplied_qualifier_warnings(

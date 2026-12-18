@@ -1,12 +1,12 @@
 """Cold processes share only the adapter, never local caches or model clients."""
 
 import asyncio
+from datetime import timedelta
 from functools import partial
 
 import pytest
 
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest
-from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
@@ -15,8 +15,13 @@ from dfo_data_tools.platform.generation.source import (
     GenerationSourceError,
 )
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
-from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM, make_request
+from search.engine import core
+from search.engine.core import resolve_async
+from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
+from tests.apis.search.support._reading import ReadingLLM
+from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader, make_request
 from tests.apis.search.test_response_cache_e2e import _run as run_resolve
+from tests.fixtures import FakeGraph
 
 _run = partial(run_resolve, generation=FakeGeneration(token="gen-a"))
 
@@ -35,10 +40,10 @@ class Rows:
         self.writes.append(meta)
 
 
-def resolve(rows, *, query=QUERY_A, disagreeing=None):
+def resolve(rows, *, query=QUERY_A):
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    llm = _SeededLLM(disagreeing=disagreeing, store=MemoryExtractionStore(max_bytes=1000000))
+    llm = PinnedReader()
     metrics = RequestMetrics()
     token = current_metrics.set(metrics)
     try:
@@ -53,12 +58,12 @@ def test_cross_instance_memo() -> None:
     rows = Rows()
     first, miss, live = resolve(rows)
     assert miss["memo_result"] == "miss"
-    assert len(live.extraction_seeds) == 2
-    assert {write["kind"] for write in rows.writes} == {"answer", "extraction"}
+    assert live.queries == [QUERY_A]
+    assert len(rows.writes) == 1
     query = QUERY_A.replace(" ", "   ")
     second, hit, other = resolve(rows, query=query)
     assert hit["memo_result"] == "hit"
-    assert not other.extraction_seeds
+    assert not other.queries
     assert second.query_echo.raw_query == query
     assert second.parts == first.parts
     assert second.diagnostics.trace_id != first.diagnostics.trace_id
@@ -66,10 +71,78 @@ def test_cross_instance_memo() -> None:
     assert "memo_lookup_ms" in hit
 
 
-def test_disagreement_skips_answer() -> None:
+@pytest.mark.parametrize("dated", [True, False])
+def test_only_an_answer_whose_reading_states_a_date_expires_at_midnight(dated) -> None:
+    """With the UN deployment off, since an answer that may read it is kept for its day."""
+    from unittest.mock import patch
+
+    from dfo_apis.search.binding.bind import _UniversalBindOutput
+    from dfo_apis.search.runtime import durable_memo
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from tests.apis.search.support._reading import date as stated_date
+    from tests.apis.search.support._reading import target
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+    from tests.fixtures import PINNED_DATE, datetime_on
+
+    class Reader(PinnedReader):
+        def __init__(self) -> None:
+            super().__init__()
+            dates = [stated_date("latest")] if dated else []
+            reading = target(measures=["fertility rate"], entities=["Kenya"], dates=dates)
+            self._answers = ReadingLLM(reading)
+
+        async def generate_structured(self, *, prompt, system, schema):
+            if issubclass(schema, _UniversalBindOutput):
+                return schema(chosen_shape_index=0), None
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
     rows = Rows()
-    resolve(rows, disagreeing="birth rate")
-    assert not any(w["kind"] == "answer" for w in rows.writes)
+
+    def read_on(day) -> int:
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        llm = Reader()
+        on_day = datetime_on(day)
+        with (
+            bound_catalogue(FakeCatalogue(un_system_enabled=False)),
+            patch.object(durable_memo, "datetime", on_day),
+            patch.object(core, "datetime", on_day),
+        ):
+            asyncio.run(
+                resolve_async(
+                    make_request(QUERY_A),
+                    graph=FakeGraph(),
+                    llm=llm,
+                    sdmx=EMPTY_SDMX,
+                    response_cache=cache,
+                    generation=FakeGeneration(token="gen-a"),
+                    materialise_graph=member_walk_reader(FakeGraph()),
+                )
+            )
+        return len(llm.queries)
+
+    tomorrow = PINNED_DATE + timedelta(days=1)
+    assert [read_on(PINNED_DATE), read_on(PINNED_DATE)] == [1, 0]
+    assert read_on(tomorrow) == (1 if dated else 0)
+
+
+def test_fallback_answer_is_not_stored_for_the_parser_service(monkeypatch) -> None:
+    """With a parser service configured the memo is keyed on it, so an answer whose query
+    the Gemini fallback read after the service failed stays out of the memo."""
+    from dfo_apis.search.runtime.clients import parser_service
+    from dfo_apis.search.runtime.config import settings
+
+    async def failing(*args, **kwargs):
+        raise parser_service.ParserUnavailable("server", status=503)
+
+    monkeypatch.setattr(settings(), "parser_service_url", "https://parser.example")
+    monkeypatch.setattr(parser_service, "parse", failing)
+    rows = Rows()
+    answer, metrics, llm = resolve(rows)
+    assert answer.status == "definite"
+    assert metrics["memo_result"] == "miss"
+    assert llm.queries == [QUERY_A]
+    assert not rows.writes
 
 
 @pytest.mark.parametrize("failure", ["error", "stall", "bad_row"])
@@ -84,7 +157,7 @@ def test_failed_lookup_serves_model(failure: str) -> None:
 
     answer, metrics, llm = resolve(Broken())
     assert metrics["memo_result"] == "fault"
-    assert len(llm.extraction_seeds) == 2
+    assert len(llm.queries) == 1
     assert answer.status == "definite"
 
 
@@ -109,12 +182,12 @@ def test_purge_invalidates_local_layers() -> None:
     rows = Rows()
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    llm = PinnedReader()
     _run(make_request(QUERY_A), llm=llm, cache=cache)
     rows.rows.clear()
     rows.generation += 1
     result = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert len(llm.extraction_seeds) == 4
+    assert len(llm.queries) == 2
     assert not result.query_echo.extract_skipped
     assert rows.writes[-1]["generation"] == 2
 
@@ -136,7 +209,7 @@ def test_cut_read_cannot_publish_an_answer(monkeypatch: pytest.MonkeyPatch) -> N
     fired = _cut_withheld_re_read(monkeypatch)
     _buffered(cache)
     assert fired == ["withheld re-read"]
-    assert not any(w["kind"] == "answer" for w in rows.writes)
+    assert not rows.writes
 
 
 @pytest.mark.usefixtures("pinned_recording")
@@ -171,10 +244,10 @@ def test_stream_replays_only_after_done() -> None:
         for part in e.response.parts
         for w in part.warnings
     )
-    assert not any(w["kind"] == "answer" for w in rows.writes)
+    assert not rows.writes
     reader = member_walk_reader(FakeGraph())
     first = stream(graph=reader)
-    assert any(w["kind"] == "answer" for w in rows.writes)
+    assert rows.writes
     second = stream(graph=reader)
     assert _replays(_from_response(first), _from_response(second))
     assert len(second) < len(first)
@@ -196,7 +269,7 @@ def test_foreign_payload_cannot_be_served_under_a_new_pin():
         old = MemoRequest(Memo(rows), {"model": "old"}, QUERY_A, "2026-12-13")
         new = MemoRequest(Memo(rows), {"model": "new"}, QUERY_A, "2026-12-13")
         await old.publish(b"{}")
-        rows.rows[new._key(None, new.today)] = next(iter(rows.rows.values()))
+        rows.rows[new._key(new.today)] = next(iter(rows.rows.values()))
         assert await new.load() is None
         assert not new.failed
 
@@ -208,11 +281,10 @@ def test_changed_pin_cannot_reuse_old_layer_two(monkeypatch) -> None:
 
     cache = ResponseCache()
     cache.durable = Memo(Rows())
-    store = MemoryExtractionStore(max_bytes=1000000)
-    _run(make_request(QUERY_A), llm=_SeededLLM(disagreeing="birth rate", store=store), cache=cache)
-    assert cache.stats().entries == 1
+    _run(make_request(QUERY_A), llm=PinnedReader(), cache=cache)
+    assert cache.stats().entries == 2
     monkeypatch.setattr(settings(), "engine_model", "new-pin")
-    _run(make_request(QUERY_A), llm=_SeededLLM(disagreeing=None, store=store), cache=cache)
+    _run(make_request(QUERY_A), llm=PinnedReader(), cache=cache)
     assert cache.stats().hits == 0
 
 
@@ -224,12 +296,12 @@ def test_repeated_faults_do_not_share_local_answers_across_purge() -> None:
     rows = Broken()
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    llm = PinnedReader()
     _run(make_request(QUERY_A), llm=llm, cache=cache)
     rows.generation += 1
     result = _run(make_request(QUERY_A), llm=llm, cache=cache)
     assert not result.query_echo.extract_skipped
-    assert len(llm.extraction_seeds) == 4
+    assert len(llm.queries) == 2
     assert not rows.writes
 
 
@@ -282,49 +354,42 @@ def test_mixer_refresh_or_unknown_stamp_never_reuses_previous_answer():
     def calls():
         cache = ResponseCache()
         cache.durable = Memo(rows)
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm = PinnedReader()
         run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
-        return len(llm.extraction_seeds)
+        return len(llm.queries)
 
-    assert calls() == 2
+    assert calls() == 1
     assert calls() == 0
     generation.advance("b")
-    assert calls() == 2
+    assert calls() == 1
     assert calls() == 0
     before = len(rows.writes)
     generation.set_unknown()
-    assert calls() == calls() == 2
+    assert calls() == calls() == 1
     generation.advance("b+c")
-    assert calls() == calls() == 2
+    assert calls() == calls() == 1
     assert len(rows.writes) == before
 
 
-def test_overlapping_deployments_cannot_relabel_an_old_reading():
+def test_overlapping_deployments_cannot_relabel_an_old_answer():
     async def run():
         rows = Rows()
 
         def request(pin):
             return MemoRequest(Memo(rows), {"model": pin}, QUERY_A, "2026-12-13")
 
-        seed = request("v1")
-        seed.stage_reading("extract", b"v1")
-        await seed.publish(None)
-        slow = request("v1")
-        assert await slow.reading("extract") == b"v1"
-        fast = request("v2")
+        slow, fast = request("v1"), request("v2")
+        assert await slow.load() is None
         assert await fast.load() is None
-        assert await fast.reading("extract") is None
-        fast.stage_reading("extract", b"v2")
         await fast.publish(b'{"new":true}')
         await slow.publish(b'{"old":true}')
-        assert await request("v2").reading("extract") == b"v2"
         assert await request("v2").load() == b'{"new":true}'
         assert await request("v1").load() == b'{"old":true}'
 
     asyncio.run(run())
 
 
-def test_latest_memberships_read_the_pinned_day_even_for_undated_extraction():
+def test_latest_memberships_read_the_pinned_day_even_for_undated_reading():
     from datetime import date
 
     from dfo_apis.search.runtime.durable_memo import active_request
@@ -345,17 +410,15 @@ def test_latest_memberships_read_the_pinned_day_even_for_undated_extraction():
     asyncio.run(run())
 
 
-def test_un_answers_expire_daily_even_when_extract_is_undated():
+def test_un_answers_expire_daily_even_when_the_reading_is_undated():
     async def run():
         app = Memo(Rows())
         scope = {"un_system_enabled": True}
         req = MemoRequest(app, scope, QUERY_A, "2026-12-13", dated=False)
-        req.stage_reading("extract", b"reading")
         await req.publish(b'{"answer":"today"}')
         assert await MemoRequest(app, scope, QUERY_A, req.today).load() == b'{"answer":"today"}'
         tomorrow = MemoRequest(app, scope, QUERY_A, "2026-12-14")
         assert await tomorrow.load() is None
-        assert await tomorrow.reading("extract") == b"reading"
 
     asyncio.run(run())
 
@@ -403,7 +466,7 @@ def test_latest_memberships_read_the_utc_day_on_a_host_far_from_utc(monkeypatch,
 def test_mixer_advance_during_resolve_prevents_publication():
     generation = FakeGeneration(token="first")
 
-    class Advancing(_SeededLLM):
+    class Advancing(PinnedReader):
         async def generate_structured(self, *, prompt, system, schema):
             generation.advance("second")
             return await super().generate_structured(prompt=prompt, system=system, schema=schema)
@@ -411,7 +474,7 @@ def test_mixer_advance_during_resolve_prevents_publication():
     rows = Rows()
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    llm = Advancing(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    llm = Advancing()
     result = run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
     assert result.status == "definite"
     assert not rows.writes and not cache.stats().entries
@@ -519,22 +582,22 @@ def test_a_stamp_following_the_release_admits_the_memo_only_while_the_mixer_serv
     def calls():
         cache = ResponseCache()
         cache.durable = Memo(rows)
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm = PinnedReader()
         metrics = RequestMetrics()
         token = current_metrics.set(metrics)
         try:
             run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
         finally:
             current_metrics.reset(token)
-        return len(llm.extraction_seeds), metrics.fields.get("memo_result")
+        return len(llm.queries), metrics.fields.get("memo_result")
 
     if admitted:
-        assert calls() == (2, "miss")
+        assert calls() == (1, "miss")
         assert rows.writes
         assert calls() == (0, "hit")
     else:
         # A refused admission looks nothing up.
-        assert calls() == calls() == (2, None)
+        assert calls() == calls() == (1, None)
         assert not rows.writes
 
 
@@ -549,7 +612,7 @@ def test_a_mixer_read_older_than_one_poll_interval_admits_the_memo_after_an_awai
     rows = Rows()
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    llm = PinnedReader()
     metrics = RequestMetrics()
     token = current_metrics.set(metrics)
     try:
@@ -565,7 +628,7 @@ def test_a_mixer_change_under_an_unchanged_release_prevents_publication():
     mixer = _Mixer("rev-a")
     generation = _following_release(mixer)
 
-    class Advancing(_SeededLLM):
+    class Advancing(PinnedReader):
         async def generate_structured(self, *, prompt, system, schema):
             mixer.token = "rev-b"
             generation.refresh_now()
@@ -574,7 +637,7 @@ def test_a_mixer_change_under_an_unchanged_release_prevents_publication():
     rows = Rows()
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    llm = Advancing(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    llm = Advancing()
     result = run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
     assert result.status == "definite"
     assert generation.stamp().token == "rev-a"
@@ -589,11 +652,11 @@ def test_a_mixer_change_after_lookup_refuses_the_stored_answer():
     def calls(memo):
         cache = ResponseCache()
         cache.durable = memo
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm = PinnedReader()
         run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
-        return len(llm.extraction_seeds)
+        return len(llm.queries)
 
-    assert calls(Memo(rows)) == 2
+    assert calls(Memo(rows)) == 1
 
     class Moving(Rows):
         async def candidates(self, keys):
@@ -603,28 +666,28 @@ def test_a_mixer_change_after_lookup_refuses_the_stored_answer():
 
     moving = Moving()
     moving.put = rows.put
-    assert calls(Memo(moving)) == 2
+    assert calls(Memo(moving)) == 1
 
 
-def test_injected_engine_pin_controls_answers_and_readings():
+def test_injected_engine_pin_controls_answers():
     rows = Rows()
 
     def serve(model, cache):
         cache.durable = Memo(rows)
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm = PinnedReader()
         llm._model = model
         _run(make_request(QUERY_A), llm=llm, cache=cache)
-        return len(llm.extraction_seeds)
+        return len(llm.queries)
 
-    assert serve("pin-one", ResponseCache()) == 2
-    assert serve("pin-two", ResponseCache()) == 2
+    assert serve("pin-one", ResponseCache()) == 1
+    assert serve("pin-two", ResponseCache()) == 1
     assert serve("pin-one", ResponseCache()) == 0
     assert serve("pin-two", ResponseCache()) == 0
     local = ResponseCache()
     before = len(rows.writes)
-    assert serve("gemini-flash-lite-latest", local) == 2
+    assert serve("gemini-flash-lite-latest", local) == 1
     rows.generation += 1
-    assert serve("gemini-flash-lite-latest", local) == 2
+    assert serve("gemini-flash-lite-latest", local) == 1
     assert len(rows.writes) == before
     assert local.stats().entries == 0
 
@@ -635,7 +698,7 @@ def test_injected_client_without_pin_cannot_consume_or_publish_answers():
     before = len(rows.writes)
     cache = ResponseCache()
     cache.durable = Memo(rows)
-    client = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    client = PinnedReader()
 
     class Wrapper:
         async def generate_structured(self, **kwargs):
@@ -644,7 +707,7 @@ def test_injected_client_without_pin_cannot_consume_or_publish_answers():
     for _ in range(2):
         result = _run(make_request(QUERY_A), llm=Wrapper(), cache=cache)
         assert not result.query_echo.extract_skipped
-    assert len(client.extraction_seeds) >= 2
+    assert len(client.queries) == 2
     assert len(rows.writes) == before
     assert not cache.stats().entries
 
@@ -658,13 +721,13 @@ def test_injected_gemini_uses_the_serving_pin_and_thinking_level(monkeypatch):
     def serve(level):
         cache = ResponseCache()
         cache.durable = Memo(rows)
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        llm = PinnedReader()
         llm._model = "serving-pin"
         llm._thinking_level = level
         _run(make_request(QUERY_A), llm=llm, cache=cache)
-        return len(llm.extraction_seeds)
+        return len(llm.queries)
 
-    assert serve("low") == 2
+    assert serve("low") == 1
     assert serve("low") == 0
-    assert serve("high") == 2
+    assert serve("high") == 1
     assert serve("high") == 0

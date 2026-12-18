@@ -18,7 +18,6 @@ from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
 from dfo_apis.search.families.series.facts import dcids_for
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
@@ -67,6 +66,18 @@ from tests.llm_miss_guard import HARVEST_MISS_PATH_ENV, note_miss
 _T = TypeVar("_T", bound=BaseModel)
 
 _FIXTURES_DIR = Path(__file__).parent
+
+
+def config_schema(config: Any) -> type[BaseModel]:
+    """The schema a Gemini call's `config` asks for: its `response_schema` class, or for a
+    schema sent as `response_json_schema` (one forbidding extra fields, `LLM._resolve_config`)
+    the class its title names. A fake Gemini client replays the recorded bank by it."""
+    if config.response_schema is not None:
+        return config.response_schema
+    from dfo_apis.search.runtime.clients.parser_contract import Target
+
+    by_title = {Target.__name__: Target}
+    return by_title[config.response_json_schema["title"]]
 
 
 def make_resolver(graph: GraphLookup) -> EntityResolver:
@@ -137,7 +148,7 @@ def _arc_type_of(arc: str) -> str | None:
 
 
 PINNED_DATE = date(2026, 6, 23)
-"""The day tests pin, so `extract` resolves relative dates and forecast years against one
+"""The day tests pin, so a raw_text reading resolves relative dates and forecast years against one
 current year (2026) in recording and replay."""
 
 
@@ -327,28 +338,13 @@ def _append_harvest_line(
         f.write(line + "\n")
 
 
-_YEAR_PREFIX, _, _YEAR_SUFFIX = _EXTRACTION_SYSTEM_PROMPT.partition("[[YEAR]]")
-
-
-def _recorded_system(system: str) -> str:
-    """`system` as recorded fixtures key it. An extraction prompt with a four-digit year in
-    place of `[[YEAR]]` keys as the template, so a recorded extraction replays in any year;
-    every other prompt keys as sent."""
-    if len(system) != len(_YEAR_PREFIX) + 4 + len(_YEAR_SUFFIX):
-        return system
-    if not (system.startswith(_YEAR_PREFIX) and system.endswith(_YEAR_SUFFIX)):
-        return system
-    year = system[len(_YEAR_PREFIX) : len(_YEAR_PREFIX) + 4]
-    return _EXTRACTION_SYSTEM_PROMPT if year.isdigit() else system
-
-
 class FakeLLM:
     """Replay structured outputs from JSON fixtures.
 
     Missing keys raise MissingFixtureError, carrying the schema name, key, and full system and
     user prompt so the fixture can be written without a second run. Optional harvest logging
     records each call.
-    Keys come from `fixture_key` over the system prompt as `_recorded_system` keys it.
+    Keys come from `fixture_key` over the system and user prompts.
     `recorded` is whether it replays `llm_responses.json` rather than the `responses` a test
     scripted.
     """
@@ -370,7 +366,7 @@ class FakeLLM:
         # interleave as they do in production.
         await asyncio.sleep(0)
         schema_name = schema.__name__
-        key = fixture_key(schema, _recorded_system(system), prompt)
+        key = fixture_key(schema, system, prompt)
         harvest_path = os.environ.get(HARVEST_MISS_PATH_ENV)
         if key not in self._responses:
             note_miss(key)

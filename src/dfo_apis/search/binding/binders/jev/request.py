@@ -1,15 +1,13 @@
-"""The two Jev requests of a part: the quantity read's questions and the bind questions.
+"""The Jev requests of a part's bind.
 
 Each question reads the variable phrase and one thing beside it: a shape, a measure-axis
 value, a slot value or a dropped phrase. Jev answers each over the request's state and that
-question alone, and `jev_assemble` turns the answers into the bind output and the quantity
-read. The state has the phrases, the query and, for the quantity request, its rules and
-denominators. Shapes appear only inside question text.
+question alone, and `jev_assemble` turns the answers into the bind output. The state has
+the phrases and the query. Shapes appear only inside question text.
 
 Question ids are positional: ``m|i`` names menu shape i, ``n|P|j`` value j of slot P's
 union (`jev_menu.asked_values`), and ``unread|i|k`` word k of shape i's nominated words
-(`BindRequest.nominated_words`), so a word's spelling never enters an id. The quantity
-read's ids start ``q|``.
+(`BindRequest.nominated_words`), so a word's spelling never enters an id.
 
 A bind whose answers draft values the phrase names on two or more slots of one shape asks a
 second request over the same state (`span_questions`): which words name each such value,
@@ -46,7 +44,6 @@ from dfo_apis.search.binding.binders.jev.menu import (
 )
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 
 type JevRequest = tuple[dict[str, JSONContent], dict[str, JevQuestion]]
@@ -54,38 +51,14 @@ type JevRequest = tuple[dict[str, JSONContent], dict[str, JevQuestion]]
 
 _FORM_WORDS = "a per-person, per-area, percentage, share or ratio form, or the base it divides by"
 
-QUANTITY_PREFIX = "q|"
 UNREAD_PREFIX = "unread|"
 SPLIT_PREFIX = "split|"
 NARROW_PREFIX = "narrow|"
 SPAN_MEASURE = "span|measure"
 NONE = "none"
-NONE_OF_THESE = "none of these"
 _MAX_SPAN_WORDS = 5
 _CHOICE_CAP = 255
 _WORD_RE = re.compile(r"[^\s\-/]+")
-
-FORMS: dict[str, str] = {
-    "per_person": "per capita, per person",
-    "per_head_base": "per a number of people, as 'per 100,000 people'",
-    "per_area": "per square km, density",
-    "rate": "one quantity to another: 'debt to GDP', 'a ratio'",
-    "share": "a part of a whole: '% of GDP', 'share of spending'",
-    NONE: "a plain amount or count: the phrase's words name no form",
-}
-
-QUANTITY_RULES: list[JSONContent] = [
-    "Read the quantity from the phrase's own words alone. Set a field only when words in "
-    "the phrase name it ('to GDP', 'share of', 'ratio', 'per capita', 'as a percentage "
-    "of', 'density').",
-    "A measure noun alone ('spending', 'expenditure', 'debt', 'aid', 'GDP') names a plain "
-    "amount: no form and no base.",
-    "The base is what a ratio or share divides by: 'GDP' in 'debt to GDP', 'GNI' in 'aid as "
-    "a share of GNI', 'exports' in 'debt service as a percentage of exports'. A phrase "
-    "naming only people or area ('per capita', 'per square km') names no base, and a form "
-    "word alone ('ratio', 'rate', 'share') names no base.",
-    "'government education spending' names neither a base nor a form.",
-]
 
 
 def bind_request(menu: JevMenu) -> JevRequest:
@@ -464,70 +437,3 @@ def word_positions(variable: str, start: int, end: int) -> frozenset[int]:
         for k, word in enumerate(_WORD_RE.finditer(variable))
         if word.start() < end and start < word.end()
     )
-
-
-def denominator_key(index: int, ref: GraphRef) -> str:
-    """The ``denominators`` entry and ``q|denominator`` option of denominator `index`."""
-    return f"{index}: {ref.label}"
-
-
-def quantity_request(
-    variable: str,
-    denominators: Sequence[GraphRef],
-    *,
-    bind_variable: str,
-    query: str | None,
-) -> JevRequest:
-    """The quantity request: the quantity read's questions on `variable`, the bind's
-    variable phrase less its place words, over the numbered `denominators`.
-
-    The state has `bind_variable` as ``variable_phrase``, the query when given, the rules
-    as ``quantity_rules``, the denominators when there are any, and `variable` as
-    ``quantity_phrase`` when it differs from `bind_variable`; the questions read the
-    phrase under that key."""
-    state: dict[str, JSONContent] = {"variable_phrase": bind_variable}
-    if query is not None:
-        state["query"] = query
-    state["quantity_rules"] = QUANTITY_RULES
-    keys = [denominator_key(i, d) for i, d in enumerate(denominators)]
-    if keys:
-        state["denominators"] = list(keys)
-    phrase = "variable_phrase"
-    if variable != bind_variable:
-        phrase = "quantity_phrase"
-        state[phrase] = variable
-    questions: dict[str, JevQuestion] = {
-        "q|gate": NoulModel(
-            type="noul",
-            instructions=(
-                f"Following `quantity_rules`, do the words of `{phrase}` themselves state a "
-                "ratio, rate, share, percentage or per-unit form?"
-            ),
-        ),
-        "q|form": ChoiceModel(
-            type="choice",
-            instructions=f"Following `quantity_rules`, which form do the words of `{phrase}` ask for?",
-            criteria=dict(FORMS),
-        ),
-        "q|base": ChoiceModel(
-            type="choice",
-            instructions=(
-                f"Following `quantity_rules`, which words of `{phrase}` name the base a ratio "
-                "or share divides by? Choose the shortest span that names it."
-            ),
-            criteria={
-                **dict.fromkeys(spans(variable)),
-                NONE: "The phrase names no base, or only people or area.",
-            },
-        ),
-    }
-    if keys:
-        questions["q|denominator"] = ChoiceModel(
-            type="choice",
-            instructions=f"Which entry of `denominators` is the base `{phrase}` divides by?",
-            criteria={
-                **dict.fromkeys(keys),
-                NONE_OF_THESE: "The phrase names a base that no entry is.",
-            },
-        )
-    return state, questions

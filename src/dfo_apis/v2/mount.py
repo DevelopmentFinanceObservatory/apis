@@ -173,7 +173,14 @@ def build_v2_app(
             )
         if searches:
             settings = search_config.settings()
-            check_priced([settings.engine_model, settings.jev_model, settings.move_decision_model])
+            check_priced(
+                [
+                    settings.engine_model,
+                    settings.parser_fallback_model,
+                    settings.jev_model,
+                    settings.move_decision_model,
+                ]
+            )
         async with AsyncExitStack() as stack:
             if serves_components and component_store is None:
                 from dfo_apis.presentation.config import PresentationSettings

@@ -167,6 +167,11 @@ def role(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
     return read_path(node, "role", ctx, at=at)
 
 
+def route_mode(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
+    """``route.mode`` under ``node``."""
+    return read_path(node, "route.mode", ctx, at=at)
+
+
 def scope_place_ref(node: Any, ctx: ScoreContext, *, at: str = "") -> Any:
     """``scope.place.ref`` under ``node``."""
     return read_path(node, "scope.place.ref", ctx, at=at)

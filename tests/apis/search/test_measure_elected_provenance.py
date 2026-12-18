@@ -12,7 +12,6 @@ import asyncio
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.retrieval.clients.test_measure_election_inapplicable_slots import (
     COVERAGE_ROWS,
@@ -35,7 +34,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -76,8 +74,6 @@ class _BindPurposeAndFlowTypeLLM:
     """Also drafts the family's sole forceable axis, leaving the election nothing to bind."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,

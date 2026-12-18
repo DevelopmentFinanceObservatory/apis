@@ -64,8 +64,7 @@ when it is an object whose `kind` is `resolution`, `declined` or `catalogue` and
 `query_echo`; any other value is not search output and makes no row.
 
 The question an answer states is the envelope's `query_echo.raw_query`, or its part texts
-joined for the parsed door. The route thresholds are the defaults of `SearchSettings`, so
-the environment cannot change the output. The projection reads licence terms pages from the
+joined for the parsed door. The projection reads licence terms pages from the
 bound origin catalogue, which is the committed dev build in `tests/fixtures/origin_catalogue_eval`
 unless `--catalogue` names another build directory. Every scope option compiles over the
 recorded coverage in `tests/fixtures/projection_coverage` unless `--coverage` names another
@@ -88,7 +87,6 @@ Output manifest
       "outputs": {"<file name>": "<sha256 of the file's bytes>", ...},  every file written
                                     beside the manifest, the manifest excluded
       "equality": {"<member>": {...}},  see Same entries
-      "route_auto": 0.6, "route_offer": 0.3,
       "counts": {"<status>": n, ...},
       "unrecorded": n,              valid pairs from hand-written sources, left out of judging
       "rows": [{
@@ -539,7 +537,6 @@ def _engine() -> tuple[Any, ...]:
     import jsonschema
 
     from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
-    from dfo_apis.search.runtime.config import SearchSettings
     from dfo_apis.v2 import contract
     from dfo_apis.v2.answer.projection import ProjectionContext, project
     from dfo_apis.v2.answer.request_map import NotAskable
@@ -549,14 +546,7 @@ def _engine() -> tuple[Any, ...]:
     validator = jsonschema.Draft202012Validator(
         root, format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER
     )
-    fields = SearchSettings.model_fields
-    thresholds = (fields["studio_router_auto"].default, fields["studio_router_offer"].default)
-    return RESOLVE_RESPONSE_ADAPTER, project, ProjectionContext, NotAskable, validator, thresholds
-
-
-def route_thresholds() -> tuple[float, float]:
-    """The Studio route thresholds every projection uses: `SearchSettings` defaults."""
-    return _engine()[5]
+    return RESOLVE_RESPONSE_ADAPTER, project, ProjectionContext, NotAskable, validator
 
 
 def schema_errors(answer: Mapping[str, Any]) -> list[str]:
@@ -591,10 +581,10 @@ def _first_line(text: str, limit: int = 300) -> str:
 
 def project_envelope(envelope: Mapping[str, Any], *, release: str, as_of: date) -> Projected:
     """Project one v1 envelope and validate it; a failure is a row with its reason."""
-    adapter, project, context_type, not_askable, _, (auto, offer) = _engine()
+    adapter, project, context_type, not_askable, _ = _engine()
     from pydantic import ValidationError
 
-    context = context_type(release=release, as_of=as_of, route_auto=auto, route_offer=offer)
+    context = context_type(release=release, as_of=as_of)
     try:
         response = adapter.validate_python(envelope)
     except ValidationError as exc:
@@ -839,7 +829,6 @@ def consumer_outputs(
     judged = judge_pairs(register, pairs, consumer.get("surfaces") or ())
     if judged.unapproved:
         raise UnapprovedDifferences(name, judged.unapproved)
-    auto, offer = route_thresholds()
     manifest = {
         "format": MANIFEST_FORMAT,
         "consumer": name,
@@ -847,8 +836,6 @@ def consumer_outputs(
         "as_of": as_of.isoformat(),
         "catalogue_build": catalogue_build,
         "contract_sha256": contract_sha256(),
-        "route_auto": auto,
-        "route_offer": offer,
         "counts": dict(Counter(r["status"] for r in rows)),
         "unrecorded": hand_written,
         "equality": equality_counts(register, pairs),

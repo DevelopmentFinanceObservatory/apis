@@ -5,14 +5,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extract import (
-    ExtractedDate,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    DateRequest,
-    dates_to_request,
-    read_window,
-)
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request, read_window
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

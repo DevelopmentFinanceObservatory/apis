@@ -245,7 +245,7 @@ def _provider_stated(text: str) -> list[_Stated] | None:
     multilateral ODA (`_MULTILATERAL_ROW`) states it, read from those words."""
     inclusive = list(_INCLUSIVE.finditer(text))
     found = [
-        _Stated(provider_option_id("bilateral"), _cue_start(text, m.start()), m.end())
+        _Stated(provider_option_id("bilateral"), negation_start(text, m.start()), m.end())
         if occurrence_negated(text, m.start(), m.end())
         else _Stated(
             provider_option_id("inclusive"),
@@ -269,7 +269,7 @@ def _provider_stated(text: str) -> list[_Stated] | None:
             continue
         if occurrence_negated(text, m.start(), m.end()):
             found.append(
-                _Stated(provider_option_id("bilateral"), _cue_start(text, m.start()), m.end())
+                _Stated(provider_option_id("bilateral"), negation_start(text, m.start()), m.end())
             )
             continue
         row = next((r for r in rows if r.start() <= m.start() < r.end()), None)
@@ -311,7 +311,7 @@ def scope_phrase_spans(text: str, intake: ScopeIntake | None) -> list[tuple[int,
     for m in _INCLUSIVE.finditer(text):
         negated = occurrence_negated(text, m.start(), m.end())
         if provider_option_id("bilateral" if negated else "inclusive") == stated:
-            spans.append((_cue_start(text, m.start()) if negated else m.start(), m.end()))
+            spans.append((negation_start(text, m.start()) if negated else m.start(), m.end()))
     return spans
 
 
@@ -330,7 +330,7 @@ def _stated_provider(intake: ScopeIntake | None) -> str | None:
     )
 
 
-def _cue_start(text: str, start: int) -> int:
+def negation_start(text: str, start: int) -> int:
     """Where the negation or exclusion before `text[start:]` begins, within its reach;
     `start` itself when there is none, or for a fused "non"."""
     words = list(re.finditer(r"[\w']+", text[:start]))

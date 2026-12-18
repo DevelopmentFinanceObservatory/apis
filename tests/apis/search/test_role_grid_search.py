@@ -62,7 +62,6 @@ from dfo_apis.search.families.values.walked_members import (
     stated_members,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import (
@@ -105,7 +104,6 @@ from tests.apis.datasets.identities.test_role_grid_members import (
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.statvar_members.role_grid import (
     ASKED_AGAIN,
     DESTINATION,
@@ -735,8 +733,6 @@ class _ElectFirst:
     """Elects the first shape on the menu with no bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0), None
 
 

@@ -2273,7 +2273,7 @@ def run(
         raise BankError("replay a full bank")
     if metadata["files"] != staged_inputs(root):
         raise BankError("staged release or catalogue changed")
-    configure(root, metadata)
+    configure(root, metadata, recording=False)
     reads = reads_path(root, metadata)
     if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
@@ -2361,7 +2361,7 @@ def top_up(
     if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     _settle(root, reads, {"top_up": metadata["reads_sha256"]}, digest)
-    configure(root, metadata)
+    configure(root, metadata, recording=True)
     bank = CaseBank(reads, top_up=True)
     bank.resume_recording({"top_up": metadata["reads_sha256"]})
     with replay_inputs(bank, metadata, recording=True):

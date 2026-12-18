@@ -5,20 +5,14 @@ import asyncio
 import pytest
 
 from dfo_apis.search.models.doors.response import Resolution
-from dfo_apis.search.reading.model_reads import studio_router
 from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest, active_request
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from tests.apis.search.binding.test_llm_memo import _blocking, _call, _parked
-from tests.apis.search.reading.model_reads.test_studio_router import RouterAsk
 from tests.apis.search.support._harness import observe_answer
 from tests.apis.search.test_durable_memo import Rows
-from tests.apis.search.test_response_cache_flow import (
-    _base_response,
-    _population_india_extraction,
-    make_scope,
-)
+from tests.apis.search.test_response_cache_flow import READER, _base_response, make_scope
 
 pytestmark = pytest.mark.usefixtures("_pin_extract_date", "_reset_trace_id")
 
@@ -39,6 +33,13 @@ def _scope(cache):
     return make_scope(cache, generation=FakeGeneration(token="gen-a"))
 
 
+async def _lookup(scope, query=_QUERY):
+    """Look the query up under `READER`, then have `READER` read it."""
+    hit = await scope.lookup_raw(query, reader=READER)
+    await scope.note_reader(READER)
+    return hit
+
+
 def test_outage_resolves_share_a_flight_without_retaining_unpurgeable_answers(monkeypatch):
     monkeypatch.setattr(durable_memo, "monotonic", lambda: 10.0)
     answer = _base_response()
@@ -48,9 +49,9 @@ def test_outage_resolves_share_a_flight_without_retaining_unpurgeable_answers(mo
         rows = _Outage()
         cache.durable = Memo(rows)
         leader = _scope(cache)
-        assert await leader.lookup_raw(_QUERY) is None
+        assert await _lookup(leader) is None
         follower = _scope(cache)
-        waiting = asyncio.create_task(follower.lookup_raw(_QUERY))
+        waiting = asyncio.create_task(_lookup(follower))
         await _parked(cache, misses=2)
         assert cache.stats().follower_waits == 1
         assert rows.calls == 1
@@ -66,28 +67,21 @@ def test_outage_resolves_share_a_flight_without_retaining_unpurgeable_answers(mo
     asyncio.run(run())
 
 
-def test_outage_shares_llm_calls_and_router_results_only_within_the_outage(monkeypatch):
+def test_outage_shares_llm_calls_only_within_the_outage(monkeypatch):
     now = 10.0
     monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
-    monkeypatch.setattr(studio_router, "_MEMO", studio_router._VerdictMemo())
 
     async def run():
         nonlocal now
         llm, client, started, release = _blocking(monkeypatch)
-        router = RouterAsk(0.75)
-        monkeypatch.setattr(studio_router, "ask", router)
-        routing = studio_router.StudioRouting(auto=0.9, offer=0.5)
 
         async def sample(memo):
             request = MemoRequest(memo, {}, _QUERY, "2026-12-14")
             await request.load()
             token = active_request.set(request)
             try:
-                read = studio_router.JevRead.start(_QUERY, routing=routing)
-                if read._task is not None:
-                    await read._task
                 _, usage = await _call(llm)
-                return usage["input_tokens"], read.outcome().status
+                return usage["input_tokens"]
             finally:
                 active_request.reset(token)
 
@@ -97,38 +91,18 @@ def test_outage_shares_llm_calls_and_router_results_only_within_the_outage(monke
         follower = asyncio.create_task(sample(outage))
         await _parked(llm._memo, misses=2)
         release.set()
-        assert await asyncio.gather(leader, follower) == [(11, "answered"), (0, "memo")]
-        assert await sample(outage) == (0, "memo")
-        assert len(client.models.calls) == len(router.calls) == 1
+        assert await asyncio.gather(leader, follower) == [11, 0]
+        assert await sample(outage) == 0
+        assert len(client.models.calls) == 1
         # A new attempt after the backoff gets a separate namespace, even if
-        # the store fails again. Recovery cannot read either outage's samples.
+        # the store fails again. Recovery cannot read either outage's calls.
         now += 2
-        assert await sample(outage) == (11, "answered")
-        assert len(client.models.calls) == len(router.calls) == 2
+        assert await sample(outage) == 11
+        assert len(client.models.calls) == 2
         outage.store = Rows()
         now += 2
-        assert await sample(outage) == (11, "answered")
-        assert len(client.models.calls) == len(router.calls) == 3
-
-    asyncio.run(run())
-
-
-def test_reading_fault_cannot_publish_into_a_healthy_lease():
-    answer = _base_response()
-
-    async def run():
-        cache = ResponseCache()
-        cache.durable = Memo(Rows())
-        scope = _scope(cache)
-        assert await scope.lookup_raw(_QUERY) is None
-        assert scope.durable is not None
-        cache.durable.store = _Outage()
-        assert await scope.durable.reading("extraction") is None
-        assert scope.durable.unavailable
-        assert scope.durable.can_share
-        await observe_answer(scope, answer)
-        await scope.release()
-        assert cache.stats().entries == 0
+        assert await sample(outage) == 11
+        assert len(client.models.calls) == 3
 
     asyncio.run(run())
 
@@ -144,12 +118,10 @@ def test_write_fault_still_wakes_local_followers():
         cache = ResponseCache()
         cache.durable = Memo(BrokenPut())
         leader = _scope(cache)
-        assert await leader.lookup_raw(_QUERY) is None
+        assert await _lookup(leader) is None
         follower = _scope(cache)
-        waiting = asyncio.create_task(follower.lookup_raw(_QUERY))
+        waiting = asyncio.create_task(_lookup(follower))
         await _parked(cache, misses=2)
-        assert leader.durable is not None
-        leader.durable.stage_reading("extraction", b"{}")
         await observe_answer(leader, answer)
         hit = await waiting
         assert isinstance(hit, Resolution) and isinstance(answer, Resolution)
@@ -170,35 +142,11 @@ def test_offline_bank_does_not_read_or_write_the_process_cache():
         for _ in range(2):
             scope = _scope(cache)
             assert scope.durable is not None
-            assert await scope.lookup_raw(_QUERY) is None
-            assert await scope.lookup_parsed(query=_QUERY, **_population_india_extraction()) is None
+            assert await scope.lookup_raw(_QUERY, reader=READER) is None
             await observe_answer(scope, answer)
             await scope.release()
         assert cache.stats().hits == cache.stats().misses == 0
         assert cache.stats().entries == 0
-
-    asyncio.run(run())
-
-
-def test_purge_during_extraction_abandons_both_leases_before_publishing():
-    answer = _base_response()
-
-    async def run():
-        cache = ResponseCache()
-        rows = Rows()
-        cache.durable = Memo(rows)
-        scope = _scope(cache)
-        assert await scope.lookup_raw(_QUERY) is None
-        assert await scope.lookup_parsed(query=_QUERY, **_population_india_extraction()) is None
-        assert cache.stats().misses == 2
-        assert scope.durable is not None
-        rows.generation += 1
-        assert await scope.durable.reading("next") is None
-        assert scope.durable.failed
-        await observe_answer(scope, answer)
-        await scope.release()
-        assert cache.stats().entries == 0
-        assert not rows.writes
 
     asyncio.run(run())
 
@@ -233,10 +181,10 @@ def test_probe_failure_keeps_an_active_flight_until_recovery(monkeypatch):
 
 
 @pytest.mark.parametrize("purge", [False, True])
-@pytest.mark.parametrize("agreed", [False, True])
-def test_recovery_rechecks_generation_before_using_a_local_answer(monkeypatch, purge, agreed):
-    from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
-
+@pytest.mark.parametrize("fallback", [False, True])
+def test_recovery_rechecks_generation_before_using_a_local_answer(monkeypatch, purge, fallback):
+    """An answer computed in an outage is served after it, unless a purge came between or
+    another reader than the one looked up read the query."""
     answer = _base_response()
 
     now = 10.0
@@ -249,16 +197,17 @@ def test_recovery_rechecks_generation_before_using_a_local_answer(monkeypatch, p
         cache = ResponseCache()
         memo = cache.durable = Memo(rows)
         prime = _scope(cache)
-        assert await prime.lookup_raw("another question") is None
+        assert await _lookup(prime, "another question") is None
         await prime.release()
         memo.store = _Outage()
         leader = _scope(cache)
-        assert await leader.lookup_raw(_QUERY) is None
-        leader.note_extraction(FixedAgreement(agreed))
+        assert await _lookup(leader) is None
+        if fallback:
+            await leader.note_reader("fallback")
         await observe_answer(leader, answer)
         await leader.release()
         during = _scope(cache)
-        assert await during.lookup_raw(_QUERY) is None
+        assert await _lookup(during) is None
         await during.release()
         assert not rows.writes and not memo.store.writes
         now += 2
@@ -266,16 +215,14 @@ def test_recovery_rechecks_generation_before_using_a_local_answer(monkeypatch, p
         if purge:
             rows.generation += 1
         after = _scope(cache)
-        hit = await after.lookup_raw(_QUERY)
-        assert (hit is not None) == (agreed and not purge)
+        hit = await _lookup(after)
+        assert (hit is not None) == (not fallback and not purge)
         await after.release()
 
     asyncio.run(run())
 
 
 def test_delayed_outage_answer_does_not_follow_recovery_across_a_purge(monkeypatch):
-    from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
-
     now = 10.0
     monkeypatch.setattr(durable_memo, "monotonic", lambda: now)
     answer = _base_response()
@@ -286,24 +233,23 @@ def test_delayed_outage_answer_does_not_follow_recovery_across_a_purge(monkeypat
         cache = ResponseCache()
         memo = cache.durable = Memo(rows)
         prime = _scope(cache)
-        assert await prime.lookup_raw("first") is None
+        assert await _lookup(prime, "first") is None
         await prime.release()
         memo.store = _Outage()
         slow = _scope(cache)
-        assert await slow.lookup_raw(_QUERY) is None
-        slow.note_extraction(FixedAgreement(True))
+        assert await _lookup(slow) is None
         now += 2
         rows.generation += 1
         memo.store = rows
         other = _scope(cache)
-        assert await other.lookup_raw("second") is None
+        assert await _lookup(other, "second") is None
         await other.release()
         await observe_answer(slow, answer)
         await slow.release()
         assert cache.stats().entries == 0
         assert not rows.writes
         after = _scope(cache)
-        assert await after.lookup_raw(_QUERY) is None
+        assert await _lookup(after) is None
         await after.release()
 
     asyncio.run(run())
@@ -396,12 +342,12 @@ def test_observed_purge_retires_a_parked_local_flight():
         cache = ResponseCache()
         cache.durable = Memo(rows)
         leader, follower = _scope(cache), _scope(cache)
-        assert await leader.lookup_raw(_QUERY) is None
-        waiting = asyncio.create_task(follower.lookup_raw(_QUERY))
+        assert await _lookup(leader) is None
+        waiting = asyncio.create_task(_lookup(follower))
         await _parked(cache, misses=2)
         rows.generation += 1
         fresh = _scope(cache)
-        assert await fresh.lookup_raw(_QUERY) is None
+        assert await _lookup(fresh) is None
         await observe_answer(leader, answer)
         assert await waiting is None
         assert cache.stats().entries == 0
@@ -451,19 +397,19 @@ def test_probe_during_outage_flight_checks_the_original_counter(monkeypatch, pur
         cache = ResponseCache()
         cache.durable = Memo(rows)
         prime = _scope(cache)
-        assert await prime.lookup_raw("prime") is None
+        assert await _lookup(prime, "prime") is None
         await prime.release()
         cache.durable.store = _Outage()
         leader, follower = _scope(cache), _scope(cache)
-        assert await leader.lookup_raw(_QUERY) is None
-        waiting = asyncio.create_task(follower.lookup_raw(_QUERY))
+        assert await _lookup(leader) is None
+        waiting = asyncio.create_task(_lookup(follower))
         await _parked(cache, misses=3)
         now += 2
         cache.durable.store = rows
         if purged:
             rows.generation += 1
         probe = _scope(cache)
-        assert await probe.lookup_raw("probe") is None
+        assert await _lookup(probe, "probe") is None
         await observe_answer(leader, answer)
         assert (await waiting is None) is purged
         for scope in (leader, follower, probe):

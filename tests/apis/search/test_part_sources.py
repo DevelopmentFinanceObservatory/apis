@@ -81,14 +81,10 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
 )
-from dfo_apis.search.reading.model_reads.exclusion_read import (
-    ExcludedItem,
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedSource,
     LeftOut,
-    SourceRequest,
 )
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.v2.answer.projection import project, projection_context
@@ -98,7 +94,7 @@ from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
 from search.engine.definition_rows import DefinitionRowsUnavailable, definitions_first
-from search.engine.entry import raw_text
+from search.engine.entry import exclusions, parsed_fields
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from search.engine.envelope import make_query_echo, now_ms
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
@@ -117,6 +113,7 @@ from tests.apis.search.support._harness import (
     offline_events,
     offline_resolve,
 )
+from tests.apis.search.support._reading import entity
 from tests.apis.search.test_iati_dataset import (
     CRS,
     CRS_DISBURSEMENTS,
@@ -150,7 +147,7 @@ from tests.apis.search.test_minted_sources import (
     listing,  # noqa: F401  # fixture
     minted_graph,
 )
-from tests.apis.search.test_response_cache_flow import _new_cache, make_scope
+from tests.apis.search.test_response_cache_flow import READER, _new_cache, make_scope
 from tests.apis.v2.answer.conftest import unchecked_edits  # noqa: F401  # fixture
 from tests.conftest import base_response, minimal_spec
 
@@ -168,7 +165,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _DAC1 = "provenance/OECDDAC1"
 _DAC2B = "provenance/OECDDAC2B"
-_TO_UGANDA = ExtractedEntity(text="Uganda", span="Uganda", role="recipient", cue="to")
+_TO_UGANDA = entity("Uganda", "destination")
 
 
 class _Rows:
@@ -1678,26 +1675,11 @@ def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
 ):
     """ "ODA to Kenya from the CRS in 2024" answers the CRS. It lists no default row: its
     equivalent rows offer the other datasets of its quantity, DAC2a and IATI among them,
-    each as a minted identity whose request answers its row. The door's read asks for the
-    CRS, as a live read of the query does."""
-    admit = raw_text.admit_exclusions
-    crs = SourceRequest(
-        phrase="from the CRS",
-        items=[
-            ExcludedItem(
-                span="CRS", text="Creditor Reporting System", kind="source", publisher=True
-            )
-        ],
-    )
-    monkeypatch.setattr(
-        raw_text,
-        "admit_exclusions",
-        lambda query, read, **kwargs: admit(
-            query, read.model_copy(update={"requests": [crs]}), **kwargs
-        ),
-    )
+    each as a minted identity whose request answers its row. The reading names the CRS as
+    the part's source."""
     graph = minted_graph("ODA", DAC2A_NET_ODA, CRS_DISBURSEMENTS, IATI_DISBURSEMENTS)
     llm = DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,))
+    llm._reading["parts"][0]["sources"] = [{"name": "CRS"}]
     (named,) = _definite(resolve("ODA to Kenya from the CRS in 2024", llm, graph).parts)
 
     assert [row.key for row in named.sources if row.current] == [CRS]
@@ -2081,13 +2063,13 @@ async def _replayed(served: str, response: Any, writer: _Rows) -> None:
     cache = _new_cache()
     query = "ODA to Kenya"
     leader = make_scope(cache)
-    assert await leader.lookup_raw(query) is None
+    assert await leader.lookup_raw(query, reader=READER) is None
     replay = make_scope(cache)
     if served == "hit":
         await observe_answer(leader, response)
-        hit = await replay.lookup_raw(query)
+        hit = await replay.lookup_raw(query, reader=READER)
     else:
-        waiting = asyncio.create_task(replay.lookup_raw(query))
+        waiting = asyncio.create_task(replay.lookup_raw(query, reader=READER))
         await asyncio.sleep(0)
         assert not waiting.done()
         await observe_answer(leader, response)
@@ -2145,10 +2127,14 @@ def test_an_invalidated_answer_is_not_replayed_and_a_fresh_run_writes_its_offers
     async def after_the_stamp_moved() -> Any:
         cache = _new_cache()
         leader = make_scope(cache, generation=FakeGeneration(token="gen-a"))
-        assert await leader.lookup_raw(query) is None
+        assert await leader.lookup_raw(query, reader=READER) is None
         await observe_answer(leader, response)
-        assert await make_scope(cache, generation=FakeGeneration(token="gen-a")).lookup_raw(query)
-        return await make_scope(cache, generation=FakeGeneration(token="gen-b")).lookup_raw(query)
+        assert await make_scope(cache, generation=FakeGeneration(token="gen-a")).lookup_raw(
+            query, reader=READER
+        )
+        return await make_scope(cache, generation=FakeGeneration(token="gen-b")).lookup_raw(
+            query, reader=READER
+        )
 
     assert asyncio.run(after_the_stamp_moved()) is None
     with pytest.raises(DefinitionRowsUnavailable):
@@ -2497,7 +2483,8 @@ def _excluding_the_fcdo(
     """ "ODA to Kenya and basic nutrition aid to Kenya in 2024", answered by the raw-text
     door from DAC2a and the CRS, with "excluding the FCDO" read as leaving the FCDO out of
     both parts as a source, by its bare name, the entity pack storing `parties` for it. The
-    offline extraction reads no exclusion, so the stretch is the one the read would admit."""
+    reading posts "excluding the FCDO" on both parts, and the stretch is the one the door
+    would admit."""
     fcdo = ExcludedSource(
         "FCDO",
         "FCDO",
@@ -2508,12 +2495,18 @@ def _excluding_the_fcdo(
         parties=parties,
     )
     stretch = LeftOut(_EXCLUDING_THE_FCDO, ("FCDO",), (0,), _EXCLUDING_THE_FCDO)
-    found = (raw_text._OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
-    monkeypatch.setattr(raw_text, "_organisation_exclusions", lambda *_args: found)
-    monkeypatch.setattr(raw_text, "_left_out_by", lambda _scope, _source: True)
+    found = (exclusions.OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
+    monkeypatch.setattr(parsed_fields, "organisation_exclusions", lambda *_args: found)
+    monkeypatch.setattr(exclusions, "left_out_by", lambda _scope, _source: True)
     response = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024",
-        DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),
+        DefaultSeatLLM(
+            "ODA",
+            "basic nutrition aid",
+            date=IN_2024,
+            entities=(TO_KENYA,),
+            dropped=(_EXCLUDING_THE_FCDO,),
+        ),
         _oda_and_nutrition(),
     )
     return _definite(response.parts)
@@ -2829,7 +2822,7 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_warnings(
         assert _all_warnings(sibling) == _all_warnings(nutrition), row.key
 
 
-_IN_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role=None, cue=None)
+_IN_KENYA = entity("Kenya")
 
 
 def _departures(part: Part) -> list[tuple[str, str | None, str | None, str | None, str]]:
@@ -2871,46 +2864,36 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_direction():
     assert clicks
 
 
-class _DroppingLLM(DefaultSeatLLM):
-    """`_DefaultSeatLLM`, its extraction dropping `phrase` as no part's qualifier."""
-
-    def __init__(self, *variables: str, phrase: str, **kwargs: Any) -> None:
-        super().__init__(*variables, **kwargs)
-        self._phrase = phrase
-
-    async def generate_structured(self, *, prompt, system, schema):
-        reply = await super().generate_structured(prompt=prompt, system=system, schema=schema)
-        if schema is Extraction:
-            extraction, usage = reply
-            return extraction.model_copy(update={"dropped_qualifiers": [self._phrase]}), usage
-        return reply
-
-
 def _response_warnings(response: Resolution) -> list[tuple[str, str, str]]:
+    """The response's warnings and each part's, where the parsed door files a dropped
+    qualifier's."""
+    warnings = [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
     return sorted(
         (w.code, w.message, json.dumps(w.params, sort_keys=True))
-        for w in response.diagnostics.warnings
+        for w in warnings
+        if w.code == "query_qualifier_dropped"
     )
 
 
 def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", the
-    extraction dropping "in fragile states", which no part applies, so the response warns
-    once that it was not applied. Each part records it under its measure, so posting every
-    entry verbatim states it again exactly, and a click on a row of the ODA part, which
-    keeps the nutrition part's measure, keeps it too."""
+    reading posting "in fragile states" on both parts, which neither applies, so each part
+    warns that it was not applied. Each part records it under its measure, so posting every
+    entry verbatim states it again exactly, and a click on a row of the ODA part keeps the
+    nutrition part's, as on the parsed door
+    (`test_a_replay_and_a_click_keep_a_parsed_parts_not_applied_qualifier`)."""
     phrase = "in fragile states"
     first = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states",
-        _DroppingLLM(
-            "ODA", "basic nutrition aid", phrase=phrase, date=IN_2024, entities=(TO_KENYA,)
+        DefaultSeatLLM(
+            "ODA", "basic nutrition aid", dropped=(phrase,), date=IN_2024, entities=(TO_KENYA,)
         ),
         _oda_and_nutrition(),
     )
     stated = _response_warnings(first)
     assert [(code, phrase in message) for code, message, _ in stated] == [
         ("query_qualifier_dropped", True)
-    ]
+    ] * 2
     parts = _definite(first.parts)
 
     def replayed(request: DatasetResubmitInput) -> Resolution:
@@ -2927,8 +2910,58 @@ def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     assert _response_warnings(verbatim) == stated
     offered = [row for row in parts[0].sources if row.request is not None]
     assert offered
+    nutrition = [w.message for w in parts[1].warnings if w.code == "query_qualifier_dropped"]
     for row in offered:
-        assert _response_warnings(replayed(cast("DatasetResubmitInput", row.request))) == stated
+        _, sibling = replayed(cast("DatasetResubmitInput", row.request)).parts
+        kept = [w.message for w in sibling.warnings if w.code == "query_qualifier_dropped"]
+        assert kept == nutrition, row.key
+
+
+def test_a_replay_and_a_click_keep_a_parsed_parts_not_applied_qualifier():
+    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", posted as
+    two parsed parts each qualified "in fragile states", which neither applies, so each part
+    warns that it was not applied. Each part records the warning under its measure, so
+    posting every entry verbatim states every part's warnings again, and a click on a row of
+    the ODA part leaves the nutrition part's as they were, with no model call."""
+    query = "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states"
+    kenya = [ParsedEntity(text="Kenya", role_text="to")]
+    first = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                raw_query=query,
+                user_message=query,
+                parts=[
+                    ParsedPart(
+                        variable_text=variable,
+                        entities=kenya,
+                        time_text="2024",
+                        qualifiers=["in fragile states"],
+                    )
+                    for variable in ("ODA", "basic nutrition aid")
+                ],
+            ),
+            response_options=ResolveOptions(),
+        ),
+        graph=_oda_and_nutrition(),
+        llm=DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(first, Resolution), first
+    parts = _definite(first.parts)
+    oda, nutrition = parts
+    for part in parts:
+        assert "query_qualifier_dropped" in {w.code for w in part.warnings}, part.variable_text
+
+    verbatim = _rebuilt(
+        DatasetResubmitInput(entries=[cast("ResubmitEntry", part.entry) for part in parts])
+    )
+
+    assert [_all_warnings(part) for part in verbatim] == [_all_warnings(part) for part in parts]
+    offered = [row for row in oda.sources if row.request is not None]
+    assert offered
+    for row in offered:
+        _, sibling = _rebuilt(cast("DatasetResubmitInput", row.request))
+        assert _all_warnings(sibling) == _all_warnings(nutrition), row.key
 
 
 def test_a_placeholder_entry_logs_the_warnings_it_leaves_out_once_per_request(

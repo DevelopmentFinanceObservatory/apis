@@ -2160,8 +2160,6 @@
   "search-warning-top5.exchanges_0_response_json.json": "cec53f8bb0ad1ecfc7c49791d124b174b78ba75b89cb1ba93fd55aec8498618e"
  },
  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
- "route_auto": 0.6,
- "route_offer": 0.3,
  "rows": [
   {
    "detail": "1 errors; resolution/parts/0/candidates/candidates/specs: Input should be a valid list",

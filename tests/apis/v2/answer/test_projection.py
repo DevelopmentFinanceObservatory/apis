@@ -61,7 +61,11 @@ from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_materialise_double, offline_events
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
-from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, recorded_request
+from tests.apis.v2.answer.recorded_questions import (
+    RECORDED_QUESTIONS,
+    QuestionLLM,
+    recorded_request,
+)
 from tests.apis.v2.support import contract
 
 pytestmark = pytest.mark.usefixtures("unchecked_edits")
@@ -169,9 +173,29 @@ def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
     assert checked
 
 
+PARSED_BODIES = {
+    "debt-unknown-creditor": {
+        "input": {
+            "kind": "parsed",
+            "parts": [
+                {
+                    "variable_text": "debt",
+                    "entities": [
+                        {"text": "Zambia"},
+                        {"text": "Bondholders", "role_text": "creditor"},
+                    ],
+                }
+            ],
+        }
+    }
+}
+
+
 @cache
 def _offline(case_id: str) -> ResolveResponse | None:
-    if case_id in RECORDED_QUESTIONS:
+    if case_id in PARSED_BODIES:
+        body = PARSED_BODIES[case_id]
+    elif case_id in RECORDED_QUESTIONS:
         body = recorded_request(case_id)
     else:
         (case,) = [c for c in load_cases() if c.id == case_id]
@@ -181,6 +205,7 @@ def _offline(case_id: str) -> ResolveResponse | None:
     try:
         events = offline_events(
             request,
+            llm=QuestionLLM(),
             sdmx=FakeSdmxClient(),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
@@ -367,7 +392,7 @@ def test_a_flagged_no_data_part_warns_that_its_reading_sums_components() -> None
 @pytest.mark.parametrize(
     ("case_id", "named"),
     [
-        ("dq-ids-007", [("place", "Zambia"), ("creditor", "Bondholders")]),
+        ("debt-unknown-creditor", [("place", "Zambia"), ("creditor", "Bondholders")]),
         (
             "dataset-parsed-oda-kenya-unknown-source",
             [("recipient", "Kenya"), ("source", "XYZ statistics")],
@@ -388,7 +413,7 @@ def test_a_part_that_elected_no_reading_names_each_name_it_parsed(
 
 
 def test_a_parsed_name_with_an_unknown_role_word_is_a_place_name() -> None:
-    response = _offline("dq-ids-007")
+    response = _offline("debt-unknown-creditor")
     assert isinstance(response, Resolution)
     wire = response.model_dump(mode="json", exclude_none=True)
     entities = wire["parts"][0]["entry"]["form"]["entities"]
@@ -977,13 +1002,13 @@ def test_a_group_whose_total_differs_names_the_members_its_role_binds() -> None:
     assert schema_errors(answer) == []
 
 
-def test_the_route_mode_follows_the_thresholds() -> None:
+def test_the_route_states_the_engines_mode_and_any_probability() -> None:
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)
-    for probability, mode in [(0.9, "auto"), (0.4, "offer"), (0.1, None)]:
-        wire["route"] = {"target": "studio", "mode": "offer", "probability": probability}
+    for stated in ({"mode": "offer"}, {"mode": "auto"}, {"mode": "offer", "probability": 0.5}):
+        wire["route"] = {"target": "studio", "probability": None, **stated}
         answer = project(Resolution.model_validate(wire), context=CONTEXT)
-        assert (answer.get("route") or {}).get("mode") == mode
+        assert answer["route"] == stated
         assert schema_errors(answer) == []
 
 

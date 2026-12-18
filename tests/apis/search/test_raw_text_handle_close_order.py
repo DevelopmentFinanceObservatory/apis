@@ -10,7 +10,6 @@ import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.doors.request import RawTextInput
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.entry import raw_text
@@ -18,7 +17,8 @@ from search.engine.entry.params import EntryParams
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.apis.search.support._reading import ReadingLLM, target
+from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -59,15 +59,6 @@ def stub_region(variable_text: str | None) -> RegionResult:
     )
 
 
-async def _fake_extract(query, *, llm):
-    return (
-        ExtractionResult(
-            extraction=Extraction(kind="resolution", variables=["gdp", "population"]), qualifiers={}
-        ),
-        None,
-    )
-
-
 async def _fake_resolve_variable(variable, **kwargs):
     return stub_region(variable)
 
@@ -93,7 +84,7 @@ def _drive(log: list[str]) -> None:
                 graph=graph,
                 resolver=make_resolver(graph),
                 admission=Admission(graph=graph),
-                llm=FakeLLM(),
+                llm=ReadingLLM(target(measures=["gdp", "population"])),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 materialise_graph=None,
                 materialise_sdmx=None,
@@ -115,10 +106,9 @@ def _drive(log: list[str]) -> None:
 def test_handle_close_finishes_combiner_cleanup_before_aclose_returns():
     log: list[str] = []
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
         patch(
-            "search.engine.entry.raw_text._stream_combined_regions",
+            "search.engine.entry.parsed._stream_combined_regions",
             fake_combined_regions(log),
         ),
     ):

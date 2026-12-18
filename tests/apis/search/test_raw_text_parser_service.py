@@ -1,0 +1,722 @@
+"""Pins the raw_text door's one read path (`entry.parser_read`): the parser service's
+reading answers through the parsed door, and the Gemini fallback on the parser's contract
+reads every query the service does not answer, through the same door."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+
+import httpx
+import pytest
+
+from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
+from dfo_apis.search.models.doors.response import CatalogueAnswer, ResolveResponse
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients import parser_service
+from dfo_apis.search.runtime.clients.llm_clients import parse
+from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
+from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
+from search.engine.core import ResolveRecord, resolve_async, resolve_events
+from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.interpreted import InterpretedRequest
+from search.engine.events import serialize_sse
+from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
+from tests.fixtures import FakeGraph, FakeLLM
+
+pytestmark = pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+
+_QUERY = "fertility rate in Kenya"
+_MODEL = "exp8-test"
+_FALLBACK_MODEL = "gemini-fallback-test"
+_PARSER_READER = f"parser:{_MODEL}"
+_FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
+_LOGGER = "search.engine.entry.parser_read"
+
+
+def _target(**top: object) -> dict:
+    return {
+        "kind": "resolution",
+        "parts": [{"measure": "fertility rate"}],
+        "entities": [{"text": "Kenya"}],
+        **top,
+    }
+
+
+def _parsed_post() -> ParsedInput:
+    """The parsed door's request the reading of `_QUERY` maps to, as a client would post it."""
+    return to_parsed(Target.model_validate(_target()), query=_QUERY)
+
+
+def _ok(target: dict, *, model: str = _MODEL) -> httpx.Response:
+    body = {
+        "parsed": {},
+        "target": target,
+        "route": "fast",
+        "model": model,
+        "ms": {"total": 40, "generate": 30},
+    }
+    return httpx.Response(200, json=body)
+
+
+class _ReadingLLM(FakeLLM):
+    """The recorded bank, with the contract prompt answered by `target` for every query,
+    parsed as a live client parses its reply (`llm_clients.parse`). `reads` lists the
+    fallback's user messages."""
+
+    def __init__(self, target: dict | None = None) -> None:
+        super().__init__()
+        self.target = target if target is not None else _target()
+        self.reads: list[str] = []
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        if schema is Target:
+            self.reads.append(prompt)
+            usage = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
+            return parse(json.dumps(self.target), Target, model=_FALLBACK_MODEL, usage=usage), usage
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+def _serve(
+    monkeypatch: pytest.MonkeyPatch,
+    *replies: httpx.Response | type[httpx.TransportError] | None,
+    url: str = "http://parser.test",
+):
+    """Configure the service at `url` to answer `replies` in turn, None hanging past the
+    ceiling and a transport error class raised, and return the list of requests it
+    received. No ID token can be minted, so an https `url` fails as auth."""
+    update = {
+        "parser_service_url": url,
+        "parser_service_timeout_s": 0.3,
+        "parser_service_model": _MODEL,
+        "parser_fallback_model": _FALLBACK_MODEL,
+    }
+    monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
+    queue = list(replies)
+    sent: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        reply = queue.pop(0)
+        if reply is None:
+            await asyncio.sleep(5)
+            raise AssertionError("the ceiling cuts a hanging call")
+        if isinstance(reply, httpx.Response):
+            return reply
+        raise reply("refused", request=request)
+
+    monkeypatch.setattr(
+        parser_service,
+        "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    minter = IdTokenMinter(fetch_token=_no_token)
+    monkeypatch.setattr(parser_service, "id_token_minter", lambda: minter)
+    return sent
+
+
+def _no_token(audience: str) -> str:
+    raise CloudRunAuthError(f"no service account for {audience}")
+
+
+def _resolve(
+    *,
+    studio_routing: bool = False,
+    llm: FakeLLM | None = None,
+    cache: ResponseCache | None = None,
+    record: ResolveRecord | None = None,
+) -> ResolveResponse:
+    request = ResolveRequest(input=RawTextInput(query=_QUERY, studio_routing=studio_routing))
+    graph = FakeGraph()
+    return asyncio.run(
+        resolve_async(
+            request,
+            graph=graph,
+            llm=llm if llm is not None else _ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+            response_cache=cache,
+            record=record,
+            # The member walk settles the answer's members, so a cached answer is storable.
+            materialise_graph=member_walk_reader(graph),
+        )
+    )
+
+
+def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog) -> None:
+    """The parsed door answers the service's reading as the raw_text door would echo it,
+    booking the read as the extract step and as parser_read, and naming the parser as its
+    reader; the fallback is not asked."""
+    sent = _serve(monkeypatch, _ok(_target()))
+    llm = _ReadingLLM()
+    record = ResolveRecord()
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm, record=record)
+    assert len(sent) == 1
+    assert llm.reads == []
+    assert response.query_echo.entry_path == "raw_text"
+    assert response.query_echo.raw_query == _QUERY
+    assert response.query_echo.extract_skipped is False
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None
+    assert {"extract", "parser_read"} <= set(timing.by_step)
+    assert "fallback_read" not in timing.by_step
+    part = response.parts[0]
+    assert part.status == "definite"
+    assert [e.ref for e in part.spec.resolved.entities] == ["country/KEN"]
+    assert record.reader is not None
+    assert (record.reader.reader, record.reader.fallback_reason) == (_PARSER_READER, None)
+    assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
+
+
+def _open_breaker() -> None:
+    for _ in range(config.settings().parser_breaker_failures):
+        parser_service.BREAKER.leave(False, probe=parser_service.BREAKER.enter())
+
+
+@pytest.mark.parametrize(
+    ("url", "replies", "calls", "reason"),
+    [
+        ("", [], 0, "no_url"),
+        (
+            "http://parser.test",
+            [httpx.Response(422, json={"error": "unparsable"})],
+            1,
+            "unparsable",
+        ),
+        (
+            "http://parser.test",
+            [httpx.Response(422, json={"error": "too_long", "tokens": 900, "limit": 512})],
+            1,
+            "too_long",
+        ),
+        ("http://parser.test", [httpx.Response(503)], 1, "server"),
+        ("http://parser.test", [httpx.Response(429)], 1, "overloaded"),
+        ("http://parser.test", [httpx.Response(200, content=b"\x80\x81")], 1, "invalid_response"),
+        ("http://parser.test", [httpx.ConnectError], 1, "connection"),
+        ("http://parser.test", [None], 1, "timeout"),
+        ("http://parser.test", [_ok(_target(), model="another-model")], 1, "model_mismatch"),
+        ("http://parser.test", [_ok({"kind": "resolution"})], 1, "invalid_response"),
+        ("https://parser-abc.run.app", [], 0, "auth"),
+        ("http://parser.test", [], 0, "breaker_open"),
+        (
+            "http://parser.test",
+            [
+                _ok(
+                    {
+                        "kind": "resolution",
+                        "parts": [{"measure": "ODA"}],
+                        "entities": [
+                            # Past the door's 128-character cap on an entity's text.
+                            {"text": "European Union " * 10, "role": "origin"},
+                        ],
+                    }
+                )
+            ],
+            1,
+            "refused",
+        ),
+        # A place the query does not name (`entity_guard`): the misread that turned
+        # "bangladseh" into Canada.
+        (
+            "http://parser.test",
+            [_ok(_target(entities=[{"text": "Canada"}]))],
+            1,
+            "entity_unsupported",
+        ),
+    ],
+    ids=[
+        "unset",
+        "422",
+        "422-too-long",
+        "5xx-no-retry",
+        "429",
+        "not-utf8",
+        "connection",
+        "timeout",
+        "model-mismatch",
+        "invalid-target",
+        "auth",
+        "breaker-open",
+        "reading-the-door-refuses",
+        "reading-names-another-place",
+    ],
+)
+def test_the_fallback_reads_what_the_service_does_not(
+    monkeypatch, caplog, url, replies, calls, reason
+) -> None:
+    """Gemini reads the query on the contract prompt, and the parsed door answers its
+    reading; the step, the log line and the request's record name the fallback reader and
+    the reason, and its tokens reach the answer's usage."""
+    sent = _serve(monkeypatch, *replies, url=url)
+    if reason == "breaker_open":
+        _open_breaker()
+    llm = _ReadingLLM()
+    record = ResolveRecord()
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm, record=record)
+    assert len(sent) == calls
+    assert llm.reads == [f'The current year is 2026.\n\n"{_QUERY}"']
+    assert response.query_echo.entry_path == "raw_text"
+    assert response.parts[0].status == "definite"
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None
+    assert {"extract", "fallback_read"} <= set(timing.by_step)
+    assert "parser_read" not in timing.by_step
+    assert (response.diagnostics.llm_usage or {}).get("input_tokens", 0) >= 7
+    assert record.reader is not None
+    assert (record.reader.reader, record.reader.fallback_reason) == (_FALLBACK_READER, reason)
+    logged = [r.getMessage() for r in caplog.records]
+    assert any(f"read by {_FALLBACK_READER} (parser {reason})" in m for m in logged)
+    assert not any(f"read by {_PARSER_READER}" in m for m in logged)
+    # A refusal logs where the reading failed and how, never the user's words in it.
+    assert not any("European Union" in m or "Canada" in m for m in logged)
+
+
+@pytest.mark.parametrize(
+    ("reading", "refused_by"),
+    [
+        (
+            {
+                "kind": "resolution",
+                "parts": [{"measure": "ODA"}],
+                "entities": [
+                    # Past the door's 128-character cap on an entity's text.
+                    {"text": "European Union " * 10, "role": "origin"},
+                ],
+            },
+            "the parsed door",
+        ),
+        (
+            {
+                "kind": "resolution",
+                "parts": [{"measure": "ODA"}],
+                "entities": [{"text": "European Union"}],
+                # A range that ends before it starts.
+                "dates": [{"kind": "range", "start": "2019", "end": "2009"}],
+            },
+            "the contract",
+        ),
+    ],
+    ids=["door", "contract"],
+)
+def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
+    monkeypatch, caplog, reading, refused_by
+) -> None:
+    """A fallback reading the parsed door refuses, or one the contract's own rules refuse
+    (`parser_contract.Target`), answers as a query naming no measure. The log names the
+    reader and where the reading failed, never the user's words in it, and the refused
+    call's tokens reach the answer's usage."""
+    sent = _serve(monkeypatch, url="")
+    llm = _ReadingLLM(reading)
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm)
+    assert sent == []
+    logged = [r.getMessage() for r in caplog.records]
+    assert any(
+        f"fallback reading refused by {refused_by}" in m and _FALLBACK_READER in m for m in logged
+    )
+    assert not any("European Union" in m for m in logged)
+    assert (response.diagnostics.llm_usage or {}).get("input_tokens", 0) >= 7
+    (part,) = response.parts
+    assert part.status == "no_data"
+    assert part.no_data.reason == "variable_not_resolved"
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None
+    assert "fallback_read" in timing.by_step
+
+
+def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
+    """A fallback reading made while the parser failed is stored under no parser key: the
+    next request, which the parser reads, misses both layers, and its repeat hits layer 1.
+    With no service configured, the fallback misses the parser's layer-1 entry and is served
+    its own reading's layer-2 entry, then its own layer-1 entry."""
+    sent = _serve(monkeypatch, httpx.Response(503), _ok(_target()))
+    cache = ResponseCache()
+    outcomes = []
+    for _ in range(3):
+        record = ResolveRecord()
+        _resolve(cache=cache, record=record)
+        assert record.reader is not None
+        outcomes.append((record.cache, record.reader.reader))
+    _serve(monkeypatch, url="")
+    for _ in range(2):
+        record = ResolveRecord()
+        _resolve(cache=cache, record=record)
+        assert record.reader is not None
+        outcomes.append((record.cache, record.reader.reader))
+    assert len(sent) == 2
+    assert outcomes == [
+        ("miss", _FALLBACK_READER),
+        ("miss", _PARSER_READER),
+        ("hit layer1", _PARSER_READER),
+        ("hit layer2", _FALLBACK_READER),
+        ("hit layer1", _FALLBACK_READER),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("studio_routing", "route"), [(True, "offer"), (False, None)], ids=["routed", "unrouted"]
+)
+def test_a_reading_analysis_helps_still_answers_its_data(
+    monkeypatch, studio_routing, route
+) -> None:
+    """A resolution the parser reads as helped by analysis resolves its parts, and offers
+    Studio only on a request that asks for routing."""
+    _serve(monkeypatch, _ok(_target(analysis="helpful")))
+    response = _resolve(studio_routing=studio_routing)
+    assert response.parts[0].status == "definite"
+    assert (response.route.mode if response.route is not None else None) == route
+
+
+# The parser's recorded readings (corpus/readers.jsonl) of two questions for Studio.
+_WHY_AID_FELL = (
+    "Why did aid to Ethiopia fall in 2023?",
+    {
+        "analysis": "needed",
+        "dates": [{"end": "2023", "kind": "point", "start": "2023"}],
+        "entities": [{"excluded": False, "role": "destination", "text": "Ethiopia"}],
+        "kind": "resolution",
+        "parts": [{"measure": "aid", "qualifiers": ["fall"]}],
+    },
+)
+_OVERVIEW = (
+    "Give me a comprehensive overview of health spending in Kenya",
+    {
+        "analysis": "none",
+        "entities": [{"excluded": False, "role": None, "text": "Kenya"}],
+        "kind": "resolution",
+        "parts": [{"measure": "health spending"}],
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("reading", "studio_routing", "expected"),
+    [
+        (_WHY_AID_FELL, True, ("declined", "requires_analysis", "auto")),
+        (_WHY_AID_FELL, False, ("resolution", None, None)),
+        (_OVERVIEW, True, ("resolution", None, None)),
+    ],
+    ids=["why-routed", "why-unrouted", "overview-read-as-data"],
+)
+def test_a_reading_needing_analysis_moves_to_studio_on_a_routed_request(
+    monkeypatch, reading, studio_routing, expected
+) -> None:
+    """A resolution the parser reads as needing analysis moves to Studio on a request that
+    asks for routing: it declines as requiring analysis with route mode auto, as a
+    requires-analysis reading does. Unrouted, it answers its data with no route. The parser
+    reads "a comprehensive overview" as data, so that question routes nothing."""
+    query, target = reading
+    _serve(monkeypatch, _ok(target))
+    request = ResolveRequest(input=RawTextInput(query=query, studio_routing=studio_routing))
+    response = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(target), sdmx=FakeSdmxClient())
+    )
+    route = response.route.mode if response.route is not None else None
+    assert (response.kind, getattr(response, "reason", None), route) == expected
+
+
+def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
+    """The fan-out of a parser-read query gets the query, its text for a one-part request,
+    and door "raw_text", so the binder frames fields as extraction's and qualifiers read
+    the query."""
+    seen: list[InterpretedRequest] = []
+    original = parsed_entry.run_parts
+
+    def spy(request, **kwargs):
+        seen.append(request)
+        return original(request, **kwargs)
+
+    monkeypatch.setattr(parsed_entry, "run_parts", spy)
+    _serve(monkeypatch, _ok(_target()))
+    _resolve()
+    assert [(r.door, r.query_text) for r in seen] == [("raw_text", _QUERY)]
+
+
+def _reply(variable: str, entity: dict, qualifier: str) -> dict:
+    return {
+        "kind": "resolution",
+        "parts": [{"measure": variable, "qualifiers": [qualifier]}],
+        "entities": [entity],
+    }
+
+
+def _resolve_query(
+    monkeypatch, query: str, reply: dict
+) -> tuple[ResolveResponse, list[InterpretedRequest]]:
+    """Resolve `query` with the service answering `reply`, and the requests the fan-out
+    ran."""
+    seen: list[InterpretedRequest] = []
+    original = parsed_entry.run_parts
+
+    def spy(request, **kwargs):
+        seen.append(request)
+        return original(request, **kwargs)
+
+    monkeypatch.setattr(parsed_entry, "run_parts", spy)
+    _serve(monkeypatch, _ok(reply))
+    request = ResolveRequest(input=RawTextInput(query=query))
+    response = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
+    )
+    return response, seen
+
+
+def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
+    """The service's reply to "education aid to Kenya excluding multilateral donors" leaves
+    the stretch out as the raw-text door does: the fan-out reads the query with it blanked,
+    its stated scope reads no bilateral provider from it, the part is judged on it, and the
+    bind never reads it as a term."""
+    query = "education aid to Kenya excluding multilateral donors"
+    _, seen = _resolve_query(
+        monkeypatch,
+        query,
+        _reply(
+            "education aid",
+            {"text": "Kenya", "role": "destination"},
+            "excluding multilateral donors",
+        ),
+    )
+    (request,) = seen
+    assert request.query_text == "education aid to Kenya ;"
+    (part,) = request.parts
+    assert part.bind_phrases == ()
+    assert [s.phrase for s in part.exclusions.stretches] == ["excluding multilateral donors"]
+    assert part.scope_intake.entries == ()
+
+
+def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch) -> None:
+    """A definite answer that does not leave the stretch out warns once and departs
+    `measure_not_applied` quoting it, as on the raw-text door."""
+    query = "fertility rate in Kenya excluding urban areas"
+    response, _ = _resolve_query(
+        monkeypatch,
+        query,
+        _reply("fertility rate", {"text": "Kenya"}, "excluding urban areas"),
+    )
+    (part,) = response.parts
+    assert part.status == "definite"
+    warned = [w.message for w in part.warnings or () if w.code == "query_qualifier_dropped"]
+    assert warned == ['The requested qualifier "excluding urban areas" was not applied.']
+    departures = [d.asked for d in part.departures or () if d.code == "measure_not_applied"]
+    assert departures == ["excluding urban areas"]
+
+
+@pytest.mark.parametrize(
+    ("query", "separate"),
+    [
+        ("health ODA versus education ODA to Kenya", [True, True]),
+        ("health ODA and education ODA to Kenya", [False, False]),
+    ],
+    ids=["compared", "joined"],
+)
+def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separate) -> None:
+    """Measures the query compares reach the fan-out as separate parts, as the raw-text
+    door reads them (`source_spans.read_sources`); joined ones may fold into one answer."""
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "health ODA"}, {"measure": "education ODA"}],
+        "entities": [{"text": "Kenya", "role": "destination"}],
+    }
+    _, seen = _resolve_query(monkeypatch, query, reply)
+    assert [[part.separate for part in request.parts] for request in seen] == [separate]
+
+
+def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
+    """A one-part parser read hands the fan-out the query's stretches no field claims, as
+    the raw-text door does, so a code-pinned part with such words keeps the bind read
+    (`phase_rank_bind._pins_on_code`)."""
+    query = "DT.TDS.DEGG.CD for Kenya excluding arrears"
+    reply = {
+        "kind": "resolution",
+        "parts": [{"code": "DT.TDS.DEGG.CD"}],
+        "entities": [{"text": "Kenya"}],
+    }
+    _, seen = _resolve_query(monkeypatch, query, reply)
+    assert [request.unclaimed for request in seen] == [("excluding arrears",)]
+
+
+def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:
+    """The parser path reads its parts against the query it read them from
+    (`parser_parts.read_parser_parts`, `role_text.states_direction`); a parsed client's same
+    post is read as posted."""
+    read: list[str] = []
+    interpreted: list[str | None] = []
+    original_read, original_interpret = parsed_entry.read_parser_parts, parsed_entry.interpret_parts
+
+    async def read_spy(parts, *, query, resolver, deadline):
+        read.append(query)
+        return await original_read(parts, query=query, resolver=resolver, deadline=deadline)
+
+    def interpret_spy(posted, *, reader=None, **kwargs):
+        interpreted.append(reader.query if reader is not None else None)
+        return original_interpret(posted, reader=reader, **kwargs)
+
+    monkeypatch.setattr(parsed_entry, "read_parser_parts", read_spy)
+    monkeypatch.setattr(parsed_entry, "interpret_parts", interpret_spy)
+    _serve(monkeypatch, _ok(_target()))
+    _resolve()
+    request = ResolveRequest(input=_parsed_post())
+    asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
+    assert read == [_QUERY]
+    assert interpreted == [_QUERY, None]
+
+
+@pytest.mark.parametrize(
+    ("parts", "code"),
+    [
+        ([{"measure": f"measure {i}"} for i in range(7)], "variables_clamped"),
+        (
+            [{"measure": "measure 0", "qualifiers": [f"qualifier {i}" for i in range(9)]}],
+            "query_qualifier_dropped",
+        ),
+        *(
+            ([{"measure": "measure 0", field: entries}], "query_qualifier_dropped")
+            for field, entries in (
+                ("breakdowns", [f"by axis {i}" for i in range(9)]),
+                ("sources", [{"name": f"source {i}"} for i in range(9)]),
+                ("purpose", [f"{110 + i}" for i in range(9)]),
+            )
+        ),
+        (
+            [{"measure": "measure 0", "entities": [{"text": f"place {i}"} for i in range(17)]}],
+            "query_qualifier_dropped",
+        ),
+    ],
+    ids=["parts", "qualifiers", "breakdowns", "sources", "purpose", "entities"],
+)
+def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
+    """The parsed door answers the first parts and qualifiers a request admits and warns
+    for the rest; the reading does not fall back as refused."""
+    # A part posting its own places leaves none at the top, which would apply to no part.
+    entities = [] if any("entities" in part for part in parts) else [{"text": "Kenya"}]
+    _serve(monkeypatch, _ok(_target(parts=parts, entities=entities)))
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve()
+    assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
+    assert code in {warning.code for warning in response.diagnostics.warnings}
+
+
+_WORLD_BANK_POPULATION = {
+    "kind": "catalogue",
+    "parts": [{"measure": "population", "sources": [{"name": "World Bank"}]}],
+    "entities": [{"text": "Kenya"}],
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "target", "expected"),
+    [
+        (
+            "Which World Bank data do you have on population in Kenya?",
+            _WORLD_BANK_POPULATION,
+            [WORLD_BANK],
+        ),
+        (
+            "¿Qué datos del Banco Mundial tienen sobre población en Kenia?",
+            _WORLD_BANK_POPULATION,
+            [WORLD_BANK],
+        ),
+        (
+            "Which OECD datasets do you hold?",
+            {"kind": "catalogue", "entities": [{"text": "OECD"}]},
+            [OECD],
+        ),
+        (
+            "Which datasets cover IMF lending to Kenya?",
+            {
+                "kind": "catalogue",
+                "parts": [
+                    {
+                        "measure": "lending",
+                        "entities": [
+                            {"text": "IMF", "role": "origin"},
+                            {"text": "Kenya", "role": "destination"},
+                        ],
+                    }
+                ],
+            },
+            [],
+        ),
+    ],
+    ids=["posted-english", "posted-spanish", "scanned", "party"],
+)
+def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
+    monkeypatch,
+    bind_catalogue,
+    catalogue: CatalogueSnapshot,  # noqa: F811  # the imported fixture
+    query,
+    target,
+    expected,
+) -> None:
+    """A catalogue reading's scope keeps every source its parts post, in whatever language
+    the query writes it, and adds the sources the query names that no part posts: an
+    organisation the reading posts as an entity names its source, and one it posts as a party
+    to a topic's flow, as the IMF lending to Kenya, names none."""
+    bind_catalogue(catalogue)
+    _serve(monkeypatch, _ok(target))
+    request = ResolveRequest(input=RawTextInput(query=query))
+    response = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(target), sdmx=FakeSdmxClient())
+    )
+    assert isinstance(response, CatalogueAnswer)
+    assert response.scope is not None
+    assert [source.ref for source in response.scope.sources] == expected
+
+
+def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch) -> None:
+    """A reader's Studio offer sends the `route` frame after the extract step and before
+    `interpretation` on a fresh run, and before `response` on a layer-1 hit, each with its
+    own request's trace id. The reader states no probability, so the frame and the response
+    carry none, and the wire frame omits the field."""
+    _serve(monkeypatch, _ok(_target(analysis="helpful")), _ok(_target(analysis="helpful")))
+    cache = ResponseCache()
+
+    async def run(record: ResolveRecord) -> list:
+        request = ResolveRequest(input=RawTextInput(query=_QUERY, studio_routing=True))
+        graph = FakeGraph()
+        events = resolve_events(
+            request,
+            graph=graph,
+            llm=_ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+            response_cache=cache,
+            materialise_graph=member_walk_reader(graph),
+            record=record,
+        )
+        return [event async for event in events]
+
+    records = [ResolveRecord(), ResolveRecord()]
+    fresh, hit = [asyncio.run(run(record)) for record in records]
+    assert [record.cache for record in records] == ["miss", "hit layer1"]
+    kinds = [event.kind for event in fresh]
+    at = kinds.index("route")
+    assert (fresh[at - 1].kind, fresh[at - 1].step) == ("step", "extract")
+    assert kinds[at + 1] == "interpretation"
+    assert [event.kind for event in hit][:2] == ["route", "response"]
+    for events in (fresh, hit):
+        (frame,) = [event for event in events if event.kind == "route"]
+        (response,) = [event.response for event in events if event.kind == "response"]
+        assert response.route is not None
+        assert (response.route.mode, response.route.probability) == ("offer", None)
+        assert (frame.mode, frame.probability) == ("offer", None)
+        assert frame.trace_id == response.diagnostics.trace_id
+        payload = json.loads(serialize_sse(frame).split("data: ", 1)[1])
+        assert payload == {
+            "kind": "route",
+            "target": "studio",
+            "mode": "offer",
+            "trace_id": frame.trace_id,
+        }
+    assert fresh[at].trace_id != hit[0].trace_id

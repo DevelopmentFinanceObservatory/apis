@@ -48,7 +48,6 @@ JOINED_READS: dict[str, int] = {
     "un_first_pass_wait_s": 86400,
     "fail_open_read_budget_s": 86400,
     "nearest_real_budget_s": 86400,
-    "llm_second_sample_settle_s": 86400,
 }
 
 
@@ -302,19 +301,28 @@ async def run_cases(
         return answers
 
 
-def configure(root: Path, metadata: Mapping[str, Any]) -> None:
-    """Point Search at the staged inputs and the recorded graph base, before it reads its
-    settings."""
+def configure(root: Path, metadata: Mapping[str, Any], *, recording: bool) -> None:
+    """Point Search at the staged inputs, the recorded graph base and the recorded parser,
+    before it reads its settings. A fresh recording, whose `metadata` names no parser, keeps
+    the caller's parser settings."""
     for key, directory in _DATA.items():
         os.environ[key] = (root / directory).resolve().as_uri()
     resolver_cache = root / ".resolvekit"
     resolver_cache.mkdir(exist_ok=True)
     os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
     os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
+    if not recording:
+        os.environ.pop("SEARCH_PARSER_SERVICE_URL", None)
+    if (parser := metadata.get("parser")) is not None:
+        # The bank serves the recorded model's replies. This URL only turns the parser path
+        # on, and a top-up that has to fetch a reply needs the caller's.
+        os.environ.setdefault("SEARCH_PARSER_SERVICE_URL", "http://parser.invalid")
+        os.environ["SEARCH_PARSER_SERVICE_MODEL"] = parser
+    elif "parser" in metadata:
+        os.environ.pop("SEARCH_PARSER_SERVICE_URL", None)
     os.environ["SEARCH_BINDER"] = "gemini"
     os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
     os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
-    os.environ["SEARCH_EXTRACT_STORE"] = "off"
     for setting, seconds in JOINED_READS.items():
         os.environ["SEARCH_" + setting.upper()] = str(seconds)
 
@@ -337,7 +345,7 @@ def replay_inputs(bank: Bank, metadata: Mapping[str, Any], *, recording: bool) -
             get_release_service,
             release_release_service,
         )
-        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
+        from search.eval.bank_model import decision_reads, parser_reads, stage_versions
 
         async def wait_for_rates(service: ConversionCatalogueService) -> None:
             if not await asyncio.to_thread(service.wait_first_load, 600):
@@ -347,7 +355,7 @@ def replay_inputs(bank: Bank, metadata: Mapping[str, Any], *, recording: bool) -
             patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
         )
         stack.enter_context(decision_reads(bank))
-        stack.enter_context(finish_samples(bank))
+        stack.enter_context(parser_reads(bank))
 
         versions = stage_versions()
         if not recording and metadata["stages"] != versions:
@@ -397,16 +405,21 @@ def run(
         concurrency = 3 if recording else metadata["concurrency"]
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
-    configure(root, metadata)
+    configure(root, metadata, recording=recording)
     reads = reads_path(root, metadata)
     if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     bank = Bank(reads, recording=recording)
     with ExitStack() as stack:
         stack.enter_context(replay_inputs(bank, metadata, recording=recording))
+        from dfo_apis.search.runtime.config import settings
         from search.eval.bank_model import stage_versions
 
         versions = stage_versions()
+        if recording:
+            # A recording with a parser service reads raw_text through it, as the app does.
+            config = settings()
+            metadata["parser"] = config.parser_service_model if config.parser_service_url else None
         requests = case_requests(case_ids)
         if not recording and (
             requests.keys() != metadata["answers"].keys()

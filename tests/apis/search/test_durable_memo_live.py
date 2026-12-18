@@ -6,15 +6,13 @@ import pytest
 
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.durable_memo import Memo
-from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.database.answer_memo import AnswerMemo
 from tests.apis.search.test_durable_memo import _run
 from tests.apis.search.test_response_cache_e2e import (
     QUERY_A,
     QUERY_B,
-    AliasedLLM,
-    _SeededLLM,
+    PinnedReader,
     make_request,
 )
 from tests.apis.stores.database.live_database import (
@@ -38,22 +36,21 @@ def test_cross_instance_model_pin_change(monkeypatch: pytest.MonkeyPatch) -> Non
     def serve(query: str, revision: str):
         monkeypatch.setattr(settings(), "engine_model", revision)
         cache = ResponseCache()
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
-        llm._bank = AliasedLLM(alias_query=QUERY_B, canonical_query=QUERY_A)
+        llm = PinnedReader()
         adapter = AnswerMemo()
         cache.durable = Memo(adapter)
         try:
             response = _run(make_request(query), llm=llm, cache=cache)
             assert cache.durable.failures == 0
-            return response, llm.extraction_seeds
+            return response, llm.queries
         finally:
             asyncio.run(adapter.aclose())
 
     first, calls = serve(QUERY_A, "v1")
-    assert len(calls) == 2
+    assert len(calls) == 1
     hit, calls = serve(QUERY_A, "v1")
     assert not calls and hit.parts == first.parts
     assert serve(QUERY_B, "v2")[1]
-    assert len(serve(QUERY_A, "v2")[1]) == 2
+    assert len(serve(QUERY_A, "v2")[1]) == 1
     assert not serve(QUERY_A, "v2")[1]
     assert not serve(QUERY_A, "v1")[1]

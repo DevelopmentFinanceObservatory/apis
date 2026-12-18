@@ -20,6 +20,7 @@ from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from tests import fixtures
+from tests.apis.search.support._reading import COMMON_READINGS, script_readings
 from tests.apis.search.support._request_log import checked_requests
 from tests.fixtures import PINNED_DATE, PinnedDatetime
 
@@ -34,10 +35,17 @@ def _unmetered():
 
 
 @pytest.fixture
+def common_readings(monkeypatch):
+    """Read the queries of `COMMON_READINGS` as scripted, and any other through the real
+    fallback on the request's LLM."""
+    script_readings(monkeypatch, COMMON_READINGS)
+
+
+@pytest.fixture
 def _pin_extract_date():
-    """Pin the year extract reads, the one its prompt names and relative dates resolve
-    against, and the clock a mint's open-ended election ends at
-    (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
+    """Pin the year a raw_text reading is asked in (`read_plan.current_year`), the one its
+    message names and relative dates resolve against, and the clock a mint's open-ended
+    election ends at (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
     with (
         patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
         patch("dfo_data_tools.materialise.vocabulary.window.date") as election_date,

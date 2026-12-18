@@ -11,14 +11,20 @@ import jsonschema
 import pytest
 
 from dfo_apis.search.models.doors.request import (
+    ParsedDate,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    ParsedQuantity,
+    ParsedUnit,
     RawTextInput,
     ResolveRequest,
 )
 from dfo_apis.search.models.spec.scope import ChoiceOrigin
+from dfo_apis.search.reading.words.dates import dates_to_request
+from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
@@ -31,6 +37,7 @@ from dfo_apis.v2.answer.request_map import (
     to_resolve_request,
 )
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from search.engine.entry.parsed_fields import extracted_dates
 from search.eval.cases import load_cases
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
@@ -171,12 +178,79 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
             ]
         ),
         ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=["partner"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["bilateral"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", breakdowns=["sector"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", purpose_codes=["151"])]),
+        ParsedInput(
+            parts=[
+                ParsedPart(
+                    variable_text="aid",
+                    entities=[ParsedEntity(text="Nigeria", excluded=True)],
+                )
+            ]
+        ),
+        ParsedInput(
+            parts=[ParsedPart(variable_text="aid", dates=[ParsedDate(kind="range", end=2015)])]
+        ),
+        ParsedInput(
+            parts=[ParsedPart(variable_text="debt", quantity=ParsedQuantity(form="per_person"))]
+        ),
+        ParsedInput(
+            parts=[
+                ParsedPart(
+                    variable_text="debt as a share of exports",
+                    quantity=ParsedQuantity(form="share", base="GDP"),
+                )
+            ]
+        ),
     ],
-    ids=["unrecognised_role", "unrecognised_open_role"],
+    ids=[
+        "unrecognised_role",
+        "unrecognised_open_role",
+        "qualifier",
+        "breakdown",
+        "purpose_code",
+        "excluded_place",
+        "open_start",
+        "form_unstated",
+        "base_unstated",
+    ],
 )
 def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
     with pytest.raises(NotAskable):
         ask_body(parsed)
+
+
+@pytest.mark.parametrize(
+    ("dates", "time"),
+    [
+        ([ParsedDate(kind="point", start=2015)], "2015"),
+        ([ParsedDate(kind="range", start=2015, end=2020)], "2015 to 2020"),
+        ([ParsedDate(kind="range", start=2015)], "since 2015"),
+        ([ParsedDate(kind="latest")], "latest"),
+        ([ParsedDate(kind="recent", years=5)], "last 5 years"),
+        ([ParsedDate(kind="point", start=2020), ParsedDate(kind="point", start=2000)], None),
+    ],
+)
+def test_a_reask_states_its_dates_in_the_time_words_that_read_the_same(dates, time) -> None:
+    (part,) = ask_body(ParsedInput(parts=[ParsedPart(variable_text="aid", dates=dates)]))["parts"]
+    read, warning = parse_time_text(part["time"], current_year=2026)
+    assert warning is None
+    posted = extracted_dates(dates, current_year=2026)
+    assert dates_to_request(read) == dates_to_request(posted)
+    assert time is None or part["time"] == time
+
+
+def test_a_reask_states_its_unit_and_form_in_words() -> None:
+    reask = ParsedPart(
+        variable_text="GDP per capita",
+        unit=ParsedUnit(currency="EUR", base_year=2015),
+        quantity=ParsedQuantity(form="per_person"),
+    )
+    (part,) = ask_body(ParsedInput(parts=[reask]))["parts"]
+    assert part == {"text": "GDP per capita", "unit": unit_text(reask.unit).text}
+    ppp = reask.model_copy(update={"unit": ParsedUnit(currency="PPP")})
+    assert ask_body(ParsedInput(parts=[ppp]))["parts"] == [{"text": "GDP per capita PPP"}]
 
 
 def test_a_question_maps_to_raw_text_with_routing_skip_cache_observations_and_skills() -> None:

@@ -23,7 +23,6 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
 )
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -34,6 +33,7 @@ from search.engine.region.result import RegionResult
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._reading import READ_WITH_GEMINI, fallback_read, target
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -156,10 +156,7 @@ def test_raw_text_handle_forwards_rate_cache_to_resolve_variable():
     sentinel = RateTableCache()
     captured: list[object] = []
 
-    async def _fake_extract(query, *, llm):
-        return ExtractionResult(
-            extraction=Extraction(kind="resolution", variables=["gdp"]), qualifiers={}
-        ), None
+    _fake_extract = fallback_read(target(measures=["gdp"]))
 
     async def _fake_resolve_variable(variable, **kwargs):
         captured.append(kwargs["options"].rate_cache)
@@ -168,7 +165,7 @@ def test_raw_text_handle_forwards_rate_cache_to_resolve_variable():
     graph = FakeGraph()
     inp_query = "gdp"
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch(READ_WITH_GEMINI, _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         _drain(

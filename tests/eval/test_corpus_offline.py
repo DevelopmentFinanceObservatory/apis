@@ -174,16 +174,6 @@ def _break_pinned_code(part: DefinitePart, state: ResolveState) -> DefinitePart:
     ],
     ids=["form", "denominator", "pinned_code"],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the recorded bind answer for 'remittances as percentage of GDP' nominates the "
-        "SDG remittances share of "
-        "GDP, a duplicate of the elected series under another name, and the question picks "
-        "neither by its words, so the part answers candidates; the parent's answer, "
-        "nominating no electable shape, answers definite on this engine"
-    ),
-)
 def test_the_invariant_fails_a_definite_part_that_breaks_a_pinned_part(
     breach: Callable[[DefinitePart, ResolveState], DefinitePart],
     violation: str,
