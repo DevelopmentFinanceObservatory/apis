@@ -510,7 +510,7 @@ def _create(
                 key=key,
                 items=items,
             )
-            if args.owner is not None and args.owner.kind != "guest" and "snapshot" in payload:
+            if "snapshot" in payload:
                 versions = {
                     item.frame_content_version for item in items if item.frame_content_version
                 }
@@ -799,8 +799,8 @@ def _edit_batch(
         current=component,
         items=refs or (),
     )
-    if refs is not None and root.owner is not None and root.owner.kind != "guest":
-        # Keep the mapped archive as well as this revision's frozen frames.
+    if refs is not None and root.owner is not None:
+        # Keep the mapped archive and record guest frames for the move at sign-in.
         archived = _mapped_frames(presentation, component.id)
         with runtime.store.transaction() as tx:
             archived.difference_update(
