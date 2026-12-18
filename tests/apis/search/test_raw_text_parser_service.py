@@ -21,7 +21,6 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
-from search.engine.entry import entity_guard, parser_read
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.events import serialize_sse
@@ -44,13 +43,6 @@ _FALLBACK_MODEL = "gemini-fallback-test"
 _PARSER_READER = f"parser:{_MODEL}"
 _FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
 _LOGGER = "search.engine.entry.parser_read"
-
-
-@pytest.fixture(autouse=True)
-def _roomy_guard_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    # No app lifespan opens the guard's resolver here (`entity_guard.warm`), so the first
-    # check opens it, which can outlast the budget on a loaded machine.
-    monkeypatch.setattr(entity_guard, "GUARD_BUDGET_S", 10.0)
 
 
 def _target(**top: object) -> dict:
@@ -187,10 +179,6 @@ def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog
     assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
 
 
-async def _failing_guard(target: Target, query: str, *, deadline: float) -> list[str]:
-    raise RuntimeError("resolver store closed")
-
-
 def _open_breaker() -> None:
     for _ in range(config.settings().parser_breaker_failures):
         parser_service.BREAKER.leave(False, probe=parser_service.BREAKER.enter())
@@ -246,12 +234,6 @@ def _open_breaker() -> None:
             1,
             "entity_unsupported",
         ),
-        (
-            "http://parser.test",
-            [_ok(_target(entities=[{"text": "Canada"}]))],
-            1,
-            "entity_guard_error",
-        ),
     ],
     ids=[
         "unset",
@@ -268,7 +250,6 @@ def _open_breaker() -> None:
         "breaker-open",
         "reading-the-door-refuses",
         "reading-names-another-place",
-        "guard-fails",
     ],
 )
 def test_the_fallback_reads_what_the_service_does_not(
@@ -280,8 +261,6 @@ def test_the_fallback_reads_what_the_service_does_not(
     sent = _serve(monkeypatch, *replies, url=url)
     if reason == "breaker_open":
         _open_breaker()
-    if reason == "entity_guard_error":
-        monkeypatch.setattr(parser_read, "unsupported_entities", _failing_guard)
     llm = _ReadingLLM()
     record = ResolveRecord()
     with caplog.at_level(logging.INFO, logger=_LOGGER):

@@ -548,24 +548,6 @@ class Target(BaseModel):
             elif all(any(date in part.dates for part in self.parts) for date in self.dates):
                 self.dates = []
         return self
-        places = {entity.text for entity in self.entities}
-        if any(not part.entities for part in self.parts) and any(
-            places & {entity.text for entity in part.entities} for part in self.parts
-        ):
-            self.parts = [
-                part if part.entities else part.model_copy(update={"entities": self.entities})
-                for part in self.parts
-            ]
-            self.entities = []
-        if any(not part.dates for part in self.parts) and any(
-            date in self.dates for part in self.parts for date in part.dates
-        ):
-            self.parts = [
-                part if part.dates else part.model_copy(update={"dates": self.dates})
-                for part in self.parts
-            ]
-            self.dates = []
-        return self
 
     @model_validator(mode="after")
     def _scopes_are_unambiguous(self) -> Self:

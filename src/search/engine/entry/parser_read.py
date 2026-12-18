@@ -5,10 +5,9 @@ The parser service reads the query into the parser contract's `Target`
 (`clients.parser_fallback.read_with_gemini`): no service is configured
 (`Settings.parser_service_url`), the breaker is open, the call times out or the request's
 deadline cuts it, it fails to connect, gets a 5xx, a 429, a 422, a body it cannot read or a
-reply from another model, its reading names a country the query does not or the check of
-that cannot finish (`entity_guard.unsupported_entities`), or its reading is one the parsed
-door refuses before any read (`parsed.refuse_unanswerable`). Either reading reaches the parsed
-door through `parser_contract.to_parsed`, so both take one path from there.
+reply from another model, its reading names a country the query does not
+(`entity_guard.unsupported_entities`), or its reading is one the parsed door refuses before
+any read (`parsed.refuse_unanswerable`). Either reading reaches the parsed door through `parser_contract.to_parsed`, so both take one path from there.
 
 Each reading names its reader (`ReadRecord.reader`): ``parser:<model>`` for the service on
 `Settings.parser_service_model`, ``fallback:<model>@<prompt digest>`` for Gemini on
@@ -52,12 +51,10 @@ from search.engine.entry.studio_routing import RouteRecord
 logger = logging.getLogger(__name__)
 
 # Why the fallback read a query, beside the parser call's failure kinds
-# (`parser_service.ParserErrorKind`): no service is configured, the parser's reading names a
-# country the query does not (`entity_guard`) or the guard failed or ran out of time, or the
-# parsed door refuses the parser's reading.
+# (`parser_service.ParserErrorKind`). No service is configured, the parser's reading names a
+# country the query does not (`entity_guard`), or the parsed door refuses the parser's reading.
 NO_URL = "no_url"
 ENTITY_UNSUPPORTED = "entity_unsupported"
-ENTITY_GUARD_ERROR = "entity_guard_error"
 REFUSED = "refused"
 
 
@@ -203,13 +200,12 @@ async def read_query(
         except parser_service.ParserUnavailable as exc:
             reason = exc.kind
         else:
-            parsed = await _parser_reading(
+            parsed = _parser_reading(
                 reply,
                 query=query,
                 routing=routing,
                 route_record=route_record,
                 t0=t0,
-                deadline=deadline,
             )
             if isinstance(parsed, QueryRead):
                 return parsed
@@ -247,28 +243,20 @@ async def read_query(
     return QueryRead(request=fallback_request, by=by, fallback_reason=reason)
 
 
-async def _parser_reading(
+def _parser_reading(
     reply: parser_service.ParserReply,
     *,
     query: str,
     routing: bool,
     route_record: RouteRecord | None,
     t0: float,
-    deadline: float,
 ) -> QueryRead | str:
     """The parser's reading `reply` of `query` as its read, or why the fallback reads the query.
 
     The fallback reads it when the reading names a country the query does not
-    (`ENTITY_UNSUPPORTED`, `entity_guard.unsupported_entities`), when the guard fails or runs
-    past its budget or `deadline` (`ENTITY_GUARD_ERROR`), or when the parsed door refuses the
-    reading (`REFUSED`)."""
-    try:
-        unsupported = await unsupported_entities(reply.target, query, deadline=deadline)
-    except Exception as exc:
-        # The guard only vets the parser's reading; when it cannot, the fallback reads.
-        logger.warning("entity guard failed (%s), so the fallback reads", type(exc).__name__)
-        return ENTITY_GUARD_ERROR
-    if unsupported:
+    (`ENTITY_UNSUPPORTED`, `entity_guard.unsupported_entities`) or when the parsed door
+    refuses the reading (`REFUSED`)."""
+    if unsupported := unsupported_entities(reply.target, query):
         logger.info("parser reading names places the query does not: %s", ", ".join(unsupported))
         return ENTITY_UNSUPPORTED
     try:
