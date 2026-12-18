@@ -88,13 +88,17 @@ def test_worker_surface_falsy_value_composes_the_ordinary_app(
     assert any(path.startswith("/api/search") for path in paths)
 
 
-def test_the_worker_runs_pass_jobs_through_the_slot_pass_it_closes(
+def test_the_worker_registers_and_closes_both_pass_runners(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from dfo_apis.datasets.doors.worker import app as worker_app
     from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+    from dfo_apis.presentation.components.component_pass import LiveComponentPass
     from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 
+    closed: list[LiveSlotPass | LiveComponentPass] = []
+    monkeypatch.setattr(LiveSlotPass, "close", lambda self: closed.append(self))
+    monkeypatch.setattr(LiveComponentPass, "close", lambda self: closed.append(self))
     built: dict[str, object] = {}
     monkeypatch.setattr(worker_app, "build_worker_app", lambda **kwargs: built.update(kwargs))
     monkeypatch.setenv("DFO_WORKER_SURFACE", "1")
@@ -104,6 +108,12 @@ def test_the_worker_runs_pass_jobs_through_the_slot_pass_it_closes(
     runners = built["job_runners"]
     assert isinstance(runners, dict)
     slot_pass = runners.pop("pass")
+    component_pass = runners.pop("component_pass")
     assert isinstance(slot_pass, LiveSlotPass)
+    assert isinstance(component_pass, LiveComponentPass)
     assert runners == dict(JOB_RUNNERS)
-    assert built["on_close"] == slot_pass.close
+
+    close = built["on_close"]
+    assert callable(close)
+    close()
+    assert closed == [slot_pass, component_pass]

@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, timedelta
 from functools import partial
 from pathlib import Path
@@ -35,6 +35,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
 )
+from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
     TakedownLockTimeout,
@@ -43,11 +44,16 @@ from dfo_apis.datasets.serving.builds.takedown import (
     take_down,
     unwithdrawn_revocations,
 )
-from dfo_apis.datasets.serving.operations.dispatch import RECOVER_JOBS_BATCH, recover_jobs
+from dfo_apis.datasets.serving.operations.dispatch import (
+    RECOVER_JOBS_BATCH,
+    dispatch_job_if_due,
+    recover_jobs,
+)
 from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS, KEEP_RETRY_AFTER, LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
+    OperationBacklogFull,
     delete_terminal_operations,
     fail_abandoned_operations,
     utc_now,
@@ -62,6 +68,7 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_sum_refusals,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.maintenance.reconciliation import sweep
 from dfo_apis.presentation.components.mapping import (
     Mapped,
@@ -82,7 +89,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import withdrawals
+from dfo_apis.stores.database import component_live, v2_versions, withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -104,6 +111,7 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
@@ -475,6 +483,95 @@ def map_components_command(
             close_presentation_pool()
 
     return run_over_artifacts("admin map-components", run)
+
+
+def stale_live_datasets(
+    store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
+) -> list[str]:
+    """Return stale live datasets oldest first, regardless of holder kind."""
+    stale: list[v2_versions.Dataset] = []
+    with store.transaction() as tx:
+        now = v2_versions.database_now(tx)
+        for dataset_id in discover(tx):
+            head = v2_versions.get_head(tx, dataset_id)
+            if head is None or head.dataset.latest_version is None:
+                continue
+            if dataset_stale_reason(tx, head, serving=None, now=now) is not None:
+                stale.append(head.dataset)
+    stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
+    return [dataset.dataset_id for dataset in stale]
+
+
+def enqueue_live_refresh(
+    dataset_ids: Sequence[str],
+    *,
+    jobs: LiveJobStore,
+    task_client: TaskClient,
+    refusal_event: str = "datasets_live_build_refused",
+) -> tuple[int, int]:
+    """Join or enqueue background latest jobs. Stop when the background backlog is full."""
+    builds = failed = 0
+    for index, dataset_id in enumerate(dataset_ids):
+        try:
+            job, _ = jobs.create_or_join(
+                kind="build",
+                dataset=dataset_id,
+                mode="latest",
+                build_rule=DATASETS_CAPABILITY_VERSION,
+                estimate=Estimate(rows=0, requests=0),
+                inline=False,
+                priority="background",
+            )
+        except OperationBacklogFull as exc:
+            emit(
+                refusal_event,
+                severity="WARNING",
+                dataset=dataset_id,
+                error=str(exc),
+                left=len(dataset_ids) - index,
+            )
+            return builds, failed + 1
+        builds += 1
+        started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
+        if started.state == "pending" and started.dispatched_at is None:
+            failed += 1
+    return builds, failed
+
+
+def run_refresh_live_components(
+    *, store: DatasetStore, task_client: TaskClient, job_store: LiveJobStore | None = None
+) -> tuple[int, int]:
+    """Refresh subscribed components without opening Presentation or visiting v1 slots."""
+    if not component_live.scheduling_enabled():
+        return 0, 0
+    return enqueue_live_refresh(
+        stale_live_datasets(store, component_live.datasets),
+        jobs=job_store if job_store is not None else LiveJobStore(store=store),
+        task_client=task_client,
+    )
+
+
+def refresh_live_components_command() -> int:
+    """Run the daily refresh after the v1 reconciler is retired."""
+    if not component_live.scheduling_enabled():
+        return 0
+    settings = TaskClientSettings.from_env()
+    task_client = build_live_task_client(
+        queue=settings.tasks_queue,
+        background_queue=settings.tasks_background_queue,
+        worker_url=settings.worker_url,
+        worker_invoker_service_account=settings.worker_invoker_service_account,
+    )
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        builds, failed = run_refresh_live_components(store=store, task_client=task_client)
+        emit("datasets_live_components_refreshed", builds=builds, failed=failed)
+        return failed
+    finally:
+        try:
+            task_client.close()
+        finally:
+            close_shared_pool()
 
 
 def recover_command() -> int:

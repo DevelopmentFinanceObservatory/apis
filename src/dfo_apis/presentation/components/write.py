@@ -476,6 +476,11 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         cite=edit.cite,
         counts=edit.counts,
         withdraw=withdraw,
+        live_dataset_id=edit.source_dataset
+        if not withdraw and edit.source_version is None
+        else None,
+        live_drawn_on=drawn,
+        live_checked_on=cast(str | None, edit.fallback.get("wanted")) if edit.fallback else None,
     )
 
 

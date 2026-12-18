@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
 
+from dfo_apis.stores.database import component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
@@ -1384,11 +1385,20 @@ _DEFINITION_UNUSED = (
 )
 
 
+def _definition_unused(tx: Transaction) -> str:
+    if not component_live.present(tx):
+        return _DEFINITION_UNUSED
+    return _DEFINITION_UNUSED + (
+        " AND NOT EXISTS (SELECT 1 FROM datasets.component_live_subscription subscription "
+        "WHERE subscription.dataset_id = d.dataset_id)"
+    )
+
+
 def unused_definitions(tx: Transaction, *, unused_for: str, limit: int) -> list[str]:
     """Up to `limit` datasets whose definition may be deleted (`_DEFINITION_UNUSED`), unused for
     `unused_for`, a Postgres interval, the longest unused first."""
     rows = tx.fetch_all(
-        f"SELECT d.dataset_id FROM datasets.v2_dataset d WHERE {_DEFINITION_UNUSED} "
+        f"SELECT d.dataset_id FROM datasets.v2_dataset d WHERE {_definition_unused(tx)} "
         "ORDER BY d.last_used_at, d.dataset_id LIMIT %s",
         (unused_for, limit),
     )
@@ -1414,7 +1424,7 @@ def delete_definition(tx: Transaction, dataset_id: str, *, unused_for: str) -> i
     )
     found = tx.fetch_one(
         f"SELECT d.dataset_id FROM datasets.v2_dataset d WHERE d.dataset_id = %s "
-        f"AND {_DEFINITION_UNUSED}",
+        f"AND {_definition_unused(tx)}",
         (dataset_id, unused_for),
     )
     if found is None:

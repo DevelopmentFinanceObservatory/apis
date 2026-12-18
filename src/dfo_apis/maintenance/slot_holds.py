@@ -60,17 +60,18 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     share_holders,
     slot_holder,
 )
-from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
-from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
     TaskClientSettings,
     build_live_task_client,
 )
-from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.maintenance.upkeep import run_over_artifacts
+from dfo_apis.maintenance.upkeep import (
+    enqueue_live_refresh,
+    run_over_artifacts,
+    stale_live_datasets,
+)
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_locked_slot
@@ -79,11 +80,10 @@ from dfo_apis.presentation.store.provider import shared_pool as presentation_sha
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound, live_share_frames
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import component_live
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import FrameRef
-from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.publication.jobs import emit
 
 __all__ = [
@@ -100,10 +100,6 @@ ANSWER_HOLD_GRACE = timedelta(hours=1)
 
 # The holders one page of `share_holders` reads.
 _HOLDER_PAGE = 500
-
-# A background build of a dataset only live shares read waits behind every other build, so its
-# estimate does not affect admission.
-_NO_ESTIMATE = Estimate(rows=0, requests=0)
 
 
 class ComponentPins(Protocol):
@@ -231,22 +227,6 @@ def _reconcile_slot(
         return settle_locked_slot(share_id, slot, deps)
 
 
-def _stale_held(store: DatasetStore) -> list[str]:
-    """The datasets live shares keep a version of whose head is stale, oldest head
-    observation first, a dataset with none first, then by id."""
-    stale: list[v2_versions.Dataset] = []
-    with store.transaction() as tx:
-        now = v2_versions.database_now(tx)
-        for dataset_id in held_datasets(tx):
-            head = v2_versions.get_head(tx, dataset_id)
-            if head is None or head.dataset.latest_version is None:
-                continue
-            if dataset_stale_reason(tx, head, serving=None, now=now) is not None:
-                stale.append(head.dataset)
-    stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
-    return [dataset.dataset_id for dataset in stale]
-
-
 def run_reconcile_slot_holds(
     *,
     store: DatasetStore,
@@ -303,32 +283,23 @@ def run_reconcile_slot_holds(
         if inserted is not None:
             passes.add(inserted.id)
             dispatch(inserted)
+
+    subscribe = component_live.scheduling_enabled()
+
+    def discover(tx: Transaction) -> set[str]:
+        legacy = held_datasets(tx) if slot_pass else []
+        subscriptions = component_live.datasets(tx) if subscribe else []
+        return {*legacy, *subscriptions}
+
     builds = 0
-    if slot_pass:
-        stale = _stale_held(store)
-        for index, dataset_id in enumerate(stale):
-            try:
-                job, _ = jobs.create_or_join(
-                    kind="build",
-                    dataset=dataset_id,
-                    mode="latest",
-                    build_rule=DATASETS_CAPABILITY_VERSION,
-                    estimate=_NO_ESTIMATE,
-                    inline=False,
-                    priority="background",
-                )
-            except OperationBacklogFull as exc:
-                failed += 1
-                emit(
-                    "datasets_slot_build_refused",
-                    severity="WARNING",
-                    dataset=dataset_id,
-                    left=len(stale) - index,
-                    error=str(exc),
-                )
-                break
-            builds += 1
-            dispatch(job)
+    if slot_pass or subscribe:
+        builds, build_failures = enqueue_live_refresh(
+            stale_live_datasets(store, discover),
+            jobs=jobs,
+            task_client=task_client,
+            refusal_event="datasets_slot_build_refused",
+        )
+        failed += build_failures
     released, release_failed = _release_orphaned_answer_keeps(store, presentation)
     return Reconciled(
         settled=settled,

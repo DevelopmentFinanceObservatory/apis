@@ -34,7 +34,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast, get_args
 
-from dfo_apis.stores.database import connection, write_grants
+from dfo_apis.stores.database import component_live, connection, write_grants
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
@@ -218,6 +218,17 @@ def _seed_component_settlement(tx: Transaction) -> None:
     )
 
 
+def _seed_component_subscription(tx: Transaction) -> None:
+    tx.execute(
+        "UPDATE datasets.component_settlement SET live_dataset_id = %s, live_drawn_on = %s "
+        "WHERE intent_key = 'landing'",
+        (_DATASET, _VERSION),
+    )
+    component_live.update(
+        tx, component_id=_COMPONENT, dataset_id=_DATASET, drawn_on=_VERSION, checked_on=None
+    )
+
+
 def _seed_user_pin(tx: Transaction) -> None:
     """One pin reference held by an account's `user:` key, as the pin door writes it. A rollback
     image's `settle` must leave its principal as it is, which the landing job asserts."""
@@ -349,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     with store.transaction() as tx:
         _seed_versions(tx)
         _seed_component_settlement(tx)
+        _seed_component_subscription(tx)
         _seed_user_pin(tx)
     if jobs is not None:
         _seed_jobs(store, jobs)

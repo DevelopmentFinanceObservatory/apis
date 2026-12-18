@@ -1015,15 +1015,9 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
     logged and leaves the job to the `recover` task."""
     if services.dispatch is None:
         return
-    left = (
-        published.file_jobs
-        if published.pass_job is None
-        else (
-            *published.file_jobs,
-            published.pass_job,
-        )
-    )
-    for left_job in left:
+    for left_job in (*published.file_jobs, published.pass_job, published.component_pass_job):
+        if left_job is None:
+            continue
         try:
             services.dispatch(left_job)
         except Exception:
