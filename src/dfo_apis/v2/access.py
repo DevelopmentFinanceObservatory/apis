@@ -146,6 +146,20 @@ class BearerRefused(ProblemError):
     """A 401 that a counted route reports with the anonymous address window."""
 
 
+REALM = "dfo"
+INVALID_TOKEN_CHALLENGE = f'Bearer realm="{REALM}", error="invalid_token"'
+"""The `WWW-Authenticate` challenge (RFC 6750) of every `/v2` 401 that names no other."""
+
+
+def scope_challenge(scope: str) -> dict[str, str]:
+    """The `WWW-Authenticate` header of a 401 for a caller whose tier or token lacks `scope`,
+    such as a guest past the anonymous build cap (`scope="builds"`), to pass as a
+    `ProblemError`'s `headers`."""
+    return {
+        "WWW-Authenticate": f'Bearer realm="{REALM}", error="insufficient_scope", scope="{scope}"'
+    }
+
+
 def _unauthenticated(detail: str) -> NoReturn:
     raise BearerRefused("unauthenticated", detail=detail) from None
 
@@ -156,25 +170,29 @@ def _bearer(value: str) -> str | None:
 
 
 def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
-    """Read and verify a single visitor credential. No headers means a tokenless request.
+    """Read and verify a single visitor credential. No `Authorization` means a tokenless
+    request.
 
     Raises:
-        ProblemError: the credential is ambiguous, unsupported, or invalid.
+        ProblemError: `400 request_invalid` for an `X-API-Key` header, which `/v2` does not
+            read, or a repeated `Authorization`; `401` for a credential that is unsupported
+            or invalid.
     """
+    if request.headers.getlist("x-api-key"):
+        raise ProblemError(
+            "request_invalid",
+            detail="/v2 reads no X-API-Key header. Send the visitor token in Authorization.",
+        )
     authorization = request.headers.getlist("authorization")
-    api_keys = request.headers.getlist("x-api-key")
-    if len(authorization) > 1 or len(api_keys) > 1:
-        raise ProblemError("request_invalid", detail="Send one value per credential header.")
-    if not authorization and not api_keys:
+    if len(authorization) > 1:
+        raise ProblemError("request_invalid", detail="Send one Authorization header.")
+    if not authorization:
         return None
-    auth = authorization[0].strip() if authorization else ""
+    auth = authorization[0].strip()
     bearer = _bearer(auth)
-    api_key = api_keys[0].strip() if api_keys else ""
-    if authorization and api_keys and (bearer if bearer is not None else auth) != api_key:
-        raise ProblemError("request_invalid", detail="The credential headers disagree.")
-    if any(v.startswith("dfo_") for v in (auth, bearer or "", api_key)):
+    if auth.startswith("dfo_") or (bearer or "").startswith("dfo_"):
         raise BearerRefused("invalid_api_key", detail="API keys must go through the website.")
-    if bearer is None or api_keys or not _COMPACT_JWS.fullmatch(bearer):
+    if bearer is None or not _COMPACT_JWS.fullmatch(bearer):
         _unauthenticated("Authorization must contain a compact Bearer token.")
     try:
         header = jwt.get_unverified_header(bearer)

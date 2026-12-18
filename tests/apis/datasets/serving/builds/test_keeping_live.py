@@ -1750,7 +1750,7 @@ class _Signer:
 class _NoV2Store:
     """A dataset store every transaction of which fails the test."""
 
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise AssertionError("the door read datasets.v2_version for a v1 version")
 
 
@@ -2059,7 +2059,7 @@ class _FailingStore:
     def __init__(self, error: Exception) -> None:
         self._error = error
 
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise self._error
 
 

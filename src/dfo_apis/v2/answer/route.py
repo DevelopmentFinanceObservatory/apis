@@ -96,7 +96,7 @@ from dfo_apis.datasets.admission.classes import (
     current_classes,
 )
 from dfo_apis.datasets.admission.ledger import admitting_as
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
@@ -116,7 +116,7 @@ from dfo_apis.v2.answer.request_map import (
     to_resolve_request,
 )
 from dfo_apis.v2.caching import CacheClass
-from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
+from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.edit_checks import EditChecks
@@ -144,6 +144,7 @@ from search.engine.core import (
 )
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
+from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.observations.party_totals import leaving_party_totals_out
 
 logger = logging.getLogger(__name__)
@@ -433,7 +434,8 @@ async def _engine_answer(
     caught it, since every model call runs under a reservation. Every definition the answer
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
-    (`party_totals.leaving_party_totals_out`).
+    (`party_totals.leaving_party_totals_out`). The run counts the other values of a bound
+    slot (`bound_options.counting_bound_options`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -444,7 +446,7 @@ async def _engine_answer(
             ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
         )
 
-    with spending(spend), leaving_party_totals_out():
+    with spending(spend), leaving_party_totals_out(), counting_bound_options():
         async with _within(budget):
             response = await resolve_async(
                 request, budget=budget, record=record, on_interpretation=on_interpretation, **bound
@@ -553,9 +555,10 @@ class _Run:
     on every path, it waits for the response to end (`Delivery.closed`), as long as the
     response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the parts
     `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
-    caller is charged the parts it was sent and no others. Model spend settles to what every
-    call cost whatever is delivered. `line` wraps the run and the settlement, and writes the
-    request's `resolve` line (`resolve_line`) after both, with `record`'s stages.
+    caller is charged the parts it was sent and no others. Model spend settles once, to what
+    every call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line`
+    wraps the run and the settlement, and writes the request's `resolve` line (`resolve_line`)
+    after both, with `record`'s stages.
     """
 
     def __init__(
@@ -612,6 +615,7 @@ class _Run:
                 finally:
                     if not self._computed.done():
                         self._computed.set_result(None)
+                    await self._close_spend()
                     await self._settle()
 
     def _note_metrics(self) -> None:
@@ -619,6 +623,14 @@ class _Run:
         since the metrics are logged when the response ends and the line comes later."""
         if isinstance(self._request, ResolveRequest):
             note_metrics(self._request, self.record)
+
+    async def _close_spend(self) -> None:
+        """Settle the answer's model spend once its events have ended, before the response
+        has delivered them (`RequestSpend.close`)."""
+        try:
+            await self._spend.close()
+        except Exception:
+            logger.exception("route 4's model spend was not settled")
 
     async def _settle(self) -> None:
         """Settle the parts counted to those delivered once the response has ended."""
@@ -782,10 +794,8 @@ class AnswerCallers:
         return address_caller(request, self.caller, grants=self.principals.parse(request).grants)
 
     def first_party(self, request: Request, caller: V2Caller) -> bool:
-        """Whether the visitor is first-party or the tokenless caller can publish."""
-        if caller.token:
-            return caller.tier is Tier.FIRST_PARTY
-        return Grant.publish in self.principals.parse(request).grants
+        """Whether the caller may use the first-party answer options (`callers.publishes`)."""
+        return publishes(request, caller, principals=self.principals)
 
 
 def _bound_release_id() -> str | None:
@@ -1115,7 +1125,9 @@ def answer_router(
                 return _problem(refused, headers)
             user_agent = request.headers.get("user-agent")
             # The run settles the parts `spend` counts once the response has delivered them.
-            spend = RequestSpend(ledger=ledger, caller=caller, parts=_asked_parts(checked))
+            spend = RequestSpend(
+                ledger=ledger, caller=caller, parts=_asked_parts(checked), per_answer=True
+            )
             record = ResolveRecord()
             events = bound_events(checked, mapped, spend, record, definitions, user_agent)
             with (

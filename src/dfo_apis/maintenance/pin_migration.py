@@ -73,6 +73,15 @@ logged with its traceback and counted as `error`, and the run goes on to the nex
 rerun takes it again. A map row naming another target, a keep in flight, a failed keep and
 an error are failures (`PinMigration.failed`), and the command exits 1 for any.
 
+The run ends with a `RunOutcome` (`PinMigration.outcome`): every pin is found, completed as
+`migrated` or `already_migrated`, or left under its outcome. `revoked`, `withdrawn` and
+`holder_gone` are out of scope (`OUT_OF_SCOPE`), since they leave nothing to keep. Every other
+skip leaves a pin with no v2 home, a derived frame and a derived rendering among them, and the
+command exits 1 for it unless `--accept-shortfall` names its outcome (`SHORTFALLS`). A run that
+reads no live pin refuses as `no_pins`, and one that finds a pin `dataset_unmapped` while the id
+map has no `spec_v1` row refuses as `id_map_empty`. Each exits 1 unless accepted by its code.
+A failure cannot be accepted.
+
 `--dry-run` reads the same rows and objects, writes nothing and counts the same outcomes, with
 `already_migrated` for a pin whose version, `hold` rows and map row are all present. A rerun writes
 nothing for a migrated pin.
@@ -120,6 +129,7 @@ from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
+from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.presentation.frames.pins import (
     PRESENTATION_PIN_REFERENCE_KIND,
@@ -198,6 +208,24 @@ FAILED = frozenset(
 inconsistency in the store, since one v1 pair keeps one version, and a keep in flight leaves
 the pin for a rerun."""
 
+OUT_OF_SCOPE = frozenset({Outcome.REVOKED, Outcome.WITHDRAWN, Outcome.HOLDER_GONE})
+"""The skips that leave nothing to keep: a revoked version, a withdrawn kept `cv_` whose pair
+the run maps and revokes, and a pin no live holder holds. Every other skip leaves a pin with no
+v2 home, so the run exits 1 for it unless the operator accepts its outcome by name."""
+
+NO_PINS = "no_pins"
+"""The refusal of a run that reads no live pin, so it has nothing to migrate."""
+
+ID_MAP_EMPTY = "id_map_empty"
+"""The refusal of a run that finds a pin `dataset_unmapped` while the id map has no
+`spec_v1` row, as before `admin load-id-map` has run."""
+
+SHORTFALLS = frozenset(
+    {*(outcome.value for outcome in SKIPPED - FAILED - OUT_OF_SCOPE), NO_PINS, ID_MAP_EMPTY}
+)
+"""The codes `--accept-shortfall` takes: each skip that leaves a pin with no v2 home and each
+refusal. A failure (`FAILED`) cannot be accepted."""
+
 
 CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
 """The holder that keeps a pair a live reference or the conversation export cites and no pin
@@ -227,12 +255,13 @@ class Skipped:
 @dataclass
 class PinMigration:
     """What one run did: the pins per outcome, the `hold` rows it placed, the holders it found
-    gone beside a live one, and each skipped pin."""
+    gone beside a live one, each skipped pin, and the `spec_v1` rows of the id map."""
 
     outcomes: dict[Outcome, int] = field(default_factory=lambda: dict.fromkeys(Outcome, 0))
     holds_placed: int = 0
     holders_gone: int = 0
     skipped: list[Skipped] = field(default_factory=list)
+    spec_v1_mappings: int = 0
 
     @property
     def failed(self) -> int:
@@ -240,6 +269,30 @@ class PinMigration:
         another target, a keep in flight, a keep that failed, and a pin whose migration
         raised."""
         return sum(self.outcomes[outcome] for outcome in FAILED)
+
+    def outcome(self, *, accepted: Iterable[str] = ()) -> RunOutcome:
+        """The run's `RunOutcome`: every pin found, the migrated and already migrated ones
+        completed, the rest left by outcome with `OUT_OF_SCOPE` out of scope, the `NO_PINS`
+        and `ID_MAP_EMPTY` refusals, and those of the `accepted` codes in `SHORTFALLS`."""
+        done = {Outcome.MIGRATED, Outcome.ALREADY_MIGRATED}
+        refusals: list[str] = []
+        if not sum(self.outcomes.values()):
+            refusals.append(NO_PINS)
+        if self.outcomes[Outcome.DATASET_UNMAPPED] and not self.spec_v1_mappings:
+            refusals.append(ID_MAP_EMPTY)
+        return RunOutcome(
+            task="migrate-pins",
+            found=sum(self.outcomes.values()),
+            completed=sum(self.outcomes[outcome] for outcome in done),
+            left={
+                outcome.value: count
+                for outcome, count in self.outcomes.items()
+                if outcome not in done
+            },
+            out_of_scope=frozenset(outcome.value for outcome in OUT_OF_SCOPE),
+            refusals=tuple(refusals),
+            accepted=frozenset(accepted) & SHORTFALLS,
+        )
 
 
 class PinSkipped(Exception):
@@ -296,6 +349,13 @@ def live_pins(store: DatasetStore) -> list[Pin]:
     ]
 
 
+def spec_v1_mappings(store: DatasetStore) -> int:
+    """The rows of the id map with kind `spec_v1`, which `admin load-id-map` writes."""
+    with store.transaction() as tx:
+        row = tx.fetch_one("SELECT count(*) AS n FROM datasets.id_map WHERE kind = 'spec_v1'")
+    return 0 if row is None else cast(int, row["n"])
+
+
 def component_ids(pins: Iterable[Pin]) -> list[str]:
     """The component ids `pins`' Presentation references name, sorted."""
     return sorted(
@@ -331,7 +391,7 @@ def migrate_pins(
     counted `withdrawn`: the takedown revoked the pair through its map row."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
-    migration = PinMigration()
+    migration = PinMigration(spec_v1_mappings=spec_v1_mappings(store))
     for pin in pins:
         try:
             planned, encoded = _plan(store, pin, snapshots=snapshots, pinned=pinned, gone=gone)
@@ -948,13 +1008,17 @@ def register_working(
     return grant
 
 
-def migrate_pins_command(*, dry_run: bool) -> int:
+def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | None = None) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
-    components, once, when Presentation switches to v2 ids. Writes one `datasets_pin_unmigrated` `WARNING` line per skipped pin with its
-    outcome and evidence, then one `datasets_pins_migrated` line with the counts and
-    `dry_run`. Exits 1 for unreadable settings, identity version 2 off, or any failure
-    (`FAILED`): a map row of the pair naming another target, a keep that failed, or a pin whose
-    migration raised, after the summary line."""
+    components, once, when Presentation switches to v2 ids. Writes one
+    `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, the
+    accepted and refused lines of its `RunOutcome` (`RunOutcome.emit_shortfalls`), then one
+    `datasets_pins_migrated` line with the counts, `dry_run` and the outcome's fields. Exits 1
+    for unreadable settings, identity version 2 off, or a failed read of the pins, with one
+    `datasets_maintenance_failed` line, and, after the summary line, for any failure
+    (`FAILED`), any skip outside `OUT_OF_SCOPE` that `accept_shortfalls` does not name, or a
+    refusal (`NO_PINS`, `ID_MAP_EMPTY`) it does not name. Exits 0 only when every pin left is
+    out of scope or accepted, and the summary line counts them."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -980,18 +1044,36 @@ def migrate_pins_command(*, dry_run: bool) -> int:
             },
             inventory=LiveArtifactInventory(store=store),
         )
-        migration = migrate_pins(
-            store,
-            snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
-            pinned=artifacts.named_objects(Tier.pinned),
-            working=artifacts.named_objects(Tier.working),
-            working_writes=artifacts.named_objects(Tier.working),
-            copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
-            missing_components=lambda ids: presentation.list_orphaned_presentation_references(
-                referenced_component_ids=ids
-            ),
-            dry_run=dry_run,
-        )
+        try:
+            migration = migrate_pins(
+                store,
+                snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+                pinned=artifacts.named_objects(Tier.pinned),
+                working=artifacts.named_objects(Tier.working),
+                working_writes=artifacts.named_objects(Tier.working),
+                copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
+                missing_components=lambda ids: presentation.list_orphaned_presentation_references(
+                    referenced_component_ids=ids
+                ),
+                dry_run=dry_run,
+            )
+        except Exception as exc:
+            logger.exception("reading the pins failed")
+            emit(
+                "datasets_maintenance_failed",
+                severity="ERROR",
+                task="migrate-pins",
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            return 1
+    return report_migration(migration, dry_run=dry_run, accepted=accept_shortfalls or ())
+
+
+def report_migration(migration: PinMigration, *, dry_run: bool, accepted: Iterable[str]) -> int:
+    """Write the lines `migrate_pins_command` writes after a run, and return its exit code
+    (`RunOutcome.exit_code`). The summary line is `ERROR` when the run exits 1, `WARNING` when
+    it leaves a pin out of scope or accepted, and `INFO` otherwise."""
+    run = migration.outcome(accepted=accepted)
     for skipped in migration.skipped:
         emit(
             "datasets_pin_unmigrated",
@@ -1001,21 +1083,31 @@ def migrate_pins_command(*, dry_run: bool) -> int:
             outcome=skipped.outcome.value,
             detail=skipped.detail,
         )
+    run.emit_shortfalls()
     emit(
         "datasets_pins_migrated",
-        severity="ERROR" if migration.failed else "INFO",
+        severity="ERROR"
+        if run.exit_code
+        else "WARNING"
+        if run.completed < run.found or run.accepted
+        else "INFO",
         dry_run=dry_run,
         holds_placed=migration.holds_placed,
         holders_gone=migration.holders_gone,
         **{outcome.value: count for outcome, count in migration.outcomes.items()},
+        **run.summary_fields(),
     )
-    return 1 if migration.failed else 0
+    return run.exit_code
 
 
 __all__ = [
     "CITED_FRAMES_HOLDER",
     "FAILED",
+    "ID_MAP_EMPTY",
     "MIGRATED_REFERENCE_KINDS",
+    "NO_PINS",
+    "OUT_OF_SCOPE",
+    "SHORTFALLS",
     "SKIPPED",
     "KeepInFlight",
     "KeptFileDiffers",
@@ -1044,4 +1136,6 @@ __all__ = [
     "record_basis",
     "recorded_kept_files",
     "register_working",
+    "report_migration",
+    "spec_v1_mappings",
 ]

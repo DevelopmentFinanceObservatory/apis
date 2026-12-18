@@ -554,7 +554,9 @@ class FakeVersionRecordDatasetStore:
         return self._conn.total_changes
 
     @contextmanager
-    def transaction(self) -> Generator[_VersionRecordFakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_VersionRecordFakeTransaction, None, None]:
         with self._lock:
             try:
                 yield _VersionRecordFakeTransaction(self._conn)

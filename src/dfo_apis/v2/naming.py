@@ -21,7 +21,6 @@ quarantine.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 from collections.abc import Mapping
@@ -38,7 +37,7 @@ from dfo_apis.stores.database.definition_rows import (
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, refused_ids
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 DATASET_ID = re.compile(r"spec_[0-9a-f]{32}(?![0-9a-f])")
 """A dataset id in a reference member: an edit's base or an href."""
@@ -136,9 +135,10 @@ def quarantined_named(store: DatasetStore, node: object) -> set[str]:
     ids = sorted(named_ids(node))
     if not ids:
         return set()
+    deadline = bounded_deadline(None)
     try:
-        with store.transaction() as tx:
-            bound_statement(tx, bounded_deadline(None))
+        with store.transaction(deadline=deadline) as tx:
+            bound_statement(tx, deadline)
             return refused_ids(tx, ids)
     except DeadlinePassed:
         raise
@@ -163,11 +163,8 @@ def write_named(
     """
     if not rows:
         return
-    # The store cuts its borrow to the bound deadline (`LiveDatasetStore.transaction`).
-    narrowed = bounded_deadline(deadline)
-    bound = request_deadline(narrowed) if narrowed is not None else contextlib.nullcontext()
     try:
-        with bound, store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(deadline)) as tx:
             write_definition_rows(tx, rows, deadline=deadline)
     except DeadlinePassed:
         raise

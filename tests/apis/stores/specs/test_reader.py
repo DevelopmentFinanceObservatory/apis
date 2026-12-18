@@ -51,7 +51,9 @@ class _RaisingFakeDatasetStore:
         self._exc = exc
 
     @contextmanager
-    def transaction(self) -> Generator[_RaisingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_RaisingTransaction, None, None]:
         yield _RaisingTransaction(self._exc)
 
 

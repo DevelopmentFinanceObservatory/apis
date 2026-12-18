@@ -705,7 +705,7 @@ class FakeArtifactInventoryDatasetStore:
         self._conn.executescript(_ARTIFACT_INVENTORY_SCHEMA)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         try:
             yield _FakeTransaction(self._conn)
         except BaseException:

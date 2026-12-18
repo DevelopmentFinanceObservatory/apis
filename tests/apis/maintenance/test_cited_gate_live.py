@@ -392,7 +392,7 @@ def test_a_pair_no_live_citer_names_is_excluded_before_any_version_row_is_read(
     classed over a store that refuses every transaction."""
 
     class NoVersionReads:
-        def transaction(self):
+        def transaction(self, *, deadline: float | None = None):
             raise AssertionError("a version row was read")
 
     rig = _rig(store, tmp_path)

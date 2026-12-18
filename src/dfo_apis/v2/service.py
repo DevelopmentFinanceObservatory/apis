@@ -14,8 +14,9 @@ the parameter.
 `GET /internal/presentation/catalogue` (`catalogue_router`) serves the component catalogue the
 process renders with, in the `no-store` class. It and the other first-party operations admit
 only a caller whose principal holds the `refresh` grant, which the website and `ai` both send
-(`first_party_route_class`), and refuse any other with `403 forbidden` before reading the
-request.
+(`first_party_route_class`, over `callers.admit_operation`). Before reading the request, they
+refuse a request with no principal proof with `401 unauthenticated` and a proof without the
+grant with `403 forbidden`.
 """
 
 from __future__ import annotations
@@ -31,7 +32,6 @@ from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.routing import APIRoute
 
 from dfo_apis.datasets.admission.principals import (
-    Grant,
     Principal,
     Principals,
     granted_route_class,
@@ -39,7 +39,8 @@ from dfo_apis.datasets.admission.principals import (
 from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
 from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.contract import document, input_bounds, openapi_bytes
+from dfo_apis.v2.callers import admit_operation
+from dfo_apis.v2.contract import document, input_bounds
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import SERIES_PAGE_SIZE
 
@@ -119,20 +120,17 @@ def refuse_view(request: Request) -> None:
 
 
 def first_party_route_class(principals: Callable[[], Principals]) -> type[APIRoute]:
-    """The route class of the first-party operations: each request's principal, read from
-    `principals`, must hold the `refresh` grant before FastAPI reads the request.
+    """The route class of the first-party operations: each request is admitted by
+    `callers.admit_operation` over the principals `principals` returns, before FastAPI reads
+    the request.
 
     Raises:
-        ProblemError: `403 forbidden` for a principal without the grant.
+        ProblemError: `401 unauthenticated` for a request with no principal proof, and
+            `403 forbidden` for a proof without the `refresh` grant.
     """
 
     def check(request: Request) -> Principal:
-        principal = principals().parse(request)
-        if Grant.refresh not in principal.grants:
-            raise ProblemError(
-                "forbidden", detail="This operation is open to the first-party services only."
-            )
-        return principal
+        return admit_operation(request, principals=principals())
 
     return granted_route_class(check)
 
@@ -161,7 +159,9 @@ def _presentation_release() -> dict[str, object]:
 
 
 def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
-    """Routes 1 and 2. `release_id` returns the id of the release the process serves."""
+    """Routes 1 and 2. `release_id` returns the id of the release the process serves. Route 2
+    serves the app's `state.openapi_bytes`, the document `mount.build_v2_app` cuts to the
+    operations it mounts."""
     router = APIRouter()
 
     @router.get("/v2")
@@ -179,7 +179,7 @@ def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
 
     @router.get("/v2/openapi.json")
     def get_openapi(request: Request) -> Response:
-        return cached_response(request, openapi_bytes(), CacheClass.SHORT)
+        return cached_response(request, request.app.state.openapi_bytes, CacheClass.SHORT)
 
     return router
 

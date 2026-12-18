@@ -84,6 +84,24 @@ PRICES: dict[str, TokenPrice] = {
 }
 
 
+ANSWER_STAGE_CALLS = {"extract": 1, "exclusion_read": 2, "stated_words": 1, "quantity": 1}
+"""The model calls a route 4 answer can run before it binds, by stage: two samples of the
+exclusion read (`clients.llm.two_samples`), one call of each other stage. Binding adds one
+call per part (`ANSWER_BIND_CALLS_PER_PART`)."""
+ANSWER_BIND_CALLS_PER_PART = 1
+ANSWER_INPUT_TOKENS_PER_CALL = 16_384
+"""The input allowance of each stage call in an answer's reservation (`answer_reserve_micros`).
+A call whose bound passes what the answer has left reserves more for itself."""
+
+
+def answer_reserve_micros(price: TokenPrice, *, parts: int) -> int:
+    """The most the stages of one answer of `parts` parts can cost on `price`'s row: every stage
+    call (`ANSWER_STAGE_CALLS`, a bind for each part, one at the least) at the row's output-token
+    limit and `ANSWER_INPUT_TOKENS_PER_CALL` of input."""
+    calls = sum(ANSWER_STAGE_CALLS.values()) + ANSWER_BIND_CALLS_PER_PART * max(1, parts)
+    return max_cost_micros(price, input_tokens=ANSWER_INPUT_TOKENS_PER_CALL, calls=calls)
+
+
 class UnpricedModel(LookupError):
     """The price table has no row for a model, so no reservation can be priced for its call."""
 

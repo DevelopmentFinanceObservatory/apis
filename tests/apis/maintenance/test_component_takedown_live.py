@@ -1136,3 +1136,61 @@ def test_remint_skips_a_card_withdrawn_by_a_takedown(presentation, store, copies
         "skipped": 1,
         "failed": 0,
     }
+
+
+@pytest.mark.parametrize(
+    ("components", "exit_code"),
+    [("off", 4), ("on-with-the-edge-purge-off", 0)],
+)
+def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
+    presentation, store, copies, monkeypatch, capsys, components, exit_code
+):
+    """A card draws on the version. With component takedown off, the run counts it, leaves it
+    drawn and exits `TAKEDOWN_AFTERMATH_NOT_RUN`. With component takedown on and the edge purge
+    off, as a deployment with no edge cache sets it, the run withdraws the card and exits 0."""
+    import json
+    from types import SimpleNamespace
+
+    from dfo_apis.maintenance import upkeep
+
+    _write(presentation, store, copies, _SOURCE)
+
+    class Artifacts:
+        def __init__(self, **kwargs):
+            pass
+
+        def named_objects(self, tier):
+            return copies.source if tier == Tier.working else copies.target
+
+    if components == "off":
+        monkeypatch.delenv("DFO_TAKEDOWN_COMPONENTS", raising=False)
+        monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
+    else:
+        monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
+        monkeypatch.setenv("DFO_EDGE_PURGE_DATASET_FILES", "false")
+    monkeypatch.setattr(
+        upkeep,
+        "MaintenanceSettings",
+        lambda: SimpleNamespace(artifact_bucket_working="working", artifact_bucket_pinned="pinned"),
+    )
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: store.connections)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", Artifacts)
+
+    result = upkeep.takedown_command(
+        version=_INPUT, reason="withdrawn", by="operator", replaced_by=None
+    )
+
+    assert result == exit_code
+    [line] = [
+        json.loads(line)
+        for line in capsys.readouterr().out.splitlines()
+        if '"datasets_version_taken_down"' in line
+    ]
+    assert (line["state"], line["severity"]) == ("purged", "WARNING" if exit_code else "INFO")
+    if components == "off":
+        assert line["drawn_components"] >= 1
+    else:
+        assert line["components_withdrawn"]

@@ -154,6 +154,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
+from search.engine.region.bound_options import counts_bound_options
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
@@ -633,7 +634,11 @@ def _known_option_members(
     resolved (`ShapeDraft.bound_option_members`), or those the mint elects from the variables
     the code index lists for the five-tuple (`listed_group`). Reads no graph. A listed
     five-tuple's variables are whole, so a value none of them includes beside the other bound
-    slots has no members and serves nothing. A value left out is undecided."""
+    slots has no members and serves nothing. A value left out is undecided. Outside a block
+    that counts bound options (`bound_options.counting_bound_options`) no value is known,
+    so the slot is not counted."""
+    if not counts_bound_options():
+        return {}
     if shape.bound_option_members is not None and prop in shape.bound_option_members:
         walked = shape.bound_option_members[prop]
         return {value: dict(found) for value in values if (found := walked.get(value))}

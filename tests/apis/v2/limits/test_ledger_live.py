@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -19,6 +19,8 @@ from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.limits import ledger as ledger_module
 from dfo_apis.v2.limits.ledger import (
+    IN_FLIGHT_RETRY_S,
+    RESERVATION_SLOT_S,
     CountExhausted,
     LedgerUnavailable,
     SpendExhausted,
@@ -64,9 +66,11 @@ def ledger(store):
 
 
 def _spend(store, share: str, day: str, hour: int | None = None) -> int | None:
+    """What the row has spent and reserved together."""
     with store.transaction() as tx:
         row = tx.fetch_one(
-            "SELECT spend_micros FROM datasets.daily_count WHERE caller_key = %s "
+            "SELECT spend_micros + reserved_micros + prior_reserved_micros AS spend_micros"
+            " FROM datasets.daily_count WHERE caller_key = %s "
             "AND class = 'spend' AND day = %s::date AND hour IS NOT DISTINCT FROM %s::smallint",
             (f"tier:{share}", day, hour),
         )
@@ -185,7 +189,8 @@ def test_concurrent_reservations_never_overrun_the_ceiling(ledger, store, monkey
 def test_a_spent_anonymous_share_refuses_anonymous_callers_alone(ledger, store):
     hourly = _SETTINGS.anonymous_hourly_micros
     for hour in range(6):
-        ledger.reserve(_ANONYMOUS, hourly, now=_NOON.replace(hour=hour))
+        spent = ledger.reserve(_ANONYMOUS, hourly, now=_NOON.replace(hour=hour))
+        ledger.settle(spent, hourly)
     late = _NOON.replace(hour=18)
     with pytest.raises(SpendExhausted) as refused:
         ledger.reserve(_ANONYMOUS, hourly, now=late)
@@ -197,7 +202,7 @@ def test_a_spent_anonymous_share_refuses_anonymous_callers_alone(ledger, store):
 
 
 def test_the_anonymous_hourly_cap_trips_and_frees_with_the_next_hour(ledger, store):
-    ledger.reserve(_ANONYMOUS, 60_000, now=_NOON)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 60_000, now=_NOON), 60_000)
     with pytest.raises(SpendExhausted) as refused:
         ledger.reserve(_ANONYMOUS, 10_000, now=_NOON.replace(minute=30))
     assert refused.value.hourly
@@ -406,3 +411,83 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
     assert both.value.window.remaining == 0
     assert _count(store, first.key) == 999
     assert _count(store, address) == 1_000
+
+
+# ---------------------------------------------------------------- open reservations
+
+
+# The US$10 default: US$4 a day for anonymous callers and 666,666 micro-USD of it an hour.
+_DEFAULTS = SpendSettings()
+_CALL = 41_000
+
+
+def test_sixteen_open_reservations_refuse_a_seventeenth_as_in_flight_until_they_settle(
+    store, monkeypatch
+):
+    """Sixteen calls in flight leave the anonymous hour no room for a seventeenth: it is
+    refused for a few seconds, with what is spent far under the hour, and admitted once they
+    settle."""
+    # The reservations queue on the hour row's lock; a longer timeout keeps a loaded machine
+    # from timing the queue out.
+    monkeypatch.setattr(ledger_module, "LOCK_TIMEOUT", "5s")
+    monkeypatch.setattr(ledger_module, "STATEMENT_TIMEOUT", "5s")
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        open_calls = list(
+            pool.map(lambda _: ledger.reserve(_ANONYMOUS, _CALL, now=_NOON), range(16))
+        )
+    with pytest.raises(SpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, _CALL, now=_NOON)
+    problem = refused.value
+    assert (problem.hourly, problem.in_flight) == (True, True)
+    assert (problem.code, problem.cause, problem.retry_after) == (
+        "model_unavailable",
+        "spend_in_flight",
+        IN_FLIGHT_RETRY_S,
+    )
+    assert problem.window.used == 16 * _CALL
+    for reservation in open_calls:
+        assert ledger.settle(reservation, 1_000)
+    assert _spend(store, "anonymous", "2026-12-14", 12) == 16_000
+    ledger.reserve(_ANONYMOUS, _CALL, now=_NOON)
+    assert _spend(store, "anonymous", "2026-12-14", 12) == 16_000 + _CALL
+
+
+def test_a_spent_hour_refuses_with_the_window_end_as_before(store):
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    for _ in range(16):
+        ledger.settle(ledger.reserve(_ANONYMOUS, _CALL, now=_NOON), _CALL)
+    with pytest.raises(SpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, _CALL, now=_NOON.replace(minute=45))
+    problem = refused.value
+    assert (problem.hourly, problem.in_flight) == (True, False)
+    assert (problem.code, problem.cause, problem.retry_after) == (
+        "model_unavailable",
+        "spend_share_spent",
+        15 * 60,
+    )
+
+
+def test_a_reservation_never_settled_is_counted_out_within_two_slots(store):
+    """An open reservation that fills the hour still refuses one slot later, and no longer
+    counts two slots after the slot it was made in. A late settlement then takes nothing more
+    from the slots and charges its cost."""
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    start = datetime.fromtimestamp(
+        (int(_NOON.timestamp()) // RESERVATION_SLOT_S) * RESERVATION_SLOT_S, UTC
+    )
+    lost = ledger.reserve(_ANONYMOUS, _DEFAULTS.anonymous_hourly_micros, now=start)
+    one_slot = start + timedelta(seconds=RESERVATION_SLOT_S)
+    with pytest.raises(SpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, _CALL, now=one_slot)
+    assert refused.value.in_flight
+    two_slots = start + timedelta(seconds=2 * RESERVATION_SLOT_S)
+    admitted = ledger.reserve(_ANONYMOUS, _CALL, now=two_slots)
+    assert ledger.settle(lost, 5_000)
+    assert ledger.settle(admitted, 1_000)
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT spend_micros, reserved_micros, prior_reserved_micros FROM datasets.daily_count"
+            " WHERE caller_key = 'tier:anonymous' AND class = 'spend' AND hour = 12"
+        )
+    assert row == {"spend_micros": 6_000, "reserved_micros": 0, "prior_reserved_micros": 0}

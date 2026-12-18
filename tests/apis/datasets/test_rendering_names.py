@@ -369,7 +369,7 @@ class _StatementRecordingStore(FakeVersionRecordDatasetStore):
         self.executed: list[tuple[str, tuple[object, ...]]] = []
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         with super().transaction() as tx:
             execute = tx.execute
 
@@ -429,7 +429,7 @@ def _fail_the_next_name_insert(store) -> None:
     armed = [True]
 
     @contextmanager
-    def transaction():
+    def transaction(*, deadline: float | None = None):
         with real() as tx:
             execute = tx.execute
 

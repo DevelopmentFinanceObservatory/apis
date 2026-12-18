@@ -1542,7 +1542,7 @@ def test_a_recipe_write_takes_a_replay_key_released_after_its_insert_conflicts(l
 
     class ReleasingStore:
         @contextmanager
-        def transaction(self):
+        def transaction(self, *, deadline: float | None = None):
             with live_store.transaction() as tx:
                 yield ReleasingTransaction(tx)
 
@@ -2314,7 +2314,7 @@ class _PausingDatasetStore:
         self._resume = resume
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         with self._inner.transaction() as tx:
             yield _PausingTransaction(tx, paused_at_lock=self._paused_at_lock, resume=self._resume)
 
@@ -2468,7 +2468,7 @@ class _InterleavingDatasetStore:
         self.pending_hooks = None
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         with self._inner.transaction() as tx:
             yield _InterleavingTransaction(tx, self)
 
@@ -2605,7 +2605,7 @@ class _HoldBeforeCommitStore:
         self.release = threading.Event()
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         with self._inner.transaction() as tx:
             holding = _HoldingTransaction(tx, hold_when=self._hold_when)
             yield holding

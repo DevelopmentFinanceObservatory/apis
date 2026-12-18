@@ -260,7 +260,7 @@ class _FailingHeadWriteStore:
         self._inner = inner
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         with self._inner.transaction() as tx:
             yield _FailingHeadWriteTransaction(tx)
 

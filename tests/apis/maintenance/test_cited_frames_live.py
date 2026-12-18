@@ -385,18 +385,18 @@ def test_a_referenced_pair_with_no_record_fails_beside_the_pairs_that_pass(store
 
 
 @pytest.mark.parametrize(
-    ("skip", "done"),
+    ("skip", "done", "failed"),
     [
-        ("holder_gone", ("imported", "kept")),
-        ("dataset_unmapped", ("none", "dataset_unmapped")),
+        ("holder_gone", ("imported", "kept"), 0),
+        ("dataset_unmapped", ("none", "dataset_unmapped"), 1),
     ],
 )
 def test_a_referenced_pair_whose_pin_holds_it_for_no_one_is_judged_as_a_reference(
-    store, tmp_path: Path, skip, done
+    store, tmp_path: Path, skip, done, failed
 ):
     """The pin's component is gone, or its dataset unmapped, while a live reference names the
-    pair: the pair with a holder gone is imported from apis' pinned copy and kept, and the unmapped one
-    is excluded."""
+    pair: the pair with a holder gone is imported from apis' pinned copy and kept, and the
+    unmapped one fails, since no v2 dataset can keep the pair its live reference cites."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(
         store,
@@ -416,7 +416,7 @@ def test_a_referenced_pair_whose_pin_holds_it_for_no_one_is_judged_as_a_referenc
     )
 
     assert _done(backfill) == [done]
-    assert backfill.failed == 0
+    assert backfill.failed == failed
 
 
 @pytest.mark.parametrize("citer", ["orphan-pin", "requested-only"])

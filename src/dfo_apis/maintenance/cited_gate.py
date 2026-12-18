@@ -55,8 +55,6 @@ A pair is excluded, by rule, as:
 - `derived_frame`: an `ops_` (or any non-`spec_`) subject, or a v1 rendering derived from a
   base version, served under its v1 id.
 - `revoked`: its v1 record is revoked.
-- `dataset_unmapped`: its old id has no `spec_v1` mapping and no identity version 2
-  registration, so its identity stays v1.
 - `requested_only`: no live citer names it, and the export lists it only as the pair a card's
   write asked for while the platform served another (a pin whose holders are all gone cites
   nothing).
@@ -65,9 +63,9 @@ A pair is excluded, by rule, as:
   v2 version of it.
 - `aged_out`: of the live citers only the export lists it, no location of its v1 record is
   servable today (pinned, or working inside `WORKING_TIER_RETENTION`), and `ai`'s frame bucket
-  has no frame of it (`ai_frame_object_name`). A pin with a live holder or a live reference
-  cites its pair whatever its v1 locations, so such a pair with no map row fails as
-  `unresolved`.
+  has no frame of it (`ai_frame_object_name`), whether or not its dataset is mapped. A pin
+  with a live holder or a live reference cites its pair whatever its v1 locations, so such a
+  pair with no map row fails as `unresolved`.
 
 Every other pair fails: `objects_missing` (a kept version lacks an object its `files` record,
 or an unkept one an object a read needs, a tombstone reading as gone; the backfill does not
@@ -75,7 +73,11 @@ restore a kept version's lost object, and places an unkept one's again), `kept_e
 `expires_at`, which the expiry passes mark and delete), `mapping_conflict` (a map row whose
 target has no version row), `withdrawn` (its version withdrawn while the pair is not revoked),
 `expired` (its version unkept and past its expiry), `pinned_in_apis` (no map row, while the
-pinned bucket has the frame), `unresolved` (no version and none of the above), `v2_expired`
+pinned bucket has the frame and its rows mint the old `cv_`, so `migrate-pins` keeps it),
+`rows_unproven` (no map row, while the pinned bucket's frame has the bytes of its digest but
+its rows do not read as a canonical frame or mint another `cv_`), `dataset_unmapped` (its old
+id has no `spec_v1` mapping and no identity version 2 registration, so no v2 dataset can keep
+it), `unresolved` (no version and none of the above), `v2_expired`
 (the pair is a version of its own dataset past its expiry, kept or not, with no v1 record: route
 10 answers `410` for it, and no backfill can restore it, since a fresh route 8 build can give
 other rows and another id), and `error` (judging the pair raised).
@@ -84,8 +86,18 @@ An operator may accept a `v2_expired` pair by name (`ACCEPTABLE`): the gate's `a
 accepted `(dataset_id, version_id)` to the reason the operator records. An accepted pair does
 not fail; the gate names it with its reason (`CitedGate.accepted`). An accept entry that
 matches no `v2_expired` pair of the inventory is a stale list and fails the gate
-(`CitedGate.unmatched_accepts`). No other class can be accepted: each other failing class is
-one the backfill repairs or a defect to fix.
+(`CitedGate.unmatched_accepts`). The operator may accept `dataset_unmapped` as a whole with
+`--accept-shortfall dataset_unmapped` (`SHORTFALL_CLASSES`), and the run counts the pairs it
+covered. No other class can be accepted: each other failing class is one the backfill repairs
+or a defect to fix, `rows_unproven` among them.
+
+The run ends with a `RunOutcome` (`CitedGate.outcome`): every pair is found, completed as
+`kept` or accepted, or left under its class, with the excluded classes out of scope. A gate
+over a missing baseline would pass what it cannot judge, so it refuses: an inventory with no
+pair refuses as `inventory_empty`, and a pair classed `dataset_unmapped` while the id map has
+no `spec_v1` row, as before `admin load-id-map` has run, refuses as `id_map_empty`. Each
+refusal fails the gate unless the operator accepts its code (`--accept-shortfall`,
+`SHORTFALLS`), and the run names what it accepted.
 """
 
 from __future__ import annotations
@@ -112,14 +124,18 @@ from dfo_apis.maintenance.conversation_export import (
 )
 from dfo_apis.maintenance.pin_migration import (
     CITED_FRAMES_HOLDER,
+    ID_MAP_EMPTY,
     Pin,
     PinSkipped,
     component_ids,
     live_pins,
     pin_holders,
     pinned_frame,
+    proven_rows,
     record_basis,
+    spec_v1_mappings,
 )
+from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, NamedReads
@@ -134,6 +150,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotReader,
     working_tier_expired,
 )
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
 
 logger = logging.getLogger(__name__)
@@ -173,6 +190,7 @@ class GateClass(StrEnum):
     WITHDRAWN = "withdrawn"
     EXPIRED = "expired"
     PINNED_IN_APIS = "pinned_in_apis"
+    ROWS_UNPROVEN = "rows_unproven"
     UNRESOLVED = "unresolved"
     V2_EXPIRED = "v2_expired"
     ERROR = "error"
@@ -185,7 +203,6 @@ EXCLUDED = frozenset(
     {
         GateClass.DERIVED_FRAME,
         GateClass.REVOKED,
-        GateClass.DATASET_UNMAPPED,
         GateClass.AGED_OUT,
         GateClass.HOLDER_GONE,
         GateClass.REQUESTED_ONLY,
@@ -196,6 +213,23 @@ FAILING = frozenset(GateClass) - PASSING - EXCLUDED
 ACCEPTABLE = frozenset({GateClass.V2_EXPIRED})
 """The failing classes an operator may accept by name: a version of its own dataset past its
 expiry, which no backfill can restore."""
+
+INVENTORY_EMPTY = "inventory_empty"
+"""The refusal of a gate whose inventory has no pair: no live pin, no live reference and an
+export with no pair."""
+
+ACCEPT_UNMATCHED = "accept_unmatched"
+"""The refusal of a gate given an accept entry that matches no `v2_expired` pair, a stale list."""
+
+SHORTFALL_CLASSES = frozenset({GateClass.DATASET_UNMAPPED})
+"""The failing classes an operator may accept as a whole by `--accept-shortfall`: a pair a live
+citer names whose dataset has no `spec_v1` mapping and no identity version 2 registration."""
+
+SHORTFALLS = frozenset(
+    {INVENTORY_EMPTY, ID_MAP_EMPTY, *(gate_class.value for gate_class in SHORTFALL_CLASSES)}
+)
+"""The codes `--accept-shortfall` takes: the refusals and `SHORTFALL_CLASSES`. No other failing
+class can be accepted this way, and `v2_expired` is accepted pair by pair (`ACCEPTABLE`)."""
 
 
 type AcceptEntry = tuple[str, str, str]
@@ -269,11 +303,15 @@ class Accepted:
 
 @dataclass
 class CitedGate:
-    """What one gate run found: each pair's class, in inventory order, and the operator's
-    accept entries, each `(dataset_id, version_id)` with its reason."""
+    """What one gate run found: each pair's class, in inventory order, the operator's accept
+    entries, each `(dataset_id, version_id)` with its reason, the baselines the run could not
+    establish (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`), and the refusal codes the operator
+    accepted."""
 
     judged: list[Judged] = field(default_factory=list)
     accepts: Mapping[FramePair, str] = field(default_factory=dict)
+    refusals: tuple[str, ...] = ()
+    accepted_shortfalls: frozenset[str] = frozenset()
 
     @property
     def classes(self) -> dict[GateClass, int]:
@@ -285,11 +323,12 @@ class CitedGate:
 
     @property
     def failing(self) -> list[Judged]:
-        """The pairs in a failing class that no accept entry passes."""
+        """The pairs in a failing class that no accept entry and no accepted shortfall
+        passes (`blocks`)."""
         return [
             judged
             for judged in self.judged
-            if judged.gate_class in FAILING and not is_accepted(judged, self.accepts)
+            if blocks(judged, self.accepts, self.accepted_shortfalls)
         ]
 
     @property
@@ -316,9 +355,21 @@ class CitedGate:
         return len(self.failing)
 
     @property
+    def outcome(self) -> RunOutcome:
+        """The run's `RunOutcome` (`pairs_outcome`)."""
+        return pairs_outcome(
+            "cited-frames-gate",
+            ((judged, False) for judged in self.judged),
+            accepts=self.accepts,
+            refusals=self.refusals,
+            accepted_shortfalls=self.accepted_shortfalls,
+        )
+
+    @property
     def passes(self) -> bool:
-        """Whether no pair fails and every accept entry matched a pair."""
-        return not self.failing and not self.unmatched_accepts
+        """Whether no pair fails, every accept entry matched a pair, and every baseline was
+        established or its refusal accepted (`RunOutcome.exit_code`)."""
+        return self.outcome.exit_code == 0
 
 
 def accept_map(entries: Iterable[AcceptEntry]) -> dict[FramePair, str]:
@@ -334,6 +385,71 @@ def accept_map(entries: Iterable[AcceptEntry]) -> dict[FramePair, str]:
             raise ValueError(f"--accept names {dataset_id}@{version_id} twice")
         accepts[(dataset_id, version_id)] = reason
     return accepts
+
+
+def blocks(
+    judged: Judged, accepts: Mapping[FramePair, str], accepted_shortfalls: Collection[str]
+) -> bool:
+    """Whether `judged` fails the run: its class is failing, no accept entry passes it
+    (`is_accepted`), and it is not a `SHORTFALL_CLASSES` class the operator accepted."""
+    return (
+        judged.gate_class in FAILING
+        and not is_accepted(judged, accepts)
+        and not (
+            judged.gate_class in SHORTFALL_CLASSES
+            and judged.gate_class.value in accepted_shortfalls
+        )
+    )
+
+
+def pairs_outcome(
+    task: str,
+    pairs: Iterable[tuple[Judged, bool]],
+    *,
+    accepts: Mapping[FramePair, str],
+    refusals: Sequence[str],
+    accepted_shortfalls: Collection[str],
+) -> RunOutcome:
+    """The `RunOutcome` of a run of `task` over `pairs`, each a judged pair and whether an
+    action on it raised: a `kept` or accepted pair is completed, a pair whose action raised is
+    left as `error`, and any other pair is left under its class, with the `EXCLUDED` classes
+    out of scope. `refusals` are the run's baseline refusals (`baseline_refusals`), and an
+    accept entry that matched no pair adds `ACCEPT_UNMATCHED`. Of `accepted_shortfalls`, the
+    codes in `SHORTFALLS` count."""
+    judged = list(pairs)
+    left = dict.fromkeys((gate_class.value for gate_class in GateClass), 0)
+    completed = 0
+    for one, raised in judged:
+        if raised:
+            left[GateClass.ERROR.value] += 1
+        elif one.gate_class in PASSING or is_accepted(one, accepts):
+            completed += 1
+        else:
+            left[one.gate_class.value] += 1
+    unmatched = unmatched_among((one for one, _ in judged), accepts)
+    return RunOutcome(
+        task=task,
+        found=len(judged),
+        completed=completed,
+        left=left,
+        out_of_scope=frozenset(gate_class.value for gate_class in EXCLUDED),
+        refusals=(*refusals, *((ACCEPT_UNMATCHED,) if unmatched else ())),
+        accepted=frozenset(accepted_shortfalls) & SHORTFALLS,
+    )
+
+
+def baseline_refusals(store: DatasetStore, judged: Sequence[Judged]) -> tuple[str, ...]:
+    """The baselines a run over `judged` could not establish: `INVENTORY_EMPTY` for an
+    inventory with no pair, and `ID_MAP_EMPTY` for a pair classed `dataset_unmapped` while the
+    id map has no `spec_v1` row, which classes every v1 pair so."""
+    refusals: list[str] = []
+    if not judged:
+        refusals.append(INVENTORY_EMPTY)
+    if any(one.gate_class is GateClass.DATASET_UNMAPPED for one in judged) and not (
+        spec_v1_mappings(store)
+    ):
+        refusals.append(ID_MAP_EMPTY)
+    return tuple(refusals)
 
 
 def is_accepted(judged: Judged, accepts: Mapping[FramePair, str]) -> bool:
@@ -468,9 +584,11 @@ def cited_frames_gate(
     references: Iterable[CitingReference | FramePair],
     export: ConversationExport,
     accepts: Mapping[FramePair, str] | None = None,
+    accept_shortfalls: Collection[str] = (),
 ) -> CitedGate:
-    """Class every pair of the inventory (`classify`). `snapshots` reads the v1 records,
-    `pinned` the pinned bucket, `working` the working bucket, `ai_frames` `ai`'s frame bucket,
+    """Class every pair of the inventory (`classify`) and record the baselines the run could
+    not establish (`baseline_refusals`). `accept_shortfalls` names the codes the operator
+    accepts (`SHORTFALLS`). `snapshots` reads the v1 records, `pinned` the pinned bucket, `working` the working bucket, `ai_frames` `ai`'s frame bucket,
     `missing_components` names the
     component ids Presentation has no row of, `references` lists the pairs live references
     name, `export` is the verified conversation export, and `accepts` maps each pair the
@@ -483,20 +601,23 @@ def cited_frames_gate(
         references=references,
         exported=export.pairs,
     )
+    judged = [
+        classify(
+            store,
+            pair,
+            named,
+            snapshots=snapshots,
+            pinned=pinned,
+            working=working,
+            ai_frames=ai_frames,
+        )
+        for pair, named in sources.items()
+    ]
     return CitedGate(
-        judged=[
-            classify(
-                store,
-                pair,
-                named,
-                snapshots=snapshots,
-                pinned=pinned,
-                working=working,
-                ai_frames=ai_frames,
-            )
-            for pair, named in sources.items()
-        ],
+        judged=judged,
         accepts=dict(accepts or {}),
+        refusals=baseline_refusals(store, judged),
+        accepted_shortfalls=frozenset(accept_shortfalls),
     )
 
 
@@ -628,12 +749,8 @@ def _judge_read(
         if named.export_only:
             return GateClass.NEVER_SERVED, "apis has no v1 record and no v2 version of it"
         return GateClass.UNRESOLVED, "a live pin or reference cites a pair apis has no record of"
-    try:
-        record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
-    except PinSkipped as skip:
-        raise _Classed(_record_class(skip.outcome), skip.detail) from None
     locations = snapshots.read_artifact_locations(spec_id, old_id)
-    if (
+    aged_out = (
         named.export_only
         and not any(
             location.tier == Tier.pinned.value
@@ -641,16 +758,27 @@ def _judge_read(
             for location in locations
         )
         and not ai_frames.exists(ai_frame_object_name(spec_id, old_id))
-    ):
-        return (
-            GateClass.AGED_OUT,
-            f"no location of its v1 record is servable today and gs://{ai_frames.bucket} has "
-            "no frame of it",
-        )
+    )
+    aged_out_detail = (
+        f"no location of its v1 record is servable today and gs://{ai_frames.bucket} has "
+        "no frame of it"
+    )
     try:
-        location, _ = pinned_frame(locations, pinned)
+        record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
+    except PinSkipped as skip:
+        if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and aged_out:
+            return GateClass.AGED_OUT, f"{aged_out_detail}, and {skip.detail}"
+        raise _Classed(_record_class(skip.outcome), skip.detail) from None
+    if aged_out:
+        return GateClass.AGED_OUT, aged_out_detail
+    try:
+        location, data = pinned_frame(locations, pinned)
     except PinSkipped:
         return GateClass.UNRESOLVED, "no pinned map row, and the pinned bucket has no frame of it"
+    try:
+        proven_rows(data, old_id=old_id, source=f"gs://{pinned.bucket}/{location.object_name}")
+    except PinSkipped as skip:
+        return GateClass.ROWS_UNPROVEN, skip.detail
     return (
         GateClass.PINNED_IN_APIS,
         f"gs://{pinned.bucket}/{location.object_name} has its frame and it has no map row",
@@ -747,6 +875,7 @@ def cited_frames_gate_command(
     sha256: str,
     references: Callable[[DatasetStore, DatasetStore], Iterable[CitingReference | FramePair]],
     accepts: Sequence[AcceptEntry] | None = None,
+    accept_shortfalls: Sequence[str] | None = None,
 ) -> int:
     """Run `cited_frames_gate` over the runtime store, the two artefact buckets, `ai`'s frame
     bucket `ai_bucket`, the conversation export `conversation_export` in that bucket, verified
@@ -754,17 +883,21 @@ def cited_frames_gate_command(
     and Presentation's store, from which `references` reads the live references
     (`references.reference_citers` over it and the runtime store, which the CLI passes), with
     the operator's `accepts`, each
-    a `(dataset_id, version_id, reason)` the CLI reads from an `--accept` flag. Writes one
+    a `(dataset_id, version_id, reason)` the CLI reads from an `--accept` flag, and the refusal
+    codes `accept_shortfalls` the CLI reads from `--accept-shortfall` flags. Writes one
     `datasets_cited_frame_failing` `WARNING` line per failing pair with its class and evidence,
     one `datasets_cited_frame_accepted` `WARNING` line per accepted pair with its class,
     evidence and reason, one `datasets_cited_frame_accept_unmatched` `ERROR` line per accept
-    entry that matched no `v2_expired` pair, then one `datasets_cited_frames_gate` line with
-    the count of each class and the `passed`, `excluded`, `accepted`, `accepts_unmatched` and
-    `failed` totals. Exits 1 when an input cannot be read (unreadable settings, a pair accepted
-    twice, a refused export, or a failed read of pins or references), with one
-    `datasets_maintenance_failed` line, and, after the summary line, when any pair failed or
-    could not be judged or an accept entry matched none. Exits 0 only with every pair passing,
-    excluded or accepted."""
+    entry that matched no `v2_expired` pair, the accepted and refused lines of its `RunOutcome`
+    (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_gate` line with the count
+    of each class, the `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals
+    and the outcome's fields. Exits 1 when an input cannot be read (unreadable settings,
+    identity version 2 off, a pair accepted twice, a refused export, or a failed read of pins
+    or references), with one `datasets_maintenance_failed` line, and, after the summary line,
+    when any pair failed or could not be judged, an accept entry matched none, or a refusal
+    (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`) stands that `accept_shortfalls` does not name. Exits 0
+    only with every pair passing, excluded or accepted, and every baseline established or its
+    refusal accepted."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -781,7 +914,9 @@ def cited_frames_gate_command(
         return 1
     try:
         settings = MaintenanceSettings()
-    except ValidationError as exc:
+        if mint_version() != 2:
+            raise ValueError("identity version 2 is off, so no pair has a v2 dataset")
+    except (ValidationError, ValueError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
@@ -824,6 +959,7 @@ def cited_frames_gate_command(
                 references=referenced,
                 export=export,
                 accepts=accepted,
+                accept_shortfalls=accept_shortfalls or (),
             )
         except ExportRefused as exc:
             emit(
@@ -843,6 +979,12 @@ def cited_frames_gate_command(
                 error=f"{type(exc).__name__}: {exc}",
             )
             return 1
+    return report_gate(gate, conversation_export=conversation_export)
+
+
+def report_gate(gate: CitedGate, *, conversation_export: str) -> int:
+    """Write the lines `cited_frames_gate_command` writes after a run over the export
+    `conversation_export`, and return its exit code (`RunOutcome.exit_code`)."""
     for judged in gate.failing:
         emit(
             "datasets_cited_frame_failing",
@@ -853,9 +995,11 @@ def cited_frames_gate_command(
             detail=judged.detail,
         )
     emit_accepts(gate.accepted, gate.unmatched_accepts)
+    outcome = gate.outcome
+    outcome.emit_shortfalls()
     emit(
         "datasets_cited_frames_gate",
-        severity="INFO" if gate.passes else "ERROR",
+        severity="INFO" if outcome.exit_code == 0 else "ERROR",
         conversation_export=conversation_export,
         passed=gate.passed,
         excluded=gate.excluded,
@@ -863,19 +1007,24 @@ def cited_frames_gate_command(
         accepts_unmatched=len(gate.unmatched_accepts),
         failed=gate.failed,
         **{gate_class.value: count for gate_class, count in gate.classes.items()},
+        **outcome.summary_fields(),
     )
-    return 0 if gate.passes else 1
+    return outcome.exit_code
 
 
 __all__ = [
     "ACCEPTABLE",
+    "ACCEPT_UNMATCHED",
     "AI_FRAME_PREFIX",
     "CITED_FRAMES_HOLDER",
     "EXCLUDED",
     "FAILING",
+    "INVENTORY_EMPTY",
     "PASSING",
     "READ_FORMATS",
     "RECOVERABLE",
+    "SHORTFALLS",
+    "SHORTFALL_CLASSES",
     "AcceptEntry",
     "Accepted",
     "CitedGate",
@@ -887,6 +1036,8 @@ __all__ = [
     "accept_map",
     "accepted_among",
     "ai_frame_object_name",
+    "baseline_refusals",
+    "blocks",
     "cited_frames_gate",
     "cited_frames_gate_command",
     "cited_sources",
@@ -894,5 +1045,7 @@ __all__ = [
     "emit_accepts",
     "is_accepted",
     "missing_objects",
+    "pairs_outcome",
+    "report_gate",
     "unmatched_among",
 ]

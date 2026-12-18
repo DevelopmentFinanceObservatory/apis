@@ -2,7 +2,8 @@
 
 `openapi.json` beside this module is `contract/v2/openapi.yaml` rendered as JSON
 (`scripts/sync_v2_openapi.py`), read with `importlib.resources` because the runtime image
-installs only the wheel. Route 2 serves its bytes, and the problem statuses and actions, the
+installs only the wheel. Route 2 serves it cut to the operations the deployment serves
+(`served_openapi_bytes`), and the problem statuses and actions, the
 cache headers and the request-check bounds are read from it, so the running code and the
 published contract state the same numbers.
 """
@@ -12,7 +13,8 @@ from __future__ import annotations
 import functools
 import importlib.resources
 import json
-from collections.abc import Mapping
+import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -31,6 +33,37 @@ class CodeRule:
 def openapi_bytes() -> bytes:
     """The packaged contract document, as route 2 serves it."""
     return importlib.resources.files(__package__).joinpath("openapi.json").read_bytes()
+
+
+_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
+_PARAMETER = re.compile(r"\{[^}]*\}")
+
+
+def _template(path: str) -> str:
+    """`path` with each parameter's name dropped, so `/v2/jobs/{id}` and `/v2/jobs/{job_id}`
+    name one path."""
+    return _PARAMETER.sub("{}", path)
+
+
+def served_openapi_bytes(operations: Collection[tuple[str, str]]) -> bytes:
+    """The packaged document cut to `operations`, `(method, path)` pairs a deployment serves,
+    rendered as the packaged file is (`scripts/sync_v2_openapi.py`). A path item keeps the
+    methods `operations` names and its other members; a path item left with no method is
+    dropped. Every member outside `paths` stays whole, so with every operation served the
+    bytes are the packaged file's."""
+    served = {(method.lower(), _template(path)) for method, path in operations}
+    cut = dict(document())
+    paths: dict[str, Any] = {}
+    for path, item in document()["paths"].items():
+        kept = {
+            key: value
+            for key, value in item.items()
+            if key not in _METHODS or (key, _template(path)) in served
+        }
+        if kept.keys() & _METHODS:
+            paths[path] = kept
+    cut["paths"] = paths
+    return (json.dumps(cut, indent=1, ensure_ascii=False) + "\n").encode()
 
 
 @functools.cache

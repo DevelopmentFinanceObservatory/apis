@@ -222,7 +222,7 @@ class _Store:
         self.executed: list[str] = []
 
     @contextmanager
-    def transaction(self) -> Iterator[_Store]:
+    def transaction(self, *, deadline: float | None = None) -> Iterator[_Store]:
         yield self
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:

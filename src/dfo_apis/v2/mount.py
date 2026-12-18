@@ -8,6 +8,21 @@ HSTS, CORS, compression and the request log) run on `/v2` as they do on v1, and 
 `/v2` app's lifespan inside the composed app's. An old dataset id the id map has answers its
 `308` (`known.install_moved_handler`).
 
+`mount_v2` also sends to the `/v2` app each exact private path it declares
+(`app.state.private_paths`) and every path under a first-party operation prefix it claims
+(`app.state.private_prefixes`): `/internal/presentation/` while the service, datasets or
+components group mounts, and `/internal/graph/` while the graph group mounts. A path under a
+claimed prefix that no route serves answers the `/v2` app's `404 not_found`. The datasets
+group also claims `/v/`, the citation links `GET /v/{cv}` and `GET /v/{cv}/data`, which any
+origin may read (`public_read_paths`). The routers outside `/v2` join by name in
+`OPERATION_ROUTERS`, each included while its group mounts (`include_operations`). Every other path,
+the worker's `POST /internal/datasets/operations/{operation_id}/run` among them, goes on to the
+composed app.
+
+The `/v2` app writes one `v2_request` line per request (`RequestLine`) and mirrors its phases
+(`timings`) in `Server-Timing`. Every 401 it answers carries a `WWW-Authenticate` challenge,
+`access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
+
 The datasets group declares route 5 (`definitions.definitions_router`) only while identity
 version 2 is on (`DFO_V2_IDENTITY`), a setting fixed per process: with it off, the group serves
 routes 6 and 8 to 11 and `POST /v2/datasets` is not a route. With it on, the app's startup
@@ -17,23 +32,33 @@ naming the missing file, so a revision without it never serves.
 
 from __future__ import annotations
 
+import importlib
+import json
+import logging
+import time
 from collections.abc import AsyncGenerator, Callable, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
+from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
 from dfo_apis.datasets.admission.classes import install_class_admission
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
-from dfo_apis.v2.access import token_verifier
+from dfo_apis.v2 import timings
+from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
+from dfo_apis.v2.callers import resolved_caller
+from dfo_apis.v2.contract import served_openapi_bytes
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
@@ -41,10 +66,21 @@ from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.limits.prices import check_priced
 from dfo_apis.v2.limits.spend import close_live_ledger
-from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
-from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell, RuntimeNotStarted, open_live_runtime
+from dfo_apis.v2.problems import (
+    PROBLEM_JSON,
+    ProblemError,
+    include_routes,
+    install_problem_handlers,
+)
+from dfo_apis.v2.runtime import (
+    DatasetsRuntime,
+    RuntimeCell,
+    RuntimeNotStarted,
+    open_live_runtime,
+)
 from dfo_apis.v2.search import search_router
 from dfo_apis.v2.service import ServedRelease, service_router
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import within_prefix
 from search.engine.deps import SearchDepsCell
 
@@ -55,6 +91,11 @@ if TYPE_CHECKING:
     from dfo_apis.v2.component_render import LegacyFrames
 
 PREFIX = "/v2"
+PRESENTATION_PREFIX = "/internal/presentation/"
+GRAPH_PREFIX = "/internal/graph/"
+CITATION_PREFIX = "/v/"
+
+logger = logging.getLogger(__name__)
 
 
 class RouteGroup(StrEnum):
@@ -66,6 +107,113 @@ class RouteGroup(StrEnum):
     SEARCH = "search"
     GRAPH = "graph"
     COMPONENTS = "components"
+
+
+_PREFIX_GROUPS: dict[str, frozenset[RouteGroup]] = {
+    PRESENTATION_PREFIX: frozenset(
+        {RouteGroup.SERVICE, RouteGroup.DATASETS, RouteGroup.COMPONENTS}
+    ),
+    GRAPH_PREFIX: frozenset({RouteGroup.GRAPH}),
+    CITATION_PREFIX: frozenset({RouteGroup.DATASETS}),
+}
+"""The groups whose routes sit under each prefix outside `/v2`: the first-party operations,
+and the citation links `GET /v/{cv}` and `GET /v/{cv}/data`."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OperationDeps:
+    """What the routers outside `/v2` read: the Datasets runtime's cell, the component store
+    and legacy frames, the graph cell, and the principals that admit a first-party caller."""
+
+    cell: RuntimeCell
+    presentation: Callable[[], DatasetStore]
+    legacy_frames: Callable[[], LegacyFrames | None]
+    graph_deps: GraphDepsCell | None
+
+    def principals(self) -> Principals:
+        """The Datasets runtime's principals.
+
+        Raises:
+            ProblemError: `service_unavailable` when no runtime is set.
+        """
+        try:
+            return self.cell.get().principals
+        except RuntimeNotStarted:
+            raise ProblemError(
+                "service_unavailable", detail="The first-party principals are not available."
+            ) from None
+
+
+OPERATION_ROUTERS: tuple[str, ...] = ()
+"""The routers outside `/v2` the app includes, by name, each while its group mounts
+(`_OPERATION_GROUPS`): `catalogue`, `component_drawing`, `component_legacy`,
+`dataset_drawing`, `internal_graph` and `citation`."""
+
+_OPERATION_GROUPS: dict[str, RouteGroup] = {
+    "catalogue": RouteGroup.SERVICE,
+    "component_drawing": RouteGroup.COMPONENTS,
+    "component_legacy": RouteGroup.COMPONENTS,
+    "dataset_drawing": RouteGroup.DATASETS,
+    "internal_graph": RouteGroup.GRAPH,
+    "citation": RouteGroup.DATASETS,
+}
+
+
+def _factory(module: str, name: str) -> Any:
+    return getattr(importlib.import_module(module), name)
+
+
+def operation_router(name: str, deps: OperationDeps) -> APIRouter:
+    """The router `name` in `OPERATION_ROUTERS`, built over `deps`.
+
+    Raises:
+        KeyError: no router has the name.
+    """
+    match name:
+        case "catalogue":
+            return _factory("dfo_apis.v2.service", "catalogue_router")(principals=deps.principals)
+        case "component_drawing":
+            return _factory("dfo_apis.v2.components", "component_drawing_router")(
+                presentation=deps.presentation,
+                datasets=deps.cell.get,
+                legacy_frames=deps.legacy_frames,
+            )
+        case "component_legacy":
+            return _factory("dfo_apis.v2.components", "component_legacy_router")(
+                presentation=deps.presentation, datasets=deps.cell.get
+            )
+        case "dataset_drawing":
+            return _factory("dfo_apis.v2.datasets", "drawing_router")(deps.cell)
+        case "internal_graph":
+            return _factory("dfo_apis.v2.graph", "internal_graph_router")(
+                deps.graph_deps, principals=deps.principals
+            )
+        case "citation":
+            from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+
+            return _factory("dfo_apis.citations.routes", "citation_router")(
+                deps.cell, site=PublicSiteSettings().public_site_url
+            )
+    raise KeyError(name)
+
+
+def include_operations(
+    app: FastAPI,
+    groups: Collection[RouteGroup],
+    deps: OperationDeps,
+    *,
+    names: Collection[str] = OPERATION_ROUTERS,
+) -> None:
+    """Include in `app` each router of `names` whose group is in `groups`."""
+    for name in names:
+        if _OPERATION_GROUPS[name] in groups:
+            include_routes(app, operation_router(name, deps))
+
+
+def operation_prefixes(groups: Collection[RouteGroup]) -> frozenset[str]:
+    """The first-party operation prefixes the `/v2` app serving `groups` claims: each prefix
+    one of its groups has an operation under."""
+    return frozenset(prefix for prefix, owners in _PREFIX_GROUPS.items() if owners & set(groups))
 
 
 def build_v2_app(
@@ -116,6 +264,9 @@ def build_v2_app(
     checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
+
+    Route 2 serves the packaged document cut to the method and path pairs of the routes the app
+    includes (`contract.served_openapi_bytes`), computed once as the app is built.
     """
     serves_graph = RouteGroup.GRAPH in groups
     if serves_graph and graph_deps is None:
@@ -215,6 +366,7 @@ def build_v2_app(
             yield
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.add_middleware(RequestLine, runtime=cell, release_id=release_id)
     if not shared_class_admission:
         install_class_admission(app)
     install_problem_handlers(app)
@@ -276,7 +428,26 @@ def build_v2_app(
                     allowed_origins=origins,
                 ),
             )
+    include_operations(
+        app,
+        groups,
+        OperationDeps(
+            cell=cell,
+            presentation=presentation,
+            legacy_frames=saved_frames,
+            graph_deps=graph_deps,
+        ),
+    )
+    app.state.private_prefixes = operation_prefixes(groups)
     app.state.route_groups = frozenset(groups)
+    app.state.openapi_bytes = served_openapi_bytes(
+        [
+            (method, route.path)
+            for route in app.state.offered_routes
+            if isinstance(route, APIRoute)
+            for method in route.methods
+        ]
+    )
     return app
 
 
@@ -313,14 +484,15 @@ def _edit_checks_of(cell: RuntimeCell) -> EditChecks:
 
 
 def public_read_paths(app: FastAPI) -> tuple[str, ...]:
-    """The path of every `GET` route of `app`, the `/v2` app: the reads any origin may make,
-    which the composed app's CORS layer answers with `Access-Control-Allow-Origin: *`."""
+    """The path of every `GET` route of `app`, the `/v2` app, under `/v2` or `/v/`: the reads
+    any origin may make, which the composed app's CORS layer answers with
+    `Access-Control-Allow-Origin: *`."""
     return tuple(
         route.path
         for route in app.state.offered_routes
         if isinstance(route, APIRoute)
         and "GET" in route.methods
-        and within_prefix(route.path, PREFIX)
+        and (within_prefix(route.path, PREFIX) or route.path.startswith(CITATION_PREFIX))
     )
 
 
@@ -338,18 +510,150 @@ def _check_identity_rules() -> None:
         ) from exc
 
 
-class _Dispatch:
-    """Send HTTP requests under `PREFIX` to the `/v2` app and every other scope onwards."""
+_PROBLEM_BYTES = 16_384
+"""The most bytes of a problem body the request line reads for its code and cause."""
 
-    def __init__(self, app: ASGIApp, *, v2: ASGIApp, private_paths: frozenset[str]) -> None:
+
+class RequestLine:
+    """Write one `v2_request` line for each HTTP request the `/v2` app serves, and add
+    `Server-Timing` and a 401's `WWW-Authenticate` to its response.
+
+    The line carries the matched route, method, status, the problem's code and cause, the
+    resolved caller's tier, credential and key, the instance's age, the served release, the
+    inline build slots in use and the waits open, the duration, and each phase the request
+    recorded (`timings`) in milliseconds. `Server-Timing` holds each phase recorded before the
+    response started and `app`, the time to the response's start.
+    """
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        runtime: RuntimeCell,
+        release_id: Callable[[], str | None] | None = None,
+    ) -> None:
         self.app = app
-        self.v2 = v2
-        self.private_paths = private_paths
+        self.runtime = runtime
+        self.release_id = release_id
+        self.started = time.monotonic()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and (
-            within_prefix(scope["path"], PREFIX) or scope["path"] in self.private_paths
-        ):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        scope.setdefault("state", {})
+        started = time.perf_counter()
+        status = 500
+        problem = bytearray()
+        reads_problem = False
+
+        with timings.collecting() as phases:
+
+            async def respond(message: Message) -> None:
+                nonlocal status, reads_problem
+                if message["type"] == "http.response.start":
+                    status = message["status"]
+                    headers = MutableHeaders(scope=message)
+                    reads_problem = headers.get("content-type", "").startswith(PROBLEM_JSON)
+                    if status == 401 and "www-authenticate" not in headers:
+                        headers["WWW-Authenticate"] = INVALID_TOKEN_CHALLENGE
+                    headers.append(
+                        "Server-Timing",
+                        server_timing({**phases, "app": _ms_since(started)}),
+                    )
+                elif (
+                    message["type"] == "http.response.body"
+                    and reads_problem
+                    and len(problem) < _PROBLEM_BYTES
+                ):
+                    problem.extend(message.get("body", b""))
+                await send(message)
+
+            try:
+                await self.app(scope, receive, respond)
+            finally:
+                fields = self._fields(scope, status, bytes(problem), phases, started)
+                logger.info(
+                    "v2_request", extra={JSON_FIELDS_ATTR: {"event": "v2_request", **fields}}
+                )
+
+    def _fields(
+        self,
+        scope: Scope,
+        status: int,
+        problem: bytes,
+        phases: dict[str, float],
+        started: float,
+    ) -> dict[str, object]:
+        route = scope.get("route")
+        fields: dict[str, object] = {
+            "route": getattr(route, "path", None),
+            "method": scope.get("method"),
+            "status": status,
+            "duration_ms": _ms_since(started),
+            "instance_age_s": round(time.monotonic() - self.started),
+            **{f"{phase}_ms": round(ms, 1) for phase, ms in phases.items()},
+        }
+        body = _problem(problem)
+        fields["code"] = body.get("code")
+        fields["cause"] = body.get("cause")
+        caller = resolved_caller(scope.get("state") or {})
+        if caller is not None:
+            fields["tier"] = caller.tier.value
+            fields["credential"] = caller.credential.value
+            fields["caller_key"] = caller.key
+        if self.release_id is not None:
+            fields["release"] = self.release_id()
+        try:
+            runtime = self.runtime.get()
+        except RuntimeNotStarted:
+            return fields
+        if isinstance(runtime, DatasetsRuntime):
+            fields["inline_busy"] = runtime.slots.busy
+            fields["open_waits"] = runtime.waits.total
+        return fields
+
+
+def server_timing(phases: dict[str, float]) -> str:
+    """The `Server-Timing` value (W3C Server Timing) of `phases`, milliseconds by name."""
+    return ", ".join(f"{phase};dur={ms:.1f}" for phase, ms in phases.items())
+
+
+def _ms_since(started: float) -> float:
+    return round((time.perf_counter() - started) * 1000, 1)
+
+
+def _problem(body: bytes) -> dict[str, Any]:
+    if not body:
+        return {}
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def serves_path(v2: FastAPI, path: str) -> bool:
+    """Whether the composed app sends an HTTP request for `path` to `v2`, the `/v2` app: a
+    path under `PREFIX`, an exact private path `v2` declares, or a path under a first-party
+    operation prefix it claims (`operation_prefixes`)."""
+    return (
+        within_prefix(path, PREFIX)
+        or path in getattr(v2.state, "private_paths", frozenset())
+        or any(path.startswith(prefix) for prefix in getattr(v2.state, "private_prefixes", ()))
+    )
+
+
+class _Dispatch:
+    """Send the HTTP requests `serves_path` names to the `/v2` app and every other scope
+    onwards."""
+
+    def __init__(self, app: ASGIApp, *, v2: FastAPI) -> None:
+        self.app = app
+        self.v2 = v2
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and serves_path(self.v2, scope["path"]):
             # A copy, so the `/v2` app's `scope["app"]` stays out of the outer layers' scope.
             await self.v2(dict(scope), receive, send)
         else:
@@ -359,8 +663,7 @@ class _Dispatch:
 def mount_v2(app: FastAPI, v2: FastAPI) -> None:
     """Serve `v2` for `/v2` on `app`, and run `v2`'s lifespan inside `app`'s. Call before
     `app` serves its first request."""
-    private_paths = getattr(v2.state, "private_paths", frozenset())
-    app.user_middleware.append(Middleware(_Dispatch, v2=v2, private_paths=private_paths))
+    app.user_middleware.append(Middleware(_Dispatch, v2=v2))
     outer = app.router.lifespan_context
 
     @asynccontextmanager

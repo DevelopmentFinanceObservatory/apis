@@ -8,7 +8,7 @@ values, declared roles and years. Counts are the rows a resubmit of the pick ser
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.option_coverage import RoleServedFilter, option_axis_facts
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
@@ -51,7 +52,16 @@ pytestmark = pytest.mark.usefixtures(
     "_pin_extract_date",
     "_related_reads_inline",
     "_reset_trace_id",
+    "_counting_bound_options",
 )
+
+
+@pytest.fixture
+def _counting_bound_options() -> Iterator[None]:
+    """Run each test as routes 4 and 7 of `/v2` run their answers, counting bound options."""
+    with counting_bound_options():
+        yield
+
 
 _KEN = "country/KEN"
 _USA = "country/USA"

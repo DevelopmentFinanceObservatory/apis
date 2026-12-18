@@ -16,9 +16,19 @@ import dfo_apis.app as dfo_apis_app
 import dfo_apis.search.runtime.config as search_config
 import dfo_apis.v2.mount as v2_mount
 import search.engine.app as search_app
+from dfo_apis.v2 import timings
+from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.limits.prices import PRICES, UnpricedModel
-from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.mount import (
+    CITATION_PREFIX,
+    GRAPH_PREFIX,
+    PRESENTATION_PREFIX,
+    RouteGroup,
+    build_v2_app,
+    mount_v2,
+    operation_prefixes,
+)
+from dfo_apis.v2.problems import ProblemError, install_problem_handlers
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
@@ -280,3 +290,268 @@ def test_a_search_request_on_an_unset_cell_answers_service_unavailable() -> None
     with pytest.raises(ProblemError) as raised:
         asyncio.run(bind())
     assert raised.value.code == "service_unavailable"
+
+
+_OPERATIONS = (
+    "/internal/presentation/catalogue",
+    "/internal/presentation/components/cmp_1/drawing",
+    "/internal/presentation/components/comp_1/legacy",
+    "/internal/presentation/datasets/ds_1/versions/cv_1/drawing",
+    "/internal/graph/nodes",
+    "/internal/graph/names",
+)
+_CITATIONS = ("/v/cv_1", "/v/cv_1/data")
+_RUN = "/internal/datasets/operations/{operation_id}/run"
+
+
+def _stand_in(groups: list[RouteGroup]) -> TestClient:
+    """A composed app over a stand-in `/v2` app that serves the six first-party operations and
+    claims the prefixes `groups` claim, beside an outer app with the worker's run route, the
+    components sample path and a catch-all."""
+    v2 = FastAPI()
+    install_problem_handlers(v2)
+    v2.state.private_paths = frozenset({"/internal/components/sample"})
+    v2.state.private_prefixes = operation_prefixes(groups)
+    for path in (*_OPERATIONS, *_CITATIONS, "/internal/components/sample"):
+        v2.add_api_route(path, lambda: {"by": "v2"})
+    outer = FastAPI()
+    outer.add_api_route(_RUN, lambda operation_id: {"by": "outer"}, methods=["POST"])
+    outer.add_api_route("/{rest:path}", lambda rest: {"by": "outer"})
+    mount_v2(outer, v2)
+    return TestClient(outer)
+
+
+def test_the_six_first_party_operations_reach_the_v2_app() -> None:
+    client = _stand_in([RouteGroup.SERVICE, RouteGroup.GRAPH])
+    for path in _OPERATIONS:
+        assert client.get(path).json() == {"by": "v2"}, path
+
+
+@pytest.mark.parametrize(
+    "path", ["/internal/presentation/other", "/internal/graph/nodes/extra", "/internal/graph/"]
+)
+def test_an_unknown_path_under_a_claimed_prefix_is_the_v2_apps_404(path: str) -> None:
+    response = _stand_in([RouteGroup.COMPONENTS, RouteGroup.GRAPH]).get(path)
+    assert response.status_code == 404
+    assert response.json()["code"] == "not_found"
+
+
+def test_every_other_internal_path_reaches_what_it_reaches_today() -> None:
+    client = _stand_in([RouteGroup.SERVICE, RouteGroup.GRAPH])
+    assert client.post("/internal/datasets/operations/op_1/run").json() == {"by": "outer"}
+    assert client.get("/internal/components/sample").json() == {"by": "v2"}
+    for path in ("/internal/components/other", "/internal/presentationx", "/internal/graph"):
+        assert client.get(path).json() == {"by": "outer"}, path
+
+
+def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
+    client = _stand_in([RouteGroup.SEARCH, RouteGroup.JOBS])
+    for path in _OPERATIONS:
+        assert client.get(path).json() == {"by": "outer"}, path
+    graph_only = _stand_in([RouteGroup.GRAPH])
+    assert graph_only.get("/internal/presentation/catalogue").json() == {"by": "outer"}
+    assert graph_only.get("/internal/graph/nodes").json() == {"by": "v2"}
+
+
+@pytest.mark.parametrize(
+    ("groups", "prefixes"),
+    [
+        ([RouteGroup.SERVICE], {PRESENTATION_PREFIX}),
+        ([RouteGroup.DATASETS], {PRESENTATION_PREFIX, CITATION_PREFIX}),
+        ([RouteGroup.COMPONENTS], {PRESENTATION_PREFIX}),
+        ([RouteGroup.GRAPH], {GRAPH_PREFIX}),
+        ([RouteGroup.SEARCH, RouteGroup.JOBS], set()),
+    ],
+)
+def test_each_group_claims_the_prefix_of_its_operations(groups, prefixes) -> None:
+    assert operation_prefixes(groups) == prefixes
+
+
+def test_the_citation_links_reach_the_v2_app_while_the_datasets_group_mounts() -> None:
+    client = _stand_in([RouteGroup.DATASETS])
+    for path in _CITATIONS:
+        assert client.get(path).json() == {"by": "v2"}, path
+    for path in ("/v/", "/v/cv_1/other", "/v/cv_1/data/more"):
+        response = client.get(path)
+        assert response.status_code == 404, path
+        assert response.json()["code"] == "not_found"
+    for path in ("/v", "/vx/cv_1", "/v2x", "/static/v/cv_1"):
+        assert client.get(path).json() == {"by": "outer"}, path
+    unmounted = _stand_in([RouteGroup.SERVICE, RouteGroup.COMPONENTS, RouteGroup.GRAPH])
+    for path in _CITATIONS:
+        assert unmounted.get(path).json() == {"by": "outer"}, path
+
+
+def test_the_operation_routers_join_by_name_while_their_groups_mount(monkeypatch) -> None:
+    from fastapi import APIRouter
+
+    def router(name: str, _deps: object) -> APIRouter:
+        built = APIRouter()
+        built.add_api_route(f"/internal/presentation/{name}", lambda: name)
+        return built
+
+    monkeypatch.setattr(v2_mount, "operation_router", router)
+    app = FastAPI()
+    deps = v2_mount.OperationDeps(
+        cell=v2_mount.RuntimeCell(),
+        presentation=lambda: None,
+        legacy_frames=lambda: None,
+        graph_deps=None,
+    )
+    v2_mount.include_operations(
+        app, [RouteGroup.SERVICE, RouteGroup.DATASETS], deps, names=list(v2_mount._OPERATION_GROUPS)
+    )
+    assert {route.path for route in app.state.offered_routes} == {
+        "/internal/presentation/catalogue",
+        "/internal/presentation/dataset_drawing",
+        "/internal/presentation/citation",
+    }
+
+
+def test_the_built_v2_app_claims_its_groups_prefixes() -> None:
+    v2 = build_v2_app([RouteGroup.SERVICE], release_id=lambda: None)
+    assert v2.state.private_prefixes == {PRESENTATION_PREFIX}
+
+
+def _probed() -> FastAPI:
+    v2 = build_v2_app([RouteGroup.SERVICE], release_id=lambda: "rel_1")
+
+    def unauthenticated() -> None:
+        raise ProblemError("unauthenticated")
+
+    def over_the_cap() -> None:
+        raise ProblemError("unauthenticated", headers=scope_challenge("builds"))
+
+    def spent() -> None:
+        timings.record("ledger", 2.5)
+        raise ProblemError("model_unavailable", cause="spend_in_flight", retry_after=5)
+
+    v2.add_api_route("/v2/probe/unauthenticated", unauthenticated)
+    v2.add_api_route("/v2/probe/scope", over_the_cap)
+    v2.add_api_route("/v2/probe/spent", spent)
+    return v2
+
+
+def test_every_401_sends_a_bearer_challenge() -> None:
+    client = TestClient(_probed())
+    assert client.get("/v2/probe/unauthenticated").headers["www-authenticate"] == (
+        'Bearer realm="dfo", error="invalid_token"'
+    )
+    assert client.get("/v2/probe/scope").headers["www-authenticate"] == (
+        'Bearer realm="dfo", error="insufficient_scope", scope="builds"'
+    )
+    assert "www-authenticate" not in client.get("/v2").headers
+
+
+def _lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+
+    return [
+        getattr(record, JSON_FIELDS_ATTR)
+        for record in caplog.records
+        if record.getMessage() == "v2_request"
+    ]
+
+
+def test_each_v2_request_writes_one_line_and_mirrors_its_phases(caplog) -> None:
+    caplog.set_level("INFO", logger="dfo_apis.v2.mount")
+    client = TestClient(_probed())
+    served = client.get("/v2")
+    spent = client.get("/v2/probe/spent", headers={"x-forwarded-for": "203.0.113.9"})
+    assert served.headers["server-timing"].startswith("app;dur=")
+    assert spent.headers["server-timing"].startswith("ledger;dur=2.5, app;dur=")
+    first, second = _lines(caplog)
+    assert first["event"] == "v2_request"
+    assert (first["route"], first["method"], first["status"], first["release"]) == (
+        "/v2",
+        "GET",
+        200,
+        "rel_1",
+    )
+    assert (first["code"], first["cause"]) == (None, None)
+    assert isinstance(first["duration_ms"], float)
+    assert (second["route"], second["status"], second["code"], second["cause"]) == (
+        "/v2/probe/spent",
+        503,
+        "model_unavailable",
+        "spend_in_flight",
+    )
+    assert second["ledger_ms"] == 2.5
+
+
+def test_the_service_app_refuses_to_build_with_a_setting_that_does_nothing(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    with pytest.raises(RuntimeError, match="DFO_V2_COMPONENT_WRITES"):
+        composed()
+
+
+def _every_group(monkeypatch: pytest.MonkeyPatch, *, writes: bool = True, off=()) -> FastAPI:
+    """The `/v2` app of every group but `off`, with identity version 2 on for route 5."""
+    from dfo_apis.graph.reads.deps import GraphDepsCell
+    from dfo_apis.stores.specs import runtime as identity_runtime
+
+    monkeypatch.setattr(identity_runtime, "mint_version", lambda: 2)
+    groups = [group for group in RouteGroup if group not in off]
+    return build_v2_app(
+        groups,
+        release_id=lambda: None,
+        search_deps=SearchDepsCell(),
+        graph_deps=GraphDepsCell(),
+        edit_checks=fake_graph_checks(),
+        component_writes=writes,
+    )
+
+
+def _served(app: FastAPI) -> dict[str, dict[str, object]]:
+    response = TestClient(app).get("/v2/openapi.json")
+    assert response.status_code == 200
+    return response.json()["paths"]
+
+
+_DOCUMENTED_WITHOUT_A_ROUTE = {
+    ("/v2/datasets/{id}/versions/{cv}/data", "post"),
+    ("/v2/mcp", "get"),
+    ("/v2/mcp", "post"),
+}
+"""The documented operations with no route in this package. The test fails when a route is
+built for one or one leaves the document, and when a documented operation loses its route."""
+
+
+def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch) -> None:
+    from dfo_apis.v2.contract import document, openapi_bytes
+    from dfo_data_tools.platform.web.static_response import strong_etag
+
+    app = _every_group(monkeypatch)
+    response = TestClient(app).get("/v2/openapi.json")
+    served = {(path, method) for path, item in response.json()["paths"].items() for method in item}
+    listed = {(path, method) for path, item in document()["paths"].items() for method in item}
+    assert listed - served == _DOCUMENTED_WITHOUT_A_ROUTE
+    if not _DOCUMENTED_WITHOUT_A_ROUTE:
+        assert response.content == openapi_bytes()
+    assert response.headers["etag"] == strong_etag(response.content)
+    assert {k: v for k, v in response.json().items() if k != "paths"} == {
+        k: v for k, v in document().items() if k != "paths"
+    }
+
+
+def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
+    every = _served(_every_group(monkeypatch))
+    paths = _served(_every_group(monkeypatch, off=(RouteGroup.GRAPH,)))
+    graph = {"/v2/graph/node", "/v2/graph/node/detail", "/v2/graph/node/members"}
+    assert graph <= every.keys()
+    assert every.keys() - paths.keys() == graph
+    assert all(paths[path] == every[path] for path in paths)
+
+
+def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_items(
+    monkeypatch,
+) -> None:
+    every = _served(_every_group(monkeypatch))
+    paths = _served(_every_group(monkeypatch, writes=False))
+    assert every["/v2/components"].keys() >= {"get", "post"}
+    assert paths["/v2/components"].keys() == {"get"}
+    assert every["/v2/components/{id}"].keys() >= {"get", "patch", "delete"}
+    assert paths["/v2/components/{id}"].keys() == {"get"}
+    assert paths["/v2/components"]["get"] == every["/v2/components"]["get"]

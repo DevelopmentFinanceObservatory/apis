@@ -267,7 +267,9 @@ class _RecordInsertFailingStore(FakeVersionRecordDatasetStore):
     that writes the version row."""
 
     @contextmanager
-    def transaction(self) -> Generator[_FailingRecordWrites, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_FailingRecordWrites, None, None]:
         with super().transaction() as tx:
             yield _FailingRecordWrites(tx)
 

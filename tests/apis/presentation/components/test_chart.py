@@ -425,7 +425,7 @@ def test_derived_chart_draws_continuations_and_cites_the_input_release() -> None
     version = replace(version, inputs={"input": parent})
 
     class Inputs:
-        def transaction(self):
+        def transaction(self, *, deadline: float | None = None):
             return nullcontext(self)
 
         def fetch_all(self, query, parameters):

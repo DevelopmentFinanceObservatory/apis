@@ -197,7 +197,7 @@ class _LandingBeforeTheUpdate:
         return getattr(self._store, name)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         with self._store.transaction() as tx:
             yield _LandingTransaction(tx, self._land)
 

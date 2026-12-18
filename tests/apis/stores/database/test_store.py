@@ -140,22 +140,46 @@ def test_borrow_is_called_with_the_configured_timeout():
 
 
 @pytest.mark.parametrize("left_s", [0.1, -1.0], ids=["leaves-0.1s", "passed"])
-def test_a_borrow_from_an_exhausted_pool_ends_at_the_bound_request_deadline(left_s):
-    """With every connection borrowed, a transaction under a bound request deadline stops
-    waiting when the deadline leaves, well inside the store's 30 s borrow timeout, and one
-    whose deadline has passed does not wait at all."""
+def test_a_borrow_from_an_exhausted_pool_ends_at_the_given_deadline(left_s):
+    """With every connection borrowed, a transaction given a deadline stops waiting when the
+    deadline leaves, well inside the store's 30 s borrow timeout, and one whose deadline has
+    passed does not wait at all."""
     pool = ConnectionPool(connect=RecordingConnection, size=1)
     store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
     with pool.borrow():
         started = time.monotonic()
-        with (
-            request_deadline(started + left_s),
-            pytest.raises(PoolTimeoutError),
-            store.transaction(),
-        ):
+        with pytest.raises(PoolTimeoutError), store.transaction(deadline=started + left_s):
             pass
         took = time.monotonic() - started
     assert took < max(left_s, 0) + 0.5
+
+
+@pytest.mark.parametrize("left_s", [0.5, -0.01], ids=["leaves-0.5s", "passed"])
+def test_a_bound_request_deadline_leaves_the_borrow_timeout_alone(left_s):
+    """A transaction given no deadline borrows for the configured timeout and commits, even
+    inside a bound request deadline that is close or has passed."""
+    conn = RecordingConnection()
+    source = _RecordingConnectionSource(conn)
+    store = LiveDatasetStore(connections=source, borrow_timeout=12.5)
+
+    with request_deadline(time.monotonic() + left_s), store.transaction() as tx:
+        tx.execute("SELECT 1")
+
+    assert source.borrow_timeouts == [12.5]
+    assert conn.commits == 1
+
+
+def test_a_given_deadline_cuts_the_borrow_timeout_to_what_it_leaves():
+    conn = RecordingConnection()
+    source = _RecordingConnectionSource(conn)
+    store = LiveDatasetStore(connections=source, borrow_timeout=12.5)
+
+    with store.transaction(deadline=time.monotonic() + 2.0) as tx:
+        tx.execute("SELECT 1")
+
+    [timeout] = source.borrow_timeouts
+    assert timeout is not None
+    assert 1.0 < timeout <= 2.0
 
 
 def test_failed_rollback_raises_connection_error_chaining_the_original():
