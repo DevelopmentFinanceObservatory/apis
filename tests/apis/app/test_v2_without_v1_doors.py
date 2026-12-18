@@ -24,7 +24,8 @@ from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as versions
 from tests.apis.v2.answer.doubles import Ledger
-from tests.apis.v2.answer.test_route import _SKILLS, _pinned_date, _query, _SpendingBank
+from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS
+from tests.apis.v2.answer.test_route import _SKILLS, _pinned_date, _SpendingBank
 from tests.apis.v2.support import fake_graph_checks
 from tests.apis.v2.test_components_routes import NOTE, Store
 from tests.apis.v2.test_versions_live import (
@@ -244,7 +245,8 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
         assert job.status_code == 200 and job.json()["status"] == "succeeded", job.text
         with _pinned_date():
             answer = client.post(
-                "/v2/search/resolve", json={"question": _query("agricultural-land-kenya")}
+                "/v2/search/resolve",
+                json={"question": RECORDED_QUESTIONS["agricultural-land-kenya"]},
             )
         assert answer.status_code == 200, answer.text
         assert answer.json()["parts"][0].get("dataset"), answer.text

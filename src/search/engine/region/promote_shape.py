@@ -369,7 +369,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
             counts_options
             and bound_axes
             and walks is not None
-            and state.ft.meas_prop_dcid
+            and state.ft.measured_property
             and _reads_slot_taxonomy(state.shape_draft)
         ):
             offered = read_bound_options(state, query, bound_axes, walks)

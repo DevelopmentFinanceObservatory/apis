@@ -187,15 +187,15 @@ The check leaves the schema in place. It cannot infer runtime compatibility from
 
 ### Rollback floor for the datasets v2 tables
 
-The rollback floor is the merge of #937 (`c479ef9c2e353907adeef0a120b5afbd61b878d3`), the first image whose `verify-rollback` approves `1018` and `1019`. It has no migration after `1017_v2_version_write.sql` and approves `1002` through `1019` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
+The rollback floor is the merge of #988 (`ff0f1f0d78d2568757887bb047e1e6a6045bdf15`), the first image whose `verify-rollback` approves `1020` and `1021`, and `1000` through `1004` in the Presentation store. It has no migration after `1019_held_id.sql`, has none of those five Presentation migrations, and approves `1002` through `1021` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
 
-A migration after `1019` gets its approval in a release of its own on `v2`, one release before the migration. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
+A migration after `1021` gets its approval in a release of its own on `v2`, one release before the migration. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
 
 #### Point of no return
 
 The preflight refuses a floor rollback once any v2 version has a `hold` row or a `kept_at`. A released hold keeps its row, so the refusal stands once any hold was written. Expiry deletes a definition's released hold rows with its versions, so the check sees the holds and kept copies that still exist. A held or kept version is one a consumer may cite. The floor serves the `/v2` routes that open it, so this refusal is stricter than the floor needs: it limits a floor rollback to a store no consumer has cited. A consumer's first v2 write, `admin migrate-pins` and `admin backfill-cited-frames` without `--dry-run` each pass this point. Past it the v2 switches go off on the current image instead.
 
-dfo-ai stores conversation references in its own database, which no check here reads. The floor serves the `/v2` version routes, but it has no route 4 (`POST /v2/search/resolve`) or route 7 (`GET /v2/datasets/{id}/options`), and it packages no identity taxonomy, so it cannot start with identity version 2 on (`DFO_V2_IDENTITY`) and serves no route 5. A conversation that cites a route 4 answer, or a definition minted through route 5 under identity version 2, calls routes the floor does not serve. Check dfo-ai's v2 settings history before a floor rollback.
+dfo-ai stores conversation references in its own database, which no check here reads. The floor serves the `/v2` dataset, version, job and search routes, but no Graph route and no component route. A conversation or a page that cites a v2 component calls routes the floor does not serve. Check dfo-ai's v2 settings history before a floor rollback.
 
 #### Preflight
 
@@ -216,7 +216,7 @@ The rollback runs from the newer commit, so its workflow and scripts are the rev
 
 ```sh
 gh workflow run deploy-v2.yml -R DevelopmentFinanceObservatory/apis --ref v2 \
-  -f rollback=true -f target_sha=c479ef9c2e353907adeef0a120b5afbd61b878d3
+  -f rollback=true -f target_sha=ff0f1f0d78d2568757887bb047e1e6a6045bdf15
 ```
 
 A rollback dispatch on v2 waits for no CI on the tip and fails when the `v2` tip moves before the deploy starts, so freeze pushes first. The run fails before the build when a database is not `RUNNABLE` or the preflight refuses. After the first preflight passes it pauses the maintenance schedules, builds the floor image, runs the floor's `verify-rollback` on both stores, probes the floor revision, runs the preflight again, points the maintenance job (on v2, in the worker step) and the worker at the floor image, moves the apis service and the scheduled jobs to it, verifies the datasets store again and runs the floor's `settle` and backfills on the maintenance job, which then runs the floor image. A run that stops before traffic moves resumes the schedules it paused. After a completed rollback the schedules stay paused until the roll forward, and the run's last step names them with `gcloud scheduler jobs resume <name> --location=<region> --project=<project>` for each; on v2 the Terraform apply of `infra/dfo-v2/apis` also resumes them. A floor rollback needs the deployer's quiesce role (`dfoApisDeployerQuiesce`: Cloud Scheduler list, pause and enable, Cloud Run execution and task reads, and `cloudsql.instances.get`) and a v2 deploy identity that accepts `workflow_dispatch`, in the infra repository's `infra/stacks/apis` and `infra/dfo-v2/deploy-identity`. The `infra/dfo-v2/*` roots apply by hand.
