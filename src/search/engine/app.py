@@ -797,11 +797,11 @@ async def list_options(
     lazily when a user opens an editor.
 
     Composes engine.options.resolve.resolve_options_target (derive the
-    posted identity's `StatVar` population, typed anchors and
+    posted identity's own StatVar population, typed anchors and
     role-target validity, server-side, with no resubmit or materialise
-    pipeline). Then it runs engine.options.surface.compute_options (compute the
-    per-role option surface) and assembles the envelope here.
-    See those two modules' docstrings for the full design, including
+    pipeline) with engine.options.surface.compute_options (compute the
+    per-role option surface), then assembles the envelope here --
+    see those two modules' own docstrings for the full design, including
     the option_target_invalid (422) role check that runs inside
     resolution. Every EngineInputError either half raises propagates
     uncaught to classify_search_exception above, the same RFC 9457
@@ -809,11 +809,11 @@ async def list_options(
     handling here.
 
     resolve_options_target always runs, hit or miss on the response
-    cache below. It is what runs validate_edited_identity and the role/
-    anchor refusals, and none of those may be skipped only because an
+    cache below: it is what runs validate_edited_identity and the role/
+    anchor refusals, and none of those may be skipped just because an
     identical target was already answered once. Only build_options_
-    response's compute -- the graph/SDMX work -- is what a cache hit
-    skips. See options.options_response_cache's module docstring for
+    response's own compute -- the graph/SDMX work -- is what a cache hit
+    skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
     """
     start_ms = now_ms()
