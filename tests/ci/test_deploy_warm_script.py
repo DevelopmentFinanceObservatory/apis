@@ -6,6 +6,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
+import shlex
 import stat
 import subprocess
 import threading
@@ -18,6 +20,7 @@ from pathlib import Path
 import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[2] / ".github" / "scripts" / "deploy_warm.sh"
+_DOCKERFILE = Path(__file__).resolve().parents[2] / "Dockerfile"
 
 _DEPLOYER = "dfo-apis-deployer@dev-fin-observatory.iam.gserviceaccount.com"
 _MINT_PATH = f"/v1/projects/-/serviceAccounts/{_DEPLOYER}:generateIdToken"
@@ -583,3 +586,32 @@ def test_a_404_origin_not_served_skips_the_un_terms_route_and_any_other_404_fail
 
     assert output == f"status={status}\n"
     assert server.paths() == [_MINT_PATH, *_WARM_PATHS], "the probe goes on after the skip"
+
+
+def _dockerfile_env_names(text: str) -> set[str]:
+    """The names every `ENV` instruction in a Dockerfile sets, in `KEY=value` or `KEY value`
+    form, across continued lines."""
+    joined = re.sub(r"\\\n", " ", text)
+    names: set[str] = set()
+    for line in joined.splitlines():
+        words = line.split()
+        if not words or words[0].upper() != "ENV":
+            continue
+        if "=" not in words[1]:
+            names.add(words[1])
+            continue
+        names |= {word.split("=", 1)[0] for word in shlex.split(" ".join(words[1:]))}
+    return names
+
+
+def test_the_image_sets_no_mount_flag_the_deploy_could_not_read():
+    """The warm probe reads the mount from the revision's environment alone, so the image
+    sets no surface or v2 flag of its own."""
+    from dfo_apis.app import _SurfaceFlags
+
+    names = {name.upper() for name in _dockerfile_env_names(_DOCKERFILE.read_text())}
+    flags = {f"DFO_{field.upper()}" for field in _SurfaceFlags.model_fields}
+
+    assert "DFO_BUILD_COMMIT" in names
+    assert "DFO_V2_MOUNT_SERVICE" in flags
+    assert not {name for name in names if name.startswith("DFO_V2_")} | (names & flags)

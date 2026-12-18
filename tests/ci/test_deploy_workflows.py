@@ -627,6 +627,7 @@ _RECORDING_GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
   *"revisions describe"*) echo "$REVISION_IMAGE" ;;
+  *"traffic[].tag"*) echo "$TAGS" ;;
   *--format=json*) echo "$DESCRIBED" ;;
   *latestCreatedRevisionName*) echo "$LATEST" ;;
 esac
@@ -1143,7 +1144,12 @@ def test_the_return_step_returns_the_jobs_and_a_moved_worker(
         if not value.startswith("${{ steps.")
     }
     ran, calls = _run_step(
-        _RETURN_JOBS, tmp_path, DEPLOY_SCRIPTS=str(scripts), WORKER_STEP=worker_step, **env
+        _RETURN_JOBS,
+        tmp_path,
+        DEPLOY_SCRIPTS=str(scripts),
+        WORKER_STEP=worker_step,
+        STAGE_STEP="skipped",
+        **env,
     )
 
     assert ran.returncode == reconcile, ran.stdout + ran.stderr
@@ -1153,6 +1159,45 @@ def test_the_return_step_returns_the_jobs_and_a_moved_worker(
     )
     worker = ["run services update service_worker --image=host/repo/dfo-apis@sha256:old"]
     assert calls[1:] == ([] if worker_step == "skipped" else worker)
+
+
+@pytest.mark.parametrize(
+    ("stage_step", "tags", "removed"),
+    [
+        pytest.param("failure", "candidate;", True, id="tagged"),
+        pytest.param("success", ";prod,candidate", True, id="tagged-among-others"),
+        pytest.param("success", ";", False, id="untagged"),
+        pytest.param("skipped", "candidate;", False, id="not-staged"),
+    ],
+)
+def test_the_return_step_removes_the_candidate_tag_a_stopped_run_left(
+    tmp_path: Path, stage_step: str, tags: str, removed: bool
+):
+    """A refused or failed run leaves its staged revision without a URL of its own."""
+    restore = _named(_RETURN_JOBS)
+    assert restore["env"]["STAGE_STEP"] == "${{ steps.stage.outcome }}"
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "deploy_reconcile.sh").write_text("#!/bin/bash\n")
+    (scripts / "deploy_reconcile.sh").chmod(0o755)
+    env = {
+        name: re.sub(r"\$\{\{ vars\.(\w+) \}\}", lambda m: m.group(1).lower(), value)
+        for name, value in restore["env"].items()
+        if not value.startswith("${{ steps.")
+    }
+    ran, calls = _run_step(
+        _RETURN_JOBS,
+        tmp_path,
+        DEPLOY_SCRIPTS=str(scripts),
+        WORKER_STEP="skipped",
+        STAGE_STEP=stage_step,
+        TAGS=tags,
+        **env,
+    )
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    removal = "run services update-traffic service_apis --remove-tags=candidate"
+    assert (removal in calls) is removed
 
 
 def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_serving_image(

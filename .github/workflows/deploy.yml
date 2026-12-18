@@ -1324,6 +1324,7 @@ jobs:
             ${{ vars.JOB_DATASETS_MIGRATE }} ${{ vars.JOB_PRESENTATION_MIGRATE }}
           WORKER: ${{ vars.SERVICE_WORKER }}
           WORKER_STEP: ${{ steps.worker.outcome }}
+          STAGE_STEP: ${{ steps.stage.outcome }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
@@ -1331,6 +1332,30 @@ jobs:
           # The worker goes back whether or not every job did, and the step
           # fails at the end when any part failed.
           failed=0
+          # A revision the run staged keeps no `candidate` URL after a refusal
+          # or a failure, so nothing reaches it. Traffic stays pinned by name,
+          # so the next run still deploys again.
+          if [ "$STAGE_STEP" != skipped ] && [ -n "$STAGE_STEP" ]; then
+            tags="$(gcloud run services describe "$SERVICE" \
+              --region="$REGION" \
+              --project="$PROJECT_ID" \
+              --format='value(status.traffic[].tag)')" || tags="unreadable"
+            if [ "$tags" = unreadable ]; then
+              echo "::error::Could not read the traffic tags of '$SERVICE', so the candidate tag may remain."
+              failed=1
+            elif [[ ";${tags//,/;};" == *";candidate;"* ]]; then
+              if gcloud run services update-traffic "$SERVICE" \
+                --remove-tags=candidate \
+                --region="$REGION" \
+                --project="$PROJECT_ID" \
+                --quiet; then
+                echo "Removed the candidate tag from '$SERVICE'."
+              else
+                echo "::error::Could not remove the candidate tag from '$SERVICE'."
+                failed=1
+              fi
+            fi
+          fi
           "$DEPLOY_SCRIPTS/deploy_reconcile.sh" || failed=1
           if [ "$WORKER_STEP" != skipped ] && [ -n "$WORKER_STEP" ]; then
             rc=0

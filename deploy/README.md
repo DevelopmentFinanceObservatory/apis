@@ -180,7 +180,7 @@ Before a rollback below v2:
    EOF
    ```
 
-1. Turn the v2 switches off on `SERVICE_APIS`, `SERVICE_WORKER` and `JOB_DATASETS_MAINTENANCE`, so no route writes a version or a job. The switches are every `DFO_V2_` variable: `DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SEARCH`, `DFO_V2_MOUNT_GRAPH`, `DFO_V2_MOUNT_COMPONENTS`, `DFO_V2_COMPONENT_WRITES`, `DFO_V2_KEEPING`, `DFO_V2_IDENTITY`, `DFO_V2_DEFINITION_ROWS`, `DFO_V2_ANSWER_SHARES`, `DFO_V2_ANSWER_MEMO` and `DFO_V2_LIVE_SLOT_PASS`. `infra` sets four of them, `DFO_V2_MOUNT_GRAPH`, `DFO_V2_MOUNT_COMPONENTS`, `DFO_V2_COMPONENT_WRITES` and `DFO_V2_ANSWER_MEMO`, from its `v2_mount_graph`, `v2_mount_components`, `v2_component_writes` and `v2_answer_memo` variables, so turn those off there and apply, since an apply puts back a value removed by hand. List what each resource sets, then remove the rest by name:
+1. Turn the v2 switches off on `SERVICE_APIS`, `SERVICE_WORKER` and `JOB_DATASETS_MAINTENANCE`, so no route writes a version or a job. The switches are every `DFO_V2_` variable: `DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SEARCH`, `DFO_V2_MOUNT_GRAPH`, `DFO_V2_MOUNT_COMPONENTS`, `DFO_V2_COMPONENT_WRITES`, `DFO_V2_KEEPING`, `DFO_V2_IDENTITY`, `DFO_V2_DEFINITION_ROWS`, `DFO_V2_ANSWER_SHARES`, `DFO_V2_ANSWER_MEMO` and `DFO_V2_LIVE_SLOT_PASS`. `infra` sets four of them, `DFO_V2_MOUNT_GRAPH`, `DFO_V2_MOUNT_COMPONENTS`, `DFO_V2_COMPONENT_WRITES` and `DFO_V2_ANSWER_MEMO`, from its `v2_mount_graph`, `v2_mount_components`, `v2_component_writes` and `v2_answer_memo` variables, so turn those off there and apply, since an apply puts back a value removed by hand. List what each resource sets, then remove the rest by name. A switch with a literal value goes with `--remove-env-vars`; one whose value comes from a secret prints as `(from a secret)` and goes with `--remove-secrets`:
 
    ```sh
    for SERVICE in "$SERVICE_APIS" "$SERVICE_WORKER"; do
@@ -190,9 +190,10 @@ Before a rollback below v2:
    gcloud run jobs describe "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --format=json |
      jq -r '.spec.template.spec.template.spec.containers[].env[]? | select(.name | ascii_upcase | startswith("DFO_V2_")) | "\(.name)=\(.value // "(from a secret)")"'
    gcloud run services update "$SERVICE_APIS" --remove-env-vars=<NAME>,<NAME> --region="$REGION" --project="$PROJECT_ID"
+   gcloud run services update "$SERVICE_APIS" --remove-secrets=<NAME>,<NAME> --region="$REGION" --project="$PROJECT_ID"
    ```
 
-   Use `gcloud run jobs update` with the same flag for the maintenance job.
+   Run the same two commands for `SERVICE_WORKER`, and `gcloud run jobs update "$JOB_DATASETS_MAINTENANCE"` with the same flags for the maintenance job.
 
 1. Let every queued or running v2 job end. Connected to the datasets store as [deploy/postgres.md](postgres.md) describes, this lists them, and the rollback waits until it returns no row:
 
