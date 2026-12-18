@@ -35,7 +35,9 @@ the files they have in common. A release has the files its loader read
 lands while a load is running defers its unlinks to the end of that load,
 since the load may have found the file present and be about to map it. A load
 that fails unlinks every file no live release uses, so its downloads do not
-stay resident.
+stay resident. The process's service (`build`) keeps its `local_dir` locked. The directory is
+removed with the service or at interpreter exit, and the next process to build a service removes
+any that a process ended by a signal left unlocked.
 
 Opening a release builds its serving views (`dfo_data_tools.release.serving.views`): the code index, the
 measure index, the `CoverageIndex` and the entity records, and its origin view (`dfo_data_tools.release.serving.origin`). They are
@@ -72,12 +74,14 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import ctypes
+import fcntl
 import functools
 import hashlib
 import json
 import logging
 import os
 import resource
+import shutil
 import sys
 import tempfile
 import threading
@@ -826,12 +830,62 @@ class ReleaseService:
         )
 
 
+_LOCAL_DIR_PREFIX = "dfo-graph-release-"
+
+
+def _lock_directory(path: Path) -> int | None:
+    """Takes an exclusive `flock` on the directory and returns the descriptor that keeps it, or
+    `None` when another process has the lock or the directory cannot be locked."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(descriptor)
+        return None
+    return descriptor
+
+
+def _remove_directory(path: Path, lock: int | None) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+    if lock is not None:
+        os.close(lock)
+
+
+def _remove_abandoned_local_dirs() -> None:
+    """Removes the local directories no process has locked. A process that a signal ends runs no
+    exit hooks, and uvicorn re-raises SIGTERM after its shutdown, so a stopped server leaves its
+    directory and every part in it. The kernel drops its lock however it ends."""
+    for path in Path(tempfile.gettempdir()).glob(f"{_LOCAL_DIR_PREFIX}*"):
+        if (lock := _lock_directory(path)) is not None:
+            _remove_directory(path, lock)
+
+
+def _create_local_dir() -> tuple[Path, int | None]:
+    """Creates this process's local directory and locks it. It takes the name the sweep looks
+    for once it is locked, so no other process finds it unlocked."""
+    created = Path(tempfile.mkdtemp(prefix=f"new-{_LOCAL_DIR_PREFIX}"))
+    lock = _lock_directory(created)
+    return created.rename(created.with_name(created.name.removeprefix("new-"))), lock
+
+
 def build() -> ReleaseService:
     uri = release_uri()
     if uri is None:
         raise ReleaseUriMissingError(f"{URI_ENV_VAR} is not set")
+    _remove_abandoned_local_dirs()
     # On Cloud Run the temporary directory is the in-memory filesystem.
-    service = ReleaseService(uri=uri, local_dir=Path(tempfile.mkdtemp(prefix="graph-release-")))
+    local_dir, lock = _create_local_dir()
+    try:
+        service = ReleaseService(uri=uri, local_dir=local_dir)
+    except BaseException:
+        _remove_directory(local_dir, lock)
+        raise
+    # Runs when the service is collected or at interpreter exit. Tables still mapped from
+    # the files stay readable.
+    weakref.finalize(service, _remove_directory, local_dir, lock)
     # The process's member groups key on the release. A swap drops the replaced release's.
     from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 

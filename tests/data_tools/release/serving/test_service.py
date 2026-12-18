@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import fcntl
 import gc
 import gzip
 import json
 import logging
+import os
+import tempfile
 import threading
 import time
 import types
@@ -1160,6 +1163,49 @@ class TestProcessService:
         assert service.snapshot().release_id == manifest.release_id
         assert service.snapshot().views.coverage.num_rows > 0
         assert followed == [service]
+
+    def test_the_local_directory_goes_with_the_service_and_an_unlocked_one_is_removed(
+        self, root: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        build_view_release(root)
+        monkeypatch.setenv("GRAPH_RELEASE_URI", root)
+        temp = tmp_path / "temp"
+        temp.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(temp))
+        abandoned = temp / "dfo-graph-release-abandoned"
+        running = temp / "dfo-graph-release-running"
+        for directory in (abandoned, running):
+            directory.mkdir()
+            (directory / "part.arrow").write_bytes(b"part")
+        held = os.open(running, os.O_RDONLY)
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX)
+
+            service = get_release_service()
+
+            (own,) = set(temp.iterdir()) - {running}
+            assert any(own.iterdir())
+            service_module._remove_abandoned_local_dirs()
+            assert any(own.iterdir())
+            service_module.release_release_service(service)
+            del service
+            gc.collect()
+            assert list(temp.iterdir()) == [running]
+        finally:
+            os.close(held)
+
+    def test_a_service_that_fails_to_open_leaves_no_local_directory(
+        self, root: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("GRAPH_RELEASE_URI", root)
+        temp = tmp_path / "temp"
+        temp.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+        with pytest.raises(FileNotFoundError):
+            get_release_service()
+
+        assert list(temp.iterdir()) == []
 
     @pytest.mark.parametrize(
         "build_surface",
