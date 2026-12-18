@@ -207,14 +207,14 @@ def _transfer_component(
                 )
 
             if drawn_unavailable and isinstance(exc, keeping.VersionWithdrawn):
-                # The guest fence still applies. Let the takedown own this component.
+                # The guest fence still applies. The takedown withdraws this component.
                 return False
             if drawn_unavailable and not attempt.unavailable_move:
                 attempt = edit.model_copy(
                     update={"dedup_key": f"{edit.dedup_key}:expired", "unavailable_move": True}
                 )
             elif versions != attempt.versions:
-                # The original revision keeps its references. Only shrink the hold plan.
+                # The original revision keeps its references. Only the new version list shrinks.
                 attempt = edit.model_copy(
                     update={
                         "dedup_key": f"{edit.dedup_key}:retain:{','.join(versions)}",
