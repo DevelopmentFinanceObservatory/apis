@@ -13,7 +13,7 @@ import gzip
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -48,10 +48,9 @@ def accepts_gzip(header: str) -> bool:
     return effective_q > 0
 
 
-def _strong_etag(body: bytes) -> str:
-    """Return a quoted strong ETag using the first 16 sha256 hex characters (64 bits)."""
-    digest = hashlib.sha256(body).hexdigest()[:16]
-    return f'"{digest}"'
+def strong_etag(body: bytes, *, hex_chars: Literal[16, 32, 64] = 64) -> str:
+    """Quote the SHA-256 digest, retaining the published width of each surface."""
+    return f'"{hashlib.sha256(body).hexdigest()[:hex_chars]}"'
 
 
 _ENTITY_TAG = re.compile(r'(?:W/)?"([^"]*)"')
@@ -172,11 +171,11 @@ def freeze_public_body(
     gzip_body = gzip_candidate if len(gzip_candidate) < len(body) else None
     etag_gzip = None
     if gzip_body is not None:
-        etag_gzip = etag if etag is not None else _strong_etag(gzip_body)
+        etag_gzip = etag if etag is not None else strong_etag(gzip_body, hex_chars=16)
     return FrozenBody(
         identity=body,
         gzip=gzip_body,
-        etag_identity=etag if etag is not None else _strong_etag(body),
+        etag_identity=etag if etag is not None else strong_etag(body, hex_chars=16),
         etag_gzip=etag_gzip,
         cache_control=cache_control,
         media_type=media_type,
@@ -189,7 +188,7 @@ _DEFAULT_DYNAMIC_CACHE_CONTROL = "public, no-cache"
 def encode_json_body(payload: Any) -> tuple[bytes, str]:
     """Return identity-encoded JSON bytes and their ETag for reuse with `serve_encoded_json`."""
     body = bytes(JSONResponse(payload).body)
-    return body, _strong_etag(body)
+    return body, strong_etag(body, hex_chars=16)
 
 
 def serve_encoded_json(

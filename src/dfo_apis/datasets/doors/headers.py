@@ -9,7 +9,7 @@ and its `x-dfo-freshness`. Its 202 and every refusal keep `no-store`.
 
 from __future__ import annotations
 
-import hashlib
+from dfo_data_tools.platform.web.static_response import strong_etag
 
 NO_STORE_HEADERS = {"cache-control": "no-store"}
 
@@ -37,8 +37,7 @@ def head_answer_etag(body: bytes, *, freshness: str) -> str:
     SHA-256 of the serialised `body` and its `freshness`, quoted. The freshness changes while
     the body stays, so a revalidation of a `pending` answer never keeps `pending` once its check
     has run."""
-    digest = hashlib.sha256(body + b"\n" + freshness.encode()).hexdigest()[:32]
-    return f'"{digest}"'
+    return strong_etag(body + b"\n" + freshness.encode(), hex_chars=32)
 
 
 def etag_matches(if_none_match: str | None, etag: str) -> bool:
