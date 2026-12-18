@@ -293,21 +293,27 @@ _ROLLBACK_SAFE = {
         "WHERE state IN ('pending', 'committed', 'lost', 'abandoned') "
         "UNION ALL SELECT 1 FROM presentation.component_subject WHERE state <> 'active' LIMIT 1",
     ),
-    # A v1 reader can only serve a shadow copy whose legacy row still owns it.
+    # Refilling an empty v1 slot moves its map to the replacement. Its old tombstone
+    # can be unmapped. Verify the release separately once 1003 has created the outbox.
     (_PRESENTATION_TABLE, "1002_v2_component_map.sql"): RollbackApproval(
         "888fc68c0e04def436e327d1b2aa65ab4baf0f370c85daaf33ce16df5da07e77",
-        precondition="SELECT c.id FROM presentation.v2_component c WHERE NOT EXISTS "
-        "(SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id "
-        "AND m.authority = 'v1') LIMIT 1",
+        precondition=(
+            "SELECT comp_id FROM presentation.v2_component_map WHERE authority <> 'v1' "
+            "UNION ALL SELECT c.id FROM presentation.v2_component c WHERE c.withdrawn_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id) LIMIT 1"
+        ),
     ),
-    # Earlier readers already see a deletion or empty slot withdrawn by the v1 mapper.
-    # A v2 withdrawal is visible only to the new reader, even after its release completes.
+    # Reject unreleased and v2 withdrawals. Only a refilled legacy slot can lose its map.
     (_PRESENTATION_TABLE, "1003_component_withdrawal.sql"): RollbackApproval(
         "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
         precondition=(
             "SELECT component_id FROM presentation.component_withdrawal WHERE released_at IS NULL "
             "OR NOT (withdrawn_by = 'v1' "
-            "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty')) LIMIT 1"
+            "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty')) "
+            "UNION ALL SELECT c.id FROM presentation.v2_component c WHERE c.withdrawn_at IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id) "
+            "AND NOT EXISTS (SELECT 1 FROM presentation.component_withdrawal w "
+            "WHERE w.component_id = c.id AND w.cause = 'legacy_slot_empty') LIMIT 1"
         ),
     ),
     # Only the scheduled mapper reads the independent scan position and lease.

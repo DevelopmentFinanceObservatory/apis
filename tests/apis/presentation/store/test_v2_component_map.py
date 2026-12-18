@@ -386,6 +386,7 @@ def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withd
     new_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
     assert new_slot and new_slot != old_slot
     assert ("component", new_slot) in _holders(store, _DERIVED)
+    assert _preflight_legacy_reader(presentation, tmp_path / "previous") == []
 
 
 @pytest.mark.live
