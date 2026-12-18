@@ -16,6 +16,7 @@ from dfo_apis.presentation.components.write import (
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 
 _BATCH = 100
@@ -152,22 +153,53 @@ def _move_component(
             versions=tuple(cast(list[str], row["snapshots"])),
         )
         try:
-            try:
-                result = write_component(
-                    presentation=presentation, datasets=datasets, copies=copies, edit=edit
-                )
-            except keeping.VersionExpired:
-                # The durable component still belongs to the guest even after its bytes expire.
-                # Preserve its revision and references under the same CAS and subject fences.
-                result = write_component(
-                    presentation=presentation,
-                    datasets=datasets,
-                    copies=copies,
-                    edit=edit.model_copy(
-                        update={"dedup_key": f"{edit.dedup_key}:expired", "unavailable_move": True}
-                    ),
-                )
+            return _transfer_component(
+                presentation=presentation, datasets=datasets, copies=copies, edit=edit
+            )
         except EditConflict:
             continue
-        return not result.replayed
     raise EditConflict(component_id)
+
+
+def _transfer_component(
+    *, presentation: DatasetStore, datasets: DatasetStore, copies: NamedCopies, edit: Edit
+) -> bool:
+    attempt = edit
+    drawn = edit.drawn_on or edit.source_version
+    while True:
+        try:
+            result = write_component(
+                presentation=presentation, datasets=datasets, copies=copies, edit=attempt
+            )
+        except component_retention.ComponentWithdrawn:
+            return False
+        except (keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
+            with datasets.transaction() as tx:
+                drawn_unavailable = (
+                    drawn is not None and exc.version_id in v2_versions.input_closure(tx, [drawn])
+                )
+                versions = tuple(
+                    version
+                    for version in attempt.versions
+                    if exc.version_id not in v2_versions.input_closure(tx, [version])
+                )
+
+            if drawn_unavailable and isinstance(exc, keeping.VersionWithdrawn):
+                # The guest fence still applies. Let the takedown own this component.
+                return False
+            if drawn_unavailable and not attempt.unavailable_move:
+                attempt = edit.model_copy(
+                    update={"dedup_key": f"{edit.dedup_key}:expired", "unavailable_move": True}
+                )
+            elif versions != attempt.versions:
+                # The original revision keeps its references. Only shrink the hold plan.
+                attempt = edit.model_copy(
+                    update={
+                        "dedup_key": f"{edit.dedup_key}:retain:{','.join(versions)}",
+                        "versions": versions,
+                    }
+                )
+            else:
+                raise
+        else:
+            return not result.replayed

@@ -253,3 +253,89 @@ def test_guest_move_retries_a_transient_keep(presentation, store, copies, monkey
     ) == accounts.AccountMove(moved=1, cancelled=0)
     assert _holders(store, _DERIVED) == {("component", item.component_id)}
     assert _counts(store) == initial_counts
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+def test_guest_move_keeps_available_snapshot_roots_without_reviving_failed_input(
+    presentation, store, copies, monkeypatch, withdrawn
+):
+    ids = iter([f"comp_{index:026d}" for index in (1, 2, 3)])
+    monkeypatch.setattr(write, "mint_v2_component_id", lambda: next(ids))
+    unavailable = _write(presentation, store, copies, _GUEST)
+    valid = _write(
+        presentation,
+        store,
+        copies,
+        _GUEST.model_copy(update={"dedup_key": "later", "source_version": _OTHER}),
+    )
+    page = _write(
+        presentation,
+        store,
+        copies,
+        write.Edit(
+            actor_key=_GUEST.actor_key,
+            dedup_key="mixed-snapshot",
+            owner=_GUEST.owner,
+            editing_state={"kind": "page", "items": [unavailable.component_id, valid.component_id]},
+            items=(
+                write.PageItem(
+                    id=unavailable.component_id,
+                    revision=1,
+                    frame_spec_id=_GUEST.source_dataset,
+                    frame_content_version=_DERIVED,
+                ),
+                write.PageItem(
+                    id=valid.component_id,
+                    revision=1,
+                    frame_spec_id=_GUEST.source_dataset,
+                    frame_content_version=_OTHER,
+                ),
+            ),
+            versions=(_DERIVED, _OTHER),
+        ),
+    )
+    initial_counts = _counts(store)
+    with store.transaction() as tx:
+        if withdrawn:
+            v2_versions.insert_withdrawal(
+                tx, version_id=_INPUT, withdrawn_by="operator", reason="takedown"
+            )
+        else:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+                (_INPUT,),
+            )
+
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=2 if withdrawn else 3, cancelled=0)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=0, cancelled=0)
+    assert _counts(store) == initial_counts
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert _holders(store, _OTHER) == {
+        ("component", page.component_id),
+        ("component", valid.component_id),
+    }
+    owner = writer_fixtures._component(presentation, unavailable.component_id)
+    assert owner["owner_kind"] == ("guest" if withdrawn else "user")
+    owner = writer_fixtures._component(presentation, page.component_id)
+    assert (owner["owner_kind"], owner["owner"], owner["current_revision"]) == (
+        "user",
+        "account",
+        1,
+    )
+    with presentation.transaction() as tx:
+        saved = tx.fetch_all(
+            "SELECT frame_content_version FROM presentation.v2_page_item WHERE page_id = %s "
+            "ORDER BY position",
+            (page.component_id,),
+        )
+        indexed = tx.fetch_all(
+            "SELECT version_id FROM presentation.v2_component_version "
+            "WHERE comp_id = %s AND role = 'snapshot' ORDER BY version_id",
+            (page.component_id,),
+        )
+    assert [row["frame_content_version"] for row in saved] == [_DERIVED, _OTHER]
+    assert [row["version_id"] for row in indexed] == [_DERIVED, _OTHER]
