@@ -58,7 +58,11 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError
 from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    absent_readings,
+    listed_group,
+)
 from dfo_data_tools.indexes.statvar_members.cache import (
     shared_enumerator,
 )
@@ -72,9 +76,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.reverse import (
     MemberQueryUnanchored,
     SlotBinding,
-)
-from dfo_data_tools.indexes.statvar_members.types import (
-    AbsentReading,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
@@ -98,19 +99,6 @@ class OptionsPopulation:
     declared_roles: tuple[str, ...]
     source: Literal["index", "graph"]
     datasets: ElectedDatasets = dataclasses.field(default_factory=dict, compare=False)
-
-
-def _absent_readings() -> Mapping[str, AbsentReading]:
-    """Every declared code system's `absent_reading`, keyed by `code_system`: the
-    registry-backed mapping `retrieval.read_plan.absent_readings` and
-    `dfo_apis.datasets.identities.adapter._absent_readings` also build, and the one every production
-    `enumerate_members` call site must pass
-    (`tests/conformance/test_absent_reading_call_sites.py`).
-    """
-    return {
-        code_system: declaration.absent_reading
-        for code_system, declaration in get_index().declarations.items()
-    }
 
 
 def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
@@ -273,8 +261,9 @@ def options_population(
         slots = _widen_hierarchical_slots(_member_slot_bindings(identity.slots))
         enumerator = shared_enumerator()
         try:
+            index = get_index()
             group = listed_group(
-                get_index(),
+                index,
                 FamilyQuery(
                     five_tuple,
                     slots,
@@ -290,7 +279,7 @@ def options_population(
                     stamp_key=graph.generation_stamp().key,
                     five_tuple=five_tuple,
                     slots=slots,
-                    readings=_absent_readings(),
+                    readings=absent_readings(index),
                     role_keys=frozenset(identity.entities),
                     open_role_keys=identity.open_roles or (),
                     subject_ceiling=settings().resubmit_subject_ceiling,

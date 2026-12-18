@@ -86,10 +86,10 @@ from dfo_apis.search.runtime import durable_memo
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import absent_readings
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.indexes.statvar_members.role_elections import antichain_minimal_ids
-from dfo_data_tools.indexes.statvar_members.types import AbsentReading
 from dfo_data_tools.materialise.facets.candidates import (
     MemberProbe,
     NationalCurrency,
@@ -233,18 +233,6 @@ def year_window(year: int, years: PlanYears) -> TimeWindow:
     return TimeWindow(start_year=year, end_year=year, include=sorted(opt_in(years)) or None)
 
 
-def absent_readings() -> Mapping[str, AbsentReading]:
-    """Map each code system to its `absent_reading` for `enumerate_members`.
-
-    Read from the in-memory CodeIndex on each call. This keeps `dfo_data_tools.indexes.statvar_members` independent
-    of `dfo_data_tools.indexes.code_index`.
-    """
-    return {
-        code_system: declaration.absent_reading
-        for code_system, declaration in get_index().declarations.items()
-    }
-
-
 def minimal_constraint_svs(
     sv_dcids: Sequence[str], member_constraints: Mapping[str, Mapping[str, str]]
 ) -> list[str]:
@@ -254,7 +242,7 @@ def minimal_constraint_svs(
     `member_constraints` have unknown constraint sets, so the antichain keeps them. An empty
     default could remove a valid sibling.
     """
-    readings = absent_readings()
+    readings = absent_readings(get_index())
     keys_by_sv = {
         sv: frozenset(member_constraints[sv]) for sv in sv_dcids if sv in member_constraints
     }

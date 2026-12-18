@@ -69,6 +69,7 @@ from dfo_data_tools.indexes.code_index.model.types import ComponentRole, Composi
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
     SourceNotInFamily,
+    absent_readings,
     antichain_minimal_rows,
     identity_family_query,
     index_decides,
@@ -93,9 +94,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 )
 from dfo_data_tools.indexes.statvar_members.reverse import (
     MemberQueryUnanchored,
-)
-from dfo_data_tools.indexes.statvar_members.types import (
-    AbsentReading,
 )
 from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
@@ -189,18 +187,6 @@ def member_read_bounds(
     if request_deadline is not None:
         deadline = min(deadline, request_deadline)
     return MemberReadBounds(subject_ceiling=settings.member_subject_ceiling, deadline=deadline)
-
-
-def _absent_readings(index: CodeIndex) -> Mapping[str, AbsentReading]:
-    """Map code systems to absent readings for member enumeration.
-
-    The values distinguish aggregate members from populations omitting the
-    property. Use the caller's index so enumeration and rendering share one snapshot.
-    """
-    return {
-        code_system: declaration.absent_reading
-        for code_system, declaration in index.declarations.items()
-    }
 
 
 def build_identity_document(
@@ -1072,7 +1058,7 @@ def resolve_definition_members(
                 stamp_key=graph.generation_stamp().key,
                 five_tuple=five_tuple,
                 slots=slots,
-                readings=_absent_readings(code_index),
+                readings=absent_readings(code_index),
                 role_keys=query.role_keys,
                 open_role_keys=query.open_role_keys,
                 subject_ceiling=bounds.subject_ceiling,
