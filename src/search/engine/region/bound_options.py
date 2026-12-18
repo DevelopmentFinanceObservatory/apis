@@ -103,7 +103,7 @@ def _offered_values(state: _PromoteState, query: FamilyQuery, axis: str) -> list
     (`matches_filter_covered`, and `axis` in `constraintProperties`) or when its rejection
     rests on an absent arc.
 
-    A variable the mint cannot admit gives no value: one whose `observationProperties` names
+    A variable the mint cannot admit is skipped: one whose `observationProperties` names
     `observationAbout` (`DegenerateObservationProperties`, the one error `confirm_member`
     raises for an untrusted read), and one with several values for a constraint."""
     slots: dict[str, SlotBinding] = {**query.slots, axis: ("unbound",)}
