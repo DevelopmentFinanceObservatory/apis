@@ -22,7 +22,10 @@ from unittest.mock import Mock, patch
 # so `search_app` builds Search's own app.
 from tests.apis.search.support._search_app import search_app
 
-PROBE_REQUEST = {"input": {"kind": "raw_text", "query": "GDP India"}}
+PROBE_REQUEST = {
+    "input": {"kind": "raw_text", "query": "GDP India"},
+    "response_options": {"include_skills": True},
+}
 """The recorded question the probe posts to route 4."""
 
 

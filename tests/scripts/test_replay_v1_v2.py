@@ -1186,7 +1186,10 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     from tests.fixtures import FakeLLM
 
     (unrecorded,) = (c for c in load_cases() if c.id == "std-03")
-    recorded = {"input": {"kind": "raw_text", "query": "GDP India"}}
+    recorded = {
+        "input": {"kind": "raw_text", "query": "GDP India"},
+        "response_options": {"include_skills": True},
+    }
     fake = FakeLLM()
 
     async def sample(self, *, config, prompt):
