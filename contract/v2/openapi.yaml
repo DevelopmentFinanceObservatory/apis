@@ -467,7 +467,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/DatasetCreateRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, breakdown_label_ambiguous, composed_unit_sum_unsupported, cross_frame_facet_mismatch, cross_frame_unit_mismatch, cross_frame_unit_unbound, derived_input_ordinal, derived_input_unusable, facet_heterogeneous, filter_predicate_type_mismatch, filter_unit_conversion_unsupported, mixed_time_grain, operation_uncovered, place_levels_mixed, role_ambiguous, rolling_grain_unsupported, several_members, share_of_grain_mismatch, share_of_key_unknown, stat_var_unresolved, unit_heterogeneous]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, breakdown_label_ambiguous, composed_unit_sum_unsupported, cross_frame_facet_mismatch, cross_frame_unit_mismatch, cross_frame_unit_unbound, derived_input_ordinal, derived_input_unusable, facet_heterogeneous, filter_predicate_type_mismatch, filter_unit_conversion_unsupported, mixed_time_grain, operation_uncovered, place_levels_mixed, role_ambiguous, rolling_grain_unsupported, several_members, share_of_grain_mismatch, share_of_key_unknown, stat_var_unresolved, unit_heterogeneous]
       responses:
         "200":
           description: Already stored.
@@ -523,7 +523,7 @@ paths:
           description: A version 2 spec_ id, or an old id that the id map has. Old ids have the same grammars.
           schema: { $ref: "#/components/schemas/DatasetOrOldId" }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [not_found, dataset_unknown, dataset_not_carried_over, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: The dataset.
@@ -575,7 +575,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, not_found, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, internal_error, service_unavailable, upstream_unavailable, upstream_error]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, not_found, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, internal_error, service_unavailable, upstream_unavailable, upstream_error]
       responses:
         "200":
           description: A page of options.
@@ -611,7 +611,7 @@ paths:
       x-cache-class: no-store
       x-caller: any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests
       x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
-      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.
+      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With class admission enabled and no build seat available, an otherwise inline build also joins for any tier and answers 503 capacity_exhausted if there is none to join. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.
       x-job-limits: A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.
       x-withdrawal: A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.
       x-cors: first-party allow-list
@@ -740,7 +740,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, not_found, dataset_unknown, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, not_found, dataset_unknown, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of versions.
@@ -782,7 +782,7 @@ paths:
           description: Pages series beyond 500, with the next_page_token of the facts. A token is bound to the version whose facts issued it, and any other token answers 400 request_invalid.
           schema: { type: string }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: The facts, with none of kept, permanent, expires_at, a file's state and ready_in.
@@ -903,7 +903,7 @@ paths:
           required: true
           schema: { $ref: "#/components/schemas/JobId" }
         - $ref: "#/components/parameters/PreferWait"
-      x-problem-codes: [not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable]
       responses:
         "200":
           description: The job. Returns at once without Prefer.
@@ -1128,7 +1128,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
           description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
@@ -1186,7 +1186,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of components.
@@ -1302,7 +1302,7 @@ paths:
         content:
           application/merge-patch+json:
             schema: { $ref: "#/components/schemas/ComponentPatch" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
           description: The revised component, with its new ETag.
@@ -1342,7 +1342,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
-      x-problem-codes: [unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
       responses:
         "204":
           description: Withdrawn.

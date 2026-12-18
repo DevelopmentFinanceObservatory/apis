@@ -1143,6 +1143,7 @@
      }
     },
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "payload_too_large",
      "unauthenticated",
@@ -1322,6 +1323,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
@@ -1436,6 +1438,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "unauthenticated",
      "invalid_api_key",
@@ -1526,7 +1529,7 @@
     "x-cache-class": "no-store",
     "x-caller": "any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests",
     "x-row-checks": "Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.",
-    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.",
+    "x-build-slots": "One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With class admission enabled and no build seat available, an otherwise inline build also joins for any tier and answers 503 capacity_exhausted if there is none to join. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.",
     "x-job-limits": "A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.",
     "x-withdrawal": "A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.",
     "x-cors": "first-party allow-list",
@@ -1864,6 +1867,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "not_found",
      "dataset_unknown",
@@ -1962,6 +1966,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "not_found",
      "version_expired",
@@ -2248,6 +2253,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "not_found",
      "request_invalid",
      "unauthenticated",
@@ -2791,6 +2797,7 @@
      }
     },
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "payload_too_large",
      "unauthenticated",
@@ -2955,6 +2962,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "unauthenticated",
      "invalid_api_key",
@@ -3247,6 +3255,7 @@
      }
     },
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "payload_too_large",
      "unauthenticated",
@@ -3367,6 +3376,7 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "unauthenticated",
      "invalid_api_key",
      "forbidden",

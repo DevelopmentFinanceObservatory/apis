@@ -16,7 +16,6 @@ dataset-store pool. A test passes a runtime it builds.
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Generator
@@ -25,6 +24,12 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
+from dfo_apis.datasets.admission.classes import (
+    PAGE_LIMIT,
+    WAIT_CALLER_LIMIT,
+    WAIT_LIMIT,
+    instance_vcpus,
+)
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
@@ -49,13 +54,13 @@ if TYPE_CHECKING:
 
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
 
-OPEN_WAITS_PER_CALLER = 3
+OPEN_WAITS_PER_CALLER = WAIT_CALLER_LIMIT
 # Open waits one instance allows. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
-OPEN_WAITS_PER_INSTANCE = 50
+OPEN_WAITS_PER_INSTANCE = WAIT_LIMIT
 # JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
 # Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
-PAGE_READS_PER_INSTANCE = 8
+PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -85,15 +90,6 @@ class VersionFiles(Protocol):
                 (`dfo_apis.stores.artifacts.named.ObjectMissing`).
         """
         ...
-
-
-def instance_vcpus() -> int:
-    """The vCPUs this process may run on: its CPU affinity where the platform reports one,
-    else the machine's CPU count."""
-    affinity = getattr(os, "sched_getaffinity", None)
-    if affinity is not None:
-        return len(affinity(0))
-    return os.cpu_count() or 1
 
 
 class InlineSlots:

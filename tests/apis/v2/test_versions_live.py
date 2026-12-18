@@ -385,6 +385,42 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
+def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
+    store, tmp_path, monkeypatch
+):
+    from dfo_apis.datasets.admission import classes
+    from dfo_apis.datasets.admission.ledger import Tier
+
+    monkeypatch.setenv("DFO_ADMISSION", "classes")
+    monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
+    observed = []
+    original = builds.run_build_job
+
+    def record_build(**kwargs):
+        observed.append(threading.current_thread().name)
+        return original(**kwargs)
+
+    monkeypatch.setattr(builds, "run_build_job", record_build)
+    rig = _rig(store, tmp_path, slots=0)
+    with rig.client as client:
+        ready = rig.post()
+        assert ready.status_code == 201, ready.text
+        assert observed and observed[0].startswith("class-build")
+        assert rig.runtime.slots.busy == 0
+        href = ready.json()["files"]["csv"]["href"]
+        assert client.get(href).status_code == 302
+        class_admission = client.app.state.class_admission
+        with ExitStack() as held:
+            for _ in range(classes.PAGE_LIMIT):
+                seat = class_admission.take(classes.WorkClass.page, Tier.SIGNED_IN)
+                assert seat is not None
+                held.callback(seat.release)
+            unavailable = client.get(href)
+            assert unavailable.status_code == 503
+            assert unavailable.headers["retry-after"] == "1"
+            assert unavailable.json()["code"] == "capacity_exhausted"
+
+
 def test_a_stalled_read_in_an_inline_build_ends_at_the_run_deadline_and_frees_the_slot(
     store, tmp_path, monkeypatch
 ):

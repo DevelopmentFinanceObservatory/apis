@@ -93,7 +93,11 @@ from typing import Self
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.wire.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
+from dfo_data_tools.platform.wire.caller import (
+    CALLER_KEY_PREFIXES,
+    CONVERSATION_KEY_PREFIX,
+    current_delivery_identity,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +110,14 @@ LEDGER_RELEASED_TWICE = "datasets_ledger_released_twice"
 it skips, as when an explicit release races its owner's finalizer (`Reservation.release`)."""
 
 
+class Tier(StrEnum):
+    """The verified request tier used for both counters and class admission."""
+
+    ANONYMOUS = "anonymous"
+    SIGNED_IN = "signed-in"
+    FIRST_PARTY = "first-party"
+
+
 class CallerClass(StrEnum):
     """Who a reservation or a work seat is charged to (see the module docstring)."""
 
@@ -115,22 +127,35 @@ class CallerClass(StrEnum):
 
 
 _bound_class: ContextVar[CallerClass | None] = ContextVar("datasets_caller_class", default=None)
+_class_seating: ContextVar[bool] = ContextVar("class_seating", default=False)
+
+
+@contextmanager
+def class_seating() -> Generator[None]:
+    """Apply verified account tiers to v1 requests using the shared class executors."""
+    token = _class_seating.set(True)
+    try:
+        yield
+    finally:
+        _class_seating.reset(token)
+
+
+def class_for_tier(tier: Tier) -> CallerClass:
+    """The byte ledger's caller class for a verified foreground tier."""
+    return CallerClass.outside if tier is Tier.ANONYMOUS else CallerClass.studio
 
 
 def caller_class() -> CallerClass:
-    """The class of the request in context: the one `admitting_as` bound, else `studio` for a
-    vouched `conversation:` caller and `outside` for any other, a vouched `ip:` or `user:`
-    caller that names the Studio surface included."""
+    """The bound class, otherwise the eligible tier of the vouched v1 delivery identity."""
     bound = _bound_class.get()
     if bound is not None:
         return bound
     identity = current_delivery_identity()
-    if (
-        identity.caller_source == "vouched"
-        and identity.caller is not None
-        and identity.caller.startswith(CONVERSATION_KEY_PREFIX)
-    ):
-        return CallerClass.studio
+    if identity.caller_source == "vouched" and identity.caller is not None:
+        if identity.caller.startswith(CONVERSATION_KEY_PREFIX):
+            return CallerClass.studio
+        if _class_seating.get() and identity.caller.startswith(CALLER_KEY_PREFIXES["account"]):
+            return class_for_tier(Tier.SIGNED_IN)
     return CallerClass.outside
 
 

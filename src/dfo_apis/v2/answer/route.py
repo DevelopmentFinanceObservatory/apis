@@ -79,7 +79,6 @@ import logging
 import threading
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping, Sequence
-from concurrent import futures
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any
@@ -89,6 +88,14 @@ from fastapi import APIRouter, Depends, Request, Response
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
+from dfo_apis.datasets.admission.classes import (
+    ANSWER_LIMIT,
+    STREAM_LIMIT,
+    WorkClaims,
+    WorkClass,
+    current_classes,
+)
+from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
@@ -120,6 +127,7 @@ from dfo_apis.v2.limits.spend import RequestSpend, live_ledger, spending
 from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
 from dfo_apis.v2.problems import ProblemError, problem_body, problem_response
 from dfo_apis.v2.search import bound_search_deps
+from dfo_apis.v2.work import class_full
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
@@ -142,10 +150,10 @@ logger = logging.getLogger(__name__)
 
 PATH = "/v2/search/resolve"
 KEEPALIVE_S = 15.0
-OPEN_STREAMS_PER_INSTANCE = 50
+OPEN_STREAMS_PER_INSTANCE = STREAM_LIMIT
 """Open streams an instance serves at once, the version request's figure for open waits
 (`runtime.OPEN_WAITS_PER_INSTANCE`)."""
-ACTIVE_ANSWERS_PER_INSTANCE = 50
+ACTIVE_ANSWERS_PER_INSTANCE = ANSWER_LIMIT
 """Answers whose work an instance runs at once, buffered and streamed together, the same
 figure as its open streams."""
 RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
@@ -325,8 +333,8 @@ class _EarlyInterpretation:
 async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
     """What `work` returns, or `TimeoutError` at `deadline`, a `time.monotonic` instant.
 
-    Work due after `deadline` is never started. A worker thread running at it cannot be
-    stopped and runs to its end, and the answer's permit stays taken until then (`_Permit`).
+    Work due after `deadline` is never started. A worker thread still going at it cannot be
+    stopped and runs to its end, and the answer's permit holds it until then (`WorkClaims`).
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -490,8 +498,8 @@ _RUNS: set[asyncio.Task[None]] = set()
 
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
-    streamed alike. An answer keeps its permit (`_Permit`) from `try_acquire`, before any
-    count is charged. The permit lasts until the route has answered and its run's events and every worker
+    streamed alike. An answer holds its permit (`WorkClaims`) from `try_acquire`, before any
+    count is charged, until the route has answered and its run's events and every worker
     thread the run started have ended, a run whose client has gone included."""
 
     def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
@@ -499,49 +507,17 @@ class ActiveAnswers:
         self.active = 0
         self._lock = threading.Lock()
 
-    def try_acquire(self) -> _Permit | None:
+    def try_acquire(self) -> WorkClaims | None:
         """A permit, or `None` when `instance_limit` answers are running."""
         with self._lock:
             if self.active >= self.instance_limit:
                 return None
             self.active += 1
-        return _Permit(self)
+        return WorkClaims(self._release)
 
     def _release(self) -> None:
         with self._lock:
             self.active -= 1
-
-
-class _Permit:
-    """One answer's permit in `ActiveAnswers`. It has one claim for the route, dropped once
-    the route has answered (`drop`), and one for every task or worker thread it tracks
-    (`hold`), and is given back when the last claim ends. A claim after that, from work the
-    run left behind that outlives every claim, is not counted."""
-
-    def __init__(self, answers: ActiveAnswers) -> None:
-        self._answers = answers
-        self._claims = 1
-        self._lock = threading.Lock()
-
-    def hold(self, work: asyncio.Future[Any] | futures.Future[Any]) -> None:
-        """Keep the permit until `work`, a task or a worker thread's future, ends. Callable
-        from any thread."""
-        with self._lock:
-            if self._claims == 0:
-                return
-            self._claims += 1
-        work.add_done_callback(self._ended)
-
-    def _ended(self, _work: object) -> None:
-        self.drop()
-
-    def drop(self) -> None:
-        """End one claim, giving the permit back after the last."""
-        with self._lock:
-            self._claims -= 1
-            if self._claims:
-                return
-        self._answers._release()
 
 
 @dataclass(slots=True)
@@ -585,7 +561,7 @@ class _Run:
     def __init__(
         self,
         events: AsyncGenerator[AnswerEvent],
-        permit: _Permit,
+        permit: WorkClaims,
         *,
         spend: RequestSpend,
         record: ResolveRecord,
@@ -612,7 +588,7 @@ class _Run:
     async def _produce(
         self,
         events: AsyncGenerator[AnswerEvent],
-        permit: _Permit,
+        permit: WorkClaims,
         line: contextlib.AbstractAsyncContextManager[None],
     ) -> None:
         # The failure is queued for the response and read by `line`, which records it.
@@ -722,14 +698,14 @@ class OpenStreams:
 class _Slot:
     """One open stream's slot in `streams`, given back by the first `release`."""
 
-    def __init__(self, streams: OpenStreams) -> None:
-        self._streams = streams
+    def __init__(self, release: Callable[[], None]) -> None:
+        self._release = release
         self._held = True
 
     def release(self) -> None:
         if self._held:
             self._held = False
-            self._streams.close()
+            self._release()
 
 
 class _AnswerStream(StreamingResponse):
@@ -1087,20 +1063,33 @@ def answer_router(
             caller = services.admission.screen(request, metered)
         except ProblemError as refused:
             return _problem(refused, _headers({}))
+        classes = current_classes()
         slot: _Slot | None = None
         if streamed:
-            if not services.streams.try_open():
+            if classes is not None:
+                stream_seat = classes.take(WorkClass.stream, caller.tier)
+                if stream_seat is None:
+                    return _problem(class_full(WorkClass.stream), _headers({}))
+                slot = _Slot(stream_seat.release)
+            elif services.streams.try_open():
+                slot = _Slot(services.streams.close)
+            else:
                 return _problem(
                     ProblemError("capacity_exhausted", detail="Too many answers are streaming."),
                     _headers({}),
                 )
-            slot = _Slot(services.streams)
-        permit = services.answers.try_acquire()
+        answer_seat = classes.take(WorkClass.answer, caller.tier) if classes is not None else None
+        if classes is None:
+            permit = services.answers.try_acquire()
+        else:
+            permit = WorkClaims(answer_seat.release) if answer_seat is not None else None
         run: _Run | None = None
         try:
             if permit is None:
                 return _problem(
-                    ProblemError("capacity_exhausted", detail="Too many answers are running."),
+                    class_full(WorkClass.answer)
+                    if classes is not None
+                    else ProblemError("capacity_exhausted", detail="Too many answers are running."),
                     _headers({}),
                 )
             try:
@@ -1129,9 +1118,19 @@ def answer_router(
             spend = RequestSpend(ledger=ledger, caller=caller, parts=_asked_parts(checked))
             record = ResolveRecord()
             events = bound_events(checked, mapped, spend, record, definitions, user_agent)
-            run = _Run(
-                events, permit, spend=spend, record=record, request=mapped, user_agent=user_agent
-            )
+            with (
+                admitting_as(answer_seat.caller)
+                if answer_seat is not None
+                else contextlib.nullcontext()
+            ):
+                run = _Run(
+                    events,
+                    permit,
+                    spend=spend,
+                    record=record,
+                    request=mapped,
+                    user_agent=user_agent,
+                )
             if not streamed:
                 response = await _buffered(run, headers)
                 if isinstance(response, _BufferedAnswer):

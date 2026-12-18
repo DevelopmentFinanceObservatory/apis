@@ -56,6 +56,7 @@ from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
 from dfo_apis.v2.versions import rebuild_changes, version_href, wire_time
+from dfo_apis.v2.work import blocking, wait_slot
 
 JOB_READABLE_FOR = timedelta(days=30)
 POLL_SECONDS = 0.25
@@ -167,10 +168,10 @@ async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
     """The job row after its recovery (`claim_and_dispatch_job`), which runs once, each of its
     Cloud Tasks calls bounded by the enqueue timeout, or `None` for an id that names no
     readable job (`_readable`)."""
-    job = await asyncio.to_thread(_readable, runtime, job_id)
+    job = await blocking(_readable, runtime, job_id)
     if job is None:
         return None
-    return await asyncio.to_thread(_recovered, runtime, job)
+    return await blocking(_recovered, runtime, job)
 
 
 def wait_deadline(seconds: float) -> float:
@@ -200,7 +201,7 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
             break
         try:
             current = await asyncio.wait_for(
-                asyncio.to_thread(_readable, runtime, job.id),
+                blocking(_readable, runtime, job.id),
                 timeout=deadline - time.monotonic(),
             )
         except TimeoutError:
@@ -216,7 +217,7 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
             recovered = True
             try:
                 job = await asyncio.wait_for(
-                    asyncio.to_thread(_recovered, runtime, job),
+                    blocking(_recovered, runtime, job),
                     timeout=deadline - time.monotonic() - RECOVERY_MARGIN_SECONDS,
                 )
             except TimeoutError:
@@ -245,11 +246,11 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
             caller = v2_caller(
                 request, principals=runtime.principals, caller=runtime.settings.caller
             )
-            with runtime.waits.holding(caller.key) as admitted:
+            with wait_slot(runtime.waits, caller) as admitted:
                 if admitted:
                     job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
-        body = await asyncio.to_thread(job_body, runtime, job)
+        body = await blocking(job_body, runtime, job)
         return json_response(body, headers=headers)
 
     return router

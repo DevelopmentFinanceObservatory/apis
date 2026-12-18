@@ -43,6 +43,7 @@ from dfo_apis.datasets.admission.class_executor import (
     ClassSeats,
     build_class_executor,
 )
+from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeStore
 from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
@@ -469,10 +470,15 @@ async def open_deps(
         # estimate and the budget decision take, beside the frames other requests build.
         stack.callback(overrides.release.register_swap_guard(materialise_ledger.exclusive))
 
-        read_executor, work_executor = build_executors(settings)
         analysis_executor = build_analysis_executor(settings)
         analysis_key_executor = build_analysis_key_executor(settings)
-        executors = (analysis_key_executor, analysis_executor, work_executor, read_executor)
+        executors = (analysis_key_executor, analysis_executor)
+        if shared := current_classes():
+            read_executor = shared.executors[WorkClass.page]
+            work_executor = shared.executors[WorkClass.build]
+        else:
+            read_executor, work_executor = build_executors(settings)
+            executors += (work_executor, read_executor)
         budget = ShutdownBudget()
         code_index_source = index_source(overrides.code_index)
 

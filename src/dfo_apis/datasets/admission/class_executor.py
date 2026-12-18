@@ -19,7 +19,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import BrokenExecutor
+from concurrent.futures import BrokenExecutor, Future
 from dataclasses import dataclass, field
 
 from dfo_apis.datasets.admission.background_admission import HeadroomSemaphore
@@ -104,11 +104,18 @@ class ClassExecutor:
     name: str
     # Seats by caller class, `None` on an executor any caller may fill.
     seats: ClassSeats | None = None
+    studio_reserve: int = 0
+    background: ClassExecutor | None = None
+    no_wait: bool = False
 
     def take_seat(self, caller: CallerClass, *, headroom: int = 0) -> Seat | None:
         """Take a thread for `caller` without waiting: one of its class's seats, when the
         executor seats by class, and a semaphore unit while more than `headroom` stay free.
         Returns the seat, or `None` when either is full."""
+        if self.background is not None and caller is CallerClass.background:
+            return self.background.take_seat(caller)
+        if caller is CallerClass.outside:
+            headroom = max(headroom, self.studio_reserve)
         if self.seats is not None and not self.seats.take(caller):
             return None
         if not self.semaphore.acquire_leaving(headroom):
@@ -127,6 +134,7 @@ class ClassExecutor:
         wait_seconds: float = 0.0,
         headroom: int | Callable[[], int] = 0,
         keep_waiting: Callable[[], bool] | None = None,
+        caller: CallerClass | None = None,
         on_done: Callable[[], None] | None = None,
     ) -> T:
         """Run `job` on the executor under the caller's context behind bounded admission.
@@ -164,8 +172,10 @@ class ClassExecutor:
         any reservation the caller made for the job active until it finishes.
         """
         entered = time.perf_counter()
-        caller = caller_class()
-        if self.seats is not None and caller is CallerClass.background:
+        caller = caller_class() if caller is None else caller
+        if self.no_wait or (
+            caller is CallerClass.background and (self.seats is not None or self.background)
+        ):
             wait_seconds = 0.0
         admitted_by = time.monotonic() + wait_seconds
         leave = (lambda: headroom) if isinstance(headroom, int) else headroom
@@ -203,6 +213,28 @@ class ClassExecutor:
         default.
         """
 
+        entered = time.perf_counter() if entered is None else entered
+        timed = _TimedJob(job, timings, entered=entered) if timings is not None else None
+        future = seat.executor.submit_seated(
+            seat, timed if timed is not None else job, refuse=refuse, on_done=on_done
+        )
+        try:
+            return await asyncio.wrap_future(future)
+        finally:
+            if timed is not None:
+                timed.record_handoff()
+
+    def submit_seated[T](
+        self,
+        seat: Seat,
+        job: Callable[[], T],
+        /,
+        *,
+        refuse: Callable[[], Exception],
+        on_done: Callable[[], None] | None = None,
+    ) -> Future[T]:
+        """Submit work with a reserved seat and return it only when the future ends."""
+
         def release() -> None:
             try:
                 seat.release()
@@ -211,18 +243,15 @@ class ClassExecutor:
                     on_done()
 
         try:
-            entered = time.perf_counter() if entered is None else entered
-            timed = _TimedJob(job, timings, entered=entered) if timings is not None else None
-            # The executor runs the job under a copy of this context, taken at submit.
             with admitting_as(seat.caller):
-                future = self.executor.submit(timed if timed is not None else job)
+                future = seat.executor.executor.submit(job)
             future.add_done_callback(lambda _future: release())
         except BrokenExecutor:
             release()
             logger.error(
                 "%s executor pool is permanently broken; every future submitted to it will "
                 "fail the same way",
-                self.name,
+                seat.executor.name,
                 exc_info=True,
             )
             raise
@@ -232,11 +261,7 @@ class ClassExecutor:
         except BaseException:
             release()
             raise
-        try:
-            return await asyncio.wrap_future(future)
-        finally:
-            if timed is not None:
-                timed.record_handoff()
+        return future
 
     def drain(self, budget: ShutdownBudget) -> None:
         """Wait until every permit is free or the shutdown budget expires.
@@ -287,7 +312,14 @@ class _TimedJob[T]:
 
 
 def build_class_executor(
-    pool_size: int, name: str, *, surface: str = "datasets", seats: ClassSeats | None = None
+    pool_size: int,
+    name: str,
+    *,
+    surface: str = "datasets",
+    seats: ClassSeats | None = None,
+    studio_reserve: int = 0,
+    background: ClassExecutor | None = None,
+    no_wait: bool = False,
 ) -> ClassExecutor:
     """Build an executor and same-sized bounded semaphore, seated by class with `seats`.
 
@@ -301,6 +333,9 @@ def build_class_executor(
         pool_size=pool_size,
         name=door_name,
         seats=seats,
+        studio_reserve=studio_reserve,
+        background=background,
+        no_wait=no_wait,
     )
 
 

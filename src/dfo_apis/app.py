@@ -29,7 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
@@ -82,6 +82,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_graph: bool = False
     v2_mount_components: bool = False
     v2_component_writes: bool = False
+    admission: Literal["modules", "classes"] = "modules"
 
     @field_validator(
         "datasets_surface",
@@ -458,6 +459,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 search_deps=search_deps,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
+                shared_class_admission=True,
             )
             # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
             # OpenAPI documents included, allows any origin, and browser scripts read the
@@ -511,6 +513,10 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.v2.mount import mount_v2
 
             mount_v2(app, v2)
+        if flags.admission == "classes":
+            from dfo_apis.datasets.admission.classes import install_class_admission
+
+            install_class_admission(app)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

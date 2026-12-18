@@ -55,10 +55,10 @@ _RULES = (
     ),
     Rule(
         "caller class",
-        "dfo_apis.datasets.admission.ledger:CallerClass",
+        "dfo_apis.datasets.admission.classes:class_for_work",
         3,
         (
-            "dfo_apis.datasets.admission.admission:bounded_materialise_slot",
+            "dfo_apis.datasets.admission.ledger:caller_class",
             "dfo_apis.datasets.admission.background_admission:HeadroomSemaphore",
             "dfo_apis.datasets.admission.class_executor:ClassSeats",
         ),
