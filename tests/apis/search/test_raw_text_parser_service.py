@@ -359,15 +359,63 @@ def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("studio_routing", "route"), [(True, "offer"), (False, None)], ids=["routed", "unrouted"]
 )
-def test_a_reading_needing_analysis_still_answers_its_data(
+def test_a_reading_analysis_helps_still_answers_its_data(
     monkeypatch, studio_routing, route
 ) -> None:
-    """A resolution the parser reads as needing analysis resolves its parts, and offers
+    """A resolution the parser reads as helped by analysis resolves its parts, and offers
     Studio only on a request that asks for routing."""
-    _serve(monkeypatch, _ok(_target(analysis="needed")))
+    _serve(monkeypatch, _ok(_target(analysis="helpful")))
     response = _resolve(studio_routing=studio_routing)
     assert response.parts[0].status == "definite"
     assert (response.route.mode if response.route is not None else None) == route
+
+
+# The parser's recorded readings (corpus/readers.jsonl) of two questions for Studio.
+_WHY_AID_FELL = (
+    "Why did aid to Ethiopia fall in 2023?",
+    {
+        "analysis": "needed",
+        "dates": [{"end": "2023", "kind": "point", "start": "2023"}],
+        "entities": [{"excluded": False, "role": "destination", "text": "Ethiopia"}],
+        "kind": "resolution",
+        "parts": [{"measure": "aid", "qualifiers": ["fall"]}],
+    },
+)
+_OVERVIEW = (
+    "Give me a comprehensive overview of health spending in Kenya",
+    {
+        "analysis": "none",
+        "entities": [{"excluded": False, "role": None, "text": "Kenya"}],
+        "kind": "resolution",
+        "parts": [{"measure": "health spending"}],
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ("reading", "studio_routing", "expected"),
+    [
+        (_WHY_AID_FELL, True, ("declined", "requires_analysis", "auto")),
+        (_WHY_AID_FELL, False, ("resolution", None, None)),
+        (_OVERVIEW, True, ("resolution", None, None)),
+    ],
+    ids=["why-routed", "why-unrouted", "overview-read-as-data"],
+)
+def test_a_reading_needing_analysis_moves_to_studio_on_a_routed_request(
+    monkeypatch, reading, studio_routing, expected
+) -> None:
+    """A resolution the parser reads as needing analysis moves to Studio on a request that
+    asks for routing: it declines as requiring analysis with route mode auto, as a
+    requires-analysis reading does. Unrouted, it answers its data with no route. The parser
+    reads "a comprehensive overview" as data, so that question routes nothing."""
+    query, target = reading
+    _serve(monkeypatch, _ok(target))
+    request = ResolveRequest(input=RawTextInput(query=query, studio_routing=studio_routing))
+    response = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(target), sdmx=FakeSdmxClient())
+    )
+    route = response.route.mode if response.route is not None else None
+    assert (response.kind, getattr(response, "reason", None), route) == expected
 
 
 def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
@@ -623,7 +671,7 @@ def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch)
     `interpretation` on a fresh run, and before `response` on a layer-1 hit, each with its
     own request's trace id. The reader states no probability, so the frame and the response
     carry none, and the wire frame omits the field."""
-    _serve(monkeypatch, _ok(_target(analysis="needed")), _ok(_target(analysis="needed")))
+    _serve(monkeypatch, _ok(_target(analysis="helpful")), _ok(_target(analysis="helpful")))
     cache = ResponseCache()
 
     async def run(record: ResolveRecord) -> list:

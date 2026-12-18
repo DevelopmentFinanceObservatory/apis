@@ -936,20 +936,29 @@ def refuse_unanswerable(inp: ParsedInput) -> None:
 def studio_route(inp: ParsedInput) -> StudioRoute | None:
     """The Studio route a parsed request's answer carries, read from `inp.analysis`.
 
-    A requires-analysis request at offer or auto moves to Studio (mode auto). A resolution
-    at offer or auto answers its parts and offers Studio beside them (mode offer), so a
-    question the parser reads as needing analysis still gets the data it names. A
-    catalogue or out-of-scope request, and any request at none, carries no route. The
-    parser gives no probability."""
-    if inp.analysis == "none":
-        return None
+    A request that moves to Studio (`moves_to_studio`) carries mode auto: a
+    requires-analysis request at offer or auto, and a resolution at auto. A resolution at
+    offer answers its parts and offers Studio beside them (mode offer). A catalogue or
+    out-of-scope request, and any request at none, carries no route. The parser gives no
+    probability."""
+    if moves_to_studio(inp):
+        return StudioRoute(mode="auto", probability=None)
+    if inp.target_kind == "resolution" and inp.analysis == "offer":
+        return StudioRoute(mode="offer", probability=None)
+    return None
+
+
+def moves_to_studio(inp: ParsedInput) -> bool:
+    """Whether `inp` moves to Studio and answers as declined, requiring analysis: a
+    requires-analysis request at offer or auto, or a resolution at auto, which a reading of
+    a question needing analysis posts on a routed raw_text request."""
     match inp.target_kind:
         case "requires_analysis":
-            return StudioRoute(mode="auto", probability=None)
+            return inp.analysis != "none"
         case "resolution":
-            return StudioRoute(mode="offer", probability=None)
+            return inp.analysis == "auto"
         case _:
-            return None
+            return False
 
 
 async def handle(
@@ -1164,15 +1173,22 @@ async def _answer(
     A fresh run reports its health to `scope` so the caller stores only a complete
     answer. Direct callers may omit `scope`.
 
-    A request whose `target_kind` is not resolution answers before any part is read
-    (`_disposition_events`). Parts that post their unit as `ParsedPart.unit` read it best
+    A request whose `target_kind` is not resolution, or a resolution that moves to Studio
+    (`moves_to_studio`), answers before any part is read (`_disposition_events`). Parts that post their unit as `ParsedPart.unit` read it best
     effort, as the raw-text door reads its typed unit phrase. A part reads the form and base
     it posts as `ParsedPart.quantity`, and one that posts none reads as a plain amount or
     count (`quantity.posted_quantity_answer`)."""
-    if inp.target_kind != "resolution":
+    if inp.target_kind != "resolution" or moves_to_studio(inp):
+        # A resolution that moves to Studio answers as a requires-analysis request; its
+        # parts still name the measures and places the declined answer's scope reads.
+        disposed = (
+            inp
+            if inp.target_kind != "resolution"
+            else inp.model_copy(update={"target_kind": "requires_analysis"})
+        )
         async with aclosing(
             _disposition_events(
-                inp, resolver=resolver, start_ms=start_ms, params=params, scope=scope
+                disposed, resolver=resolver, start_ms=start_ms, params=params, scope=scope
             )
         ) as events:
             async for ev in events:
