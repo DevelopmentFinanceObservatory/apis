@@ -196,7 +196,11 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     background refusal."""
     tier = _build_tier(caller)
     if (refused := limit_problem(estimate, tier=tier.value)) is not None:
-        raise stored_problem(refused)
+        problem = stored_problem(refused)
+        if problem.code == "unauthenticated":
+            # Only the anonymous rows and requests caps refuse with 401.
+            problem.headers = scope_challenge("builds")
+        raise problem
     if tier is Tier.ANONYMOUS and priority == "background":
         raise ProblemError(
             "unauthenticated",
