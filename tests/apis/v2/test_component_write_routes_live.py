@@ -261,6 +261,17 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     next_chart = updated.json()["payload"]["chart"]
     assert next_chart["resolved_payload"]["revision"] == 2
     assert "title" not in next_chart["stored_intent"]
+    saved_url = path + "?revision=1&view=presentation"
+    assert "payload" not in client.get(path + "?revision=1").json()
+    saved = client.get(saved_url)
+    assert saved.status_code == 200 and saved.json()["payload"]["chart"] == chart, saved.text
+    assert saved.headers["cache-control"] == "no-store" and "etag" not in saved.headers
+    assert client.get(saved_url + "&format=csv").status_code == 400
+    assert client.get(saved_url + "&expand=items").status_code == 400
+    hidden = _patch(client, path, {"published": False}, headers, etag=updated.headers["etag"])
+    assert hidden.status_code == 200
+    assert client.get(saved_url).status_code == 404
+    assert client.get(saved_url, headers=headers).json()["payload"]["chart"] == chart
 
 
 def test_publishing_a_private_drawing_starts_public_history_at_publication(

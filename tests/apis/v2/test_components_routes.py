@@ -22,6 +22,7 @@ from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 from dfo_apis.v2.runtime import PageReads
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
@@ -317,7 +318,6 @@ def mapped_component(monkeypatch):
 
 def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_component, monkeypatch):
     from dfo_apis.v2 import component_render
-    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 
     store, legacy = mapped_component
     catalogue = object()
@@ -469,23 +469,26 @@ def test_a_cursor_with_an_unrepresentable_utc_instant_is_refused():
 
 def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     store = Store()
+    catalogue = object()
     store.heads[NOTE]["kind"] = "table"
     selected = {
         1: [{"period": "2020", "value": 12, "label": "Kenya, all"}],
         2: [{"period": "2024", "value": 27, "label": "Uganda"}],
     }
 
-    def draw(body, component, *, runtime, legacy_frames, saved=None, preview=None):
+    def draw(body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None):
+        # The legacy frame reader uses the bound catalogue in this worker thread.
+        assert current_catalogue() is catalogue
         assert preview is None
-        if component.id == NOTE and (component.current or saved is not None):
+        if component.id == NOTE and (component.current or frozen_revision):
             body["payload"] = {"rows": selected[component.revision]}
-            if saved is not None:
-                assert saved.item_revision == 1
+            if frozen_revision:
+                assert component.revision == 1
             return "cv_" + str(component.revision) * 32
         return None
 
     monkeypatch.setattr("dfo_apis.v2.components.attach_drawing", draw)
-    client = _client(store)
+    client = _client(store, request_scope=lambda: bound_catalogue(catalogue))
     path = f"/v2/components/{NOTE}"
     current = client.get(path)
     assert current.json()["payload"]["rows"] == selected[2]

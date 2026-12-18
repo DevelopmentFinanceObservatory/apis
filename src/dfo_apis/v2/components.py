@@ -266,6 +266,7 @@ def _get(
     runtime: DatasetsRuntime,
     legacy_frames: Callable[[], LegacyFrames | None],
     legacy_view: bool = False,
+    presentation_view: bool = False,
 ) -> Response:
     with store.transaction() as tx:
         if _OLD_ID.fullmatch(component_id):
@@ -324,21 +325,27 @@ def _get(
                     expanded.append((item, None))
                 else:
                     expanded.append((item, _read(tx, member)))
-    saved = None
-    if not selected.current and format_ != "json":
-        saved = ReadPageItem(
-            item_id=selected.id,
-            item_revision=selected.revision,
-            frame_spec_id=None,
-            frame_content_version=(
-                None if "legacy_component_id" in selected.editing_state else selected.drawn_version
-            ),
-        )
+    frozen_revision = (not selected.current and format_ != "json") or (
+        presentation_view and revision is not None
+    )
     preview = ComponentPreview() if format_ == "png" else None
     if tag := attach_drawing(
-        body, selected, runtime=runtime, legacy_frames=legacy_frames, saved=saved, preview=preview
+        body,
+        selected,
+        runtime=runtime,
+        legacy_frames=legacy_frames,
+        frozen_revision=frozen_revision,
+        preview=preview,
     ):
         tags.append(tag)
+    if presentation_view:
+        # A saved chart is a projection of the original draw, never an edit validator.
+        raw = encoded(body)
+        if len(raw) > ROW_ENVELOPE_BYTES:
+            raise limited("The component projection must fit in 2 MiB.")
+        result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+        result.headers.update(window.headers())
+        return result
     if format_ != "csv" and selected.public:
         image = f"{component_href(selected.id)}?format=png"
         if not selected.current:
@@ -476,12 +483,12 @@ def components_router(
         revision: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
         expand: Literal["items"] | None = None,
         format: Literal["json", "csv", "png"] = "json",
-        view: Literal["legacy"] | None = None,
+        view: Literal["legacy", "presentation"] | None = None,
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
-        if view == "legacy" and (expand is not None or format != "json"):
-            raise ProblemError("request_invalid", detail="view=legacy requires unexpanded JSON.")
+        if view is not None and (expand is not None or format != "json"):
+            raise ProblemError("request_invalid", detail=f"view={view} requires unexpanded JSON.")
         if expand and format != "json":
             raise ProblemError("request_invalid", detail="expand=items requires format=json.")
         return await _run_read(
@@ -494,6 +501,7 @@ def components_router(
             expand=expand == "items",
             format_=format,
             legacy_view=view == "legacy",
+            presentation_view=view == "presentation",
             window=admitted.window,
             runtime=runtime,
             legacy_frames=legacy_frames,
