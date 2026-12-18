@@ -610,7 +610,7 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
         # Only the immutable mapped revision may substitute the legacy slot archive.
         state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     for key, value in patch.items():
-        if key == "fix":
+        if key in {"fix", "require_snapshot"}:
             continue
         if value is None:
             state.pop(key, None)
@@ -779,6 +779,12 @@ def _edit_batch(
             refs=refs,
             key=key,
         )
+        if patch.get("require_snapshot") is True and any(item.revision is None for item in refs):
+            raise ProblemError(
+                "request_invalid",
+                detail="Every page item must have a fixed revision.",
+                pointer="/require_snapshot",
+            )
     elif fix:
         if component.kind == "note":
             raise ProblemError(
@@ -835,9 +841,16 @@ def _revise(
         _authorized_edit(component, caller)
     elif component.withdrawn_at is not None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
+    batch = component.kind == "page" and patch.get("fix") is True
+    require_snapshot = patch.get("require_snapshot") is True
+    if require_snapshot and not batch:
+        raise ProblemError(
+            "request_invalid",
+            detail="Use require_snapshot with fix on a page.",
+            pointer="/require_snapshot",
+        )
     match = _if_match(request)
     key = _request_key([component_id, match, patch])
-    batch = component.kind == "page" and patch.get("fix") is True
 
     def plain() -> Response:
         return _plain(
@@ -852,7 +865,7 @@ def _revise(
 
     try:
         with _write_errors(runtime):
-            previous = replay_component_write(
+            written = replay_component_write(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
@@ -861,7 +874,7 @@ def _revise(
                 component_id=component_id,
                 batch=batch,
             )
-            if previous is None:
+            if written is None:
                 current = plain().headers.get("etag")
                 if match != current:
                     raise _conflict(component_id, current)
@@ -873,7 +886,7 @@ def _revise(
                     patch=patch,
                     key=key,
                 )
-                write_components(
+                written = write_components(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
@@ -882,7 +895,11 @@ def _revise(
                 )
     except (EditConflict, LegacyOutOfDate):
         raise _conflict(component_id, plain().headers.get("etag")) from None
-    return _success(plain(), window=window, status=200)
+    response = plain()
+    # The page is the last result in a fix batch. Return its confirmed revision only.
+    if require_snapshot and json.loads(bytes(response.body))["revision"] != written[-1].revision:
+        raise _conflict(component_id, response.headers.get("etag"))
+    return _success(response, window=window, status=200)
 
 
 def component_writes_router(

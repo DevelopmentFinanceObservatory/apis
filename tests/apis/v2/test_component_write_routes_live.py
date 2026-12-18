@@ -182,6 +182,64 @@ def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revi
     assert owner_rows == [(4,)]
 
 
+def test_strict_page_fix_rejects_live_items_and_stale_replays(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner, other = mint(), mint(sub="other")
+    client, rig = _writer_client(store, presentation, tmp_path)
+    assert rig.post().status_code == 201
+    source = {"kind": "source", "source": {"dataset": rig.dataset}}
+    owned = client.post(_PATH, json=source, headers=owner)
+    outside = client.post(_PATH, json=source, headers=other)
+    assert owned.status_code == outside.status_code == 201
+    owned_id, outside_id = owned.json()["id"], outside.json()["id"]
+    page_body = {"kind": "page", "items": [owned_id, outside_id]}
+    strict = {"fix": True, "require_snapshot": True}
+    assert client.post(_PATH, json={**page_body, **strict}, headers=owner).status_code == 400
+    page = client.post(_PATH, json=page_body, headers=owner)
+    assert page.status_code == 201, page.text
+    path, etag = page.headers["location"], page.headers["etag"]
+    for invalid in ({"require_snapshot": True}, {"fix": True, "require_snapshot": False}):
+        assert _patch(client, path, invalid, owner, etag=etag).status_code == 400
+    assert (
+        _patch(
+            client, owned.headers["location"], strict, owner, etag=owned.headers["etag"]
+        ).status_code
+        == 400
+    )
+
+    outside_path = outside.headers["location"]
+    hidden = _patch(client, outside_path, {"published": False}, other, etag=outside.headers["etag"])
+    assert hidden.status_code == 200, hidden.text
+    assert client.get(path + "?expand=items").json()["items"][1] == outside_id
+    refused = _patch(client, path, strict, owner, etag=etag)
+    assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
+    assert client.get(path).headers["etag"] == etag
+    assert client.get(owned.headers["location"]).json()["revision"] == 1
+
+    visible = _patch(client, outside_path, {"published": True}, other, etag=hidden.headers["etag"])
+    assert visible.status_code == 200, visible.text
+    assert _patch(client, path, strict, owner, etag=etag).status_code == 400
+    selected = {**strict, "items": [owned_id]}
+    fixed = _patch(client, path, selected, owner, etag=etag)
+    assert fixed.status_code == 200 and fixed.json()["revision"] == 2, fixed.text
+    with presentation.transaction() as tx:
+        saved = tx.fetch_one(
+            "SELECT editing_state FROM presentation.v2_component_revision "
+            "WHERE component_id = %s AND revision = 2",
+            (page.json()["id"],),
+        )
+    assert "require_snapshot" not in saved["editing_state"]
+    assert _patch(client, path, selected, owner, etag=etag).json()["revision"] == 2
+
+    updated = _patch(client, path, {"items": [outside_id]}, owner, etag=fixed.headers["etag"])
+    assert updated.status_code == 200, updated.text
+    assert "since" in client.get(path + "?expand=items").json()["items"][0]["drawn_on"]
+    replay = _patch(client, path, selected, owner, etag=etag)
+    assert (replay.status_code, replay.headers["etag"]) == (412, updated.headers["etag"])
+
+
 def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
     store, presentation, tmp_path, monkeypatch
 ):
@@ -746,7 +804,11 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
         assert page_id in impact.pages and ids[0] in impact.components
         assert ("component", page_id) in dataset._holders(store, surviving)
 
-    patches = [({"title": "Updated"}, owner), ({"fix": True}, owner)]
+    patches = [
+        ({"title": "Updated"}, owner),
+        ({"fix": True}, owner),
+        ({"fix": True, "require_snapshot": True}, owner),
+    ]
     if withdrawn:
         patches.append(
             ({"listed": True}, mint(tier="first-party", sub="curator", scope="components listed"))
