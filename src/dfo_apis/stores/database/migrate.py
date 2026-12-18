@@ -321,6 +321,11 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1004_component_mapping_cursor.sql"): RollbackApproval(
         "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
     ),
+    # The earlier image reads a citation as an uncited component of an unknown kind.
+    (_PRESENTATION_TABLE, "1005_citation_kind.sql"): RollbackApproval(
+        "c58b300136183b1ac3e930e359d204ed53951f01ed1de6b05f1b4d3417983d94",
+        precondition="SELECT id FROM presentation.v2_component WHERE kind = 'citation' LIMIT 1",
+    ),
 }
 
 

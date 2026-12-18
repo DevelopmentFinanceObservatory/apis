@@ -282,7 +282,7 @@ def assumption_line(api: Api, a: dict, detail: bool) -> str:
         line += f". {a['detail']}"
     if detail and a.get("edit"):
         line += (
-            f" Change: refine {compact({'dataset': a['edit']['base'], 'set': a['edit']['set']})}"
+            f" Clear: refine {compact({'dataset': a['edit']['base'], 'clear': a['edit']['clear']})}"
         )
     return line
 

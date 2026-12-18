@@ -1,0 +1,85 @@
+"""The v2 contract leaves response schemas open, keeps request schemas closed, and publishes
+the closed form of its responses as `contract/v2/openapi.strict.json`."""
+
+import importlib.util
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+import yaml
+
+_V2 = Path(__file__).resolve().parents[2] / "contract" / "v2"
+_spec = importlib.util.spec_from_file_location("strict", _V2 / "strict.py")
+strict: ModuleType = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(strict)
+
+SOURCE = (_V2 / "openapi.yaml").read_text(encoding="utf-8")
+DOCUMENT: dict[str, Any] = yaml.safe_load(SOURCE)
+SCHEMAS: dict[str, Any] = DOCUMENT["components"]["schemas"]
+_CLOSING = ("additionalProperties", "unevaluatedProperties")
+
+
+def _closures(value: object, pointer: str) -> Iterator[str]:
+    """The pointer of each `additionalProperties: false` or `unevaluatedProperties: false`
+    under `value`."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in _CLOSING and item is False:
+                yield f"{pointer}/{key}"
+            else:
+                yield from _closures(item, f"{pointer}/{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _closures(item, f"{pointer}/{index}")
+
+
+def test_a_schema_only_responses_reach_is_open() -> None:
+    closed = [
+        found
+        for name in sorted(strict.response_only(DOCUMENT))
+        for found in _closures(SCHEMAS[name], name)
+    ]
+    assert closed == []
+
+
+def _is_closed(schema: dict[str, Any]) -> bool:
+    branches = schema.get("oneOf")
+    if branches:
+        return all(
+            _is_closed(SCHEMAS[b["$ref"].split("/")[-1]] if "$ref" in b else b) for b in branches
+        )
+    return any(schema.get(key) is False for key in _CLOSING)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "AnswerRequest",
+        "AnswerPartRequest",
+        "DatasetCreateRequest",
+        "Edit",
+        "VersionRequest",
+        "ComponentCreateRequest",
+        "ComponentPatch",
+        "ComponentSourceRequest",
+    ],
+)
+def test_a_request_schema_refuses_unknown_members(name: str) -> None:
+    assert _is_closed(SCHEMAS[name])
+
+
+def test_the_strict_document_is_the_closed_form_of_the_contract() -> None:
+    """Run `python contract/v2/strict.py` after editing `contract/v2/openapi.yaml`."""
+    assert (_V2 / "openapi.strict.json").read_text(encoding="utf-8") == strict.render(SOURCE)
+
+
+def test_the_strict_document_closes_responses_and_their_open_strings() -> None:
+    schemas = json.loads(strict.render(SOURCE))["components"]["schemas"]
+    assert schemas["Answer"]["unevaluatedProperties"] is False
+    assert schemas["PartDefinite"]["additionalProperties"] is False
+    assert schemas["Answer"]["properties"]["status"]["enum"][0] == "definite"
+    assert "anyOf" not in schemas["NodeKind"]
+    assert "additionalProperties" not in schemas["VersionFactsBase"]

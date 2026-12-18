@@ -9,6 +9,8 @@
 """Validate registries/codes.json against schemas/registry/code-registry.schema.json.
 
 Run with: uv run contract/tools/validate_registry.py [--baseline <git ref>]
+`--write-v2` first rewrites each entry's `/v2` mappings and the schema's `/v2` operation rule
+from the `/v2` document.
 
 Beyond schema conformance (which covers field shapes, the lower-snake-case
 code pattern, and the closed endpoint/door/channel vocabulary), this checks
@@ -17,7 +19,8 @@ endpoint, code uniqueness, sort order, classification/channel consistency,
 byte-identity between the canonical registry and its packaged mirror
 (`packages/spec-kit/src/dfo_spec_kit/registry/codes.json`), the sort order of
 each mapping's `operations`, the operation corrections file
-(`registries/operation-corrections.json`), and immutability of every entry
+(`registries/operation-corrections.json`), the `/v2` codes against the packaged
+`/v2` document (check_v2_codes), and immutability of every entry
 published at the baseline, other than the narrow, named deletion exception in
 `DELETION_ALLOWED` and a published entry's `mappings`, which may grow (see
 check_mapping_growth).
@@ -38,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +56,16 @@ MIRROR_RELATIVE_PATH = "packages/spec-kit/src/dfo_spec_kit/registry/codes.json"
 CORRECTIONS_PATH = REPO_ROOT / "registries" / "operation-corrections.json"
 CORRECTIONS_RELATIVE_PATH = "registries/operation-corrections.json"
 CORRECTIONS_SCHEMA_PATH = REPO_ROOT / "schemas" / "registry" / "operation-corrections.schema.json"
+V2_DOCUMENT_PATH = REPO_ROOT.parent / "src/dfo_apis/v2/openapi.json"
+V2_DOCUMENT_RELATIVE_PATH = "src/dfo_apis/v2/openapi.json"
+# The website proxy's own refusals. A `/v2` code the document lists on no route and this file
+# lists is one only the proxy answers, so it has no mapping on an apis endpoint.
+PROXY_CODES_PATH = REPO_ROOT / "client" / "proxy-codes.json"
+V2_ENDPOINT = "v2"
+# A `/v2` problem code the document lists on no route answers a request no route serves, such
+# as a path that has left `/v2`, so it maps where such requests do.
+V2_ROUTELESS_ENDPOINT = "platform.any"
+V2_METHODS = ("delete", "get", "patch", "post", "put")
 
 # One published operation a reviewed correction releases from a code's
 # mapping: (code, endpoint, channel, operation).
@@ -79,6 +93,8 @@ REFUSAL_CHANNELS = {
     "observations_omission_reason",
     # The refusal envelope of an MCP tool result, which has no HTTP status.
     "mcp_refusal",
+    # A `/v2` answer part's refusal code, in a 200 answer.
+    "answer_refusal",
 }
 WARNING_CHANNELS = {
     "diagnostics_warning",
@@ -783,7 +799,8 @@ def check_immutability(
 ) -> list[str]:
     """Compare the working registry against the entries published at `baseline`.
 
-    Every published field is frozen, other than `lifecycle` and `mappings`.
+    Every published field is frozen, other than `lifecycle`, `mappings` and `causes`, which
+    may only grow.
     `mappings` is allowed to grow; check_mapping_growth defines what growth
     means, which retirements, moves and corrections release a published
     value, and what still counts as a violation. Returns the violations, each
@@ -806,8 +823,15 @@ def check_immutability(
                 )
             continue
 
-        old_rest = {k: v for k, v in old_entry.items() if k not in ("lifecycle", "mappings")}
-        new_rest = {k: v for k, v in new_entry.items() if k not in ("lifecycle", "mappings")}
+        grows = ("lifecycle", "mappings", "causes")
+        old_rest = {k: v for k, v in old_entry.items() if k not in grows}
+        new_rest = {k: v for k, v in new_entry.items() if k not in grows}
+        dropped = set(old_entry.get("causes", [])) - set(new_entry.get("causes", []))
+        if dropped:
+            problems.append(
+                f"{code}: causes {sorted(dropped)} dropped since baseline {baseline!r}; "
+                "causes only grow"
+            )
         if old_rest != new_rest:
             changed = sorted(
                 k for k in old_rest.keys() | new_rest.keys() if old_rest.get(k) != new_rest.get(k)
@@ -842,6 +866,151 @@ def check_immutability(
     return problems
 
 
+def _v2_operations(document: Any) -> dict[str, Any]:
+    """Every operation of the `/v2` document, keyed `"POST /v2/datasets"`."""
+    return {
+        f"{method.upper()} {path}": operation
+        for path, item in document["paths"].items()
+        for method, operation in item.items()
+        if method in V2_METHODS
+    }
+
+
+def _answers(operation: Any) -> bool:
+    """Whether `operation`'s 200 response is an `Answer`."""
+    ok = operation.get("responses", {}).get("200", {})
+    return '"#/components/schemas/Answer"' in json.dumps(ok)
+
+
+def v2_mappings(document: Any, *, proxy_codes: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+    """The registry mappings each code of the `/v2` document's `x-problem-registry` has.
+
+    A problem code maps onto `V2_ENDPOINT` as `problem_details` at its registered status, with
+    every operation whose `x-problem-codes` lists it, or onto `V2_ROUTELESS_ENDPOINT` where
+    none does. A code on no operation that `proxy_codes` lists is one only the website proxy
+    answers, and has no mapping. A code an answer part carries (`in_answer`) maps onto
+    `V2_ENDPOINT` as `answer_refusal` on every operation that answers with an `Answer`.
+    """
+    operations = _v2_operations(document)
+    answering = sorted(key for key, operation in operations.items() if _answers(operation))
+    out: dict[str, list[dict[str, Any]]] = {}
+    for code, rule in document["x-problem-registry"].items():
+        if not isinstance(rule, dict):
+            continue
+        if rule.get("in_answer"):
+            out[code] = [
+                {"endpoint": V2_ENDPOINT, "operations": answering, "channel": "answer_refusal"}
+            ]
+            continue
+        listed = sorted(
+            key
+            for key, operation in operations.items()
+            if code in operation.get("x-problem-codes", ())
+        )
+        if not listed and code in proxy_codes:
+            continue
+        mapping: dict[str, Any] = {"endpoint": V2_ENDPOINT, "operations": listed}
+        if not listed:
+            mapping = {"endpoint": V2_ROUTELESS_ENDPOINT}
+        mapping |= {"channel": "problem_details", "http_status": rule["status"]}
+        out[code] = [mapping]
+    return out
+
+
+def v2_causes(document: Any) -> dict[str, list[str]]:
+    """The causes each code of the `/v2` document's `x-problem-registry` lists, sorted."""
+    return {
+        code: sorted(rule["causes"])
+        for code, rule in document["x-problem-registry"].items()
+        if isinstance(rule, dict) and rule.get("causes")
+    }
+
+
+def _is_v2_mapping(mapping: dict[str, Any], expected: dict[str, list[dict[str, Any]]]) -> bool:
+    """Whether `mapping` is one `v2_mappings` writes: on `V2_ENDPOINT`, or the routeless one of
+    a code `expected` maps there."""
+    return mapping.get("endpoint") == V2_ENDPOINT or any(
+        mapping == wanted
+        for wanted_list in expected.values()
+        for wanted in wanted_list
+        if wanted["endpoint"] == V2_ROUTELESS_ENDPOINT
+    )
+
+
+def check_v2_codes(
+    entries: list[dict[str, Any]], document: Any, schema: Any, *, proxy_codes: Collection[str]
+) -> list[str]:
+    """Every `/v2` code has an active entry whose `/v2` mappings are `v2_mappings`' for it and
+    whose causes are the document's (`v2_causes`), no
+    other entry maps onto `V2_ENDPOINT`, and the schema's operation rule for `V2_ENDPOINT`
+    lists every operation of the document."""
+    expected = v2_mappings(document, proxy_codes=proxy_codes)
+    by_code = {entry.get("code"): entry for entry in entries}
+    problems: list[str] = []
+    for code, wanted in sorted(expected.items()):
+        entry = by_code.get(code)
+        if entry is None:
+            problems.append(f"{code}: {V2_DOCUMENT_RELATIVE_PATH} registers it; add its entry")
+            continue
+        if entry.get("lifecycle") != "active":
+            problems.append(f"{code}: {V2_DOCUMENT_RELATIVE_PATH} registers it; it is retired")
+        have = [m for m in entry.get("mappings", []) if m.get("endpoint") == V2_ENDPOINT]
+        have += [m for m in entry.get("mappings", []) if m in wanted and m not in have]
+        if sorted(map(json.dumps, have)) != sorted(map(json.dumps, wanted)):
+            problems.append(
+                f"{code}: its /v2 mappings are {have}, the document gives {wanted}; "
+                "run with --write-v2"
+            )
+    causes = v2_causes(document)
+    for code in sorted(expected):
+        entry = by_code.get(code)
+        if entry is not None and entry.get("causes") != causes.get(code):
+            problems.append(
+                f"{code}: its causes are {entry.get('causes')}, the document gives "
+                f"{causes.get(code)}; run with --write-v2"
+            )
+    for code, entry in by_code.items():
+        if code not in expected and any(
+            m.get("endpoint") == V2_ENDPOINT for m in entry.get("mappings", [])
+        ):
+            problems.append(f"{code}: maps onto {V2_ENDPOINT}, which the document does not list")
+    allowed = schema_operation_rules(schema).get(V2_ENDPOINT) or frozenset()
+    if allowed != set(_v2_operations(document)):
+        problems.append(
+            f"schema: the operation rule for {V2_ENDPOINT!r} lists {sorted(allowed)}, the "
+            f"document has {sorted(_v2_operations(document))}"
+        )
+    return problems
+
+
+def write_v2_mappings(
+    entries: list[dict[str, Any]], document: Any, *, proxy_codes: Collection[str]
+) -> list[str]:
+    """Replace each entry's `/v2` mappings with `v2_mappings`' for it, and its causes with the
+    document's, in place. A code the
+    document registers with no entry is left for a hand-written entry and returned."""
+    expected = v2_mappings(document, proxy_codes=proxy_codes)
+    causes = v2_causes(document)
+    for entry in entries:
+        kept = [m for m in entry["mappings"] if not _is_v2_mapping(m, expected)]
+        entry["mappings"] = [*kept, *expected.get(entry["code"], [])]
+        entry.pop("causes", None)
+        if entry["code"] in causes:
+            entry["causes"] = causes[entry["code"]]
+    known = {entry["code"] for entry in entries}
+    return sorted(set(expected) - known)
+
+
+def write_v2_operations(schema: Any, document: Any) -> None:
+    """Set the schema's operation rule for `V2_ENDPOINT` to every operation of the document,
+    in place."""
+    for clause in schema["$defs"]["mapping"]["allOf"]:
+        endpoint = clause.get("if", {}).get("properties", {}).get("endpoint", {})
+        if endpoint.get("const") == V2_ENDPOINT:
+            items = clause["then"]["properties"]["operations"]["items"]
+            items["enum"] = sorted(_v2_operations(document))
+
+
 def _fail(problems: list[str]) -> int:
     for problem in problems:
         print(f"FAIL: {problem}", file=sys.stderr)
@@ -859,6 +1028,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--check-history", action="store_true", help="verify the imported commits")
+    parser.add_argument(
+        "--write-v2",
+        action="store_true",
+        help=(
+            f"rewrite the /v2 mappings and the schema's /v2 operations from "
+            f"{V2_DOCUMENT_RELATIVE_PATH}"
+        ),
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -866,8 +1043,20 @@ def main(argv: list[str] | None = None) -> int:
         registry = load_json(REGISTRY_PATH)
         corrections_schema = load_json(CORRECTIONS_SCHEMA_PATH)
         corrections_document = load_json(CORRECTIONS_PATH)
+        v2_document = load_json(V2_DOCUMENT_PATH)
+        proxy_codes = {row["code"] for row in load_json(PROXY_CODES_PATH)["codes"]}
     except ValidationError as exc:
         return _fail([str(exc)])
+
+    if args.write_v2:
+        write_v2_operations(schema, v2_document)
+        SCHEMA_PATH.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n")
+        missing = write_v2_mappings(registry["entries"], v2_document, proxy_codes=proxy_codes)
+        text = json.dumps(registry, indent=2, ensure_ascii=False) + "\n"
+        REGISTRY_PATH.write_text(text)
+        MIRROR_PATH.write_text(text)
+        if missing:
+            return _fail([f"{code}: no entry; write one" for code in missing])
 
     problems = check_operation_rules(schema)
     if problems:
@@ -878,6 +1067,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda: check_schema(registry, schema),
         lambda: check_entries(entries),
         check_mirror,
+        lambda: check_v2_codes(entries, v2_document, schema, proxy_codes=proxy_codes),
     ):
         problems = check()
         if problems:

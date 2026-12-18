@@ -276,7 +276,7 @@ _CV = "cv_" + "0" * 32
     ("method", "path"),
     [
         ("GET", ""),
-        ("GET", "/options?role=provider"),
+        ("GET", "/options?axis=provider"),
         ("POST", "/versions"),
         ("GET", "/versions"),
     ],

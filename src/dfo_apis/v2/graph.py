@@ -1,4 +1,20 @@
-"""The v2 Graph routes, over the composed Graph surface's release-bound readers."""
+"""The v2 Graph routes, over the composed Graph surface's release-bound readers.
+
+`graph_router` serves routes 13 to 15. Route 13 answers one of three bodies, each naming its
+`mode`: `batch` for `id=`, `lookup` for `name=` and `browse` for `kind=`. A looked-up name is
+`found`, `ambiguous` or `not_held`. Routes 13 and 14 take no `view=`, which answers `400
+request_invalid` naming the parameter.
+
+`internal_graph_router` serves the two first-party graph operations in the `no-store` class,
+for a caller whose principal holds the `refresh` grant (`service.first_party_route_class`):
+
+- `GET /internal/graph/nodes?id=` answers route 13's batch with each held node's public facts
+  in `detail` (`_typed_detail`).
+- `GET /internal/graph/names?name=&expand_members=` answers route 13's lookup over places,
+  organisations and groups, each node with its exact `entity_kind` and each name with the
+  resolver's full `resolution`, near matches for a name with no match, and the members of a
+  group or region inline when `expand_members` is true.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +33,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.doors.deps import DepsNotStarted
 from dfo_apis.graph.app import classify_runtime_exception
 from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_RESOLVE_TIMEOUT_SECONDS
@@ -85,6 +102,7 @@ from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import SIGNED_URL_TTL
+from dfo_apis.v2.service import first_party_route_class, refuse_view
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -92,7 +110,6 @@ from dfo_data_tools.indexes.entity_resolution.kinds import classify
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION, Projection
 from dfo_data_tools.indexes.entity_resolution.types import (
     PLACE_KINDS,
-    EntityKind,
     Kind,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
@@ -112,6 +129,8 @@ type Relation = Literal["includes", "child", "code", "variable", "dataset"]
 type PageSize = Annotated[int, Query(ge=1, le=500)]
 
 _PATH = "/v2/graph/node"
+NODES_PATH = "/internal/graph/nodes"
+NAMES_PATH = "/internal/graph/names"
 _RELATIONS: dict[Relation, MembersRelation] = {
     "includes": "members",
     "child": "children",
@@ -194,8 +213,8 @@ def _read(
         ) from exc
 
 
-def _json(request: Request, body: dict[str, Any], *, cut: bool = False) -> Response:
-    cache = CacheClass.NO_STORE if cut else CacheClass.SHORT
+def _json(request: Request, body: dict[str, Any], *, no_store: bool = False) -> Response:
+    cache = CacheClass.NO_STORE if no_store else CacheClass.SHORT
     return cached_response(request, bytes(JSONResponse(body).body), cache)
 
 
@@ -335,7 +354,7 @@ def _summary_page(
 _LINK_RELATIONS = {value: key for key, value in _RELATIONS.items()} | {"countries": "includes"}
 
 
-def _typed_detail(node: NodeResponse, as_of: date | None = None) -> dict[str, Any]:
+def _typed_detail(node: NodeResponse) -> dict[str, Any]:
     """Project the public node, replacing internal navigation with v2 links."""
     detail = node.model_dump(mode="json")
     links = {}
@@ -344,8 +363,6 @@ def _typed_detail(node: NodeResponse, as_of: date | None = None) -> dict[str, An
         if relation is None:
             continue
         query = urlencode({"id": node.ref, "relation": relation})
-        if relation == "includes" and as_of is not None:
-            query += f"&as_of={as_of.isoformat()}"
         links[key] = f"{_PATH}/members?{query}"
     detail["links"] = links
     if isinstance(node, SourceNode | DatasetNode | ProvenanceNode):
@@ -421,17 +438,11 @@ async def _batch(
             item["detail"] = _typed_detail(node)
         items.append(item)
         cut |= model is not None and bool(model.capped)
-    return {"items": items}, cut
+    return {"mode": "batch", "items": items}, cut
 
 
 async def _lookup(
-    runtime: GraphRuntime,
-    names: list[str],
-    *,
-    typed: bool,
-    kinds: list[EntityKind] | None,
-    code_system: str | None,
-    expand_members: bool,
+    runtime: GraphRuntime, names: list[str], *, typed: bool, expand_members: bool = False
 ) -> dict[str, Any]:
     def summary(entity: EntityRef) -> dict[str, Any]:
         node = _summary(entity.ref, _kind(entity.kind), entity.label)
@@ -441,12 +452,9 @@ async def _lookup(
             node["entity_kind"] = entity.kind
         return node
 
-    selected = list(DEFAULT_RESOLVE_KINDS) if typed else [*DEFAULT_RESOLVE_KINDS, "code"]
+    kinds = list(DEFAULT_RESOLVE_KINDS) if typed else [*DEFAULT_RESOLVE_KINDS, "code"]
     body = GraphResolveRequest(
-        texts=names,
-        kinds=kinds or selected,
-        code_system=code_system,
-        expand=["members"] if expand_members else [],
+        texts=names, kinds=kinds, expand=["members"] if expand_members else []
     )
     resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=typed)
     refs = list(
@@ -502,7 +510,7 @@ async def _lookup(
                 query = urlencode({"id": result.entity.ref, "relation": "includes"})
                 resolution["members"] = f"{_PATH}/members?{query}"
             items[-1]["resolution"] = resolution
-    return {"items": items}
+    return {"mode": "lookup", "items": items}
 
 
 async def _model_terms(
@@ -716,6 +724,44 @@ async def _place_members(
     }
 
 
+def _check_ids(ids: list[str]) -> None:
+    if len(ids) > 50:
+        raise _invalid("id", "Send at most 50 node ids.")
+    for dcid in ids:
+        _node_id(dcid, "id")
+
+
+def _check_names(names: list[str]) -> None:
+    if len(names) > 25 or any(not 1 <= len(n.strip()) <= RESOLVE_TEXT_MAX_LENGTH for n in names):
+        raise _invalid("name", "Send up to 25 non-empty names of at most 200 characters.")
+
+
+async def _batch_response(
+    request: Request, cell: GraphDepsCell, ids: list[str], *, typed: bool
+) -> Response:
+    _check_ids(ids)
+    with _read(cell, classifier=_classify_detail) as runtime:
+        async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
+            body, cut = await _batch(runtime, ids, typed=typed)
+            # A first-party answer is kept from shared caches, which cannot check the principal.
+            return _json(request, body, no_store=cut or typed)
+
+
+async def _lookup_response(
+    request: Request,
+    cell: GraphDepsCell,
+    names: list[str],
+    *,
+    typed: bool,
+    expand_members: bool = False,
+) -> Response:
+    _check_names(names)
+    with _read(cell, classifier=_classify_browse) as runtime:
+        async with asyncio.timeout(GRAPH_RESOLVE_TIMEOUT_SECONDS):
+            body = await _lookup(runtime, names, typed=typed, expand_members=expand_members)
+            return _json(request, body, no_store=typed)
+
+
 def graph_router(
     cell: GraphDepsCell, *, artifacts: Callable[[], ArtifactStore] | None = None
 ) -> APIRouter:
@@ -728,23 +774,13 @@ def graph_router(
         id: Annotated[list[str] | None, Query()] = None,
         name: Annotated[list[str] | None, Query()] = None,
         kind: NodeKind | None = None,
-        view: Literal["typed"] | None = None,
-        kinds: Annotated[list[EntityKind] | None, Query()] = None,
-        code_system: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
-        expand_members: bool = False,
         format: Literal["json", "parquet"] | None = None,
         page_size: PageSize = 50,
         page_token: str | None = None,
     ) -> Response:
+        refuse_view(request)
         if sum(mode is not None for mode in (id, name, kind)) != 1:
             raise _invalid("kind", "Choose one of id, name or kind.")
-        if view is not None and kind is not None:
-            raise _invalid("view", "view=typed requires id or name.")
-        for option in ("kinds", "code_system", "expand_members"):
-            if option in request.query_params and (name is None or view != "typed"):
-                raise _invalid(option, f"{option} requires name and view=typed.")
-        if code_system is not None and "code" not in (kinds or []):
-            raise _invalid("code_system", "code_system requires kinds=code.")
         if format is not None and kind != "indicator":
             raise _invalid("format", "format requires kind=indicator.")
         if page_token is not None and (kind is None or format == "parquet"):
@@ -752,82 +788,46 @@ def graph_router(
         if "page_size" in request.query_params and (kind is None or format == "parquet"):
             raise _invalid("page_size", "page_size requires a paged kind listing.")
         if id is not None:
-            if len(id) > 50:
-                raise _invalid("id", "Send at most 50 node ids.")
-            for dcid in id:
-                _node_id(dcid, "id")
-            with _read(cell, classifier=_classify_detail) as runtime:
-                async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
-                    body, cut = await _batch(runtime, id, typed=view == "typed")
-                    return _json(request, body, cut=cut)
+            return await _batch_response(request, cell, id, typed=False)
         if name is not None:
-            if len(name) > 25 or any(
-                not 1 <= len(n.strip()) <= RESOLVE_TEXT_MAX_LENGTH for n in name
-            ):
-                raise _invalid("name", "Send up to 25 non-empty names of at most 200 characters.")
-            with _read(cell, classifier=_classify_browse) as runtime:
-                async with asyncio.timeout(GRAPH_RESOLVE_TIMEOUT_SECONDS):
-                    return _json(
-                        request,
-                        await _lookup(
-                            runtime,
-                            name,
-                            typed=view == "typed",
-                            kinds=kinds,
-                            code_system=code_system,
-                            expand_members=expand_members,
-                        ),
-                    )
+            return await _lookup_response(request, cell, name, typed=False)
         assert kind is not None
         with _read(cell, classifier=_classify_browse) as runtime:
             if format == "parquet":
                 return await _download(runtime, artifacts)
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 page, cut = await _browse(runtime, kind, page_token, page_size)
-                return _json(request, {"kind": kind, **page}, cut=cut)
+                return _json(request, {"mode": "browse", "kind": kind, **page}, no_store=cut)
 
     @router.get(f"{_PATH}/detail")
     async def get_detail(
         request: Request,
         id: str,
         place: str | None = None,
-        view: Literal["model", "typed"] | None = None,
-        as_of: str | None = None,
     ) -> Response:
+        refuse_view(request)
         _node_id(id, "id")
         if place is not None:
             _node_id(place, "place")
-            if view is not None:
-                raise _invalid("place", "place applies to indicator coverage and takes no view.")
-        if as_of is not None and view != "typed":
-            raise _invalid("as_of", "as_of requires view=typed.")
-        day = _as_of(as_of)
         with _read(cell, classifier=_classify_detail) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 model = None
                 try:
                     node, cut = await build_node_response(
-                        runtime, id, day, with_availability=place is None
+                        runtime, id, None, with_availability=place is None
                     )
                 except NodeNotHeld:
-                    if view != "model" and not current_catalogue().un_system_enabled:
+                    if not current_catalogue().un_system_enabled:
                         raise
                     model = await _node_model(runtime, id)
                     if model is None:
                         raise
                     node, cut = _node_from_model(model), False
                 body = _summarize_node(node)
-                if view == "model" or body["kind"] in {"class", "property"}:
+                if body["kind"] in {"class", "property"}:
                     model = model or await _node_model(runtime, id)
                     _model_origin(body, model)
                     cut |= model is not None and bool(model.capped)
-                if view == "typed":
-                    if day is not None and not (
-                        "members" in node.links or "countries" in node.links
-                    ):
-                        raise _invalid("as_of", "This node has no dated membership.")
-                    body["detail"] = _typed_detail(node, day)
-                    return _json(request, body, cut=cut)
                 if place is not None and not isinstance(node, StatVarNode):
                     raise _invalid("place", "place applies to indicator coverage.")
                 if model is not None:
@@ -847,7 +847,7 @@ def graph_router(
                     else:
                         body["documentation"] = doc.model_dump(mode="json")
                         cut |= doc_cut
-                return _json(request, body, cut=cut)
+                return _json(request, body, no_store=cut)
 
     @router.get(f"{_PATH}/members")
     async def get_members(
@@ -909,6 +909,28 @@ def graph_router(
                     body["count"] = page.total
                 if page.gaps:
                     body["gaps"] = page.gaps
-                return _json(request, body, cut=cut)
+                return _json(request, body, no_store=cut)
+
+    return router
+
+
+def internal_graph_router(
+    cell: GraphDepsCell, *, principals: Callable[[], Principals]
+) -> APIRouter:
+    """`GET /internal/graph/nodes` and `GET /internal/graph/names`, admitting a principal of
+    `principals` with the `refresh` grant (`service.first_party_route_class`)."""
+    router = APIRouter(route_class=first_party_route_class(principals))
+
+    @router.get(NODES_PATH, include_in_schema=False)
+    async def get_typed_nodes(request: Request, id: Annotated[list[str], Query()]) -> Response:
+        return await _batch_response(request, cell, id, typed=True)
+
+    @router.get(NAMES_PATH, include_in_schema=False)
+    async def get_typed_names(
+        request: Request, name: Annotated[list[str], Query()], expand_members: bool = False
+    ) -> Response:
+        return await _lookup_response(
+            request, cell, name, typed=True, expand_members=expand_members
+        )
 
     return router

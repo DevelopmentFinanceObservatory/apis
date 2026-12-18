@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.graph.doors.schema import SchemaReadFailed, freeze
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
@@ -17,7 +19,9 @@ from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.v2 import graph as graph_routes
+from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH, internal_graph_router
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
+from dfo_apis.v2.problems import include_routes
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -44,6 +48,8 @@ from tests.data_tools.indexes.origin_catalogue.support import (
 from tests.search_catalogue.support import origin_snapshot
 
 _PATH = "/v2/graph/node"
+_SECRET = "graph-fixture-secret"
+_FIRST_PARTY = {"x-dfo-principal": _SECRET}
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
 _UN_PROPERTY = "unCode"
 _UNADMITTED_DATASET = "dc/d/WorldBank_InternationalDebtStatistics"
@@ -205,6 +211,9 @@ def graph_client(
         ]
     )
     v2 = build_v2_app([RouteGroup.GRAPH], graph_deps=cell, graph_artifacts=lambda: store)
+    principals = Principals(header="x-dfo-principal", secrets=((_SECRET, Grant.refresh),))
+    include_routes(v2, internal_graph_router(cell, principals=lambda: principals))
+    v2.state.private_paths = frozenset({NODES_PATH, NAMES_PATH})
     mount_v2(outer, v2)
     assert not cell.is_set
     with TestClient(outer, raise_server_exceptions=False) as client:
@@ -231,7 +240,10 @@ def test_graph_batch_matches_v1_nodes_and_revalidates(graph_client) -> None:
     params = [("id", "country/KEN"), ("id", "missing"), ("id", "country/KEN")]
     response = client.get(_PATH, params=params)
     assert response.status_code == 200, response.text
-    assert response.json() == {"items": [_KENYA, {"id": "missing", "status": "not_held"}, _KENYA]}
+    assert response.json() == {
+        "mode": "batch",
+        "items": [_KENYA, {"id": "missing", "status": "not_held"}, _KENYA],
+    }
     assert client.get("/api/graph/node/country/KEN").json()["label"] == _KENYA["label"]
     assert (
         client.get(
@@ -247,9 +259,12 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     assert policy is not None
     group = next(group for group in policy if group.kind == "group" and group.dated)
     assert client.get(_PATH, params={"id": GDP}).status_code == 200
-    response = client.get(_PATH, params={"view": "typed", "id": [group.ref, "missing", GDP, WDI]})
+    ids = {"id": [group.ref, "missing", GDP, WDI]}
+    response = client.get(NODES_PATH, params=ids, headers=_FIRST_PARTY)
     assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
     assert "/api/" not in response.text
+    assert response.json()["mode"] == "batch"
     found, missing, indicator, source = response.json()["items"]
     assert missing == {"id": "missing", "status": "not_held"}
     assert found["detail"]["kind"] == "group"
@@ -260,41 +275,67 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     assert availability["default"]["source"]["documentation"].startswith(f"{_PATH}/detail?")
     detail = source["detail"]
     assert client.get(detail[detail["kind"]]["documentation"]).json()["documentation"]
-    names = client.get(
-        _PATH, params={"view": "typed", "name": ["Kenya", "Unheard of location"]}
-    ).json()["items"]
+    lookup = client.get(
+        NAMES_PATH, params={"name": ["Kenya", "Unheard of location"]}, headers=_FIRST_PARTY
+    ).json()
+    assert lookup["mode"] == "lookup"
+    names = lookup["items"]
     assert names[0]["node"] == {**_KENYA, "entity_kind": "country"}
     assert names[0]["resolution"]["entity"]["ref"] == "country/KEN"
     assert names[1]["resolution"]["status"] == "not_found"
     assert names[1]["status"] == "not_held"
     assert isinstance(names[1]["near_matches"], list)
-    invalid = client.get(_PATH, params={"kind": "group", "view": "typed"})
-    assert invalid.status_code == 400
-    assert invalid.json()["pointer"] == "/view"
 
 
-def test_typed_graph_preserves_membership_date_and_kind_filters(graph_client) -> None:
-    client, cell, _ = graph_client
-    policy = cell.get().membership
-    assert policy is not None
-    group = next(group for group in policy if group.kind == "group" and group.dated)
-    params = {"id": group.ref, "view": "typed", "as_of": "2020-01-01"}
-    response = client.get(f"{_PATH}/detail", params=params)
-    assert response.status_code == 200, response.text
-    link = response.json()["detail"]["links"]["members"]
-    assert "as_of=2020-01-01" in link
-    assert client.get(link).status_code == 200
-    params = {"name": "Kenya", "view": "typed", "kinds": "group"}
-    assert client.get(_PATH, params=params).json()["items"][0]["status"] == "not_held"
-    invalid = client.get(_PATH, params={**params, "code_system": "CRSPurposeCodeEnum"})
-    assert invalid.status_code == 400
-    assert invalid.json()["pointer"] == "/code_system"
-    params = {"name": "G20", "view": "typed", "kinds": "group"}
-    match = client.get(_PATH, params=params).json()["items"][0]["resolution"]
-    assert match["members"].startswith("/v2/graph/node/members?")
-    inline = client.get(_PATH, params={**params, "expand_members": "true"})
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        (NODES_PATH, {"id": "country/KEN"}),
+        (NAMES_PATH, {"name": "Kenya"}),
+    ],
+    ids=["nodes", "names"],
+)
+@pytest.mark.parametrize(
+    "headers", [{}, {"x-dfo-principal": "not-the-secret"}], ids=["none", "wrong"]
+)
+def test_first_party_graph_reads_refuse_a_caller_without_the_refresh_grant(
+    graph_client, path, params, headers
+) -> None:
+    client, _, _ = graph_client
+    refused = client.get(path, params=params, headers=headers)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        (_PATH, {"id": "country/KEN", "view": "typed"}),
+        (_PATH, {"name": "Kenya", "view": "typed"}),
+        (_PATH, {"kind": "group", "view": "typed"}),
+        (f"{_PATH}/detail", {"id": "Male", "view": "model"}),
+        (f"{_PATH}/detail", {"id": "country/KEN", "view": "typed"}),
+    ],
+    ids=["batch", "lookup", "browse", "detail-model", "detail-typed"],
+)
+def test_graph_routes_refuse_a_view_naming_the_parameter(graph_client, path, params) -> None:
+    client, _, _ = graph_client
+    refused = client.get(path, params=params)
+    assert refused.status_code == 400, refused.text
+    assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
+
+
+def test_typed_graph_names_inline_members_on_request(graph_client) -> None:
+    client, _, _ = graph_client
+    params = {"name": "G20"}
+    match = client.get(NAMES_PATH, params=params, headers=_FIRST_PARTY).json()["items"][0]
+    assert match["resolution"]["members"].startswith("/v2/graph/node/members?")
+    assert client.get(match["resolution"]["members"]).status_code == 200
+    inline = client.get(
+        NAMES_PATH, params={**params, "expand_members": "true"}, headers=_FIRST_PARTY
+    )
     members = inline.json()["items"][0]["resolution"]["members"]
-    assert len(members) == match["member_count"]
+    assert len(members) == match["resolution"]["member_count"]
     assert members[0]["ref"].startswith("country/")
 
 
@@ -302,14 +343,17 @@ def test_graph_name_and_kind_have_distinct_shapes(graph_client) -> None:
     client, _, _ = graph_client
     names = client.get(_PATH, params=[("name", "Kenya"), ("name", "Unheard of location")])
     assert names.status_code == 200, names.text
-    assert names.json()["items"] == [
-        {"name": "Kenya", "status": "found", "node": _KENYA},
-        {"name": "Unheard of location", "status": "not_held"},
-    ]
+    assert names.json() == {
+        "mode": "lookup",
+        "items": [
+            {"name": "Kenya", "status": "found", "node": _KENYA},
+            {"name": "Unheard of location", "status": "not_held"},
+        ],
+    }
     page = client.get(_PATH, params={"kind": "group", "page_size": 1})
     assert page.status_code == 200, page.text
     first = page.json()
-    assert first["kind"] == "group"
+    assert (first["mode"], first["kind"]) == ("browse", "group")
     assert first["items"][0]["count"] > 0
     continued = client.get(_PATH, params={"kind": "group", "page_token": first["next_page_token"]})
     assert continued.status_code == 200
@@ -382,16 +426,6 @@ def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client)
     assert model.json()["neighbours"]["centre"]["ref"] == "Person"
     batch = client.get(_PATH, params={"id": "Person"}).json()["items"][0]
     assert batch["description"] == model.json()["description"] == "A person."
-
-    value = client.get(f"{_PATH}/detail", params={"id": "Male", "view": "model"})
-    assert value.status_code == 200, value.text
-    legacy = client.get("/api/graph/schema/node/Male")
-    assert legacy.status_code == 200, legacy.text
-    assert value.json()["neighbours"] == legacy.json()
-
-    bad = client.get(f"{_PATH}/detail", params={"id": GDP, "view": "model", "place": "country/KEN"})
-    assert bad.status_code == 400
-    assert bad.json()["pointer"] == "/place"
 
 
 @pytest.mark.parametrize(
@@ -497,14 +531,14 @@ def test_graph_term_origin_matches_across_batch_and_detail_views(graph_client) -
     for item, origin in zip(response.json()["items"], ("dfo", "un_system"), strict=True):
         assert item["kind"] == "property"
         assert item["origin"] == origin
-        for view in ({}, {"view": "typed"}, {"view": "model"}):
-            result = client.get(f"{_PATH}/detail", params={"id": item["id"], **view})
-            assert result.status_code == 200, result.text
-            assert result.json()["origin"] == origin
-    result = client.get(f"{_PATH}/detail", params={"id": "country/KEN", "view": "model"})
-    assert result.status_code == 200, result.text
-    assert result.json()["origin"] == "base"
-    assert result.json()["neighbours"]["centre"]["declared_by"] == "dfo"
+        result = client.get(f"{_PATH}/detail", params={"id": item["id"]})
+        assert result.status_code == 200, result.text
+        assert result.json()["origin"] == origin
+    typed = client.get(
+        NODES_PATH, params={"id": ["crsPurpose", _UN_PROPERTY]}, headers=_FIRST_PARTY
+    )
+    assert typed.status_code == 200, typed.text
+    assert [item["origin"] for item in typed.json()["items"]] == ["dfo", "un_system"]
 
 
 def test_graph_keeps_a_held_dataset_without_admitted_documentation(graph_client) -> None:
@@ -578,12 +612,3 @@ def test_graph_reports_the_schema_readers_retry_after(graph_client, monkeypatch)
     assert result.json()["code"] == "service_unavailable"
     assert result.headers["retry-after"] == "17"
     assert result.json()["retry_after"] == 17
-
-
-def test_graph_refuses_a_membership_date_for_a_node_without_membership(graph_client) -> None:
-    client, _, _ = graph_client
-    result = client.get(
-        f"{_PATH}/detail", params={"id": GDP, "as_of": "2022-01-01", "view": "typed"}
-    )
-    assert result.status_code == 400, result.text
-    assert result.json()["pointer"] == "/as_of"

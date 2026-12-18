@@ -11,10 +11,15 @@ definition whose roles the graph does not declare `role_signature_incompatible`.
 code answers `internal_error` and logs the code at ERROR, so a gap in the table shows in the
 logs.
 
+A derive step's refusal, each code of `DERIVE_STEP_CODES`, answers `derive_step_invalid`
+with the step's code as its `cause`, so a client reads one code for every step a definition
+or a build refuses and the cause says which.
+
 `stored_problem` is the problem for a stored or classified body: the v2 code with its detail,
-pointer, cause, `retry_after` and `next`. Route 8 raises it for a refusal and a failed job, and
+pointer, cause, params, `retry_after` and `next`. Route 8 raises it for a refusal and a failed job, and
 route 12 renders it as the job's `problem`, so a failed job has the problem the synchronous
-call would have returned. A `dataset_unknown` problem always names `POST /v2/datasets`.
+call would have returned. A `dataset_unknown` problem always names `POST /v2/datasets`, a template whose body the
+caller writes as a `DatasetCreateRequest`.
 """
 
 from __future__ import annotations
@@ -24,106 +29,119 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_apis.v2.contract import code_rules
-from dfo_apis.v2.problems import ProblemError, problem_body
+from dfo_apis.v2.problems import ProblemError, check_next_request, next_request, problem_body
 
 logger = logging.getLogger(__name__)
 
 FALLBACK_CODE = "internal_error"
-DEFINITION_POST: Mapping[str, str] = {"method": "POST", "href": "/v2/datasets"}
+DEFINITION_POST: Mapping[str, Any] = next_request(
+    "POST", "/v2/datasets", body_schema="DatasetCreateRequest"
+)
+DERIVE_STEP = "derive_step_invalid"
+
+# The refusals of a derive step: the analysis engine's refusal codes
+# (`dfo_analysis_engine.refusal.RefusalCode`) but `op_spec_invalid`, a request fault, and
+# `frame_too_large`, a size ceiling, with the runner's `several_members`. Each answers
+# `derive_step_invalid` with itself as the cause.
+DERIVE_STEP_CODES: frozenset[str] = frozenset(
+    {
+        "breakdown_label_ambiguous",
+        "compare_no_key_matched",
+        "comparison_periods_disjoint",
+        "composed_unit_sum_unsupported",
+        "coverage_insufficient",
+        "cross_frame_facet_mismatch",
+        "cross_frame_unit_mismatch",
+        "cross_frame_unit_unbound",
+        "derived_input_ordinal",
+        "derived_input_unusable",
+        "facet_heterogeneous",
+        "filter_predicate_type_mismatch",
+        "filter_unit_conversion_unsupported",
+        "growth_gap_year",
+        "join_no_common_key_columns",
+        "join_output_collision",
+        "mixed_time_grain",
+        "non_finite_result",
+        "operation_uncovered",
+        "place_levels_mixed",
+        "quotient_of_no_key_matched",
+        "quotient_of_side_unit_unsupported",
+        "quotient_of_zero_denominator",
+        "role_ambiguous",
+        "rolling_anchor_unresolved",
+        "rolling_grain_unsupported",
+        "rolling_populations_differ",
+        "several_members",
+        "share_of_grain_mismatch",
+        "share_of_key_unknown",
+        "share_of_key_unmatched",
+        "share_of_zero_denominator",
+        "stat_var_unresolved",
+        "sum_of_no_key_matched",
+        "unit_heterogeneous",
+    }
+)
 
 # Every current code the code table keeps or renames, with its v2 code.
 V1_TO_V2: Mapping[str, str] = {
+    **dict.fromkeys(DERIVE_STEP_CODES, DERIVE_STEP),
     "allowance_exhausted": "allowance_exhausted",
     "artifact_expired": "version_expired",
     "binding_invalid": "binding_invalid",
-    "breakdown_label_ambiguous": "breakdown_label_ambiguous",
     "caller_over_share": "rate_limited",
     "code_not_found": "not_found",
     "collection_probe_ceiling": "scope_too_broad",
-    "compare_no_key_matched": "compare_no_key_matched",
-    "comparison_periods_disjoint": "comparison_periods_disjoint",
-    "composed_unit_sum_unsupported": "composed_unit_sum_unsupported",
     "conflicting_requested_options": "conflicting_requested_options",
     "constraint_violation": "constraint_violation",
-    "coverage_insufficient": "coverage_insufficient",
-    "cross_frame_facet_mismatch": "cross_frame_facet_mismatch",
-    "cross_frame_unit_mismatch": "cross_frame_unit_mismatch",
-    "cross_frame_unit_unbound": "cross_frame_unit_unbound",
     "default_facet_undefined": "default_facet_undefined",
-    "derived_input_ordinal": "derived_input_ordinal",
-    "derived_input_unusable": "derived_input_unusable",
     "edit_conflict": "edit_conflict",
     "excel_limit": "too_many_rows",
     "excluded_by_registry": "excluded_by_registry",
     "facet_binding_unsupported": "facet_binding_unsupported",
-    "facet_heterogeneous": "facet_heterogeneous",
     "facet_not_available": "facet_not_available",
     "facet_probe_ceiling": "scope_too_broad",
-    "filter_predicate_type_mismatch": "filter_predicate_type_mismatch",
-    "filter_unit_conversion_unsupported": "filter_unit_conversion_unsupported",
     "frame_too_large": "too_many_rows",
     "frame_unavailable": "version_expired",
-    "growth_gap_year": "growth_gap_year",
     "identity_collision": "internal_error",
     "identity_quarantined": "identity_quarantined",
     "internal_error": "internal_error",
     "invalid_role_ref": "invalid_role_ref",
-    "join_no_common_key_columns": "join_no_common_key_columns",
-    "join_output_collision": "join_output_collision",
     "licence_not_redistributable": "licence_not_redistributable",
     "member_not_resolvable": "member_not_resolvable",
     "members_not_held": "member_not_resolvable",
     "method_not_allowed": "method_not_allowed",
-    "mixed_time_grain": "mixed_time_grain",
     "no_member_asserts_bound_properties": "no_member_asserts_bound_properties",
     "no_member_has_data_at_place": "no_member_has_data_at_place",
     "node_not_held": "not_found",
-    "non_finite_result": "non_finite_result",
     "not_found": "not_found",
     "only_alternate_has_data": "only_alternate_has_data",
     "op_spec_invalid": "request_invalid",
     "open_role_unavailable": "open_role_unavailable",
     "operation_not_found": "not_found",
-    "operation_uncovered": "operation_uncovered",
     "option_target_invalid": "request_invalid",
     "parquet_size_bound": "too_many_rows",
     "payload_too_large": "payload_too_large",
-    "place_levels_mixed": "place_levels_mixed",
     "population_empty": "population_empty",
     "provenance_unavailable": "provenance_unavailable",
     "query_too_long": "request_invalid",
-    "quotient_of_no_key_matched": "quotient_of_no_key_matched",
-    "quotient_of_side_unit_unsupported": "quotient_of_side_unit_unsupported",
-    "quotient_of_zero_denominator": "quotient_of_zero_denominator",
     "rate_coverage_gap": "rate_coverage_gap",
     "recipe_not_declared": "recipe_not_declared",
     "request_invalid": "request_invalid",
     "requested_option_unavailable": "requested_option_unavailable",
     "resource_exhausted": "resource_exhausted",
-    "role_ambiguous": "role_ambiguous",
     "role_incompatible": "role_incompatible",
     "role_signature_incompatible": "role_signature_incompatible",
-    "rolling_anchor_unresolved": "rolling_anchor_unresolved",
-    "rolling_grain_unsupported": "rolling_grain_unsupported",
-    "rolling_populations_differ": "rolling_populations_differ",
     "rollup_not_summable": "rollup_not_summable",
     "schema_invalid": "request_invalid",
     "scope_too_broad": "scope_too_broad",
     "service_unavailable": "service_unavailable",
-    "several_members": "several_members",
-    "share_of_grain_mismatch": "share_of_grain_mismatch",
-    "share_of_key_unknown": "share_of_key_unknown",
-    "share_of_key_unmatched": "share_of_key_unmatched",
-    "share_of_zero_denominator": "share_of_zero_denominator",
     "snapshot_not_found": "not_found",
     "snapshot_revoked": "version_withdrawn",
     "spec_id_mismatch": "request_invalid",
     "spec_not_exportable": "scope_too_broad",
     "spec_not_found": "dataset_unknown",
-    "stat_var_unresolved": "stat_var_unresolved",
-    "sum_of_no_key_matched": "sum_of_no_key_matched",
     "timeout": "deadline_exceeded",
-    "unit_heterogeneous": "unit_heterogeneous",
     "unit_request_unsupported": "unit_request_unsupported",
     "upstream_error": "upstream_error",
     "upstream_version_changed": "upstream_version_changed",
@@ -215,7 +233,7 @@ def _text(stored: Mapping[str, object], key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-_REQUEST_MEMBERS = ("method", "href", "body")
+_REQUEST_MEMBERS = ("method", "href", "body", "body_schema")
 """The members of the contract's `NextRequest`. A stored entry may hold others."""
 
 
@@ -224,10 +242,15 @@ def _next_requests(stored: Mapping[str, object]) -> list[Mapping[str, Any]] | No
     if not isinstance(value, list):
         return None
     return [
-        {key: entry[key] for key in _REQUEST_MEMBERS if key in entry}
+        check_next_request({key: entry[key] for key in _REQUEST_MEMBERS if key in entry})
         for entry in value
         if isinstance(entry, Mapping)
     ] or None
+
+
+def _params(stored: Mapping[str, object]) -> Mapping[str, Any] | None:
+    value = stored.get("params")
+    return value if isinstance(value, Mapping) else None
 
 
 def stored_problem(stored: Mapping[str, object] | None) -> ProblemError:
@@ -239,6 +262,9 @@ def stored_problem(stored: Mapping[str, object] | None) -> ProblemError:
     code = FALLBACK_CODE if raw is None else v2_code(raw)
     if code == FALLBACK_CODE and raw != FALLBACK_CODE:
         return ProblemError(FALLBACK_CODE, detail="The build failed.")
+    cause = _text(stored, "cause")
+    if code == DERIVE_STEP and raw != DERIVE_STEP:
+        cause = raw
     retry_after = stored.get("retry_after")
     next_requests = _next_requests(stored)
     if code == "dataset_unknown" and not next_requests:
@@ -248,7 +274,8 @@ def stored_problem(stored: Mapping[str, object] | None) -> ProblemError:
         detail=_text(stored, "detail"),
         retry_after=retry_after if type(retry_after) is int and retry_after > 0 else None,
         pointer=_text(stored, "pointer"),
-        cause=_text(stored, "cause"),
+        cause=cause,
+        params=_params(stored),
         next_requests=next_requests,
     )
 
@@ -260,13 +287,17 @@ def error_body(problem: ProblemError) -> dict[str, Any]:
         detail=problem.detail,
         retry_after=problem.retry_after,
         pointer=problem.pointer,
+        parameter=problem.parameter,
         cause=problem.cause,
+        params=problem.params,
         next_requests=problem.next_requests,
     )
 
 
 __all__ = [
     "DEFINITION_POST",
+    "DERIVE_STEP",
+    "DERIVE_STEP_CODES",
     "FALLBACK_CODE",
     "RETIRED_BUILD_CODES",
     "RETIRED_V1_CODES",

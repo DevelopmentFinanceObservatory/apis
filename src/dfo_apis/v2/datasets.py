@@ -12,8 +12,11 @@
   is served from that row while it hashes to the id, with `latest_version` `null`. The GET
   registers nothing, and route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
-  the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
-  (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
+  a `VersionRequest` body (`version_request`): `{}` for the latest version, `rebuild` naming a
+  `cv_` to rebuild and `priority: "background"` for a build nobody waits on. `rebuild=` or
+  `priority=` in the query answers `400 request_invalid` naming the parameter. It answers the
+  stored latest version (`200`), a version built inside the wait (`201`) or the job (`202`),
+  as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
   at most 60) from the request's arrival. Admission and the job's dispatch finish first, each
   bounded by its own timeouts, and when they end past the deadline the route answers the job
@@ -25,16 +28,20 @@
   per-minute window's `X-RateLimit-*` headers.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:
-  `since=` lists later ones, `version=` that one, paged by `page_size` and `page_token`. A
-  token is bound to the dataset and the `since` that issued it. A withdrawn or replaced version
-  is left out, and `version=` of one answers `404 not_found`, since nothing more is published
-  about it. `since=` of one still lists the versions built after it.
-- Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves the stored facts in the `stored`
-  class with `Cache-Tag: cv_...`. `page_token` pages `series` past the first
-  `SERIES_PAGE_SIZE` entries, and a token of another version answers `400 request_invalid`.
+  `since=` lists later ones, paged by `page_size` and `page_token`. A token is bound to the
+  dataset and the `since` that issued it. A withdrawn or replaced version is left out, since
+  nothing more is published about it. `since=` of one still lists the versions built after it.
+  `version=` answers `400 request_invalid` naming the parameter: route 10 reads one version.
+- Route 10, `GET /v2/datasets/{id}/versions/{cv}`, serves route 8's body
+  (`versions.version_facts`) in the `short` class with its strong ETag and
+  `Cache-Tag: cv_...`. `page_token` pages `series` past the first `SERIES_PAGE_SIZE` entries,
+  and a token of another version answers `400 request_invalid`. `view=`, `dimension=` or `q=`
+  answers `400 request_invalid` naming the parameter: the drawing operation
+  (`drawing_router`) serves the frame view.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
-  the row groups of the stored Parquet that contain them (`page_rows`), in the `short` class, with
+  the row groups of the stored Parquet that contain them (`page_rows`), each `stat_var` the
+  bare dcid as the CSV states it, in the `short` class, with
   a `page_token` bound to the version. A recorded object missing from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
   instance's open page reads (`runtime.PageReads`) `503 capacity_exhausted`. A file is signed
@@ -51,6 +58,11 @@
   too_many_rows` for an xlsx of too many rows. A bundle of a version with a source on the
   licence deny-list answers `403 licence_not_redistributable` first. It takes `GET` alone, so
   a `POST` answers `405` with `Allow: GET`.
+
+`GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` (`drawing_router`) serves a
+first-party drawing of a version to a caller with the `refresh` grant, `no-store`: route 10's
+body with `presentation`, the frame's dimensions and available values, or with `dimension=`
+the values of that dimension matching `q=`. It is not paged.
 
 Routes 6 and 9 look the dataset id up read-only (`known.known_definition`), and route 8
 promotes a dataset known only by its definition row (`builds.stored_dataset`). Routes 10 and 11
@@ -85,6 +97,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
+from dfo_apis.datasets.serving.builds.files import served_stat_vars
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
@@ -124,16 +137,16 @@ from dfo_apis.v2.versions import (
     decode_page_token,
     encode_page_token,
     later_files,
-    live_facts,
     rebuild_changes,
     rebuild_request,
     series_offset,
-    stored_facts,
+    version_facts,
     version_href,
     version_ref,
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
 DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
@@ -217,6 +230,7 @@ def _version_response(
     file_format: FileFormat | None,
     requested: Version | None,
     headers: dict[str, str],
+    site: str,
 ) -> Response:
     """The `200` or `201` with the live facts, or the `303` to the data link with `format`,
     each with `headers`, the request's rate count among them. The version is read again
@@ -236,12 +250,69 @@ def _version_response(
                     "Cache-Control": CacheClass.NO_STORE.cache_control,
                 },
             )
-        body = live_facts(version, later=later_files(tx, version))
+        body = _facts_body(tx, version, site=site)
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
     headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
+
+
+def _facts_body(
+    tx: Transaction, version: Version, *, site: str, series_from: int = 0
+) -> dict[str, Any]:
+    """Routes 8 and 10's body for `version` (`versions.version_facts`), read in `tx`."""
+    return version_facts(
+        version,
+        sources=v2_versions.version_sources(tx, version.version_id),
+        later=later_files(tx, version),
+        site=site,
+        series_from=series_from,
+    )
+
+
+def _refuse_parameters(request: Request, names: tuple[str, ...], *, detail: str) -> None:
+    """Refuse the first query parameter of `names` the request states.
+
+    Raises:
+        ProblemError: `400 request_invalid` naming the parameter.
+    """
+    for name in names:
+        if name in request.query_params:
+            raise ProblemError("request_invalid", detail=detail, parameter=name)
+
+
+def version_request(body: object) -> tuple[str | None, bool]:
+    """The `rebuild` version and whether `priority` is `background` of a `VersionRequest`
+    body: `{}`, or an object of `rebuild`, a `cv_` id, and `priority`, `background`.
+
+    Raises:
+        ProblemError: `400 request_invalid` at the member at fault for any other body.
+    """
+    if not isinstance(body, dict):
+        raise ProblemError(
+            "request_invalid", detail="A version request body is a JSON object.", pointer=""
+        )
+    for name in body:
+        if name not in ("rebuild", "priority"):
+            raise ProblemError(
+                "request_invalid",
+                detail=f"A version request has no member {name!r}.",
+                pointer=f"/{name}",
+            )
+    rebuild = body.get("rebuild")
+    if rebuild is not None and not (
+        isinstance(rebuild, str) and re.fullmatch(_VERSION_ID, rebuild)
+    ):
+        raise ProblemError(
+            "request_invalid", detail="rebuild names a cv_ version id.", pointer="/rebuild"
+        )
+    priority = body.get("priority")
+    if priority is not None and priority != "background":
+        raise ProblemError(
+            "request_invalid", detail='priority is "background".', pointer="/priority"
+        )
+    return rebuild, priority is not None
 
 
 def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
@@ -258,6 +329,7 @@ def datasets_router(
     if cell is None:
         return router
     checked_body = json_body(allowed_origins=allowed_origins)
+    site = PublicSiteSettings().public_site_url
 
     @router.get("/v2/datasets/{dataset_id}")
     @page_handler
@@ -268,7 +340,7 @@ def datasets_router(
         with runtime.store.transaction() as tx:
             body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
         latest = body["latest_version"]
-        tags = (latest["version"],) if latest is not None else ()
+        tags = (latest["id"],) if latest is not None else ()
         return cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
 
     @router.post("/v2/datasets/{dataset_id}/versions")
@@ -276,19 +348,17 @@ def datasets_router(
         dataset_id: str,
         request: Request,
         format: Annotated[FileFormat | None, Query()] = None,
-        priority: Annotated[Literal["background"] | None, Query()] = None,
-        rebuild: Annotated[str | None, Query(pattern=_VERSION_ID)] = None,
         # A default, not `Annotated`: the module's postponed annotations cannot name this
         # function's local `checked_body`.
         body: object = Depends(checked_body),
     ) -> Response:
         runtime = cell.get()
-        if body != {}:
-            raise ProblemError(
-                "request_invalid",
-                detail="A version request sends the body {}. Its options are query parameters.",
-                pointer="",
-            )
+        _refuse_parameters(
+            request,
+            ("rebuild", "priority"),
+            detail="rebuild and priority are members of the version request body.",
+        )
+        rebuild, background = version_request(body)
         # An `ops_` id reads the id map, and the id map comes before admission, so a mapped old
         # id answers 308 without a build token: off the event loop, as every store read here. A
         # rebuild reads its named version first (`builds.request_version`), so a dataset the
@@ -306,7 +376,7 @@ def datasets_router(
             runtime,
             dataset_id=dataset_id,
             caller=caller,
-            priority="background" if priority else "foreground",
+            priority="background" if background else "foreground",
             rebuild=rebuild,
         )
         if isinstance(outcome, Served):
@@ -318,10 +388,11 @@ def datasets_router(
                 file_format=format,
                 requested=None,
                 headers=admitted.window.headers(),
+                site=site,
             )
         job = outcome.job
         headers = admitted.window.headers()
-        if priority is None and (deadline is None or time.monotonic() < deadline):
+        if not background and (deadline is None or time.monotonic() < deadline):
             with wait_slot(runtime.waits, caller) as admitted:
                 if admitted:
                     if deadline is not None:
@@ -338,6 +409,7 @@ def datasets_router(
                     file_format=format,
                     requested=outcome.requested,
                     headers=headers,
+                    site=site,
                 )
         if job.status == "failed":
             raise stored_problem(job.problem)
@@ -351,10 +423,14 @@ def datasets_router(
         dataset_id: str,
         request: Request,
         since: Annotated[str | None, Query(pattern=_VERSION_ID)] = None,
-        version: Annotated[str | None, Query(pattern=_VERSION_ID)] = None,
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
     ) -> Response:
+        _refuse_parameters(
+            request,
+            ("version",),
+            detail="Read one version at /v2/datasets/{id}/versions/{cv}.",
+        )
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         after: VersionCursor | None = None
@@ -375,29 +451,17 @@ def datasets_router(
             # is empty. A quarantined dataset lists the versions it has.
             with contextlib.suppress(DefinitionQuarantined):
                 known_definition(tx, dataset_id)
-            if version is not None:
-                one = v2_versions.get_version(tx, version)
-                if (
-                    one is None
-                    or one.dataset_id != dataset_id
-                    or v2_versions.get_withdrawal(tx, version) is not None
-                ):
-                    raise ProblemError("not_found", detail=f"No version {version} of {dataset_id}.")
-                items, more = [one], False
-            else:
-                floor: VersionCursor | None = None
-                if since is not None:
-                    anchor = v2_versions.get_version(tx, since)
-                    if anchor is None or anchor.dataset_id != dataset_id:
-                        raise ProblemError(
-                            "not_found", detail=f"No version {since} of {dataset_id}."
-                        )
-                    floor = VersionCursor(anchor.built_at, anchor.version_id)
-                page_size = min(page_size, _VERSION_REFS_PER_PAGE)
-                found = v2_versions.list_versions(
-                    tx, dataset_id, limit=page_size + 1, after=after, since=floor
-                )
-                items, more = found[:page_size], len(found) > page_size
+            floor: VersionCursor | None = None
+            if since is not None:
+                anchor = v2_versions.get_version(tx, since)
+                if anchor is None or anchor.dataset_id != dataset_id:
+                    raise ProblemError("not_found", detail=f"No version {since} of {dataset_id}.")
+                floor = VersionCursor(anchor.built_at, anchor.version_id)
+            page_size = min(page_size, _VERSION_REFS_PER_PAGE)
+            found = v2_versions.list_versions(
+                tx, dataset_id, limit=page_size + 1, after=after, since=floor
+            )
+            items, more = found[:page_size], len(found) > page_size
         page: dict[str, Any] = {"items": [version_ref(item, stale=None) for item in items]}
         headers: dict[str, str] = {}
         if more:
@@ -421,30 +485,20 @@ def datasets_router(
         version_id: str,
         request: Request,
         page_token: Annotated[str | None, Query()] = None,
-        view: Literal["presentation"] | None = None,
-        dimension: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
-        q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     ) -> Response:
-        if view is None and (dimension is not None or q is not None):
-            raise ProblemError(
-                "request_invalid",
-                detail="Dimension filters require view=presentation.",
-                pointer="/view",
-            )
-        if view is not None and page_token is not None:
-            raise ProblemError(
-                "request_invalid", detail="The frame view is not paged.", pointer="/page_token"
-            )
+        _refuse_parameters(
+            request,
+            ("view", "dimension", "q"),
+            detail="Route 10 serves the version facts alone and takes no view.",
+        )
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
         with runtime.store.transaction() as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
-        offset = 0 if page_token is None else series_offset(page_token, found)
-        body = stored_facts(found, series_from=offset)
-        if view == "presentation":
-            body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=q)
-        return cached_response(request, _dumps(body), CacheClass.STORED, tags=(found.version_id,))
+            offset = 0 if page_token is None else series_offset(page_token, found)
+            body = _facts_body(tx, found, site=site, series_from=offset)
+        return cached_response(request, _dumps(body), CacheClass.SHORT, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
     @page_handler
@@ -484,6 +538,70 @@ def datasets_router(
         return Response(
             status_code=302,
             headers={"Location": url, "Cache-Control": CacheClass.NO_STORE.cache_control},
+        )
+
+    return router
+
+
+DRAWING_PATH = "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"
+
+
+def version_drawing(
+    runtime: DatasetsRuntime,
+    request: Request,
+    *,
+    dataset_id: str,
+    version_id: str,
+    dimension: str | None,
+    query: str | None,
+    site: str,
+) -> Response:
+    """The drawing operation's answer for `version_id` of `dataset_id`: route 10's body with
+    `presentation` (`chart.frame_view`), `no-store`. It admits a caller with the `refresh`
+    grant (`LIVE_REFRESH_PRINCIPAL`), which ai and the website send, as every
+    `/internal/presentation/` operation does. A version is resolved and refused as route 10
+    resolves it.
+
+    Raises:
+        ProblemError: `403 forbidden` for a caller without the `refresh` grant.
+    """
+    if "refresh" not in runtime.principals.parse(request).grants:
+        raise ProblemError("forbidden", detail="The drawing operation is first-party only.")
+    _check_dataset_id(runtime, dataset_id, version_id=version_id)
+    _check_version_id(dataset_id, version_id)
+    with runtime.store.transaction() as tx:
+        found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
+        body = _facts_body(tx, found, site=site)
+    body.pop("next_page_token", None)
+    body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=query)
+    return cached_response(request, _dumps(body), CacheClass.NO_STORE, tags=(found.version_id,))
+
+
+def drawing_router(cell: RuntimeCell | None = None) -> APIRouter:
+    """The dataset drawing operation (`DRAWING_PATH`), reading the runtime in `cell`. Without
+    a cell it declares no route."""
+    router = APIRouter()
+    if cell is None:
+        return router
+    site = PublicSiteSettings().public_site_url
+
+    @router.get(DRAWING_PATH)
+    @page_handler
+    def get_drawing(
+        dataset_id: str,
+        version_id: str,
+        request: Request,
+        dimension: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+    ) -> Response:
+        return version_drawing(
+            cell.get(),
+            request,
+            dataset_id=dataset_id,
+            version_id=version_id,
+            dimension=dimension,
+            query=q,
+            site=site,
         )
 
     return router
@@ -693,9 +811,10 @@ def _row_offset(page_token: str | None, version: Version) -> int:
 
 
 def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
-    """The rows `offset` to `offset + page_size` of the Parquet file `source`, and the file's
-    row count. Only the row groups that contain those rows are read, so a page of a large file
-    reads its footer and a few row groups."""
+    """The rows `offset` to `offset + page_size` of the Parquet file `source`, each `stat_var`
+    the bare dcid (`files.served_stat_vars`), and the file's row count. Only the row groups that
+    contain those rows are read, so a page of a large file reads its footer and a few row
+    groups."""
     parquet = pq.ParquetFile(source)
     metadata = parquet.metadata
     groups: list[int] = []
@@ -710,8 +829,8 @@ def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[di
         start += rows
     if not groups:
         return [], metadata.num_rows
-    table = parquet.read_row_groups(groups)
-    return table.slice(offset - first_row, page_size).to_pylist(), metadata.num_rows
+    table = served_stat_vars(parquet.read_row_groups(groups).slice(offset - first_row, page_size))
+    return table.to_pylist(), metadata.num_rows
 
 
 def _json_rows(
@@ -763,10 +882,14 @@ def _json_rows(
 
 __all__ = [
     "DEFAULT_WAIT_SECONDS",
+    "DRAWING_PATH",
     "PAGE_SIZE_MAX",
     "dataset_body",
     "datasets_router",
+    "drawing_router",
     "page_rows",
     "served_definition",
     "stored_definition",
+    "version_drawing",
+    "version_request",
 ]

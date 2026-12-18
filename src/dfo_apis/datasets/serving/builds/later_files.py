@@ -20,8 +20,9 @@ or the withdrawal, and records nothing; takedown writes a tombstone over the obj
 under `{cv}/` and over the name the job registered (`takedown.reconcile_withdrawn`). When the
 record commits first, takedown finds the recorded file there and writes a tombstone over it.
 
-The xlsx has the CSV's columns: the canonical Parquet's, read typed, then the CSV's
-enrichment columns, the labels, codes and party kinds the build read and froze
+The xlsx has the CSV's columns: the canonical Parquet's, read typed, with each `stat_var`
+cell the bare dcid as the CSV states it (`files.served_stat_vars`), then the CSV's
+enrichment columns, the labels, codes, code systems and party kinds the build read and froze
 (`enriched_table`). Every text the workbook receives, each header and each cell's text, loses
 the characters a workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control
 characters but tab, line feed and carriage return), as the file contract asks
@@ -34,6 +35,8 @@ The bundle is a zip of the CSV under `data/`, the documents v1's pure renderers 
 plain arguments (`bundle.assemble_bundle`: `README.md`, `SOURCES.md`, `CITATION.cff`,
 `datapackage.json` and `data/codes.csv`, every code the rows use with its label), the
 definition (`definition.json`) and the request that reproduces the version (`request.json`).
+`CITATION.cff`, the README and `datapackage.json` link the version by its citation link
+(`citations.cite_as`) under the public site origin.
 It reads stored inputs only: the version's facts, its stored definition, the codebook the build
 wrote (`files.codebook`), which gives every code's label and kind and the scan the column and
 coverage text come from, the column names in the canonical Parquet's footer, read by range,
@@ -69,11 +72,13 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
+from dfo_apis.citations import cite_as
 from dfo_apis.datasets.render.reshape import ZIP_FIXED_DATE_TIME
 from dfo_apis.datasets.serving.builds.files import (
     attempt_prefix,
     csv_column_types,
     read_codebook,
+    served_stat_vars,
 )
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal, job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -231,7 +236,8 @@ def _unsanitised(cell: str | None) -> str | None:
 
 def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
     """The rows of the version's CSV with typed cells: the canonical Parquet's columns as
-    stored, then the CSV's enrichment columns as the build wrote them, read back as text.
+    stored but `stat_var`, the bare dcid (`files.served_stat_vars`), then the CSV's enrichment
+    columns as the build wrote them, read back as text.
 
     Raises:
         ValueError: The CSV does not start with the Parquet's columns or has other rows.
@@ -243,7 +249,7 @@ def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
     if header[: len(columns)] != columns:
         raise ValueError("the CSV does not start with the canonical Parquet's columns")
     enrichment = header[len(columns) :]
-    table = frame.table
+    table = served_stat_vars(frame.table)
     if enrichment:
         read = pacsv.read_csv(
             io.BytesIO(csv_bytes),
@@ -359,11 +365,12 @@ def _sources(facts: Mapping[str, object]) -> tuple[SourceProvenance, ...]:
 
 
 def reproducing_request(version: Version) -> dict[str, object]:
-    """The request that serves `version` again: a version request that rebuilds it."""
+    """The request that serves `version` again: a version request whose body names it to
+    rebuild."""
     return {
         "method": "POST",
-        "href": f"/v2/datasets/{version.dataset_id}/versions?rebuild={version.version_id}",
-        "body": {},
+        "href": f"/v2/datasets/{version.dataset_id}/versions",
+        "body": {"rebuild": version.version_id},
     }
 
 
@@ -487,8 +494,7 @@ def write_bundle(
                 prepared_at=version.built_at,
                 site_url=site,
                 links=BundleLinks(
-                    version=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions/"
-                    f"{version.version_id}",
+                    version=cite_as(version.version_id, site=site),
                     latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
                 ),
                 emit_v2_paths=inputs.emit_v2_paths,

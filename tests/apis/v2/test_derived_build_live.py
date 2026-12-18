@@ -126,9 +126,10 @@ def _derived(rig, derive: dict) -> str:
     return response.json()["id"]
 
 
-def _build(rig, dataset_id: str, query: str = ""):
+def _build(rig, dataset_id: str, rebuild: str | None = None):
+    body = {} if rebuild is None else {"rebuild": rebuild}
     return rig.client.post(
-        f"/v2/datasets/{dataset_id}/versions{query}", content="{}", headers=_JSON
+        f"/v2/datasets/{dataset_id}/versions", content=json.dumps(body), headers=_JSON
     )
 
 
@@ -488,7 +489,7 @@ def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig)
         resolved_periods=resolved,
     )
 
-    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+    rebuilt = _build(rig, derived, facts["id"])
 
     assert rebuilt.status_code == 201, rebuilt.text
     assert rebuilt.json()["id"] == facts["id"]
@@ -506,7 +507,7 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
     )
     (rig.files.objects.root / parquet).unlink()
 
-    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+    rebuilt = _build(rig, derived, facts["id"])
 
     assert rebuilt.status_code == 201, rebuilt.text
     assert rebuilt.json()["id"] == facts["id"]
@@ -550,7 +551,7 @@ def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, monkeypatch, neste
         recorded,
     )
 
-    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+    rebuilt = _build(rig, derived, recorded)
 
     assert rebuilt.status_code == 201, rebuilt.text
     assert rebuilt.json()["inputs"] == built.json()["inputs"]
@@ -615,7 +616,7 @@ def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig)
         facts["id"],
     )
 
-    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+    rebuilt = _build(rig, derived, recorded)
 
     assert rebuilt.status_code in (200, 201), rebuilt.text
     assert rebuilt.json()["id"] == recorded
@@ -1323,7 +1324,7 @@ def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
     monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=50, requests=1))
     before = _operations()
 
-    refused = _build(rig, following, f"?rebuild={built.json()['id']}")
+    refused = _build(rig, following, built.json()["id"])
 
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), refused.text
     assert _operations() == before

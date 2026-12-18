@@ -13,8 +13,10 @@ from pydantic import BaseModel
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2.problems import (
     ProblemError,
+    check_next_request,
     include_routes,
     install_problem_handlers,
+    problem_body,
     problem_response,
     record_rate_headers,
 )
@@ -174,3 +176,38 @@ def test_a_problem_answering_a_counted_request_has_the_count(failure: str, statu
 
     assert response.status_code == status
     assert {key: response.headers[key] for key in _COUNT} == _COUNT
+
+
+def test_a_problem_names_the_query_parameter_and_the_values_it_names() -> None:
+    body = problem_body(
+        "request_invalid", parameter="rebuild", params={"rows_estimated": 3, "cap": 2}
+    )
+    assert (body["parameter"], body["params"]) == ("rebuild", {"rows_estimated": 3, "cap": 2})
+
+
+@pytest.mark.parametrize(
+    ("item", "valid"),
+    [
+        ({"method": "POST", "href": "/v2/datasets", "body": {"base": "ds_1"}}, True),
+        ({"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}, True),
+        ({"method": "GET", "href": "/v2"}, True),
+        ({"method": "POST", "href": "/v2/datasets"}, False),
+        ({"method": "PATCH", "href": "/v2/components/c", "body": {}, "body_schema": "X"}, False),
+        ({"method": "GET", "href": "/v2", "body": {}}, False),
+        ({"method": "GET", "href": "/v2", "tool": "get_data"}, False),
+    ],
+)
+def test_a_next_write_is_a_ready_request_or_a_marked_template(item: dict, valid: bool) -> None:
+    if valid:
+        assert check_next_request(item) == item
+    else:
+        with pytest.raises(ValueError):
+            check_next_request(item)
+
+
+@pytest.mark.parametrize(("cause", "wait"), [("spend_in_flight", 5), ("spend_share_spent", 1800)])
+def test_a_spend_refusal_carries_its_cause_and_wait(cause: str, wait: int) -> None:
+    response = problem_response("model_unavailable", cause=cause, retry_after=wait)
+    body = json.loads(response.body)
+    assert (response.status_code, body["cause"], body["retry_after"]) == (503, cause, wait)
+    assert response.headers["retry-after"] == str(wait)

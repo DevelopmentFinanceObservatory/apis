@@ -162,7 +162,9 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     unknown = _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
     restored = client.post("/v2/datasets", json={"id": dataset_id, "definition": canonical})
 
-    assert unknown["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert unknown["next"] == [
+        {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+    ]
     assert restored.status_code == 201, restored.text
     assert restored.json() == body
 
@@ -1005,9 +1007,12 @@ def test_a_step_its_input_lines_rule_out_answers_422_at_its_member(
     body = json.loads(json.dumps(_derive(inputs, steps)).replace("LEVEL", level))
     registered = _sql("SELECT count(*) FROM datasets.spec_registry")
 
-    problem = _problem(client.post("/v2/datasets", json=body), 422, code)
+    folded = code != "rollup_not_summable"
+    answered = "derive_step_invalid" if folded else code
+    problem = _problem(client.post("/v2/datasets", json=body), 422, answered)
 
     assert problem["pointer"] == "/derive/steps" + pointer
+    assert problem.get("cause") == (code if folded else None)
     assert _sql("SELECT count(*) FROM datasets.spec_registry") == registered
 
 

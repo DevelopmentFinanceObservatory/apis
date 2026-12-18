@@ -9,6 +9,14 @@ ROOT = Path(__file__).parent
 OUTPUT = ROOT / "policy.md"
 
 
+def compatibility(document: dict) -> str:
+    """The paragraph of `info.description` that starts "Compatibility.", without that word."""
+    for paragraph in document["info"]["description"].split("\n\n"):
+        if paragraph.startswith("Compatibility. "):
+            return paragraph.removeprefix("Compatibility. ")
+    raise ValueError("info.description has no Compatibility paragraph")
+
+
 def render() -> str:
     document = yaml.safe_load((ROOT / "openapi.yaml").read_text())
     registry = document["x-problem-registry"]
@@ -31,6 +39,7 @@ def render() -> str:
             rows.append(
                 f"| `{method.upper()} {path}` | {route.get('x-cache-class', '—')} | {route.get('x-metered', '—')} | {', '.join(codes)} |"
             )
+    rows.extend(["", "## Compatibility", "", compatibility(document)])
     rows.extend(["", "## Limits", "", "| Tier | Limit | Value |", "| --- | --- | --- |"])
     for tier, limits in document["x-limits"].items():
         if isinstance(limits, dict):

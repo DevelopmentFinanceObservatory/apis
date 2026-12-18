@@ -18,16 +18,7 @@
        {
         "code": "unit_default",
         "about": "unit",
-        "value": "current US dollars",
-        "edit": {
-         "base": "spec_5b0eb34175d95a52039ced27f24de73c",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
+        "value": "current US dollars"
        }
       ],
       "coverage": {
@@ -180,7 +171,7 @@
     "parquet",
     "xlsx"
    ],
-   "csv": "stat_var,financingProvider,financingRecipient,time_period,value,unit,measurementMethod,provenance,status,financingProvider_label,financingProvider_code,financingProvider_party_kind,financingProvider_type,financingProvider_party_class,financingProvider_party_whole,financingRecipient_label,financingRecipient_code,financingRecipient_party_kind,financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole\ndcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,2022,301250000.0,USD,,provenance/OECDDAC2A,,Germany,5,party,Country,official,false,Kenya,KEN,party,Country,official,false\n"
+   "csv": "stat_var,financingProvider,financingRecipient,time_period,value,unit,measurementMethod,provenance,status,financingProvider_label,financingProvider_code,financingProvider_code_system,financingProvider_party_kind,financingProvider_type,financingProvider_party_class,financingProvider_party_whole,financingRecipient_label,financingRecipient_code,financingRecipient_code_system,financingRecipient_party_kind,financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole\nAmount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,2022,301250000.0,USD,,provenance/OECDDAC2A,,Germany,5,oecd-dac,party,Country,official,false,Kenya,KEN,iso3166-1-alpha3,party,Country,official,false\n"
   }
  },
  "token": false

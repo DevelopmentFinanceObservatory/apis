@@ -91,6 +91,11 @@
                       "members": {
                         "type": "boolean",
                         "description": "true asks for the members of the set the words name, one series each."
+                      },
+                      "exclude": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "true leaves the entity out of the part, as in ODA to Africa excluding Egypt."
                       }
                     },
                     "not": {
@@ -217,6 +222,68 @@
                         }
                       }
                     }
+                  }
+                },
+                "quantity": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "form"
+                  ],
+                  "description": "The form the measure is asked in, such as per person or as a share.",
+                  "properties": {
+                    "form": {
+                      "type": "string",
+                      "enum": [
+                        "per_person",
+                        "per_head_base",
+                        "per_area",
+                        "rate",
+                        "share"
+                      ]
+                    },
+                    "base": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "description": "The base a per_head_base or share counts against, in words."
+                    },
+                    "scale": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "description": "The count a rate is stated per, such as 1000."
+                    }
+                  }
+                },
+                "qualifiers": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "Words that narrow the measure, such as in fragile states. The engine binds each or answers with a query_qualifier_dropped warning.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[^\\r\\n]+$"
+                  }
+                },
+                "breakdowns": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "The dimensions the part is broken down by, written without by, such as sex.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[^\\r\\n]+$"
+                  }
+                },
+                "purpose_codes": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "CRS purpose codes the part reads, three-digit sector or five-digit purpose codes.",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^\\d{3}(\\d{2})?$"
                   }
                 }
               }
@@ -891,6 +958,7 @@
             "additionalProperties": {
               "oneOf": [
                 {
+                  "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                   "oneOf": [
                     {
                       "type": "string",
@@ -911,6 +979,7 @@
                   ],
                   "properties": {
                     "dataset": {
+                      "description": "A dataset id where an old id is accepted. On routes 6, 7, 8 and 9 an old id with a publishable mapping answers 308 to the same path on its identity version 2 dataset. Routes 10 and 11 serve a version stored under the old id in place, and redirect only a mapped version. In a request body a mapped old id is replaced by its identity version 2 id before anything is stored, so a response names identity version 2 ids. Once /api/v1 is removed, an old id with a held record answers 410 dataset_not_carried_over.",
                       "oneOf": [
                         {
                           "type": "string",
@@ -1475,7 +1544,7 @@
     },
     {
       "name": "chart",
-      "description": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. With cite true, a fixed, published source from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
+      "description": "Draw a line, bar, key number, table, note or source component from a dataset (live) or a version (fixed), or list components into a page. A source component keeps its version while it exists. A citation component, on a fixed version, from a signed-in caller makes its version permanent. Revise a component you own by passing its id. Returns the component id, its link and the image.",
       "annotations": {
         "idempotentHint": false,
         "destructiveHint": false
@@ -1493,7 +1562,8 @@
               "table",
               "note",
               "source",
-              "page"
+              "page",
+              "citation"
             ]
           },
           "dataset": {
@@ -1535,7 +1605,7 @@
               },
               "intent": {
                 "type": "object",
-                "description": "Chart fields from the pinned intent schemas in GET /v2?view=presentation. The component supplies type, title and frame_ref.",
+                "description": "Chart fields from the pinned intent schemas of GET /internal/presentation/catalogue. The component supplies type, title and frame_ref.",
                 "not": {
                   "anyOf": [
                     {
@@ -1583,10 +1653,6 @@
               "pattern": "^comp_[0-9A-HJKMNP-TV-Z]{26}$"
             },
             "description": "Component ids, for a page."
-          },
-          "cite": {
-            "type": "boolean",
-            "description": "On a source component with a version: make it a citation, which makes its version permanent. Needs a signed-in caller."
           },
           "fix": {
             "const": true,
@@ -1657,7 +1723,8 @@
                       "bar",
                       "key_number",
                       "table",
-                      "source"
+                      "source",
+                      "citation"
                     ]
                   }
                 }
@@ -1671,24 +1738,16 @@
             {
               "if": {
                 "properties": {
-                  "cite": {
-                    "const": true
+                  "kind": {
+                    "const": "citation"
                   }
-                },
-                "required": [
-                  "cite"
-                ]
+                }
               },
               "then": {
                 "required": [
                   "dataset",
                   "version"
-                ],
-                "properties": {
-                  "kind": {
-                    "const": "source"
-                  }
-                }
+                ]
               }
             }
           ]

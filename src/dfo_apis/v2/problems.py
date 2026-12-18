@@ -45,7 +45,9 @@ def _rate_headers(request: Request) -> dict[str, str]:
 class ProblemError(Exception):
     """Raised inside a `/v2` request to answer with the problem for `code`.
 
-    `next_requests` is the problem's `next`, a list of ready requests, and `alternatives` its
+    `pointer` is the JSON Pointer to the body member at fault and `parameter` the name of the
+    query parameter at fault. `cause` narrows the code and `params` holds the values the
+    problem names. `next_requests` is the problem's `next`, a list of `next_request` items, and `alternatives` its
     `alternatives`, the edits a 422 offers in place of the request. `headers` adds response
     headers, such as `Allow` on a 405.
     """
@@ -57,7 +59,9 @@ class ProblemError(Exception):
         detail: str | None = None,
         retry_after: int | None = None,
         pointer: str | None = None,
+        parameter: str | None = None,
         cause: str | None = None,
+        params: Mapping[str, Any] | None = None,
         current: str | None = None,
         next_requests: Sequence[Mapping[str, Any]] | None = None,
         alternatives: Sequence[Mapping[str, Any]] | None = None,
@@ -68,11 +72,57 @@ class ProblemError(Exception):
         self.detail = detail
         self.retry_after = retry_after
         self.pointer = pointer
+        self.parameter = parameter
         self.cause = cause
+        self.params = params
         self.current = current
         self.next_requests = next_requests
         self.alternatives = alternatives
         self.headers = headers
+
+
+_WRITE_METHODS = frozenset({"POST", "PATCH"})
+
+
+def next_request(
+    method: str,
+    href: str,
+    *,
+    body: Mapping[str, Any] | None = None,
+    body_schema: str | None = None,
+) -> dict[str, Any]:
+    """One `next` item, the contract's `NextRequest`.
+
+    A POST or PATCH has exactly one of `body`, which makes it a ready request, and
+    `body_schema`, the name of the request schema whose body the caller writes, such as
+    `DatasetCreateRequest`. A GET or DELETE has neither.
+
+    Raises:
+        ValueError: the item breaks that rule.
+    """
+    item: dict[str, Any] = {"method": method, "href": href}
+    if body is not None:
+        item["body"] = dict(body)
+    if body_schema is not None:
+        item["body_schema"] = body_schema
+    return check_next_request(item)
+
+
+def check_next_request(item: Mapping[str, Any]) -> dict[str, Any]:
+    """`item` as a `next` item, checked by the rule `next_request` states.
+
+    Raises:
+        ValueError: `item` has members `NextRequest` lacks, or breaks the rule.
+    """
+    extra = set(item) - {"method", "href", "body", "body_schema"}
+    if extra:
+        raise ValueError(f"a next item has no member {sorted(extra)}")
+    stated = ("body" in item) + ("body_schema" in item)
+    if item["method"] in _WRITE_METHODS and stated != 1:
+        raise ValueError(f"a next {item['method']} has one of body and body_schema: {item!r}")
+    if item["method"] not in _WRITE_METHODS and stated:
+        raise ValueError(f"a next {item['method']} has no body: {item!r}")
+    return dict(item)
 
 
 def problem_body(
@@ -81,7 +131,9 @@ def problem_body(
     detail: str | None = None,
     retry_after: int | None = None,
     pointer: str | None = None,
+    parameter: str | None = None,
     cause: str | None = None,
+    params: Mapping[str, Any] | None = None,
     current: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
@@ -106,14 +158,18 @@ def problem_body(
         body["retry_after"] = DEFAULT_RETRY_AFTER_SECONDS if retry_after is None else retry_after
     if cause is not None:
         body["cause"] = cause
+    if params:
+        body["params"] = dict(params)
     if current is not None:
         body["current"] = current
     if pointer is not None:
         body["pointer"] = pointer
+    if parameter is not None:
+        body["parameter"] = parameter
     if alternatives:
         body["alternatives"] = [dict(alternative) for alternative in alternatives]
     if next_requests:
-        body["next"] = [dict(request) for request in next_requests]
+        body["next"] = [check_next_request(request) for request in next_requests]
     body["trace_id"] = get_trace_id()
     return body
 
@@ -124,7 +180,9 @@ def problem_response(
     detail: str | None = None,
     retry_after: int | None = None,
     pointer: str | None = None,
+    parameter: str | None = None,
     cause: str | None = None,
+    params: Mapping[str, Any] | None = None,
     current: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
@@ -141,7 +199,9 @@ def problem_response(
         detail=detail,
         retry_after=retry_after,
         pointer=pointer,
+        parameter=parameter,
         cause=cause,
+        params=params,
         current=current,
         next_requests=next_requests,
         alternatives=alternatives,
@@ -206,7 +266,9 @@ async def _on_problem(request: Request, exc: Exception) -> Response:
         detail=exc.detail,
         retry_after=exc.retry_after,
         pointer=exc.pointer,
+        parameter=exc.parameter,
         cause=exc.cause,
+        params=exc.params,
         current=exc.current,
         next_requests=exc.next_requests,
         alternatives=exc.alternatives,

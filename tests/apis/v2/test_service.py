@@ -10,10 +10,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.v2.contract import openapi_bytes
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_apis.v2.service import ServedRelease
+from dfo_apis.v2.problems import include_routes
+from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease, catalogue_router
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service
 from scripts.sync_v2_openapi import PACKAGED, SOURCE, render
 from tests.apis.v2.support import contract, schema_errors
@@ -77,11 +80,29 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     assert document["formats"] == format_parameter["schema"]["enum"]
     assert document["caps"]["question_characters"] == search_settings().max_query_chars
     assert document["caps"]["json_depth"] == contract()["x-input-bounds"]["json_depth"]
-    assert set(document["limits"]) == {"anonymous", "signed-in", "first-party"}
+    assert set(document["limits"]) == {
+        "anonymous",
+        "signed-in",
+        "first-party",
+        "answer_parts",
+        "series_page",
+        "scope_option_id",
+    }
+    assert (document["limits"]["answer_parts"], document["limits"]["series_page"]) == (6, 500)
+    assert re.fullmatch(document["limits"]["scope_option_id"], "provider:inclusive")
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
+    assert document["deprecations"] == []
+    assert schema_errors("ServiceDocument", document) == []
 
 
-def test_presentation_view_serves_the_renderers_catalogue_without_a_v1_mount() -> None:
+@pytest.mark.parametrize("view", ["presentation", "unknown"])
+def test_route_one_refuses_a_view_naming_the_parameter(view: str) -> None:
+    refused = _client().get("/v2", params={"view": view})
+    assert refused.status_code == 400
+    assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
+
+
+def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh_grant() -> None:
     from dfo_apis.presentation.components.selection import (
         CHART_PAYLOAD_BYTES,
         ROW_ENVELOPE_BYTES,
@@ -90,12 +111,15 @@ def test_presentation_view_serves_the_renderers_catalogue_without_a_v1_mount() -
     from dfo_apis.presentation.doors.release import release_document
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
-    client = _client()
-    plain = client.get("/v2")
-    response = client.get("/v2?view=presentation")
-    assert response.status_code == 200
-    assert "presentation" not in plain.json()
-    assert response.headers["etag"] != plain.headers["etag"]
+    principals = Principals(
+        header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
+    )
+    v2 = build_v2_app([RouteGroup.SERVICE], release_id=lambda: RELEASE)
+    include_routes(v2, catalogue_router(principals=lambda: principals))
+    client = TestClient(v2)
+    response = client.get(CATALOGUE_PATH, headers={"x-dfo-principal": "refresh"})
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
     expected = release_document(BakedReleaseRegistry().pinned())
     expected["limits"] = {
         **expected["limits"],
@@ -103,16 +127,12 @@ def test_presentation_view_serves_the_renderers_catalogue_without_a_v1_mount() -
         "MAX_ENVELOPE_BYTES": ROW_ENVELOPE_BYTES,
         "MAX_CHART_PAYLOAD_BYTES": CHART_PAYLOAD_BYTES,
     }
-    assert response.json() == {**plain.json(), "presentation": expected}
-    assert schema_errors("ServiceDocument", response.json()) == []
+    assert response.json() == expected
     assert expected["limits"] and expected["retry_modes"] and expected["intent_schemas_tolerant"]
-    assert client.get("/v2?view=unknown").status_code == 400
-    assert (
-        client.get(
-            "/v2?view=presentation", headers={"If-None-Match": response.headers["etag"]}
-        ).status_code
-        == 304
-    )
+    for headers in ({}, {"x-dfo-principal": "pin"}):
+        refused = client.get(CATALOGUE_PATH, headers=headers)
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["code"] == "forbidden"
 
 
 def test_route_one_names_the_served_release_in_the_contract_grammar() -> None:

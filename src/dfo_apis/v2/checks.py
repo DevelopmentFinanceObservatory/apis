@@ -3,7 +3,8 @@
 `json_body` builds a FastAPI dependency that returns the parsed JSON body after these checks,
 in this order:
 
-- `Content-Type` is `application/json`, else `400 request_invalid`.
+- `Content-Type` is `application/json`, else `415 unsupported_media_type` with
+  `Accept-Post: application/json`.
 - An `Origin` header, when present, is on the first-party allow-list, else `403 forbidden`. A
   caller outside a browser sends none and passes.
 - `Content-Encoding` is absent or `identity`, else `400 request_invalid`.
@@ -80,7 +81,11 @@ async def _read_capped(request: Request, cap: int) -> bytes:
 def _check_cross_site(request: Request, origins: frozenset[str]) -> None:
     media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if media_type != "application/json":
-        raise ProblemError("request_invalid", detail="Send Content-Type: application/json.")
+        raise ProblemError(
+            "unsupported_media_type",
+            detail="Send Content-Type: application/json.",
+            headers={"Accept-Post": "application/json"},
+        )
     origin = request.headers.get("origin")
     if origin is not None and origin not in origins:
         raise ProblemError("forbidden", detail="This origin may not send this request.")

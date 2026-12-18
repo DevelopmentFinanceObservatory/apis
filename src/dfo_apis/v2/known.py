@@ -54,6 +54,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitio
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_projection
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.caching import CacheClass
+from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import available_version, version_problem
 
@@ -97,7 +98,7 @@ def dataset_unknown(dataset_id: str) -> ProblemError:
     return ProblemError(
         "dataset_unknown",
         detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
-        next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+        next_requests=[DEFINITION_POST],
     )
 
 

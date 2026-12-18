@@ -199,6 +199,12 @@ def test_a_registry_endpoint_naming_no_route_is_refused() -> None:
         pytest.param({"t.a": frozenset({410})}, "t.b", LookupError, id="unmapped-on-the-bound"),
         pytest.param({"t.a": frozenset({410})}, None, 410, id="unbound-one-status"),
         pytest.param(_STATUSES, None, LookupError, id="unbound-two-statuses"),
+        pytest.param(
+            {"t.a": frozenset({500}), "v2": frozenset({409})},
+            None,
+            500,
+            id="unbound-leaves-out-v2",
+        ),
         pytest.param({"t.a": frozenset({410, 422})}, "t.a", LookupError, id="two-on-endpoint"),
         pytest.param({}, "t.a", LookupError, id="unmapped"),
     ],
@@ -217,6 +223,18 @@ def test_registered_status_reads_the_bound_endpoint_or_unbound_the_one_status_ov
         else:
             with pytest.raises(expected):
                 registered_status(_CODE)
+
+
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [("identity_quarantined", 500), ("edit_conflict", 409), ("provenance_unavailable", 422)],
+)
+def test_registered_status_unbound_reads_a_v1_code_at_its_v1_status_beside_its_v2_one(
+    code: str, status: int
+) -> None:
+    """Each code's `v2` mapping carries another status, which an unbound lookup leaves out."""
+    with bound_registry_endpoint(None):
+        assert registered_status(code) == status
 
 
 def _state_endpoint(spec: ProblemSpec) -> ProblemSpec:

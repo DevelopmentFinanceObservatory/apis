@@ -299,14 +299,14 @@ def test_the_bundle_has_every_named_member_and_the_codes_the_rows_use(
     assert len(data) == 1
     assert request == {
         "method": "POST",
-        "href": f"/v2/datasets/{dataset}/versions?rebuild={version_id}",
-        "body": {},
+        "href": f"/v2/datasets/{dataset}/versions",
+        "body": {"rebuild": version_id},
     }
     assert definition
     with zipfile.ZipFile(objects.root / version.files["bundle"].object_name) as bundle:
         readme = bundle.read("README.md").decode()
         package = json.loads(bundle.read("datapackage.json"))
-    link = f"{_SITE}/v2/datasets/{dataset}/versions/{version_id}"
+    link = f"{_SITE}/v/{version_id}"
     assert link in readme
     assert package["id"] == link
     rows = pq.read_table(objects.root / version.files["parquet"].object_name).to_pylist()

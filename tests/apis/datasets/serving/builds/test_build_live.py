@@ -30,6 +30,7 @@ from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication
 from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -199,7 +200,7 @@ def _version_facts_validator() -> jsonschema.Draft202012Validator:
     return jsonschema.Draft202012Validator(schema)
 
 
-def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
+def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None:
     """The stored facts, with the members the version row and route 8 add, validate against
     the contract's `VersionFacts`, every observed number is a row value, and the CSV has every
     enrichment column."""
@@ -210,10 +211,13 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
         for file_format, file in version.files.items()
         if file_format not in v2.INTERNAL_FORMATS
     }
+    assert facts["facts_format"] == 1
     body = facts | {
         "id": version.version_id,
-        "dataset": version.dataset_id,
+        "dataset": {"id": version.dataset_id, "href": f"/v2/datasets/{version.dataset_id}"},
         "built_at": version.built_at.isoformat(),
+        "retention": "temporary",
+        "expires_at": "2026-12-18T00:00:00Z",
         "files": {
             name: entry | {"href": f"/v2/datasets/x/versions/y/data?format={name}"}
             for name, entry in files.items()
@@ -232,7 +236,17 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     preview = cast("list[dict[str, Any]]", facts["preview"])
     assert {(row["period"], row["value"]) for row in preview} == values
     assert {row["recipient"] for row in preview} == {"Kenya"}
-    trace = cast("dict[str, Any]", facts["trace"])
+    # Stored facts hold no trace: route 10 renders it from the row's manifest and sources.
+    assert "trace" not in facts
+    assert version.manifest is not None and version.release is not None
+    with store.transaction() as tx:
+        sources = v2.version_sources(tx, version.version_id)
+    trace = trace_facts(
+        cast("dict[str, Any]", version.manifest["trace"]),
+        release=version.release,
+        sources=sources,
+        window=None if version.window_end is None else version.window_end.get("window"),
+    )
     assert trace["release"] == version.release
     assert facts["release"] == version.release
     assert trace["sources"] == [
@@ -242,10 +256,18 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     columns = header.split(",")
     enrichment = [
         f"recipient_{field}"
-        for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
+        for field in (
+            "label",
+            "code",
+            "code_system",
+            "party_kind",
+            "type",
+            "party_class",
+            "party_whole",
+        )
     ]
-    assert columns[-6:] == enrichment
-    assert columns[: len(columns) - 6] == list(rows[0])
+    assert columns[-7:] == enrichment
+    assert columns[: len(columns) - 7] == list(rows[0])
 
 
 def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects, caplog):
@@ -274,7 +296,7 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert version_id == base_version_id(
         dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
     )
-    _assert_facts(version, objects)
+    _assert_facts(version, objects, store)
     assert version.expires_at == _working_expiry(version)
     assert version.read_at == job.claimed_at
     assert version.release
@@ -1000,16 +1022,16 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "e0ebb465908aad036f9eb69b5f0e5e6c8b86bba74a768a10054491e2412423dd",
-        "5f50da125517377365311df349e7bec7ad828b289a2e6dc34bb88a7593368712",
+        "70954d4baa861bd78017382b336791a1d0587a6f9a7a32e1c1888a65db7dd699",
+        "22e94300b5c7b72867001839460941384262ed253ec307db3c554e76225015a2",
     ),
     "kept": (
-        "be8a34bcb2f76b369f8378f4823dc8ae751dd5558dd3d7cb14a934052b8094a9",
-        "fcb544ab663d8ed832166679445c88f9069ae1002b4d01b0aef53ec3b6a84b89",
+        "cb9cc698cadbf5d02314e241eb87300f9ac877430bf451340fa3fabee6f309ef",
+        "9b590b9f4ff907df9a289c85f26d486196091e96c056cb3b5f1ed1a251fff917",
     ),
     "left_out": (
-        "da73e4e711767e442d533d4f2c8c3c49eca085e9451da3fb3df0f376656cdf46",
-        "fc2835ac874cd65c9fcf4d9b74ef4fd021addd4aae6758a6830901239053e1a6",
+        "9b78bc85cbbeb5319c3ee1f1e9d325c8e8e20252768c4157f96020bc8bce699e",
+        "93c5c553e1f2a3900a3b75221bf2e10a6f9d7f934f88a1873a722df40a97c300",
     ),
 }
 

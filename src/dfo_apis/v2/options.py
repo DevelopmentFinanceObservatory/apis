@@ -1,7 +1,10 @@
-"""Route 7, `GET /v2/datasets/{id}/options?role=`: the choices for one role, facet or
-constraint slot of a stored dataset.
+"""Route 7, `GET /v2/datasets/{id}/options?axis=`: the choices on one axis of a stored
+dataset: an entity role, a facet, the unit conversion or a constraint slot.
 
-The route serves one list, picked by `role`:
+The route serves one list, picked by `axis`, which takes the axis names the answer's scope
+alternatives use (`AlternativeScope.axis`). Each item states its `kind`: `entity` on the
+`provider`, `recipient` and `place` axes, `facet` on `source`, `unit` and `method`,
+`currency`, `base_year`, and `slot` on a constraint slot (`item_kind`).
 
 - `provider`, `recipient` and `place` list the entities on that role axis
   (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options
@@ -37,14 +40,14 @@ from the caller's per-minute bucket and one more in its daily count, `429` past 
 in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in the `short`
 class none, since the edge can serve it to every caller.
 
-A role outside the dataset's roles answers `400 request_invalid`, its detail listing the
-roles it takes. An entity role whose options the options door refuses answers that refusal's
-problem. A bound place its peers scope cannot anchor on is the exception, and lists none. So
-does `currency` with any role but `base_year`, `base_year` without `currency`, or a currency
-the part does not convert to.
+An axis the dataset does not take answers `400 request_invalid` at `/axis`, its detail
+listing the axes it takes. An entity role whose options the options door refuses answers that
+refusal's problem. A bound place its peers scope cannot anchor on is the exception, and lists
+none. So does `currency` with any axis but `base_year`, `base_year` without `currency`, or a
+currency the part does not convert to.
 
 A page has at most `page_size` items. `page_token` names the next page of the same dataset,
-role and currency. A token issued for another answers `400 request_invalid` at `/page_token`.
+axis and currency. A token issued for another answers `400 request_invalid` at `/page_token`.
 The token is compared with the dataset once its id is resolved, so a token appended to an id
 that moved answers `308`. A page is in the `short` cache class with an `ETag` and `partial`
 false. A page is `partial`, and `no-store`, when a read behind the part or behind an entity
@@ -96,6 +99,7 @@ from dfo_apis.v2.answer.described import (
 )
 from dfo_apis.v2.answer.projection import unit_in_force
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.codes import DERIVE_STEP, DERIVE_STEP_CODES
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
@@ -126,6 +130,17 @@ a type other than `Country` and `Continent`, or several places of different type
 logger = logging.getLogger(__name__)
 
 
+def item_kind(axis: str) -> str:
+    """The `kind` of every `OptionItem` the axis `axis` lists."""
+    if axis in ENGINE_ROLES:
+        return "entity"
+    if axis in FACET_ROLES:
+        return "facet"
+    if axis in CONVERSION_ROLES:
+        return axis
+    return "slot"
+
+
 def _dumps(body: object) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
 
@@ -148,12 +163,13 @@ def options_router(
     async def get_options(
         dataset_id: str,
         request: Request,
-        role: Annotated[str, Query()],
+        axis: Annotated[str, Query()],
         page_size: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = PAGE_SIZE_DEFAULT,
         page_token: Annotated[str | None, Query()] = None,
         currency: Annotated[str | None, Query()] = None,
     ) -> Response:
         admitted = await admission.admit(request, READ_HEAVY_CLASS)
+        role = axis
         _check_currency(role, currency)
         token = None if page_token is None else _page_token(page_token, role, currency)
         try:
@@ -178,7 +194,11 @@ def options_router(
                 "service_unavailable", detail="The options read did not finish in time."
             ) from None
         partial = listing.cut or unchecked
-        page: dict[str, Any] = {"items": items, "partial": partial} | clear
+        kind = item_kind(role)
+        page: dict[str, Any] = {
+            "items": [{"kind": kind, **item} for item in items],
+            "partial": partial,
+        } | clear
         headers: dict[str, str] = {}
         if offset + page_size < len(listing.options):
             token = encode_page_token(
@@ -303,13 +323,13 @@ def _check_currency(role: str, currency: str | None) -> None:
     if role == "base_year" and currency is None:
         raise ProblemError(
             "request_invalid",
-            detail="role=base_year lists the base years of one currency, named by currency.",
+            detail="axis=base_year lists the base years of one currency, named by currency.",
             pointer="/currency",
         )
     if role != "base_year" and currency is not None:
         raise ProblemError(
             "request_invalid",
-            detail="currency goes with role=base_year only.",
+            detail="currency goes with axis=base_year only.",
             pointer="/currency",
         )
 
@@ -340,7 +360,7 @@ def _offset(token: Mapping[str, Any], dataset_id: str) -> int:
 def _token_refused() -> ProblemError:
     return ProblemError(
         "request_invalid",
-        detail="The page_token is not one this route issued for this dataset, role and currency.",
+        detail="The page_token is not one this route issued for this dataset, axis and currency.",
         pointer="/page_token",
     )
 
@@ -366,7 +386,7 @@ async def entity_listing(
     only for the refusal that lists the roles the dataset takes.
 
     Raises:
-        ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
+        ProblemError: `request_invalid` at `/axis` when the dataset's variables do not take a
             `role`, listing the roles they take, and the options door's refusal otherwise.
     """
     request = OptionsRequest(
@@ -434,10 +454,11 @@ def _lists_roles(exc: EngineInputError) -> bool:
 
 def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
     """The problem for the options door's refusal `exc` of an entity role of a dataset whose
-    constraint slots are `slots`. It is `request_invalid` at `/role` listing the roles the dataset
+    constraint slots are `slots`. It is `request_invalid` at `/axis` listing the axes the dataset
     takes for a role its variables do not declare (`option_target_invalid`, whose
-    alternatives are the declared role axes). Otherwise it is the refusal's code where the
-    contract registers it, else `request_invalid`."""
+    alternatives are the declared role axes). A derive-step code answers `derive_step_invalid`
+    with the code as its cause. Otherwise it is the refusal's code where the contract registers
+    it, else `request_invalid`."""
     if _lists_roles(exc):
         entity_roles = [ROLES[a.ref] for a in exc.alternatives or () if a.ref in ROLES]
         taken = [
@@ -448,11 +469,13 @@ def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
         ]
         return ProblemError(
             "request_invalid",
-            detail=f"This dataset takes role {', '.join(taken)}.",
-            pointer="/role",
+            detail=f"This dataset takes axis {', '.join(taken)}.",
+            pointer="/axis",
         )
+    if exc.code in DERIVE_STEP_CODES:
+        return ProblemError(DERIVE_STEP, cause=exc.code, detail=str(exc), pointer="/axis")
     code = exc.code if exc.code is not None and exc.code in code_rules() else "request_invalid"
-    return ProblemError(code, detail=str(exc), pointer="/role")
+    return ProblemError(code, detail=str(exc), pointer="/axis")
 
 
 def role_items(
@@ -531,8 +554,8 @@ def role_listing(
         taken = ", ".join([*RESERVED_ROLES, *sorted(slots)])
         raise ProblemError(
             "request_invalid",
-            detail=f"This dataset takes role {taken}.",
-            pointer="/role",
+            detail=f"This dataset takes axis {taken}.",
+            pointer="/axis",
         )
     assert resolved is not None  # a part with slots is definite
     options = [
@@ -611,7 +634,7 @@ def base_years(conversion: UnitConversion | None, code: str) -> list[int]:
         raise ProblemError(
             "request_invalid",
             detail=(
-                f"This dataset does not convert to {code}. role=currency lists the "
+                f"This dataset does not convert to {code}. axis=currency lists the "
                 "currencies it converts to."
             ),
             pointer="/currency",

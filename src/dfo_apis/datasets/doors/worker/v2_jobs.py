@@ -243,8 +243,10 @@ def ceiling_problem(estimate: Estimate) -> Mapping[str, object] | None:
 def limit_problem(estimate: Estimate, *, tier: str) -> Mapping[str, object] | None:
     """The problem route 8 refuses a build of `estimate` with under the caller's `tier`, or
     `None` within its limits: `ceiling_problem` for every tier, then for `ANONYMOUS_TIER`,
-    over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`, `401 unauthenticated` naming
-    `POST /v2/datasets`, where a caller stores a narrower definition."""
+    over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`, `401 unauthenticated` with cause
+    `build_over_anonymous_cap`, params `{rows_estimated, cap}` (the estimated rows and
+    `ANONYMOUS_ROWS`), and a `next` template for `POST /v2/datasets`, where a caller stores a
+    narrower definition."""
     if (refused := ceiling_problem(estimate)) is not None:
         return refused
     if tier == ANONYMOUS_TIER and (
@@ -258,7 +260,11 @@ def limit_problem(estimate: Estimate, *, tier: str) -> Mapping[str, object] | No
                 f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
                 "needs a signed-in caller. Sign in, or post a narrower definition."
             ),
-            "next": [{"method": "POST", "href": "/v2/datasets"}],
+            "cause": "build_over_anonymous_cap",
+            "params": {"rows_estimated": estimate.rows, "cap": ANONYMOUS_ROWS},
+            "next": [
+                {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+            ],
         }
     return None
 

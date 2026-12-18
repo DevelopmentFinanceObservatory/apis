@@ -1,5 +1,10 @@
 """The facts of a v2 version, computed in its build before publication and frozen with it.
 
+Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes; a reader
+treats facts with no marker as format 1. They leave out the trace and a derived version's
+inputs: route 10 renders the trace at read (`trace_facts`) from the version row's manifest,
+window end and recorded sources, and the inputs from the row's `inputs`.
+
 The build hands over its materialisation, and `version_facts` describes it with the functions
 v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
 read once:
@@ -19,8 +24,6 @@ read once:
 - `citation` lists every cited source of v1's citation (`manifest.build_citation`) with its
   processing level, licence and publisher's page.
 - `dimensions` lists v1's coverage dimensions (`coverage.coverage_model`).
-- `trace` records the release, each source with its revision and how it was known, the
-  window end and its origin, the elected facet per axis and the conversions.
 - `resolved_periods` records the period a `latest` read served and the variables it left out.
 - `preview` has the first 50 rows, each role as its label (its node id where none was read).
 - `party_totals_left_out`, on a version of a definition that leaves party totals out, names each
@@ -99,6 +102,9 @@ from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 
 PREVIEW_ROWS = 50
+
+FACTS_FORMAT = 1
+"""The `facts_format` of the stored facts this module and the derived build write."""
 
 # v1's warning severities the contract keeps. Every other one, `warning` and `error`, reads as
 # `warn`.
@@ -562,16 +568,17 @@ def dimension_facts(manifest: Manifest) -> list[dict[str, object]]:
 
 
 def trace_facts(
-    manifest: Manifest,
+    manifest_trace: Mapping[str, object],
     *,
     release: str,
     sources: Sequence[VersionSource],
-    dependencies: Dependencies,
+    window: object,
 ) -> dict[str, object]:
-    """The trace: the release, every source with its revision and how it was known, the
-    window end and its origin, the elected facet per axis and the conversions."""
-    trace = manifest.trace if isinstance(manifest.trace, Mapping) else {}
-    trace = cast("Mapping[str, object]", trace)
+    """The trace route 10 renders at read: the release, every source with its revision and
+    how it was known, the window end and its origin, the elected facet per axis and the
+    conversions. `manifest_trace` is the trace of the version row's manifest, `window` the
+    clock window the build read under (the row's `window_end["window"]`), `None` for none."""
+    trace = manifest_trace
     facts: dict[str, object] = {
         "release": release,
         "sources": [
@@ -579,7 +586,6 @@ def trace_facts(
             for source in sources
         ],
     }
-    window = dependencies.as_json().get("window")
     if window is not None:
         facts["window_end"] = {"window": window, "origin": "clock"}
     elif trace.get("applied_window") is not None:
@@ -667,14 +673,14 @@ def version_facts(
     fields: EntityFields,
     files: Mapping[FileFormat, RecordedFile],
     release: str,
-    sources: Sequence[VersionSource],
     dependencies: Dependencies,
     price_basis: Callable[[object], PriceBasis | None],
     continuing: Sequence[ContinuedSeries] = (),
     party_totals_left_out: Sequence[str] | None = None,
 ) -> dict[str, object]:
-    """The facts a v2 version stores, every member route 10 serves but `id`, `dataset` and
-    `built_at`, which the version row has. `release` is the graph release the build bound.
+    """The facts a v2 version stores, every member route 10 serves but `id`, `dataset`,
+    `built_at` and `trace`, which route 10 renders from the version row, with `facts_format`.
+    `release` is the graph release the build bound.
     `continuing` are the continuations the statistics sink counted by, so `series_total` and
     `coverage.series` count the same entries. `party_totals_left_out` are the parties a
     definition that leaves party totals out left out of the frame, `None` for any other
@@ -683,7 +689,7 @@ def version_facts(
     series = series_entries(
         statistics, fields=fields, price_basis=price_basis, continuing=continuing
     )
-    facts: dict[str, object] = {"release": release}
+    facts: dict[str, object] = {"facts_format": FACTS_FORMAT, "release": release}
     if described.title:
         facts["sentence"] = described.title
     facts["rows_sha256"] = rows_sha256
@@ -696,9 +702,6 @@ def version_facts(
     facts["citation"] = citation_facts(manifest)
     facts["files"] = files_facts(files)
     facts["dimensions"] = dimension_facts(manifest)
-    facts["trace"] = trace_facts(
-        manifest, release=release, sources=sources, dependencies=dependencies
-    )
     if manifest.warnings:
         facts["warnings"] = warning_facts(manifest)
     resolved = resolved_period_facts(dependencies, fields=fields)
@@ -712,6 +715,7 @@ def version_facts(
 
 
 __all__ = [
+    "FACTS_FORMAT",
     "PREVIEW_ROWS",
     "Described",
     "EntityFields",
@@ -726,6 +730,7 @@ __all__ = [
     "read_entity_fields",
     "role_columns",
     "series_entries",
+    "trace_facts",
     "version_facts",
     "warning_facts",
 ]

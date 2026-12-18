@@ -243,6 +243,7 @@ _PRESENTATION_STORE = {
     "1002_v2_component_map.sql": "888fc68c0e04def436e327d1b2aa65ab4baf0f370c85daaf33ce16df5da07e77",
     "1003_component_withdrawal.sql": "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
     "1004_component_mapping_cursor.sql": "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
+    "1005_citation_kind.sql": "c58b300136183b1ac3e930e359d204ed53951f01ed1de6b05f1b4d3417983d94",
 }
 
 

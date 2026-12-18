@@ -18,10 +18,17 @@ from PIL import Image
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.callers import address_caller, v2_caller
 from dfo_apis.v2.component_writes import _request_key
-from dfo_apis.v2.components import SAMPLE_PATH
+from dfo_apis.v2.components import (
+    DRAWING_PATH,
+    LEGACY_PATH,
+    SAMPLE_PATH,
+    component_drawing_router,
+    component_legacy_router,
+)
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
+from dfo_apis.v2.problems import include_routes
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import encode_page_token
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -152,6 +159,14 @@ class Store:
         ]
 
 
+_REFRESH = "refresh-fixture-secret"
+_FIRST_PARTY = {"x-dfo-principal": _REFRESH}
+
+
+def _drawing(component_id: str) -> str:
+    return DRAWING_PATH.format(component_id=component_id)
+
+
 def _client(
     store,
     *,
@@ -160,10 +175,11 @@ def _client(
     legacy_frames=None,
     raise_server_exceptions=True,
 ):
-    principals = Principals(header="x-dfo-principal", secrets=())
+    principals = Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),))
     settings = CallerSettings()
     runtime = SimpleNamespace(
         store=store,
+        principals=principals,
         page_reads=PageReads(),
         request_scope=request_scope,
         admission=Admission(
@@ -178,6 +194,17 @@ def _client(
         datasets=runtime,
         component_store=store,
         legacy_frames=legacy_frames,
+    )
+    include_routes(
+        inner,
+        component_drawing_router(
+            presentation=lambda: store,
+            datasets=lambda: runtime,
+            legacy_frames=lambda: legacy_frames,
+        ),
+    )
+    include_routes(
+        inner, component_legacy_router(presentation=lambda: store, datasets=lambda: runtime)
     )
     if gzip:
         app = FastAPI()
@@ -198,9 +225,15 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert client.get(path).status_code == 404
     assert client.get(path, headers=headers(sub="other")).status_code == 404
 
-    assert client.get(f"{path}?view=legacy", headers=headers()).status_code == 404
-    assert client.get(f"{path}?view=legacy&format=csv").json()["code"] == "request_invalid"
-    assert client.get(f"{path}?view=legacy&expand=items").json()["code"] == "request_invalid"
+    drawing = _drawing(NOTE)
+    assert client.get(drawing, headers=_FIRST_PARTY).status_code == 404
+    assert client.get(drawing, headers=_FIRST_PARTY | headers(sub="other")).status_code == 404
+    owned = client.get(drawing, headers=_FIRST_PARTY | headers())
+    assert owned.status_code == 200, owned.text
+    assert (owned.json()["id"], owned.json()["published"]) == (NOTE, False)
+    assert owned.headers["cache-control"] == "no-store"
+    for refused in (client.get(drawing, headers=headers()), client.get(drawing)):
+        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
     read = client.get(path, headers=headers())
     assert read.status_code == 200, read.text
     assert read.headers["cache-control"] == "no-store, no-transform"
@@ -272,7 +305,7 @@ def test_a_page_body_states_whether_an_item_has_no_fixed_revision(tmp_path, monk
         bodies = [
             read.json(),
             client.get(path, params={"expand": "items"}).json(),
-            client.get(path, params={"view": "presentation"}).json(),
+            client.get(_drawing(PAGE), headers=_FIRST_PARTY).json(),
             *client.get("/v2/components?listed=true").json()["items"],
         ]
         mine = client.get("/v2/components?owner=me", headers=owner).json()["items"]
@@ -377,6 +410,24 @@ def test_the_old_component_id_redirects_to_the_visible_canonical_id():
     response = client.get(f"/v2/components/{OLD}", follow_redirects=False)
     assert response.status_code == 308
     assert response.headers["location"] == f"/v2/components/{NOTE}"
+    drawing = client.get(_drawing(OLD), headers=_FIRST_PARTY, follow_redirects=False)
+    assert drawing.status_code == 308
+    assert drawing.headers["location"] == _drawing(NOTE)
+
+
+@pytest.mark.parametrize("view", ["presentation", "legacy"])
+def test_the_component_read_refuses_a_view_naming_the_parameter(view):
+    refused = _client(Store()).get(f"/v2/components/{NOTE}", params={"view": view})
+    assert refused.status_code == 400
+    assert (refused.json()["code"], refused.json()["parameter"]) == ("request_invalid", "view")
+
+
+@pytest.mark.parametrize(("page_size", "status"), [(500, 200), (501, 400), (0, 400)])
+def test_the_listing_takes_the_contracts_page_size(page_size, status):
+    response = _client(Store()).get(
+        "/v2/components", params={"listed": "true", "page_size": page_size}
+    )
+    assert response.status_code == status, response.text
 
 
 @pytest.fixture
@@ -486,7 +537,10 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         assert response.headers["retry-after"] == "1"
 
 
-def test_a_legacy_projection_reads_its_frame_after_the_presentation_transaction(monkeypatch):
+@pytest.fixture
+def legacy_card(monkeypatch):
+    """A store whose components each have an exact original drawing, which reads as its id
+    and saved record once the presentation transaction has closed."""
     from dfo_apis.v2 import components
 
     store = Store()
@@ -508,9 +562,42 @@ def test_a_legacy_projection_reads_its_frame_after_the_presentation_transaction(
     monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
     monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
     monkeypatch.setattr(components, "legacy_card_projection", project)
-    response = _client(store).get(f"/v2/components/{NOTE}?view=legacy")
+    return store
+
+
+def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy_card):
+    client = _client(legacy_card)
+    path = LEGACY_PATH.format(component_id=NOTE)
+    response = client.get(path, headers=_FIRST_PARTY)
     assert response.status_code == 200, response.text
     assert response.json() == {"id": NOTE, "record": "saved"}
+    assert response.headers["cache-control"] == "no-store"
+    old = client.get(
+        LEGACY_PATH.format(component_id=OLD), headers=_FIRST_PARTY, follow_redirects=False
+    )
+    assert (old.status_code, old.json()) == (200, response.json())
+    refused = client.get(path)
+    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+
+
+def test_the_legacy_drawing_refuses_a_private_card_even_to_its_owner(
+    legacy_card, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    legacy_card.heads[NOTE]["published"] = False
+    client = _client(legacy_card)
+    path = LEGACY_PATH.format(component_id=NOTE)
+    for headers in (_FIRST_PARTY, _FIRST_PARTY | owner):
+        refused = client.get(path, headers=headers)
+        assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+
+
+def test_the_legacy_drawing_refuses_a_component_with_no_original_drawing(legacy_card, monkeypatch):
+    from dfo_apis.v2 import components
+
+    monkeypatch.setattr(components, "current_card_projection", lambda *_: False)
+    refused = _client(legacy_card).get(LEGACY_PATH.format(component_id=NOTE), headers=_FIRST_PARTY)
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
 
 
 def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(

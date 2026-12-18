@@ -60,8 +60,10 @@ def test_a_request_inside_every_check_passes(
 @pytest.mark.parametrize(
     ("headers", "content", "status", "code"),
     [
-        pytest.param({}, "{}", 400, "request_invalid", id="no-content-type"),
-        pytest.param({"Content-Type": "text/plain"}, "{}", 400, "request_invalid", id="text"),
+        pytest.param({}, "{}", 415, "unsupported_media_type", id="no-content-type"),
+        pytest.param(
+            {"Content-Type": "text/plain"}, "{}", 415, "unsupported_media_type", id="text"
+        ),
         pytest.param(
             _json(Origin="https://elsewhere.example"), "{}", 403, "forbidden", id="origin"
         ),
@@ -81,6 +83,11 @@ def test_a_request_outside_a_check_is_refused(
     assert response.status_code == status
     assert response.json()["code"] == code
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_a_body_of_another_media_type_names_the_one_the_route_takes(client: TestClient) -> None:
+    response = client.post("/v2/echo", headers={"Content-Type": "text/plain"}, content="{}")
+    assert response.headers["accept-post"] == "application/json"
 
 
 def test_a_streamed_body_is_refused_once_it_passes_the_cap(client: TestClient) -> None:

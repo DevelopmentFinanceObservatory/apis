@@ -1,36 +1,36 @@
 """Version bodies and version states, as routes 8 to 12 serve them.
 
-A version row's `facts` are an opaque object frozen at build. Every body here is those facts
-with the row's `id`, `dataset`, `built_at` and `release` over them, and `files` built from the
-row's recorded files: an `href` to the version's data link per format, with the bytes and
-SHA-256 of the file the winning attempt wrote. A version kept from a pinned frame records no
-release (`release` is `None`), and its bodies leave `release` out.
+A version row's `facts` are an opaque object frozen at build (`facts.version_facts`). Routes 8
+and 10 serve one body (`version_facts`): those facts with the row's `id`, `built_at` and
+`release` over them, `dataset` as a reference (`dataset_ref`), and the members rendered at
+read:
 
-- Route 10 serves that body (`stored_facts`) and nothing that changes after the build.
-- Both routes list at most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
+- `trace`, from the row's manifest, window end and recorded sources (`facts.trace_facts`), on
+  a version a release built from a manifest; `inputs`, the input versions by input name, on a
+  derived version.
+- `facts_format`, the stored facts' marker, 1 where the facts state none.
+- `retention`: `permanent` once a citation made the version permanent (`cited_at`), `kept`
+  while something keeps it (`kept_at` with no `released_at`), else `temporary` with its
+  `expires_at` when the row has one.
+- `cite_as`, the version's citation link outside the API major (`citations.cite_as`), under
+  the public site origin.
+- `files`: each recorded file but the internal ones with its link, bytes, SHA-256 and `state`
+  `stored`, and each prepared file (`jobs.FILE_KINDS`) whose newest job is live `pending` with
+  its `ready_in` (`jobs.ready_in`). A prepared file whose newest job failed is left out.
+- At most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
-- Route 10 lists the links of the xlsx and the bundle of every version that can make them
-  (`v2_versions.can_make`), with no bytes or SHA-256. It lists them whatever their file jobs'
-  state, since its body is cached for as long as the version exists. Route 11 answers a link
-  with the file, its pending state or its refusal, and with `404 not_found` for a format the
-  version cannot make.
-- Route 8 adds the members that change after the build (`live_facts`): `kept`, `permanent`,
-  `expires_at` and each file's `state`. It lists the xlsx and the bundle once a file job
-  for them exists (`jobs.file_jobs_of`): `stored` once `files` records the file, `pending`
-  with `ready_in` (`jobs.ready_in`) while the newest job is live, and left out while the
-  newest job has failed.
-- Route 9 lists `version_ref` items: id, `built_at`, `release`, `kept`, `permanent`,
-  `expires_at` and the version's `href`.
 
-`kept` is true once something keeps the version (`kept_at`) or a citation made it permanent
-(`cited_at`), which also sets `permanent`. A permanent or kept version has no `expires_at`.
+A version kept from a pinned frame records no release (`release` is `None`), and its bodies
+leave `release` and `trace` out. Route 9 lists `version_ref` items: id, `built_at`,
+`release`, `retention`, `expires_at` and the version's `href`.
 
 `version_problem` names a version's state as its `410`: a withdrawal record answers
 `version_withdrawn`, or `version_replaced` with `next` reading its successor under the
 successor's dataset, read from the successor's row, and a version past its `expires_at` on
-the database clock answers `version_expired` with `next` the rebuild request. A successor with
-no row, or one that is withdrawn or expired itself, leaves `next` out.
+the database clock answers `version_expired` with `next` the rebuild request
+(`rebuild_request`). A successor with no row, or one that is withdrawn or expired itself,
+leaves `next` out.
 """
 
 from __future__ import annotations
@@ -38,10 +38,12 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from dfo_apis.citations import cite_as
+from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
     FileKind,
@@ -51,11 +53,21 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.database.v2_versions import Version, VersionSource
 from dfo_apis.v2.problems import ProblemError
 
-# The members a route takes from the row, over any of the same name in the stored facts.
-_ROW_MEMBERS = ("id", "dataset", "built_at", "release", "files")
+# The members a route takes from the row or renders at read, over any of the same name in
+# the stored facts.
+_ROW_MEMBERS = (
+    "id",
+    "dataset",
+    "built_at",
+    "release",
+    "files",
+    "trace",
+    "inputs",
+    "facts_format",
+)
 
 # The `series` entries one body lists.
 SERIES_PAGE_SIZE = 500
@@ -116,8 +128,17 @@ def wire_time(value: datetime) -> str:
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def dataset_href(dataset_id: str) -> str:
+    return f"/v2/datasets/{dataset_id}"
+
+
+def dataset_ref(dataset_id: str) -> dict[str, str]:
+    """The reference every response states a dataset by."""
+    return {"id": dataset_id, "href": dataset_href(dataset_id)}
+
+
 def version_href(dataset_id: str, version_id: str) -> str:
-    return f"/v2/datasets/{dataset_id}/versions/{version_id}"
+    return f"{dataset_href(dataset_id)}/versions/{version_id}"
 
 
 def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
@@ -125,35 +146,16 @@ def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
 
 
 def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
-    """The ready request that rebuilds `version_id`."""
+    """The ready request that rebuilds `version_id`: a version request whose body names it."""
     return {
         "method": "POST",
-        "href": f"/v2/datasets/{dataset_id}/versions?rebuild={version_id}",
-        "body": {},
+        "href": f"{dataset_href(dataset_id)}/versions",
+        "body": {"rebuild": version_id},
     }
 
 
-def _stored_files(version: Version) -> dict[str, dict[str, Any]]:
-    """Route 10's `files`: each recorded file but the internal ones
-    (`v2_versions.INTERNAL_FORMATS`) with its bytes and SHA-256, and the link of each
-    prepared file (`FILE_KINDS`) the version can make (`v2_versions.can_make`). A link is listed
-    whatever its job's state, since route 10's body is cached for as long as the version
-    exists."""
-    files: dict[str, dict[str, Any]] = {}
-    prepared = [kind for kind in FILE_KINDS if v2_versions.can_make(version.files, kind)]
-    for file_format in sorted({*version.files, *prepared} - v2_versions.INTERNAL_FORMATS):
-        entry: dict[str, Any] = {
-            "href": data_href(version.dataset_id, version.version_id, file_format)
-        }
-        recorded = version.files.get(file_format)
-        if recorded is not None and file_format not in FILE_KINDS:
-            entry |= {"bytes": recorded.bytes, "sha256": recorded.sha256}
-        files[file_format] = entry
-    return files
-
-
-def _live_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
-    """Route 8's `files`: each recorded file but the internal ones `stored`, and each prepared
+def version_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
+    """The body's `files`: each recorded file but the internal ones `stored`, and each prepared
     file whose newest job is live `pending` with its `ready_in`."""
     files: dict[str, dict[str, Any]] = {}
     for file_format in sorted({*version.files, *later} - v2_versions.INTERNAL_FORMATS):
@@ -179,61 +181,82 @@ def later_files(tx: Transaction, version: Version) -> dict[FileKind, Job]:
     return file_jobs_of(tx, dataset=version.dataset_id, version_id=version.version_id)
 
 
-def stored_facts(version: Version, *, series_from: int = 0) -> dict[str, Any]:
-    """The facts route 10 serves, listing `SERIES_PAGE_SIZE` entries of `series` from the
-    entry `series_from`, with the `next_page_token` of the next entries when there are more."""
+def version_facts(
+    version: Version,
+    *,
+    sources: Sequence[VersionSource],
+    later: Mapping[FileKind, Job],
+    site: str,
+    series_from: int = 0,
+) -> dict[str, Any]:
+    """The body routes 8 and 10 serve, as the module docstring describes, listing
+    `SERIES_PAGE_SIZE` entries of `series` from the entry `series_from`, with the
+    `next_page_token` of the next entries when there are more. `sources` are the version's
+    recorded sources (`v2_versions.version_sources`), `later` its file jobs (`later_files`)
+    and `site` the public site origin `cite_as` starts with."""
     body: dict[str, Any] = {
         "id": version.version_id,
-        "dataset": version.dataset_id,
+        "dataset": dataset_ref(version.dataset_id),
         "built_at": wire_time(version.built_at),
     }
     if version.release is not None:
         body["release"] = version.release
     body.update((k, v) for k, v in version.facts.items() if k not in _ROW_MEMBERS)
+    marker = version.facts.get("facts_format")
+    body["facts_format"] = marker if isinstance(marker, int) else FACTS_FORMAT
     if "series" in body:
         series = _series(version)
         end = series_from + SERIES_PAGE_SIZE
         body["series"] = series[series_from:end]
         if end < len(series):
             body["next_page_token"] = encode_page_token({"v": version.version_id, "s": end})
-    body["files"] = _stored_files(version)
+    manifest_trace = None if version.manifest is None else version.manifest.get("trace")
+    if version.release is not None and isinstance(manifest_trace, Mapping):
+        body["trace"] = trace_facts(
+            manifest_trace,
+            release=version.release,
+            sources=sources,
+            window=None if version.window_end is None else version.window_end.get("window"),
+        )
+    if version.inputs:
+        body["inputs"] = dict(version.inputs)
+    body["files"] = version_files(version, later=later)
+    body |= retention(version)
+    body["cite_as"] = cite_as(version.version_id, site=site)
     return body
+
+
+def is_kept(version: Version) -> bool:
+    """Whether something keeps `version`: a citation made it permanent, or it has a live
+    `hold` row, `kept_at` set and no `released_at`, since the last `hold` row to end sets
+    `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`)."""
+    return version.cited_at is not None or (
+        version.kept_at is not None and version.released_at is None
+    )
 
 
 def retention(version: Version) -> dict[str, Any]:
-    """`kept`, `permanent` and `expires_at` of a version. A version is kept while it is
-    permanent, or kept with a live `hold` row: `kept_at` set and no `released_at`, since the last
-    `hold` row to end sets `released_at` and a keep clears it (`v2_versions.end_keep`, `mark_kept`).
-    A set `expires_at` is always reported."""
-    permanent = version.cited_at is not None
-    kept = permanent or (version.kept_at is not None and version.released_at is None)
-    expires = None if version.expires_at is None else wire_time(version.expires_at)
-    return {"kept": kept, "permanent": permanent, "expires_at": expires}
-
-
-def live_facts(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, Any]:
-    """The facts route 8 serves: route 10's, with the members that change after the build. A
-    version with no expiry leaves `expires_at` out. `later` are the version's file jobs
-    (`later_files`)."""
-    body = stored_facts(version)
-    body["files"] = _live_files(version, later=later)
-    for key, value in retention(version).items():
-        if value is not None:
-            body[key] = value
-    return body
+    """`retention` of a version, `permanent`, `kept` or `temporary` (`is_kept`), and its
+    `expires_at`, stated exactly when it is temporary and the row has one."""
+    if version.cited_at is not None:
+        return {"retention": "permanent"}
+    if is_kept(version):
+        return {"retention": "kept"}
+    if version.expires_at is None:
+        return {"retention": "temporary"}
+    return {"retention": "temporary", "expires_at": wire_time(version.expires_at)}
 
 
 def version_ref(version: Version, *, stale: bool | None) -> dict[str, Any]:
     """One item of route 9, and route 6's `latest_version`. `stale` is whether the version is
     the dataset's head and that head is stale (`staleness.dataset_stale_reason`), and is left
-    out when `None`: route 6 sets it, route 9 does not. A version with no expiry leaves
-    `expires_at` out, as route 8 does."""
+    out when `None`: route 6 sets it, route 9 does not."""
     return {
-        "version": version.version_id,
+        "id": version.version_id,
         "built_at": wire_time(version.built_at),
         **({} if version.release is None else {"release": version.release}),
         **({} if stale is None else {"stale": stale}),
-        **{key: value for key, value in retention(version).items() if value is not None},
+        **retention(version),
         "href": version_href(version.dataset_id, version.version_id),
     }
 
@@ -326,15 +349,18 @@ __all__ = [
     "SERIES_PAGE_SIZE",
     "available_version",
     "data_href",
+    "dataset_href",
+    "dataset_ref",
     "decode_page_token",
     "encode_page_token",
+    "is_kept",
     "later_files",
-    "live_facts",
     "rebuild_changes",
     "rebuild_request",
     "retention",
     "series_offset",
-    "stored_facts",
+    "version_facts",
+    "version_files",
     "version_href",
     "version_problem",
     "version_ref",

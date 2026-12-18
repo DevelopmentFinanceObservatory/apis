@@ -289,10 +289,15 @@ def endpoint_statuses(prefix: str) -> Mapping[str, Mapping[str, tuple[int, ...]]
     return {endpoint: statuses[endpoint] for endpoint in sorted(statuses)}
 
 
+V2_ENDPOINT = "v2"
+"""The registry endpoint of the `/v2` routes, whose statuses `/v2` reads from its own document
+(`dfo_apis.v2.contract.code_rules`), so an unbound `registered_status` leaves it out."""
+
+
 def registered_status(code: str) -> int:
     """The HTTP status the code registry gives `code` on the bound endpoint
     (`bound_registry_endpoint`), or, with no endpoint bound, the one status it gives `code` on
-    every endpoint.
+    every endpoint but `V2_ENDPOINT`.
 
     Raises:
         LookupError: The registry maps `code` to no status or to more than one on the bound
@@ -303,7 +308,9 @@ def registered_status(code: str) -> int:
     statuses = (
         by_endpoint.get(endpoint, frozenset())
         if endpoint is not None
-        else frozenset().union(*by_endpoint.values())
+        else frozenset().union(
+            *(found for name, found in by_endpoint.items() if name != V2_ENDPOINT)
+        )
     )
     if len(statuses) != 1:
         raise LookupError(

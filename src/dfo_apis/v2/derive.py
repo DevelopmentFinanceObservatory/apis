@@ -25,7 +25,8 @@ in this order:
    refuses a step of the wrong form, a step whose `input` or `of` names neither an input nor an
    earlier step, and a name used twice, with `400 request_invalid` at the step.
 5. Lines. Each input's lines come from its stored definition, and each step's from its inputs'
-   (`lines.tree_lines`). A step the lines rule out answers `422` at its member:
+   (`lines.tree_lines`). A step the lines rule out answers `422` at its member, as
+   `rollup_not_summable` or as `derive_step_invalid` with the cause named here:
 
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
      by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
@@ -33,10 +34,10 @@ in this order:
      `rollup_not_summable`.
    - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
      or more, through any `filter`), and a `rank` over a span at any period but `latest`, since
-     it ranks each line by its one whole span: `derived_input_unusable`.
+     it ranks each line by its one whole span: cause `derived_input_unusable`.
    - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
-     `compare` whose sides have different key columns: `role_ambiguous`.
-   - a `share` by a column its input lacks: `share_of_key_unknown`.
+     `compare` whose sides have different key columns: cause `role_ambiguous`.
+   - a `share` by a column its input lacks: cause `share_of_key_unknown`.
 
    A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
    column, else `pooled`. A posted `match` that differs, or one on a share with no `by`,
@@ -460,7 +461,8 @@ def _check_lines(
             case "compare":
                 if source.keys != lines[step["of"]].keys:
                     raise ProblemError(
-                        "role_ambiguous",
+                        "derive_step_invalid",
+                        cause="role_ambiguous",
                         detail=(
                             f"{step['input']} has the key columns {_listed(source.keys)} and "
                             f"{step['of']} has {_listed(lines[step['of']].keys)}. A compare "
@@ -485,7 +487,8 @@ def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
     its one whole span, which `latest`, the default, names."""
     if source.kind == "span" and step["op"] == "growth":
         raise ProblemError(
-            "derived_input_unusable",
+            "derive_step_invalid",
+            cause="derived_input_unusable",
             detail=(
                 f"{step['input']} labels each line with one span of periods, so a growth "
                 "over it has no period to read."
@@ -494,7 +497,8 @@ def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
         )
     if source.kind == "span" and step["period"] != "latest":
         raise ProblemError(
-            "derived_input_unusable",
+            "derive_step_invalid",
+            cause="derived_input_unusable",
             detail=(
                 f"{step['input']} labels each line with one span of periods, so a rank over "
                 "it ranks each whole span and states no period."
@@ -572,7 +576,8 @@ def _check_share(
     by = step.get("by")
     if by is not None and by not in lines[step["input"]].names:
         raise ProblemError(
-            "share_of_key_unknown",
+            "derive_step_invalid",
+            cause="share_of_key_unknown",
             detail=(
                 f"{step['input']} has no column {by}. Its columns: "
                 f"{_listed(lines[step['input']].names)}."
@@ -591,7 +596,8 @@ def _check_share(
 def _check_column(word: str, lines: Lines, *, name: str, pointer: str) -> None:
     if word not in lines.names:
         raise ProblemError(
-            "role_ambiguous",
+            "derive_step_invalid",
+            cause="role_ambiguous",
             detail=f"{name} has no column {word}. Its columns: {_listed(lines.names)}.",
             pointer=pointer,
         )

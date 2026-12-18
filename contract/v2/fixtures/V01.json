@@ -18,16 +18,7 @@
        {
         "code": "unit_default",
         "about": "unit",
-        "value": "current US dollars",
-        "edit": {
-         "base": "spec_5b0eb34175d95a52039ced27f24de73c",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
+        "value": "current US dollars"
        }
       ],
       "coverage": {

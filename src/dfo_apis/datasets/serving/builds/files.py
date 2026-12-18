@@ -7,9 +7,13 @@ no attempt overwrites another's bytes and a losing attempt's objects are orphans
 bucket's lifecycle rule removes. The canonical Parquet is the frame as v1 stores its canonical
 frame (`formats.write_canonical_frame`): one column per axis, node ids and codes, no label
 column, in row groups of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page of route 11
-decodes at most two small groups. The CSV has the same columns in the same order (`formats.write_csv`), a unit cell as
-its text, then the enrichment columns of every role in column order (`enriched_chunks`):
-`<role>_label`, `<role>_code`, for a role on a flow axis `<role>_party_kind`, and the
+decodes at most two small groups. The canonical Parquet is the frame grammar's, so its
+`stat_var` cells keep the `dcid:` prefix, and a derived build reads it back as its input's
+frame. The CSV has the same columns in the same order (`formats.write_csv`), with each
+`stat_var` cell the bare dcid (`served_stat_vars`) and a unit cell as its text, then the
+enrichment columns of every role in column order (`enriched_chunks`): `<role>_label`,
+`<role>_code`, `<role>_code_system` (`CODE_SYSTEMS`), for a role on a flow axis
+`<role>_party_kind`, and the
 columns v1's default enrichment (`default_enrichment.enrichment_columns`) gives the role's
 graph property (`graph_role`), such as `<role>_type`, `<role>_party_class` and
 `<role>_party_whole`, with v1's cells. Every file's
@@ -37,8 +41,12 @@ import itertools
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
+import pyarrow as pa
+import pyarrow.compute as pc
 from dfo_frame_grammar import VALUE_COLUMN, Frame
+from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
@@ -80,7 +88,17 @@ KEPT_DIRECTORY = "kept"
 
 LABEL_FIELD = "label"
 CODE_FIELD = "code"
+CODE_SYSTEM_FIELD = "code_system"
 TYPE_FIELD = "type"
+STAT_VAR_COLUMN = "stat_var"
+
+type CodeSystem = Literal["iso3166-1-alpha3", "oecd-dac", "iati"]
+
+ISO3_SYSTEM: CodeSystem = "iso3166-1-alpha3"
+CODE_SYSTEMS: Mapping[str, CodeSystem] = {"iatiTransactionType": "iati"}
+"""The publisher of each code index system whose codes the OECD DAC does not publish, by the
+code row's `code_system`. Every other code index system is a DAC list (CRS purposes, flow
+types, aid types, donor and recipient codes), so its codes are `oecd-dac`."""
 
 
 @dataclass(frozen=True)
@@ -99,25 +117,44 @@ NO_ENRICHMENT = CsvEnrichment(fields={}, code_index=None)
 is empty but a node's ISO3 code, which no field gives either."""
 
 
-def standard_code(ref: str, enrichment: CsvEnrichment) -> str | None:
-    """The standard code of the node `ref`: the publisher's code of a code the code index
-    lists, such as a DAC purpose code, else the node's ISO3 code, else `None`."""
+def standard_code(ref: str, enrichment: CsvEnrichment) -> tuple[str, CodeSystem] | None:
+    """The standard code of the node `ref` with the system it belongs to: the publisher's
+    code of a code the code index lists, such as a DAC purpose code, with its publisher
+    (`CODE_SYSTEMS`), else the node's ISO3 code (`iso3166-1-alpha3`), else `None`."""
     row = None if enrichment.code_index is None else enrichment.code_index.code_by_dcid(ref)
     if row is not None and row.code:
-        return row.code
-    return enrichment.fields.get(ref, {}).get("iso3")
+        return row.code, CODE_SYSTEMS.get(row.code_system, "oecd-dac")
+    iso3 = enrichment.fields.get(ref, {}).get("iso3")
+    return None if not iso3 else (iso3, ISO3_SYSTEM)
+
+
+def served_stat_vars(table: pa.Table) -> pa.Table:
+    """`table` with each `stat_var` cell the bare dcid, as served files and responses state
+    a variable. The canonical frame, which the `cv_` hashes, keeps the `dcid:` prefix."""
+    if STAT_VAR_COLUMN not in table.column_names:
+        return table
+    index = table.column_names.index(STAT_VAR_COLUMN)
+    column = table.column(index)
+    if pa.types.is_dictionary(column.type):
+        column = column.cast(pa.string())
+    stripped = pc.replace_substring_regex(
+        column, pattern=f"^{STAT_VAR_REF_PREFIX}", replacement="", max_replacements=1
+    )
+    assert isinstance(stripped, pa.ChunkedArray)
+    return table.set_column(index, STAT_VAR_COLUMN, stripped)
 
 
 def enrichment_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
     """The `(role, field)` enrichment columns of a frame with `roles`, grouped by role in
-    column order. They are its label, its standard code, its party kind on a flow axis. Then come the
+    column order. They are its label, its standard code and that code's system, its party kind
+    on a flow axis. Then come the
     columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
     mint's `options.enrichment: "default"` parses them (`enrichment_columns`,
     `parse_column_tokens`). Those are the place type of a typed role and the party kind, class and whole
     of a flow party role. A `recipient` column gets the columns of `financingRecipient`."""
     requests: list[tuple[str, str]] = []
     for role in roles:
-        requests += [(role, LABEL_FIELD), (role, CODE_FIELD)]
+        requests += [(role, LABEL_FIELD), (role, CODE_FIELD), (role, CODE_SYSTEM_FIELD)]
         if is_party_role(role):
             requests.append((role, PARTY_KIND_FIELD))
         graph = graph_role(role)
@@ -150,9 +187,10 @@ def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
 
 
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
-    """Each chunk in slices of at most `ENRICHMENT_SLICE_ROWS` rows, with the enrichment
-    columns of every role appended (`enrichment_requests`): its label, its standard code
-    (`standard_code`), its place type as the graph reads it, and the party fields for the row's
+    """Each chunk in slices of at most `ENRICHMENT_SLICE_ROWS` rows, each `stat_var` cell the
+    bare dcid (`served_stat_vars`), with the enrichment columns of every role appended
+    (`enrichment_requests`): its label, its standard code and its system (`standard_code`),
+    its place type as the graph reads it, and the party fields for the row's
     dataset and year (`fill_lookup_columns`), as a v1 mint fills them. A cell the reads do not
     give is empty. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
@@ -167,14 +205,15 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
                     cells = {}
                     if label := read.get(LABEL_FIELD):
                         cells[LABEL_FIELD] = label
-                    if code := standard_code(ref, enrichment):
-                        cells[CODE_FIELD] = code
+                    if coded := standard_code(ref, enrichment):
+                        cells[CODE_FIELD], cells[CODE_SYSTEM_FIELD] = coded
                     if place_type := read.get(TYPE_FIELD):
                         cells[TYPE_FIELD] = place_type
                     lookup[ref] = cells
         for start in range(0, chunk.table.num_rows or 1, ENRICHMENT_SLICE_ROWS):
             piece = Frame(
-                columns=chunk.columns, table=chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)
+                columns=chunk.columns,
+                table=served_stat_vars(chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)),
             )
             table, _ = fill_lookup_columns(piece, requests=requests, lookup=lookup, parties=parties)
             yield table
@@ -342,6 +381,7 @@ def _recorded(object_name: str, written: WrittenArtifact) -> RecordedFile:
 
 __all__ = [
     "CODES_FILE",
+    "CODE_SYSTEMS",
     "CSV_FILE",
     "ENRICHMENT_SLICE_ROWS",
     "FILE_NAMES",
@@ -362,6 +402,7 @@ __all__ = [
     "kept_prefix",
     "read_codebook",
     "recorded_file",
+    "served_stat_vars",
     "standard_code",
     "write_version_files",
 ]

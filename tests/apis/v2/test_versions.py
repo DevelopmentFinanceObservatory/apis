@@ -1,0 +1,144 @@
+"""`versions.version_facts`: the one body routes 8 and 10 serve, with the members rendered at
+read from the version row, and the version request's body (`datasets.version_request`)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from dfo_apis.citations import cite_as
+from dfo_apis.citations.routes import prefers_html
+from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
+from dfo_apis.v2.datasets import version_request
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.versions import rebuild_request, version_facts, version_ref
+
+_DATASET = "spec_" + "d" * 32
+_CV = "cv_" + "c" * 32
+_AT = datetime(2026, 12, 16, 12, tzinfo=UTC)
+_SITE = "https://site.example"
+_MANIFEST_TRACE = {
+    "facets": [{"axis": "unit", "facet": "USD"}],
+    "conversion": [{"from": "EUR", "to": "USD"}],
+}
+
+
+def _version(**changes: object) -> Version:
+    fields: dict[str, object] = {
+        "version_id": _CV,
+        "dataset_id": _DATASET,
+        "built_at": _AT,
+        "read_at": _AT,
+        "release": "rel_1",
+        "release_read_at": _AT,
+        "facts": {"rows_sha256": "0" * 64, "series": [], "series_total": 0},
+        "files": {"csv": RecordedFile(object_name="x/data.csv", bytes=3, sha256="a" * 64)},
+        "manifest": {"trace": _MANIFEST_TRACE},
+    }
+    return Version(**{**fields, **changes})  # ty: ignore[invalid-argument-type]
+
+
+def _body(version: Version) -> dict[str, object]:
+    return version_facts(
+        version,
+        sources=[VersionSource(source="crs", revision="r9", known_by="release")],
+        later={},
+        site=_SITE,
+    )
+
+
+def test_the_body_renders_the_trace_from_the_row_and_marks_unmarked_facts_format_1():
+    # A stored trace from an earlier build is no member of the body: the row's manifest is.
+    body = _body(_version(facts={"trace": {"stale": True}, "series": []}))
+
+    assert body["facts_format"] == 1
+    assert body["trace"] == {
+        "release": "rel_1",
+        "sources": [{"source": "crs", "revision": "r9", "known_by": "release"}],
+        "facets": _MANIFEST_TRACE["facets"],
+        "conversions": _MANIFEST_TRACE["conversion"],
+    }
+    assert body["dataset"] == {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"}
+    assert body["cite_as"] == f"{_SITE}/v/{_CV}" == cite_as(_CV, site=_SITE + "/")
+
+
+def test_a_derived_version_states_its_inputs_and_no_trace():
+    inputs = {"aid": "cv_" + "a" * 32}
+
+    body = _body(_version(manifest=None, inputs=inputs, facts={"inputs": {"old": "x"}}))
+
+    assert body["inputs"] == inputs
+    assert "trace" not in body
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"expires_at": _AT}, {"retention": "temporary", "expires_at": "2026-12-16T12:00:00Z"}),
+        ({"kept_at": _AT, "expires_at": _AT}, {"retention": "kept"}),
+        (
+            {"kept_at": _AT, "released_at": _AT, "expires_at": _AT},
+            {"retention": "temporary", "expires_at": "2026-12-16T12:00:00Z"},
+        ),
+        ({"cited_at": _AT, "kept_at": _AT, "expires_at": _AT}, {"retention": "permanent"}),
+    ],
+    ids=["temporary", "kept", "released", "permanent"],
+)
+def test_expires_at_is_stated_exactly_when_the_version_is_temporary(changes, expected):
+    version = _version(**changes)
+
+    for body in (_body(version), version_ref(version, stale=None)):
+        assert {k: body[k] for k in ("retention", "expires_at") if k in body} == expected
+        assert not {"kept", "permanent"} & set(body)
+    assert version_ref(version, stale=None)["id"] == _CV
+
+
+def test_the_rebuild_request_names_the_version_in_its_body():
+    assert rebuild_request(_DATASET, _CV) == {
+        "method": "POST",
+        "href": f"/v2/datasets/{_DATASET}/versions",
+        "body": {"rebuild": _CV},
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({}, (None, False)),
+        ({"rebuild": _CV}, (_CV, False)),
+        ({"priority": "background"}, (None, True)),
+    ],
+)
+def test_a_version_request_body_states_rebuild_and_priority(body, expected):
+    assert version_request(body) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "pointer"),
+    [
+        ([], ""),
+        ({"format": "csv"}, "/format"),
+        ({"rebuild": "cv_short"}, "/rebuild"),
+        ({"priority": "foreground"}, "/priority"),
+    ],
+)
+def test_any_other_version_request_body_is_refused_at_its_member(body, pointer):
+    with pytest.raises(ProblemError) as raised:
+        version_request(body)
+
+    assert (raised.value.code, raised.value.pointer) == ("request_invalid", pointer)
+
+
+@pytest.mark.parametrize(
+    ("accept", "html"),
+    [
+        ("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", True),
+        ("application/json", False),
+        ("*/*", False),
+        (None, False),
+        ("application/json, text/html;q=0.5", False),
+    ],
+)
+def test_only_an_accept_preferring_html_gets_the_landing_page(accept, html):
+    assert prefers_html(accept) is html

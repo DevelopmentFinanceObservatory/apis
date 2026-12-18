@@ -465,7 +465,6 @@ def _build_version(
         fields=fields,
         files={file_format: files[file_format] for file_format in ("parquet", "csv")},
         release=release.release_id,
-        sources=sources,
         dependencies=dependencies,
         price_basis=native_price_basis(
             deps.code_index,

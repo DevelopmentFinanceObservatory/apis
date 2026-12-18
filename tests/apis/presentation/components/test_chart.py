@@ -16,9 +16,13 @@ from dfo_apis.presentation.components import chart
 from dfo_apis.presentation.components.chart import draw_chart, frame_view
 from dfo_apis.presentation.components.selection import SelectionRejected, read_rows
 from dfo_apis.presentation.store.v2_component_reads import SavedDrawing
-from dfo_apis.stores.database.v2_versions import RecordedFile, Version
+from dfo_apis.stores.database.v2_versions import RecordedFile, Version, Withdrawal
 from dfo_apis.v2.component_export import component_png
-from dfo_apis.v2.component_render import attach_saved_history, component_draw_scope
+from dfo_apis.v2.component_render import (
+    attach_saved_history,
+    component_draw_scope,
+    marked_history,
+)
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import write_canonical_frame
 
@@ -511,12 +515,37 @@ def test_saved_history_adds_the_start_only_for_an_uncut_source(truncated: bool) 
         truncated=truncated,
     )
     attach_saved_history(
-        body, [drawing], start=_TIME, versions={(_DATASET, later): (_DATASET, later)}
+        body,
+        [drawing],
+        start=_TIME,
+        versions={(_DATASET, later): (_DATASET, later)},
     )
 
     assert [entry["version"] for entry in body["history"]] == (
         [later] if truncated else [later, _VERSION]
     )
+
+
+@pytest.mark.parametrize("replaced_by", [None, "cv_" + "7" * 32], ids=["withdrawn", "replaced"])
+def test_marked_history_marks_a_withdrawn_entry_in_its_place(replaced_by: str | None) -> None:
+    gone, kept = "cv_" + "8" * 32, "cv_" + "9" * 32
+    since = _TIME.isoformat()
+    history = [
+        {"version": kept, "since": since, "revision": 2},
+        {"version": gone, "since": since, "revision": 1},
+    ]
+    withdrawal = Withdrawal(gone, "operator", "takedown", _TIME, replaced_by)
+
+    entries = marked_history(history, [withdrawal])
+
+    assert entries[0] == {"version": kept, "since": since, "revision": 2}
+    assert entries[1] == {"version": gone, "since": since, "revision": 1, "withdrawn": True}
+
+
+def test_marked_history_without_a_withdrawal_reads_as_before() -> None:
+    history = [{"version": _VERSION, "since": _TIME.isoformat(), "revision": 1}]
+
+    assert marked_history(history, []) == history
 
 
 def test_charts_and_dimension_pickers_resolve_graph_labels() -> None:

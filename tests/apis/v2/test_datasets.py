@@ -86,3 +86,13 @@ def test_page_reads_admit_up_to_their_limit_and_free_a_read_as_it_ends() -> None
         assert (first, second) == (True, False)
     with reads.holding() as again:
         assert again
+
+
+def test_a_page_states_each_variable_as_its_bare_dcid() -> None:
+    sink = io.BytesIO()
+    pq.write_table(pa.table({"stat_var": ["dcid:SV_A", "dcid:SV_B"], "value": [1.0, 2.0]}), sink)
+    sink.seek(0)
+
+    rows, _ = page_rows(sink, offset=0, page_size=2)
+
+    assert [row["stat_var"] for row in rows] == ["SV_A", "SV_B"]

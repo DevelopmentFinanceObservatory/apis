@@ -251,7 +251,7 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
         assert answer.status_code == 200, answer.text
         assert answer.json()["parts"][0].get("dataset"), answer.text
         answered = answer.json()["parts"][0]["dataset"]["id"]
-        options = client.get(f"/v2/datasets/{answered}/options", params={"role": "unit"})
+        options = client.get(f"/v2/datasets/{answered}/options", params={"axis": "unit"})
         assert options.status_code == 200, options.text
         batch = client.get("/v2/graph/node", params={"id": "country/KEN"})
         assert batch.status_code == 200 and batch.json()["items"][0]["label"] == "Kenya", batch.text

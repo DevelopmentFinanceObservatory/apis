@@ -95,7 +95,7 @@ def _v2_dataset(
     ("method", "suffix"),
     [
         ("GET", ""),
-        ("POST", "/versions?priority=background"),
+        ("POST", "/versions?format=csv"),
         ("GET", "/versions?page_size=1"),
     ],
     ids=["route-6", "route-8", "route-9"],
@@ -323,10 +323,10 @@ def test_route_6_serves_a_version_1_dataset_with_its_latest_version(store, tmp_p
     assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
     [listed] = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()["items"]
     assert body["latest_version"] == {**listed, "stale": False}
-    assert listed["version"] == cv
+    assert listed["id"] == cv
     assert body["sentence"] == "Malaria grants to Kenya"
     # An edit's base is not a member: two edits from different bases reach one dataset.
-    assert schema_errors("Dataset", {**body, "based_on": rig.dataset})
+    assert "based_on" not in body
     assert body["links"] == links
     assert "definition" not in body
     assert response.headers["cache-control"] == _SHORT
@@ -479,7 +479,9 @@ def test_route_6_answers_an_unknown_dataset_as_dataset_unknown(store, tmp_path: 
     assert response.status_code == 404
     problem = response.json()
     assert problem["code"] == "dataset_unknown"
-    assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert problem["next"] == [
+        {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+    ]
     assert response.headers["cache-control"] == "no-store"
 
 

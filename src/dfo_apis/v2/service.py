@@ -1,10 +1,21 @@
-"""Routes 1 and 2: the service document and the contract, both in the `short` cache class.
+"""Routes 1 and 2, the service document and the contract, both in the `short` cache class,
+and the first-party catalogue operation.
 
 The service document names the graph release the process serves, when its id has the
 contract's release grammar, and the formats, request caps and limits per tier the contract
 publishes. The question cap is Search's `max_query_chars`, the cap v1 enforces. The other
 numbers have no setting yet and are the contract's starting values (`x-input-bounds`,
-`x-limits`).
+`x-limits`). `limits` also carries the response caps a client sizes against: the parts of an
+answer (`answer_parts`), the series of one version facts body (`series_page`) and the scope
+option id grammar (`scope_option_id`). `deprecations` lists each operation under notice of a breaking change or sunset,
+and is empty. Route 1 takes no query parameter: a `view=` answers `400 request_invalid` naming
+the parameter.
+
+`GET /internal/presentation/catalogue` (`catalogue_router`) serves the component catalogue the
+process renders with, in the `no-store` class. It and the other first-party operations admit
+only a caller whose principal holds the `refresh` grant, which the website and `ai` both send
+(`first_party_route_class`), and refuse any other with `403 forbidden` before reading the
+request.
 """
 
 from __future__ import annotations
@@ -14,17 +25,29 @@ import json
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from functools import cache
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.routing import APIRoute
 
+from dfo_apis.datasets.admission.principals import (
+    Grant,
+    Principal,
+    Principals,
+    granted_route_class,
+)
+from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.spec.scope import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.contract import document, input_bounds, openapi_bytes
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.versions import SERIES_PAGE_SIZE
 
 if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import ReleaseService
 
 STABILITY = "preview"
+CATALOGUE_PATH = "/internal/presentation/catalogue"
 _DATA_PATH = "/v2/datasets/{id}/versions/{cv}/data"
 
 
@@ -74,8 +97,44 @@ def service_document(*, release_id: str | None, question_characters: int) -> dic
     body["caps"] = {**input_bounds(), "question_characters": question_characters}
     body["limits"] = {
         tier: limits for tier, limits in contract["x-limits"].items() if isinstance(limits, dict)
+    } | {
+        "answer_parts": PARSED_MAX_PARTS,
+        "series_page": SERIES_PAGE_SIZE,
+        "scope_option_id": SCOPE_OPTION_ID_PATTERN,
     }
+    body["deprecations"] = []
     return body
+
+
+def refuse_view(request: Request) -> None:
+    """Refuse a `view=` query parameter, which no `/v2` route takes.
+
+    Raises:
+        ProblemError: `400 request_invalid` naming `view`.
+    """
+    if "view" in request.query_params:
+        raise ProblemError(
+            "request_invalid", parameter="view", detail="No /v2 route takes a view parameter."
+        )
+
+
+def first_party_route_class(principals: Callable[[], Principals]) -> type[APIRoute]:
+    """The route class of the first-party operations: each request's principal, read from
+    `principals`, must hold the `refresh` grant before FastAPI reads the request.
+
+    Raises:
+        ProblemError: `403 forbidden` for a principal without the grant.
+    """
+
+    def check(request: Request) -> Principal:
+        principal = principals().parse(request)
+        if Grant.refresh not in principal.grants:
+            raise ProblemError(
+                "forbidden", detail="This operation is open to the first-party services only."
+            )
+        return principal
+
+    return granted_route_class(check)
 
 
 @cache
@@ -106,7 +165,8 @@ def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
     router = APIRouter()
 
     @router.get("/v2")
-    def get_service(request: Request, view: Literal["presentation"] | None = None) -> Response:
+    def get_service(request: Request) -> Response:
+        refuse_view(request)
         # Search's settings validate the environment as their module loads, so a `/v2` app
         # built without Search's environment, as in a test, imports them only when it serves.
         from dfo_apis.search.runtime.config import settings as search_settings
@@ -114,13 +174,26 @@ def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
         body = service_document(
             release_id=release_id(), question_characters=search_settings().max_query_chars
         )
-        if view == "presentation":
-            body["presentation"] = _presentation_release()
         content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
         return cached_response(request, content, CacheClass.SHORT)
 
     @router.get("/v2/openapi.json")
     def get_openapi(request: Request) -> Response:
         return cached_response(request, openapi_bytes(), CacheClass.SHORT)
+
+    return router
+
+
+def catalogue_router(*, principals: Callable[[], Principals]) -> APIRouter:
+    """`GET /internal/presentation/catalogue`, admitting a principal of `principals` with the
+    `refresh` grant (`first_party_route_class`)."""
+    router = APIRouter(route_class=first_party_route_class(principals))
+
+    @router.get(CATALOGUE_PATH, include_in_schema=False)
+    def get_catalogue(request: Request) -> Response:
+        content = json.dumps(
+            _presentation_release(), ensure_ascii=False, separators=(",", ":")
+        ).encode()
+        return cached_response(request, content, CacheClass.NO_STORE)
 
     return router

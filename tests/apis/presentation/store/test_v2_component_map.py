@@ -1233,7 +1233,7 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize("count", [30, 55])
-def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
+def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
     presentation, store, copies, tmp_path, count
 ):
     old_id = "oldOneAb"
@@ -1283,9 +1283,15 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
             insert_withdrawal(tx, version_id=_DERIVED, withdrawn_by="operator", reason="withdrawn")
         visible = client.get(path).json()["items"][0]
         assert visible["drawn_on"]["version"] == _OTHER
-        # The remaining draws all show one version, which the slot has served from the start.
-        assert visible["history"] == [
-            {"version": _OTHER, "revision": 1, "since": start.isoformat()}
+        # Each draw keeps its place; the withdrawn version's draws carry the mark.
+        assert [
+            {key: entry[key] for key in ("version", "withdrawn") if key in entry}
+            for entry in visible["history"]
+        ] == [
+            {"version": _DERIVED, "withdrawn": True}
+            if version == _DERIVED
+            else {"version": version}
+            for version in [pairs[i % 2][1] for i in reversed(range(count))][:50]
         ]
 
 
@@ -1293,13 +1299,14 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize(
-    ("bound", "entries"), [(None, 40), (45, 25)], ids=["whole-timeline", "bounded-read"]
+    ("bound", "entries"), [(None, 50), (45, 45)], ids=["whole-timeline", "bounded-read"]
 )
-def test_saved_history_counts_only_available_draws_towards_its_limit(
+def test_saved_history_keeps_withdrawn_draws_in_place_and_marked(
     presentation, store, copies, tmp_path, monkeypatch, bound, entries
 ):
-    """60 frames were served and the newest 20 are withdrawn, so a read of the whole timeline
-    shows the other 40. A read that stops at 45 frames shows 25 and adds no starting entry."""
+    """60 frames were served and the newest 20 are withdrawn. A read of the whole timeline shows
+    the newest 50, the withdrawn 20 marked. A read that stops at 45 frames shows those 45 and
+    adds no starting entry."""
     if bound is not None:
         monkeypatch.setattr(v2_component_reads, "MAX_SLOT_DRAWINGS", bound)
     old_id = "oldOneAb"
@@ -1346,7 +1353,14 @@ def test_saved_history_counts_only_available_draws_towards_its_limit(
         result = client.get(f"/v2/components/{old_id}?revision=1&expand=items")
     assert result.status_code == 200, result.text
     (item,) = result.json()["items"]
-    assert [entry["version"] for entry in item["history"]] == served[40 - entries : 40][::-1]
+    withdrawn = set(served[40:])
+    assert [
+        {key: entry[key] for key in ("version", "withdrawn") if key in entry}
+        for entry in item["history"]
+    ] == [
+        {"version": version, "withdrawn": True} if version in withdrawn else {"version": version}
+        for version in served[60 - entries :][::-1]
+    ]
 
 
 @pytest.mark.live

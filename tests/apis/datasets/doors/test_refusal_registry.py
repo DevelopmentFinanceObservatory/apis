@@ -174,14 +174,16 @@ def test_every_declared_refusal_code_has_one_status_on_each_endpoint_declaring_i
     assert unresolved == []
 
 
-def test_every_endpoint_the_registry_maps_identity_quarantined_on_declares_it(doors):
+def test_every_datasets_endpoint_the_registry_maps_identity_quarantined_on_declares_it(doors):
     """A route that reads a registered id raises `IdentityQuarantined`, so the registry maps the
-    code on it and the route's inventory declares the class."""
+    code on it and the route's inventory declares the class. `/v2` declares its codes in its
+    own document, so only the `datasets.*` endpoints are the doors'."""
     mapped = {
         mapping.endpoint
         for mapping in REGISTRY["identity_quarantined"].mappings
-        if mapping.channel == "problem_details"
+        if mapping.channel == "problem_details" and mapping.endpoint.startswith("datasets.")
     }
+    assert mapped
     assert sorted(mapped - _raised(doors)[IdentityQuarantined]) == []
 
 

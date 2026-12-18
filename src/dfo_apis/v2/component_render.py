@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
@@ -29,12 +30,13 @@ from dfo_apis.presentation.store.v2_component_reads import (
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import Version, get_version
+from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
     available_version,
     data_href,
+    is_kept,
     rebuild_request,
     retention,
     version_href,
@@ -327,9 +329,10 @@ def attach_drawing(
         body.pop("history", None)
         if version is not None:
             body["drawn_on"] = {"version": version.version_id}
-    if component.owner_kind in {None, "guest"} and (
-        version is None or not retention(version)["kept"]
-    ):
+    drawn = body.get("drawn_on")
+    if version is not None and drawn is not None and drawn["version"] == version.version_id:
+        drawn.update(retention(version))
+    if component.owner_kind in {None, "guest"} and (version is None or not is_kept(version)):
         warning: dict[str, Any] = {
             "code": "not_kept",
             "severity": "warn",
@@ -344,9 +347,10 @@ def attach_drawing(
     if version is None:
         return None
     links = body.setdefault("links", {})
-    links["data"] = data_href(version.dataset_id, version.version_id, "csv")
-    if body.get("cite") is True:
+    links["version_data"] = data_href(version.dataset_id, version.version_id, "csv")
+    if body.get("kind") == "citation":
         links["version"] = version_href(version.dataset_id, version.version_id)
+        body["cite_as"] = cite_as(version.version_id, site=PublicSiteSettings().public_site_url)
     return version.version_id
 
 
@@ -357,7 +361,8 @@ def attach_saved_history(
     start: datetime,
     versions: Mapping[tuple[str, str], tuple[str, str]],
 ) -> None:
-    """Project served versions alongside a frozen item without replacing its saved drawing."""
+    """Project served versions alongside a frozen item without replacing its saved drawing. A
+    version withdrawn since it was served keeps its place (`mark_withdrawn_history`)."""
     dataset = (body.get("source") or {}).get("dataset")
     if not drawings or not isinstance(dataset, str):
         return
@@ -392,3 +397,28 @@ def attach_saved_history(
             )
     if history:
         body["history"] = list(reversed(history[-50:]))
+
+
+def marked_history(
+    history: Sequence[Mapping[str, Any]], withdrawals: Iterable[Withdrawal]
+) -> list[dict[str, Any]]:
+    """`history` with `withdrawn: true` on each entry whose version answers 410, withdrawn or
+    replaced. Every entry keeps its place."""
+    withdrawn = {w.version_id for w in withdrawals}
+    return [
+        {**entry, "withdrawn": True} if entry["version"] in withdrawn else dict(entry)
+        for entry in history
+    ]
+
+
+def mark_withdrawn_history(bodies: Sequence[dict[str, Any]], *, store: DatasetStore) -> None:
+    """Mark withdrawn versions in the `history` of each component body (`marked_history`), on a
+    live component and a frozen page item alike."""
+    versions = sorted({entry["version"] for body in bodies for entry in body.get("history", ())})
+    if not versions:
+        return
+    with store.transaction() as tx:
+        withdrawals = withdrawals_of(tx, versions)
+    for body in bodies:
+        if "history" in body:
+            body["history"] = marked_history(body["history"], withdrawals)

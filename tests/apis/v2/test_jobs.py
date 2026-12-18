@@ -4,6 +4,7 @@ recover it once when it falls due with a full enqueue timeout left before the de
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import threading
 import time
@@ -378,3 +379,35 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
     assert [name for name, _ in store.writes][:1] == ["settle_lapsed"]
     assert given == [pytest.approx(60 - 47 - jobs.RECOVERY_MARGIN_SECONDS, abs=jobs.POLL_SECONDS)]
     assert job.status == "queued"
+
+
+@pytest.mark.parametrize(
+    ("status", "done"), [("queued", False), ("running", False), ("succeeded", True)]
+)
+def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
+    monkeypatch: pytest.MonkeyPatch, status: str, done: bool
+):
+    version_id = "cv_" + "c" * 32
+    job = _job(status, result_version=version_id if status == "succeeded" else None)
+    built = SimpleNamespace(version_id=version_id)
+    files = {"csv": {"href": "/x", "state": "stored"}}
+
+    class _Store:
+        def transaction(self):
+            return contextlib.nullcontext(object())
+
+    monkeypatch.setattr(jobs.v2_versions, "get_version", lambda _tx, _id: built)
+    monkeypatch.setattr(jobs, "later_files", lambda _tx, _version: {})
+    monkeypatch.setattr(jobs, "version_files", lambda version, *, later: files)
+
+    body = jobs.job_body(SimpleNamespace(store=_Store()), job)  # ty: ignore[invalid-argument-type]
+
+    assert body["done"] is done
+    assert body["dataset"] == {"id": job.dataset, "href": f"/v2/datasets/{job.dataset}"}
+    if done:
+        assert body["result"] == {
+            "kind": "version",
+            "version": version_id,
+            "href": f"/v2/datasets/{job.dataset}/versions/{version_id}",
+            "files": files,
+        }

@@ -10,8 +10,9 @@
    promotion whose derived definition names an input the store does not have answers
    `404 dataset_unknown`.
    Without one the request answers
-   `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
-   named version is read first, and a withdrawn or replaced one answers its `410`. The
+   `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For a body
+   `{"rebuild": "cv_..."}` the named version is read first, and a withdrawn or replaced one
+   answers its `410` at the pointer `/rebuild`. The
    rebuild runs under the dataset its row records, which the path names or the id map moved
    to the path's dataset, so the `next` of an expired version under a moved dataset rebuilds it
    after the `308`. A named version with no row of either answers `404 dataset_unknown`.
@@ -35,7 +36,7 @@
    the caller's tier (`v2_jobs.limit_problem`) refuse it next: over `CEILING_ROWS` or
    `CEILING_REQUESTS` `422 too_many_rows` for every caller, then an anonymous caller over
    `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS` `401 unauthenticated`. An anonymous caller asking
-   `priority=background` answers `401 unauthenticated`. Every check comes before the request
+   `"priority": "background"` answers `401 unauthenticated`. Every check comes before the request
    joins a job.
 4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, and
    in the foreground, the build runs inline when this instance has a slot for the caller
@@ -64,7 +65,7 @@
 
 The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
 the request has
-`priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
+`"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
 `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
@@ -608,7 +609,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     with runtime.store.transaction() as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
-            raise withdrawal_problem(tx, withdrawal)
+            raise withdrawal_problem(tx, withdrawal, pointer="/rebuild")
         named = v2_versions.get_version(tx, version_id)
         moved = (
             None

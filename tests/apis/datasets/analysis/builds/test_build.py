@@ -73,11 +73,13 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
         files={},
         release="r",
         resolved=None,
-        inputs={"a": _A.version_id},
         continuing=(_ESTIMATED,),
     )
 
     assert facts["series_total"] == facts["coverage"]["series"] == 1
+    # Stored facts carry their format; route 10 renders the inputs from the version row.
+    assert facts["facts_format"] == 1
+    assert "inputs" not in facts
     (kenya,) = facts["series"]
     assert (kenya["first"], kenya["latest"]) == (
         {"period": "2019", "value": 50.0},
@@ -101,7 +103,6 @@ def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
         files={},
         release="r",
         resolved=resolved,
-        inputs={"a": _A.version_id},
     )
 
     assert facts["resolved_periods"] == resolved

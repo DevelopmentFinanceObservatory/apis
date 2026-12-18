@@ -1069,11 +1069,7 @@ def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
 
         # A new component, and a citation, still need every input.
         new = client.post("/v2/components", json={**body, "title": "New"}, headers=headers)
-        cited = client.patch(
-            path,
-            json={"cite": True},
-            headers={**headers, **merge, "If-Match": edited.headers["etag"]},
-        )
+        cited = client.post("/v2/components", json={**body, "kind": "citation"}, headers=headers)
         assert {(reply.status_code, reply.json()["code"]) for reply in (new, cited)} == {
             (410, "version_expired")
         }

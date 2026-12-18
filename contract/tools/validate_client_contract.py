@@ -29,16 +29,19 @@ document validates against its schema, then what the schemas cannot express:
   when its code has a `no_data_reason` mapping. The `choose` action goes with
   the `choice` gap kind and only with it. A code with a `problem_details`
   mapping takes an action a problem document can carry.
-- `client-codes.json` lists codes in order, each once, none of them a code in
-  `actions.json` or `registries/codes.json`. Each row's class is one a
+- `client-codes.json` lists codes in order, each once. A code it shares with
+  `registries/codes.json` means the same there (`meaning_differs`). Each row's class is one a
   scenario's error may name, other than a warning's, and only
   `refusal_without_code` takes the class its status maps to, and its
   retryable flag `by_status`. Each reason the key-lookup rule raises is a
   row of class `AuthenticationError`.
-- `proxy-codes.json` and `warning-codes.json` list codes in order, each once,
-  none of them a code another table or `registries/codes.json` holds, except
-  that a proxy code may share a registry code whose every mapping is
-  `mcp_refusal`. The warning codes are those the client rules issue:
+- `proxy-codes.json` and `warning-codes.json` list codes in order, each once.
+  No warning code is a code another table or `registries/codes.json` holds,
+  and no proxy code a client code. A proxy code it shares with
+  `registries/codes.json` means the same there: every problem document the
+  registry code reaches carries the proxy row's status, the statuses are
+  retryable exactly when the proxy row is, and the code's `actions.json`
+  action raises the class the proxy row's status gives. The warning codes are those the client rules issue:
   `ref_digest_changed`, `name_deprecated`,
   `route_deprecated`, `server_warning`, one `key_<reason>` per key-format
   reason, and each warning the series-left-out rule's vectors name.
@@ -538,15 +541,11 @@ def _check_client_codes(
     ]
     if codes != sorted(codes):
         problems.append("client-codes.json: codes are not sorted")
-    taken = {
-        "actions.json": {row["code"] for row in actions["codes"]},
-        "registries/codes.json": {entry["code"] for entry in registry["entries"]},
-    }
-    for source, server_codes in taken.items():
-        problems.extend(
-            f"client-codes.json: {code!r} is also a code in {source}"
-            for code in sorted(set(codes) & server_codes)
+    problems.extend(
+        _shared_with_another_meaning(
+            "client-codes.json", document["codes"], _client_meaning, registry, actions
         )
+    )
     # A warning raised under strict carries the server's code.
     known = {*classes, BY_STATUS} - set(WARNING_CLASSES)
     problems.extend(
@@ -589,6 +588,83 @@ def _sorted_once(label: str, codes: Sequence[str]) -> list[str]:
     if list(codes) != sorted(codes):
         problems.append(f"{label}: codes are not sorted")
     return problems
+
+
+def meaning_differs(
+    code: str,
+    *,
+    status: int | None,
+    retryable: bool,
+    error: str,
+    registry: Mapping[str, Any],
+    actions: Mapping[str, Any],
+) -> str | None:
+    """Why a client table's `code` means something else than the registry's entry of the same
+    spelling, or `None` when a client meeting it raises one class from either side.
+
+    The meaning is the same when the entry is an active refusal, every problem document it
+    reaches carries `status` (when the table row has one), the statuses' retryable value is
+    `retryable`, and its `actions.json` row, when it has one, gives the class `error`. An
+    entry carried only in MCP tool results reaches no problem document, so only its kind is
+    compared.
+    """
+    entry = next((e for e in registry["entries"] if e["code"] == code), None)
+    if entry is None:
+        return None
+    if entry["lifecycle"] != "active" or entry["classification"] != "refusal":
+        return f"the registry has it as a {entry['lifecycle']} {entry['classification']}"
+    statuses = {
+        mapping["http_status"]
+        for mapping in entry["mappings"]
+        if mapping["channel"] == "problem_details"
+    }
+    if status is not None and statuses - {status}:
+        return f"the registry answers it with {sorted(statuses)}, the table with {status}"
+    if statuses and {s in RETRYABLE_STATUSES for s in statuses} != {retryable}:
+        return f"the registry's statuses {sorted(statuses)} are not retryable {retryable}"
+    row = next((r for r in actions["codes"] if r["code"] == code), None)
+    if row is not None and ACTION_CLASSES[row["action"]] != error:
+        return f"its action {row['action']!r} raises {ACTION_CLASSES[row['action']]}, not {error}"
+    return None
+
+
+def _shared_with_another_meaning(
+    label: str,
+    rows: Sequence[Mapping[str, Any]],
+    meaning: Callable[[Mapping[str, Any]], tuple[int | None, bool, str]],
+    registry: Mapping[str, Any],
+    actions: Mapping[str, Any],
+) -> list[str]:
+    """A problem for each of `rows` whose code is a registry code with another meaning
+    (`meaning_differs`). `meaning` gives a row's status, retryable value and class."""
+    problems = []
+    for row in rows:
+        status, retryable, error = meaning(row)
+        why = meaning_differs(
+            row["code"],
+            status=status,
+            retryable=retryable,
+            error=error,
+            registry=registry,
+            actions=actions,
+        )
+        if why is not None:
+            problems.append(
+                f"{label}: {row['code']!r} is also a code in registries/codes.json and "
+                f"actions.json with another meaning: {why}"
+            )
+    return problems
+
+
+def _proxy_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
+    status = row["status"]
+    fallback = "ServerError" if status >= 500 else "InvalidRequestError"
+    error = row.get("class", STATUS_CLASSES.get(status, fallback))
+    return status, row["code"] not in PROXY_NOT_RETRYABLE, error
+
+
+def _client_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
+    return None, row["retryable"] is True, row["class"]
 
 
 def _check_other_codes(
@@ -1066,6 +1142,7 @@ ACTION_CLASSES = {
     "wait_for_reset": "QuotaExceededError",
     "report": "ServerError",
     "upgrade": "ContractError",
+    "extend_deadline": "DfoTimeoutError",
 }
 # The class of a refusal whose code has no row, by HTTP status. Any other 5xx
 # is a ServerError and any other 4xx an InvalidRequestError.
@@ -5656,26 +5733,21 @@ def validate() -> list[str]:
         "client-codes.json": {row["code"] for row in client_rows},
     }
     proxy_codes = _load(PACKAGE_DIR / "proxy-codes.json")
-    # A client never meets a code carried only in MCP tool results, so a proxy code
-    # may share its spelling.
-    mcp_only = {
-        entry["code"]
-        for entry in registry["entries"]
-        if all(mapping["channel"] == "mcp_refusal" for mapping in entry["mappings"])
-    }
     errors = _schema_problems(
         "proxy-codes.json", validators["proxy-codes.schema.json"], proxy_codes
     )
     problems.extend(
         errors
-        or _check_other_codes(
-            "proxy-codes.json",
-            [row["code"] for row in proxy_codes["codes"]],
-            {
-                **taken,
-                "registries/codes.json": taken["registries/codes.json"] - mcp_only,
-            },
-        )
+        or [
+            *_check_other_codes(
+                "proxy-codes.json",
+                [row["code"] for row in proxy_codes["codes"]],
+                {"client-codes.json": taken["client-codes.json"]},
+            ),
+            *_shared_with_another_meaning(
+                "proxy-codes.json", proxy_codes["codes"], _proxy_meaning, registry, actions
+            ),
+        ]
     )
     proxy_rows = [] if errors else proxy_codes["codes"]
     tombstones = _load(PACKAGE_DIR / "route-tombstones.json")
