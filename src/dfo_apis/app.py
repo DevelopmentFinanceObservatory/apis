@@ -39,7 +39,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface
+from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface, within_prefix
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.platform.wire.caller import CLIENT_HEADER
 from search.engine.app import search_surface
@@ -490,10 +490,24 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             version="1.0",
         )
         if settings is not None and settings.service_token_audience:
-            from dfo_apis.datasets.admission.principals import ObserveServiceAccount, Principals
+            from dfo_apis.datasets.admission.principals import (
+                ObserveServiceAccount,
+                Principals,
+                service_account_unavailable_response,
+            )
+            from dfo_apis.v2.problems import problem_response
+
+            v2_private = getattr(v2.state, "private_paths", ()) if v2 is not None else ()
+
+            def service_account_unavailable(path: str, detail: str) -> Response:
+                if v2 is not None and (within_prefix(path, "/v2") or path in v2_private):
+                    return problem_response("service_unavailable", detail=detail)
+                return service_account_unavailable_response(detail)
 
             app.add_middleware(
-                ObserveServiceAccount, principals=Principals.resolve(settings=settings)
+                ObserveServiceAccount,
+                principals=Principals.resolve(settings=settings),
+                unavailable=service_account_unavailable,
             )
         if v2 is not None:
             from dfo_apis.v2.mount import mount_v2

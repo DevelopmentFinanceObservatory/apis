@@ -36,15 +36,18 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Self
 
+from anyio import CapacityLimiter
+from anyio.to_thread import run_sync
 from fastapi import Request, Response
 from fastapi.routing import APIRoute
-from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected
+from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcUnavailable
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Grant, PrincipalSource
+from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
-from dfo_data_tools.platform.wire.problem import Refusal
+from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
+from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, Envelope, Refusal
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,8 @@ _SERVICE_ACCOUNT_EMAIL = re.compile(r"[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\
 ACCOUNT_LABEL_PATTERN = f"account:{_SERVICE_ACCOUNT_EMAIL.pattern}"
 _MAX_SERVICE_TOKEN = 16_384
 _VERIFIER = LiveOidcVerifier()
+_VERIFICATION_THREADS = 4
+_PLATFORM_ENVELOPE = Envelope(PLATFORM_CODE_CATALOGUE, PLATFORM_CAPABILITY_VERSION)
 
 
 class PublishNotPermitted(Refusal):
@@ -188,14 +193,21 @@ class Principals:
             return self._secret(request)
 
         identity = self._service_account(request)
+        account_grants = frozenset(
+            grant for grant, emails in self.accounts.items() if identity.email in emails
+        )
         if self.source is PrincipalSource.SECRET:
             principal = self._secret(request)
         else:
             principal = Principal(
-                presented=SERVICE_TOKEN_HEADER if identity.present else None,
-                grants=frozenset(
-                    grant for grant, emails in self.accounts.items() if identity.email in emails
+                presented=(
+                    SERVICE_TOKEN_HEADER
+                    if identity.present
+                    else self.header
+                    if self.header in request.headers
+                    else None
                 ),
+                grants=account_grants,
                 service_account=identity.email,
                 source=PrincipalSource.ACCOUNT,
             )
@@ -204,12 +216,14 @@ class Principals:
                 request.state,
                 SERVICE_ACCOUNT_LOG_FIELDS,
                 {
-                    "service_account": identity.email
-                    or ("invalid" if identity.present else "absent"),
+                    "service_account": identity.label,
                     "principal_grants": sorted(principal.grants),
+                    "principal_account_grants": sorted(account_grants),
                     "principal_source": self.source.value,
                 },
             )
+        if self.source is PrincipalSource.ACCOUNT and identity.unavailable:
+            raise OidcUnavailable()
         return principal
 
     def _service_account(self, request: Request) -> _ServiceAccount:
@@ -231,6 +245,8 @@ class Principals:
             return _ServiceAccount(present=True)
         try:
             email = self.verifier.verified_email(value, audience=self.audience)
+        except OidcUnavailable:
+            return _ServiceAccount(present=True, unavailable=True)
         except OidcRejected:
             return _ServiceAccount(present=True)
         if not _SERVICE_ACCOUNT_EMAIL.fullmatch(email):
@@ -279,22 +295,59 @@ class Principals:
 class _ServiceAccount:
     present: bool
     email: str | None = None
+    unavailable: bool = False
+
+    @property
+    def label(self) -> str:
+        if self.email is not None:
+            return self.email
+        if self.unavailable:
+            return "unavailable"
+        return "invalid" if self.present else "absent"
+
+
+def service_account_unavailable_response(detail: str) -> Response:
+    """The platform refusal when a service credential cannot be checked."""
+    return _PLATFORM_ENVELOPE.response(
+        status=503,
+        code="service_unavailable",
+        detail=detail,
+        retryable=True,
+        headers=BACKPRESSURE_HEADERS,
+    )
 
 
 class ObserveServiceAccount:
     """Verify service credentials off the event loop before a route reads its grants."""
 
-    def __init__(self, app: ASGIApp, *, principals: Principals) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        principals: Principals,
+        unavailable: Callable[[str, str], Response] | None = None,
+    ) -> None:
         self.app = app
         self.principals = principals
+        self._unavailable = unavailable
+        self._verification = CapacityLimiter(_VERIFICATION_THREADS)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             request = Request(scope)
-            if SERVICE_TOKEN_HEADER in request.headers:
-                await run_in_threadpool(self.principals.parse, request)
-            else:
-                self.principals.parse(request)
+            try:
+                if SERVICE_TOKEN_HEADER in request.headers:
+                    await run_sync(self.principals.parse, request, limiter=self._verification)
+                else:
+                    self.principals.parse(request)
+            except OidcUnavailable as exc:
+                response = (
+                    self._unavailable(scope["path"], str(exc))
+                    if self._unavailable is not None
+                    else service_account_unavailable_response(str(exc))
+                )
+                await response(scope, receive, send)
+                return
         await self.app(scope, receive, send)
 
 

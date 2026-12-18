@@ -9,7 +9,7 @@ This module imports no door, so a door on either surface can use it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Self
 
 from fastapi import Request
@@ -55,19 +55,12 @@ class LiveRefreshPrincipal:
         resolver = Principals.resolve(
             settings=settings,
             principal_header=principal_header,
-            publish=frozenset(),
-            pin=frozenset(),
             refresh=frozenset({secret}),
-            share_import=frozenset(),
-            verify=frozenset(),
         )
         return cls(
             header=resolver.header,
             principal=secret,
-            _resolver=replace(
-                resolver,
-                accounts={Grant.refresh: resolver.accounts.get(Grant.refresh, frozenset())},
-            ),
+            _resolver=resolver,
         )
 
     def admit(self, request: Request) -> Principal:

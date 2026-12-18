@@ -9,14 +9,15 @@ startup when live clients are built. Tests can inject fakes without constructing
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import Field, ValidationError, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
 from dfo_apis.stores.database.connection import ConnectionSettings
@@ -614,7 +615,9 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Roll out an audience in secret mode first to compare authenticated service accounts
     # with existing grants before switching the decision to account mode.
     principal_source: PrincipalSource = PrincipalSource.SECRET
-    principal_accounts: dict[Grant, frozenset[str]] = Field(default_factory=dict)
+    principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
+        default_factory=dict
+    )
     service_token_audience: str = ""
 
     # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
@@ -695,6 +698,25 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
                 "DATASETS_HEAD_RECHECK_SECONDS must be < DATASETS_HEAD_MAX_AGE_SECONDS "
                 f"({self.head_max_age_seconds}), got {self.head_recheck_seconds}"
             )
+        return self
+
+    @field_validator("principal_accounts", mode="before")
+    @classmethod
+    def _parse_principal_accounts(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except (ValueError, RecursionError):
+                raise ValueError("expected a JSON object mapping grants to accounts") from None
+        return value
+
+    @model_validator(mode="after")
+    def _check_account_audience(self) -> Self:
+        if (
+            self.principal_source is PrincipalSource.ACCOUNT
+            and not self.service_token_audience.strip()
+        ):
+            raise ValueError("DATASETS_SERVICE_TOKEN_AUDIENCE is required in account mode")
         return self
 
     @model_validator(mode="after")

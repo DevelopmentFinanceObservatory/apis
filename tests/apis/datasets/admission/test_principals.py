@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.admission.principals as principals_module
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
-from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected
+from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcUnavailable
 from dfo_apis.datasets.admission.principals import (
     SERVICE_TOKEN_HEADER,
     Grant,
@@ -182,6 +182,7 @@ def test_shadow_mode_observes_accounts_and_keeps_secret_grants(
     assert getattr(request.state, SERVICE_ACCOUNT_LOG_FIELDS) == {
         "service_account": service_account,
         "principal_grants": ["publish", "refresh"],
+        "principal_account_grants": ["pin", "refresh"] if service_account == _ACCOUNT else [],
         "principal_source": "secret",
     }
 
@@ -220,10 +221,74 @@ def test_account_mode_cannot_fall_back_to_a_valid_secret(verify_accounts, tokens
 def test_presentation_refresh_uses_the_same_credential_source(verify_accounts):
     refresh = LiveRefreshPrincipal.resolve(settings=_settings())
     principal = refresh.admit(_with_service_token(_TOKEN, secret=None))
-    assert principal.grants == {Grant.refresh}
+    assert principal.grants == {Grant.pin, Grant.refresh}
     assert principal.label == f"account:{_ACCOUNT}"
-    with pytest.raises(RefreshNotPermitted):
+    with pytest.raises(RefreshNotPermitted) as refused:
         refresh.admit(_with_service_token())
+    assert "no principal header" not in str(refused.value)
+
+
+@pytest.mark.parametrize("source", ["secret", "account"])
+@pytest.mark.parametrize("route", ["refresh", "v2"])
+def test_deployed_composition_distinguishes_certificate_outage_from_rejection(
+    monkeypatch, source, route
+):
+    from dfo_apis.app import create_app as deployed_app
+
+    outage = False
+
+    def verify(self, token: str, *, audience: str) -> str:
+        if outage:
+            raise OidcUnavailable()
+        return _ACCOUNT
+
+    monkeypatch.setattr(LiveOidcVerifier, "verified_email", verify)
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
+    monkeypatch.setenv("DFO_DATASETS_SURFACE", "true")
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", source)
+    monkeypatch.setenv("DATASETS_SERVICE_TOKEN_AUDIENCE", _AUDIENCE)
+    monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", f'{{"refresh":["{_ACCOUNT}"]}}')
+    monkeypatch.setenv("LIVE_REFRESH_PRINCIPAL", _PRINCIPAL)
+    client = TestClient(deployed_app())
+    headers = {SERVICE_TOKEN_HEADER: _TOKEN, _HEADER: _PRINCIPAL}
+
+    def request():
+        if route == "v2":
+            return client.get("/v2", headers=headers)
+        return client.post("/api/datasets/frames/refresh", json={}, headers=headers)
+
+    control = request()
+    if route == "v2":
+        assert control.status_code == 200
+    else:
+        # The refresh credential passes admission and reaches body validation.
+        assert (control.status_code, control.json()["code"]) == (400, "request_invalid")
+
+    outage = True
+    response = request()
+    if source == "account":
+        assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+        assert response.headers["retry-after"] == "1"
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["trace_id"]
+        if route == "v2":
+            assert (response.json()["action"], response.json()["retry_after"]) == ("retry", 1)
+        else:
+            assert response.json()["retryable"] is True
+    else:
+        assert response.status_code == control.status_code
+
+
+def test_shadow_outage_keeps_secret_access_and_is_logged_separately(monkeypatch):
+    def unavailable(self, token: str, *, audience: str) -> str:
+        raise OidcUnavailable()
+
+    monkeypatch.setattr(LiveOidcVerifier, "verified_email", unavailable)
+    principals = Principals.resolve(settings=_settings(principal_source="secret"))
+    request = _with_service_token(_TOKEN)
+    assert principals.require(Grant.publish)(request).grants == {Grant.publish, Grant.refresh}
+    state = getattr(request.state, SERVICE_ACCOUNT_LOG_FIELDS)
+    assert state["service_account"] == "unavailable" and state["principal_account_grants"] == []
 
 
 def test_the_served_request_line_carries_verified_account_and_grants(verify_accounts, caplog):
