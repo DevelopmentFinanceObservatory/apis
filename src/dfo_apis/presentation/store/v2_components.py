@@ -224,6 +224,27 @@ def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
     )
 
 
+def record_legacy_snapshot_slots(tx: Transaction, share_id: str) -> None:
+    """Retire the live projections of a legacy share that is now fixed."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return
+    lock_legacy(tx, [share_id])
+    if (
+        tx.fetch_one(
+            "SELECT 1 FROM presentation.share s WHERE s.id = %s AND s.mode = 'snapshot' "
+            "AND s.deleted_at IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM presentation.v2_component_map m "
+            "WHERE m.old_id = s.id AND m.kind = 'share' AND m.authority = 'v2')",
+            (share_id,),
+        )
+        is not None
+    ):
+        _record_legacy_slot_withdrawals(tx, share_id, cause="legacy_share_snapshotted", by="v1")
+
+
 def _record_legacy_slot_withdrawals(tx: Transaction, share_id: str, *, cause: str, by: str) -> None:
     slots = tx.fetch_all(
         "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
@@ -286,6 +307,13 @@ def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
         (share_id,),
     )
     return cast(str, row["id"]) if row else None
+
+
+def can_replace_withdrawn_slot(cause: object) -> bool:
+    """A later v1 slot drawing may replace an emptied slot or a removed version."""
+    return isinstance(cause, str) and (
+        cause == "legacy_slot_empty" or cause.startswith("takedown:")
+    )
 
 
 def legacy_stamp(

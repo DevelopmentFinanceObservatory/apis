@@ -100,6 +100,7 @@ from dfo_apis.presentation.store.v2_components import (
     guard_legacy_write,
     hidden_legacy_share,
     record_legacy_share_withdrawal,
+    record_legacy_snapshot_slots,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
@@ -738,6 +739,7 @@ class LiveShareStore:
             guard_legacy_write(tx, share_id)
             current = _read(tx, share_id=share_id, for_update=True)
             if current.mode == "snapshot":
+                record_legacy_snapshot_slots(tx, share_id)
                 return current
             if current.revision != revision:
                 raise EditConflict(
@@ -764,6 +766,7 @@ class LiveShareStore:
                 tx, share_id=share_id, mode="snapshot", slots=slots, renderings=renderings, at=at
             )
             tx.execute("UPDATE presentation.share SET mode = 'snapshot' WHERE id = %s", (share_id,))
+            record_legacy_snapshot_slots(tx, share_id)
             return _read(tx, share_id=share_id, for_update=False)
 
         return self._in_transaction(f"turning share {share_id!r} into a snapshot", write)

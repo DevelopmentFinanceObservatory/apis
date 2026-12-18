@@ -991,3 +991,112 @@ def test_legacy_delete_recovers_slot_holds_when_projection_has_no_page(presentat
     assert holder in _holders(store, _DERIVED)
     assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
     assert {holder, ("component", slot)}.isdisjoint(_holders(store, _DERIVED))
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("missed", [False, True])
+def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
+    presentation, store, copies, tmp_path, monkeypatch, missed
+):
+    legacy_id = "oldOneAb"
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, legacy_id, mode="live")
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
+            (write_token_digest(token), legacy_id),
+        )
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, legacy_id)
+    slot = mapping.mapped_component_id(presentation, f"{legacy_id}:1")
+    assert page is not None and slot is not None
+    assert ("component", slot) in _holders(store, _DERIVED)
+    with store.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT component_id FROM datasets.component_live_subscription WHERE component_id = %s",
+            (slot,),
+        ) == {"component_id": slot}
+
+    def rows(component, frame):
+        return [{"frame": frame.content_version}]
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=SimpleNamespace(rows=rows),
+        )
+    )
+    with monkeypatch.context() as patch:
+        patch.setenv("DFO_CALLER_HMAC_KEY", "local-mapping-test")
+        patch.setattr(FakeFrameStore, "pin", lambda *args, **kwargs: True)
+        patch.setattr("dfo_apis.presentation.shares.door.renderings", lambda *args, **kwargs: {})
+        patch.setattr(
+            "dfo_apis.presentation.shares.door.serving_frame",
+            lambda **kwargs: FrameRef(_DATASET, _OTHER),
+        )
+        if missed:
+            # Simulate both a previous conversion and its already-current page projection.
+            patch.setattr(
+                "dfo_apis.presentation.store.shares.record_legacy_snapshot_slots",
+                lambda *args: None,
+            )
+            patch.setattr(v2_components, "record_legacy_snapshot_slots", lambda *args: None)
+        with _legacy_client(presentation) as v1:
+            v1_path = f"/api/presentation/shares/{legacy_id}"
+            response = v1.post(
+                v1_path + "/snapshot",
+                headers={"x-dfo-write-token": token, "x-forwarded-for": "203.0.113.42"},
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["revision"] == 2 and response.json()["latest"] is False
+            assert v1.get(v1_path).json()["mode"] == "snapshot"
+        if missed:
+            assert _map(presentation, store, copies).deferred == 0
+            assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
+            assert writer_fixtures._component(presentation, page)["current_revision"] == 2
+
+    if missed:
+        # No page revision is missing, but the live slot still needs retirement.
+        assert _map(presentation, store, copies) == mapping.Mapped(1, 0, None)
+    else:
+        # The canonical page can still read its saved drawing while its alias is stale.
+        prior = client.get(f"/v2/components/{page}?revision=1&expand=items")
+        assert prior.status_code == 200, prior.text
+        (item,) = prior.json()["items"]
+        assert item["payload"]["rows"] == [{"frame": _DERIVED}]
+
+    withdrawn = client.get(f"/v2/components/{slot}?revision=1")
+    assert withdrawn.status_code == 410, withdrawn.text
+    assert withdrawn.json()["code"] == "component_withdrawn"
+    with presentation.transaction() as tx:
+        pending = tx.fetch_one(
+            "SELECT cause, released_at FROM presentation.component_withdrawal WHERE component_id = %s",
+            (slot,),
+        )
+    assert pending == {"cause": "legacy_share_snapshotted", "released_at": None}
+    assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
+    assert ("component", slot) not in _holders(store, _DERIVED)
+    with store.transaction() as tx:
+        assert (
+            tx.fetch_one(
+                "SELECT component_id FROM datasets.component_live_subscription WHERE component_id = %s",
+                (slot,),
+            )
+            is None
+        )
+
+    assert _map(presentation, store, copies).deferred == 0
+    assert _map(presentation, store, copies) == mapping.Mapped(0, 0, None)
+    for revision, version in ((1, _DERIVED), (2, _OTHER)):
+        result = client.get(f"/v2/components/{legacy_id}?revision={revision}&expand=items")
+        assert result.status_code == 200, result.text
+        (item,) = result.json()["items"]
+        assert item["payload"]["rows"] == [{"frame": version}]
+        assert ("component", page) in _holders(store, version)
+    assert _preflight_legacy_reader(presentation, tmp_path / "previous") == []
