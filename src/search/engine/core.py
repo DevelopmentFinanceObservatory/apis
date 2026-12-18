@@ -67,7 +67,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     sum_usage,
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
-from dfo_apis.search.runtime.durable_memo import active_request
+from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -871,7 +871,8 @@ async def _resolve_pipeline_events(
     # Parsed and raw-text doors use the same server-side PAC setting.
     pac: bool = config.settings().seam_default
 
-    today = datetime.now(UTC).date().isoformat()
+    day = datetime.now(UTC).date()
+    today = day.isoformat()
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
@@ -927,11 +928,13 @@ async def _resolve_pipeline_events(
             place_options_pool=place_options_pool,
             memo=memo,
         )
+        day_token = request_day.set(day)
         try:
             async with aclosing(resubmitted):
                 async for ev in resubmitted:
                     yield _with_index_drift_warning(ev, warn=warn_index_drift)
         finally:
+            request_day.reset(day_token)
             if memo.active:
                 record.memo_hits, record.memo_misses = memo.hits, memo.misses
         return
@@ -1001,6 +1004,7 @@ async def _resolve_pipeline_events(
         if include_skills:
             scope.durable.scope["skills"] = scope.durable.memo.skills_digest(skills_index)
     token = active_request.set(scope.durable)
+    day_token = request_day.set(day)
     clock_token = membership_day.set(scope.durable.clock_day if scope.durable else None)
     try:
         if isinstance(inp, RawTextInput):
@@ -1082,6 +1086,7 @@ async def _resolve_pipeline_events(
                 yield ev
     finally:
         membership_day.reset(clock_token)
+        request_day.reset(day_token)
         active_request.reset(token)
         record.cache = scope.outcome
         record.extraction_agreed = scope.extraction_agreed

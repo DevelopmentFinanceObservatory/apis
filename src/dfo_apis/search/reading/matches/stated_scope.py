@@ -51,7 +51,6 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from dfo_apis.search.models.spec.scope import Entry, TextOrigin
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES, ScopeAxis
@@ -200,9 +199,7 @@ def read_stated_scope(text: str, *, current_year: int | None = None) -> StatedSc
     states (see the module docstring). `current_year` resolves "last year" and its kin and
     is the UTC year when omitted."""
     if current_year is None:
-        current_year = (
-            memo.year if (memo := durable_memo.current()) is not None else datetime.now(UTC).year
-        )
+        current_year = durable_memo.today().year
     stated: dict[ScopeAxis, list[_Stated] | None] = {
         "measure_basis": _basis_stated(text),
         "provider": _provider_stated(text),

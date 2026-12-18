@@ -11,7 +11,6 @@ import asyncio
 import dataclasses
 import json
 from collections.abc import Mapping
-from datetime import date
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -49,7 +48,7 @@ from tests.apis.search.support._harness import (
     resolve_log_lines,
 )
 from tests.apis.search.support._search_app import search_app
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -183,9 +182,7 @@ async def _collect(
 
 def _run(coroutine):
     """Run `coroutine` under the pinned extraction date the recorded fixtures were keyed on."""
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         return asyncio.run(coroutine)
 
 
@@ -483,11 +480,9 @@ def test_the_sse_wire_sends_the_offer_with_its_trace_id_live_and_on_a_hit(monkey
         return parse_sse(resp.text)
 
     with (
-        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
         resolve_log_lines() as lines,
     ):
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         live = post()
         hit = post()
 
