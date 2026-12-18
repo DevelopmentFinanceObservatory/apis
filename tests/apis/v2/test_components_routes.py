@@ -22,6 +22,7 @@ from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 from dfo_apis.v2.runtime import PageReads
+from dfo_apis.v2.versions import encode_page_token
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
@@ -37,6 +38,7 @@ NOW = datetime(2026, 12, 17, tzinfo=UTC)
 
 class Store:
     def __init__(self):
+        self.snapshot_shares = set()
         self.heads = {
             key: {
                 "id": key,
@@ -68,6 +70,8 @@ class Store:
         yield self
 
     def fetch_one(self, sql, args=()):
+        if "s.mode = 'snapshot'" in sql:
+            return {"snapshot": True} if args in self.snapshot_shares else None
         if "v2_component_map" in sql:
             return {"id": NOTE, "authority": "v2"} if args == (OLD,) else None
         assert "v2_component_revision" in sql, sql
@@ -256,6 +260,10 @@ def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_
     second = client.get(f"{path}?owner=me&page_size=1&page_token={token}", headers=headers())
     assert [first.json()["items"][0]["id"], second.json()["items"][0]["id"]] == [NOTE, PAGE]
     assert [item["id"] for item in client.get(f"{path}?listed=true").json()["items"]] == [PAGE]
+    for timestamp in ("0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"):
+        invalid = encode_page_token({"mode": "listed", "created": timestamp, "id": PAGE})
+        response = client.get(path, params={"listed": "true", "page_token": invalid})
+        assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
     assert client.post(path, json={}).status_code == 405
 
 
@@ -278,6 +286,28 @@ def test_listing_loads_revision_and_page_metadata_in_two_queries(tmp_path, monke
     assert [entry["revision"] for entry in note["revisions"]] == [1, 2]
     assert page["items"] == [NOTE, OTHER]
     assert len(reads) == 2
+
+
+def test_listing_uses_saved_items_when_a_mapped_page_has_become_a_snapshot():
+    store = Store()
+    store.snapshot_shares.add(("share123", PAGE))
+    store.revisions[(PAGE, 1)].update(
+        legacy_share_id="share123",
+        legacy_share_revision=1,
+        legacy_saved_items=[
+            {
+                "item_id": OTHER,
+                "item_revision": 1,
+                "frame_spec_id": None,
+                "frame_content_version": None,
+            }
+        ],
+    )
+    client = _client(store)
+    response = client.get("/v2/components?listed=true")
+    assert response.status_code == 200, response.text
+    (page,) = response.json()["items"]
+    assert page["id"] == PAGE and page["items"] == [OTHER]
 
 
 def test_the_old_component_id_redirects_to_the_visible_canonical_id():
@@ -394,6 +424,48 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         assert response.headers["retry-after"] == "1"
 
 
+def test_a_legacy_projection_reads_its_frame_after_the_presentation_transaction(monkeypatch):
+    from dfo_apis.v2 import components
+
+    store = Store()
+    active = []
+
+    @contextmanager
+    def transaction():
+        active.append(True)
+        try:
+            yield store
+        finally:
+            active.pop()
+
+    def project(datasets, selected, record):
+        assert not active
+        return {"id": selected.id, "record": record}
+
+    monkeypatch.setattr(store, "transaction", transaction)
+    monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
+    monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
+    monkeypatch.setattr(components, "legacy_card_projection", project)
+    response = _client(store).get(f"/v2/components/{NOTE}?view=legacy")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": NOTE, "record": "saved"}
+
+
+def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(
+    tmp_path, monkeypatch
+):
+    from dfo_apis.v2 import components
+
+    headers = install_signer(tmp_path, monkeypatch)
+    monkeypatch.setattr(components, "ROW_ENVELOPE_BYTES", 10)
+    client = _client(Store())
+    path = f"/v2/components/{NOTE}"
+    refused = client.get(path, headers=headers())
+    assert refused.json()["code"] == "select_limit_exceeded"
+    assert refused.headers["etag"] == refused.json()["current"]
+    assert "etag" not in client.get(path).headers
+
+
 def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(monkeypatch):
     from dfo_apis.v2 import components
     from dfo_apis.v2.problems import ProblemError
@@ -457,8 +529,6 @@ def test_stored_component_cache_limits_browser_reuse_and_revalidates():
 
 
 def test_a_cursor_with_an_unrepresentable_utc_instant_is_refused():
-    from dfo_apis.v2.versions import encode_page_token
-
     client = _client(Store())
     token = encode_page_token(
         {"mode": "listed", "created": "0001-01-01T00:00:00+01:00", "id": PAGE}
@@ -580,6 +650,12 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
     assert SAMPLE_PATH not in inner.openapi()["paths"]
     assert SAMPLE_PATH not in public_read_paths(inner)
     assert client.get(SAMPLE_PATH + "?limit=invalid").status_code == 403
+    response = client.get(
+        SAMPLE_PATH,
+        params={"created_before": "9999-12-31T23:59:59-01:00"},
+        headers={"x-dfo-principal": "verify"},
+    )
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
     response = client.get(SAMPLE_PATH + "?limit=2", headers={"x-dfo-principal": "verify"})
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert response.json()["items"] == [

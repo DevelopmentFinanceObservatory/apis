@@ -80,6 +80,7 @@ CACHE = {
     "short": "public, max-age=0, must-revalidate, s-maxage=60",
     "no-store": "no-store",
 }
+COMPONENT_STORED_CACHE = SPEC["components"]["headers"]["ComponentCacheStored"]["schema"]["const"]
 SIGNING_KEY = b"contract-trial-storage"
 PROBLEM_TYPE = "application/problem+json"
 ANON_ROWS, ANY_ROWS, XLSX_ROWS = 100_000, 2_000_000, 1_048_576
@@ -285,6 +286,15 @@ class Ctx:
         extra = dict(headers or {})
         if digest:
             etag = digest_tag(content)
+            extra["Cache-Control"] = (
+                COMPONENT_STORED_CACHE if cache == "stored" else f"{CACHE[cache]}, no-transform"
+            )
+            if (
+                self.request.method == "GET"
+                and self.request.headers.get("if-none-match", "").removeprefix("W/") == etag
+            ):
+                extra["ETag"] = etag
+                return Response(status_code=304, headers=self.headers(cache, extra))
         if cache in ("stored", "short"):
             tag = etag or f'"{hashlib.sha256(content).hexdigest()[:20]}"'
             extra["ETag"] = tag
@@ -314,6 +324,10 @@ class Ctx:
         body.update({k: v for k, v in members.items() if v not in (None, [], {})})
         body["trace_id"] = self.trace_id
         extra = {}
+        if code == "edit_conflict" and "current" in body:
+            extra.update(
+                {"Cache-Control": f"{CACHE['no-store']}, no-transform", "ETag": body["current"]}
+            )
         if "retry_after" in body:
             extra["Retry-After"] = str(body["retry_after"])
         self.log_code = code
@@ -1916,12 +1930,16 @@ def get_component(ctx: Ctx, id: str) -> Response:
     published = body.get("published", True)
     if not published and not (ctx.token and component["owner"]):
         return ctx.problem("not_found", f"No component has the id {id}.")
-    cache = "no-store" if not published else ("stored" if revision else "short")
+    expand = ctx.query.get("expand") == "items"
+    historical = revision is not None and revision != component["revision"]
+    cache = "no-store" if not published else ("stored" if historical and not expand else "short")
     if ctx.query.get("format") == "png":
         image = tiny_png(f"{id}/{body['revision']}")
-        headers = ctx.headers(cache, {"ETag": digest_tag(image)})
+        headers = ctx.headers(
+            cache, {"ETag": digest_tag(image), "Cache-Control": f"{CACHE[cache]}, no-transform"}
+        )
         return Response(image, media_type="image/png", headers=headers)
-    if ctx.query.get("expand") == "items" and body.get("items"):
+    if expand and body.get("items"):
         body["items"] = [
             component_view(ctx.world.components[i])
             for i in body["items"]

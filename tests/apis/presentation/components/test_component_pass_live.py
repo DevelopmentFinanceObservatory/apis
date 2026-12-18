@@ -110,18 +110,35 @@ def _run(presentation, store, copies, jobs, published):
 
 
 @pytest.mark.parametrize(
-    "owner",
-    [Owner(kind="user", subject="account"), Owner(kind="guest", subject="visitor"), None],
-    ids=["account", "guest", "tokenless"],
+    ("owner", "held"),
+    [
+        (Owner(kind="user", subject="account"), True),
+        (Owner(kind="guest", subject="visitor"), False),
+        (None, False),
+        (None, True),
+    ],
+    ids=["account", "guest", "tokenless", "ownerless-held"],
 )
 def test_independent_publication_switches_twice_and_records_fallback(
-    presentation, store, copies, owner, monkeypatch
+    presentation, store, copies, owner, held, monkeypatch
 ):
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
     jobs = LiveJobStore(store=store, backlog_max=20)
     assert _publish(store, copies, jobs, _A).component_pass_job is None
     item = _component(presentation, store, copies, owner)
+    if owner is None and held:
+        # A card mapped from a share keeps its drawing without an owner.
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+                "VALUES (%s, 'component', %s)",
+                (_A, item.component_id),
+            )
+            tx.execute(
+                "UPDATE datasets.component_hold SET drawn = ARRAY[%s] WHERE component_id = %s",
+                (_A, item.component_id),
+            )
     _run(presentation, store, copies, jobs, _publish(store, copies, jobs, _B, step=1))
     _run(presentation, store, copies, jobs, _publish(store, copies, jobs, _C, step=2))
     row = writer_fixtures._component(presentation, item.component_id)
@@ -129,7 +146,7 @@ def test_independent_publication_switches_twice_and_records_fallback(
     assert row["current_revision"] == 1
     assert [entry["version"] for entry in row["history"]] == [_C, _B, _A]
     assert _holders(store, _A) == _holders(store, _B) == set()
-    expected = {("component", item.component_id)} if owner and owner.kind == "user" else set()
+    expected = {("component", item.component_id)} if held else set()
     assert _holders(store, _C) == expected
 
     _run(

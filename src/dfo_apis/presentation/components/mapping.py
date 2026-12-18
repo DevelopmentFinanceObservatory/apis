@@ -173,6 +173,9 @@ def map_components(
         ) as exc:
             deferred += 1
             logger.info("component_mapping_deferred id=%s reason=%s", old_id, str(exc))
+        except Exception as exc:
+            deferred += 1
+            logger.error("component_mapping_failed id=%s error=%s", old_id, type(exc).__name__)
         else:
             mapped += 1
     next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
@@ -402,7 +405,7 @@ class _Mapper:
             old_slot = f"{source.old_id}:{slot['slot']}"
             if card_id is None:
                 if live:
-                    self.withdraw_empty_slot(old_slot)
+                    self.withdraw_empty_slot(old_slot, revision=source.head)
                 continue
             card_revision = cast(int, slot["component_revision"])
             saved = _frame(slot)
@@ -454,9 +457,9 @@ class _Mapper:
         source = self.source(old_slot, kind="slot")
         if (
             source.current is not None
-            and source.current["withdrawal_cause"] == "legacy_slot_empty"
             and source.current["authority"] == "v1"
             and revision > source.mapped_revision
+            and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
         ):
             source = _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
         if not source.includes(revision):
@@ -467,7 +470,7 @@ class _Mapper:
             raise MappingDeferred("the live slot has no current component")
         return source.mapped_id
 
-    def withdraw_empty_slot(self, old_slot: str) -> None:
+    def withdraw_empty_slot(self, old_slot: str, *, revision: int) -> None:
         source = self.source(old_slot, kind="slot")
         if source.current and source.current["authority"] == "v1" and source.mapped_id:
             withdraw_component(
@@ -475,6 +478,7 @@ class _Mapper:
                 datasets=self.datasets,
                 component_id=source.mapped_id,
                 cause="legacy_slot_empty",
+                expected_empty_slot=(old_slot, revision),
                 by="v1",
             )
 

@@ -71,6 +71,45 @@ def _takedown(store, copies, presentation):
     )
 
 
+def test_operator_can_take_down_a_share_after_a_v2_edit(presentation, store, copies, monkeypatch):
+    from dfo_apis.maintenance import references
+    from dfo_apis.presentation.store import provider, v2_components
+    from dfo_apis.presentation.store.shares import ShareNotFound
+    from dfo_data_tools.assembler.core.ports import EditConflict
+
+    old_id = "oldOneAb"
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    map_fixtures._share(presentation, old_id)
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    assert page is not None
+    with presentation.transaction() as tx:
+        v2_components.claim_legacy_authority(tx, [page])
+    legacy = LiveShareStore(store=presentation)
+    with pytest.raises(EditConflict):
+        legacy.delete_share(share_id=old_id)
+    assert legacy.read_share(share_id=old_id).id == old_id
+
+    monkeypatch.setattr(provider, "shared_pool", lambda: presentation.connections)
+    monkeypatch.setattr(provider, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(references, "shared_pool", lambda: store.connections)
+    monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    for _ in range(2):
+        assert references.take_down_share(old_id) == 0
+        with pytest.raises(ShareNotFound):
+            legacy.read_share(share_id=old_id)
+        with presentation.transaction() as tx:
+            assert tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component c "
+                "JOIN presentation.component_withdrawal w ON w.component_id = c.id "
+                "JOIN presentation.share s ON s.id = %s "
+                "WHERE c.id = %s AND c.withdrawn_at IS NOT NULL AND s.deleted_at IS NOT NULL "
+                "AND w.released_at IS NOT NULL AND w.withdrawn_by = 'operator'",
+                (old_id, page),
+            )
+        assert ("component", page) not in _holders(store, _DERIVED)
+
+
 def test_takedown_withdraws_history_but_leaves_a_separate_clean_card(presentation, store, copies):
     source = _SOURCE.model_copy(update={"cite": None, "counts": ()})
     original = _write(presentation, store, copies, source)
@@ -523,7 +562,8 @@ def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
             version=_INPUT, reason="withdrawn", by="operator", replaced_by=None
         )
         assert result in {0, upkeep.TAKEDOWN_WITHDRAWING}
-    assert seen == [[legacy], [legacy]]
+    expected = sorted({_INPUT, _DERIVED, legacy})
+    assert seen == [expected, expected]
     result = capsys.readouterr().out
     assert card.component_id in result
     assert "purge_tags" in result

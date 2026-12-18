@@ -295,10 +295,17 @@ def _require_active_reservation(tx: Transaction, *, write: Write) -> None:
 
 def _move_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
     """Retain readable drawings and inputs when transferring an existing component."""
+    if not write.versions:
+        return [], []
     inputs = {root: set(v2_versions.input_closure(tx, [root])) for root in write.versions}
     dependencies = sorted({version for closure in inputs.values() for version in closure})
     v2_versions.lock_input_versions(tx, dependencies)
     withdrawals = {row.version_id: row for row in v2_versions.withdrawals_of(tx, dependencies)}
+    for version_id in sorted(inputs.get(write.live_drawn_on or "", ())):
+        if (withdrawal := withdrawals.get(version_id)) is not None:
+            raise keeping.VersionWithdrawn(
+                withdrawal.version_id, withdrawal.replaced_by, reason=withdrawal.reason
+            )
     # A withdrawn saved item is unavailable even if its row has yet to
     # be marked. The page can still retain the drawings of its other items.
     surviving = [root for root, closure in inputs.items() if not withdrawals.keys() & closure]

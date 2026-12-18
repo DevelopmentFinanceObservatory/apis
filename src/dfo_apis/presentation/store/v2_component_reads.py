@@ -154,12 +154,8 @@ def external_legacy_slots(
           AND NOT EXISTS (
               SELECT 1
               FROM presentation.v2_component_map AS parent
-              JOIN presentation.v2_component AS page ON page.id = parent.comp_id
-              JOIN presentation.v2_page_item AS member
-                ON member.page_id = page.id AND member.page_revision = page.current_revision
               WHERE parent.kind = 'share' AND parent.comp_id = %s
                 AND parent.old_id = split_part(slot.old_id, ':', 1)
-                AND member.item_id = slot.comp_id
           )
         """,
         (list(item_ids), page_id),
@@ -167,9 +163,11 @@ def external_legacy_slots(
     return {cast(str, row["comp_id"]) for row in rows}
 
 
-def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPageItem]:
+def revision_page_items(
+    tx: Transaction, page: ComponentRevision, *, recorded_items: list[ReadPageItem] | None = None
+) -> list[ReadPageItem]:
     """Use the saved members of a past revision or a retired live projection."""
-    items = page_items(tx, page.id, page.revision)
+    items = page_items(tx, page.id, page.revision) if recorded_items is None else recorded_items
     old_id = page.editing_state.get("legacy_share_id")
     old_revision = page.editing_state.get("legacy_share_revision")
     if not isinstance(old_id, str) or not isinstance(old_revision, int):
@@ -381,6 +379,9 @@ def listing_details(
             ([page.id for page in pages], [page.revision for page in pages]),
         ):
             details[str(row["page_id"])].items.append(ReadPageItem.model_validate(row))
+        for page in pages:
+            saved = details[page.id]
+            saved.items = revision_page_items(tx, page, recorded_items=saved.items)
     return details
 
 
