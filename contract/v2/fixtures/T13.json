@@ -31,7 +31,6 @@
     "sentence": "Official development assistance from the United Kingdom to Ethiopia, 2010 to 2023, in current US dollars, from OECD DAC2a.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_e7a19154874e179c6a55adc241d91a86/versions"
      }

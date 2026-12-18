@@ -552,7 +552,6 @@ def job_withdrawal_problem(
     if replacement is not None:
         problem["next"] = [
             {
-                "tool": "get_data",
                 "method": "GET",
                 "href": f"/v2/datasets/{replacement.dataset_id}/versions/{replacement.version_id}",
             }

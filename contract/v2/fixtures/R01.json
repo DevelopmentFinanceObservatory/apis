@@ -327,7 +327,6 @@
        },
        "next": [
         {
-         "tool": "describe",
          "method": "GET",
          "href": "/v2/datasets/spec_5a67dd02bc717f46d38af58c65a28645"
         }

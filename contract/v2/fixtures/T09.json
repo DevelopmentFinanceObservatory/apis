@@ -31,7 +31,6 @@
     "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 1990 to 2023, in current US dollars, from OECD CRS.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_c5a0d1cb5135b97eeb651ec0d859f9ac/versions"
      }
@@ -102,7 +101,6 @@
      "detail": "This build is about 3,100,000 rows. Every build stops at 2,000,000 rows, and a build without a token stops at 100,000 rows or 40 source requests. The next request narrows the years to 2021 onwards, about 96,000 rows. A signed-in caller can build up to 2,000,000 rows.",
      "next": [
       {
-       "tool": "refine",
        "method": "POST",
        "href": "/v2/datasets",
        "body": {

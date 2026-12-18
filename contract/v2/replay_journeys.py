@@ -77,7 +77,10 @@ def quickstart(r: Replay) -> str | None:
         "POST /v2/search/resolve -> 200, definite, names spec_5b0e..., part has its sentence (ruling 15)",
     )
     r.check(
-        body["next"][0].get("tool") == "get_data", "next is a list with tool get_data (ruling 1)"
+        body["next"][0].keys() == {"method", "href"}
+        and body["next"][0]["method"] == "POST"
+        and body["next"][0]["href"].endswith(f"/v2/datasets/{IDS['quickstart']}/versions"),
+        "next is a list whose first request reads the dataset's data (ruling 1)",
     )
     sid = IDS["quickstart"]
     v = r.call("POST", f"/v2/datasets/{sid}/versions", headers={"Prefer": "wait=25"}, json={})

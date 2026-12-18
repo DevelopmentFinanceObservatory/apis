@@ -30,7 +30,6 @@
     "sentence": "Aid from each DAC member and multilateral provider to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_d4c0cce3f42df47252d075ed70343170/versions"
      }

@@ -61,6 +61,15 @@ def lock_subjects(
     return locked
 
 
+def subject_active(tx: Transaction, owner: Owner) -> bool:
+    """Whether the subject is neither deleted nor moved. A subject with no record is active."""
+    row = tx.fetch_one(
+        "SELECT state FROM presentation.component_subject WHERE owner_kind = %s AND owner = %s",
+        (owner.kind, owner.subject),
+    )
+    return row is None or row["state"] == "active"
+
+
 def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = None) -> None:
     """Fence a subject before scanning for account deletion or a guest move.
 

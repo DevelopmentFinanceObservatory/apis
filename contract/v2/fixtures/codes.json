@@ -10,7 +10,7 @@
  "version_withdrawn": "The version was withdrawn and cannot be served. Do not repeat the request.",
  "component_withdrawn": "The component was withdrawn.",
  "subject_inactive": "The account was deleted, or the guest's components moved to an account. Use the current account.",
- "idempotency_key_reused": "This Idempotency-Key was sent with another body in the last 24 hours. Send a new key to create another component.",
+ "idempotency_key_reused": "This Idempotency-Key is bound to the other body it was sent with. Send a new key to create another component.",
  "edit_conflict": "Someone changed the component since the revision you sent. Read it again and reapply the change to the current revision.",
  "precondition_required": "A revise or withdraw must name the revision it changes.",
  "too_many_rows": "The request is over a size ceiling: rows, source requests or bytes. Narrow it.",

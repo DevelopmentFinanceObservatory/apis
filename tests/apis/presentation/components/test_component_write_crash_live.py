@@ -245,6 +245,11 @@ def test_a_key_keeps_its_body_through_a_crash_before_settlement(
             _write(presentation, store, copies, mine)
     interrupted = _states(presentation)
     assert interrupted == ["committed" if crash == "after_commit" else "pending"]
+    # A key outlives its 24 hours while its create has not settled.
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_write SET created_at = now() - interval '25 hours'"
+        )
     with pytest.raises(write.KeyReused):
         _write(presentation, store, copies, other)
     with pytest.raises(write.KeyReused):

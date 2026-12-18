@@ -396,7 +396,6 @@
     "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7/versions"
      }
@@ -533,7 +532,6 @@
     "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c/versions"
      }
@@ -607,7 +605,6 @@
     "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db/versions"
      }
@@ -744,7 +741,6 @@
     "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7/versions"
      }

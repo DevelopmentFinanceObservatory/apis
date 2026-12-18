@@ -21,7 +21,7 @@ from tests.apis.stores.database.live_database import SERVER_DSN, live_database  
 from tests.apis.v2 import test_versions_live as version_fixtures
 from tests.apis.v2.support import ComponentClient, schema_errors
 from tests.apis.v2.test_versions_live import _rig, _sql
-from tests.apis.v2.token_support import ADDRESS, install_signer
+from tests.apis.v2.token_support import ADDRESS, GUEST, install_signer
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 presentation = write_fixtures.presentation
@@ -68,7 +68,8 @@ def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off
 ):
     mint = install_signer(tmp_path, monkeypatch)
     headers, key = mint(), {"Idempotency-Key": "a" * 16}
-    client, _ = _writer_client(store, presentation, tmp_path)
+    client, rig = _writer_client(store, presentation, tmp_path)
+    assert rig.post().status_code == 201
     body = {"kind": "note", "title": "Saved"}
     first = client.post(_PATH, json=body, headers=headers | key)
     assert first.status_code == 201, first.text
@@ -87,6 +88,14 @@ def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off
     assert reused.json()["action"] == "fix" and path not in reused.text
     assert _component_count() == 2 and _components(presentation) == {first.json()["id"]}
 
+    sized = {"kind": "table", "source": {"dataset": rig.dataset}}
+    sizes = headers | {"Idempotency-Key": "limit-by-its-value"}
+    replies = [
+        client.post(_PATH, json={**sized, "select": {"limit": limit}}, headers=sizes)
+        for limit in (10, 10.0, 11)
+    ]
+    assert [reply.status_code for reply in replies] == [201, 200, 422], replies[1].text
+
     second = client.post(_PATH, json=body, headers=headers | {"Idempotency-Key": "A-_" + "z" * 125})
     assert second.status_code == 201, second.text
     guest = "guest_" + "a" * 26
@@ -99,13 +108,80 @@ def test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off
         replies = [client.post(_PATH, json=theirs, headers=caller | key) for _ in range(2)]
         assert [reply.status_code for reply in replies] == [201, 200], replies[0].text
         assert replies[0].json()["id"] == replies[1].json()["id"]
-    assert len(_components(presentation)) == 5
+    assert len(_components(presentation)) == 6
     again = client.post(_PATH, json=body, headers=headers | key)
     assert again.status_code == 200 and again.json()["id"] == first.json()["id"], again.text
 
     frozen, _ = _writer_client(store, presentation, tmp_path, writes=False)
     assert frozen.post(_PATH, json={"kind": "note"}, headers=headers).status_code == 405
     assert frozen.get(path).json()["title"] == "Saved"
+
+
+@pytest.mark.parametrize("ended", ["moved", "deleted"])
+def test_a_create_replays_only_for_an_active_owner(
+    store, presentation, tmp_path, monkeypatch, ended
+):
+    from dfo_apis.presentation.components.accounts import delete_account, move_guest
+
+    mint = install_signer(tmp_path, monkeypatch)
+    client, rig = _writer_client(store, presentation, tmp_path)
+    owner = mint()
+    if ended == "moved":
+        owner = mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS)
+        owner["x-dfo-caller-principal"] = "caller-secret"
+    bodies = {
+        "public-note-0001": {"kind": "note", "text": "Public"},
+        "private-note-001": {"kind": "note", "text": "Private", "published": False},
+    }
+    for key, body in bodies.items():
+        made = client.post(_PATH, json=body, headers=owner | {"Idempotency-Key": key})
+        assert made.status_code == 201, made.text
+    if ended == "moved":
+        copies = rig.runtime.build_services.copies
+        assert copies is not None
+        move_guest(
+            presentation=presentation, datasets=store, copies=copies, guest=GUEST, user="account"
+        )
+    else:
+        delete_account(presentation=presentation, datasets=store, user="website-user")
+    before = _components(presentation)
+    for key, body in bodies.items():
+        for sent in (body, {**body, "text": "Other"}):
+            gone = client.post(_PATH, json=sent, headers=owner | {"Idempotency-Key": key})
+            assert (gone.status_code, gone.json()["code"]) == (410, "subject_inactive"), sent
+    assert _components(presentation) == before
+
+
+@pytest.mark.parametrize("withdrawals", [1, 2])
+def test_a_retry_that_overlaps_the_withdrawal_of_its_component_makes_a_new_one(
+    store, presentation, tmp_path, monkeypatch, withdrawals
+):
+    from dfo_apis.v2 import component_writes
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    create = owner | {"Idempotency-Key": "a" * 16}
+    client, _ = _writer_client(store, presentation, tmp_path)
+    body = {"kind": "note", "title": "Saved"}
+    first = client.post(_PATH, json=body, headers=create)
+    read, withdrawn = component_writes._plain, []
+
+    def withdraw_then_read(request, *, component_id, **kwargs):
+        if request.method == "POST" and len(withdrawn) < withdrawals:
+            path = f"{_PATH}/{component_id}"
+            withdrawn.append(component_id)
+            etag = client.get(path).headers["etag"]
+            assert client.delete(path, headers=owner | {"If-Match": etag}).status_code == 204
+        return read(request, component_id=component_id, **kwargs)
+
+    monkeypatch.setattr(component_writes, "_plain", withdraw_then_read)
+    retried = client.post(_PATH, json=body, headers=create)
+    assert withdrawn[0] == first.json()["id"]
+    if withdrawals == 2:
+        assert (retried.status_code, retried.json()["code"]) == (503, "service_unavailable")
+        retried = client.post(_PATH, json=body, headers=create)
+    assert retried.status_code == 201, retried.text
+    assert retried.json()["id"] not in withdrawn
+    assert _component_count() == len(_components(presentation)) == 1 + withdrawals
 
 
 def test_a_create_needs_one_well_formed_idempotency_key(store, presentation, tmp_path, monkeypatch):
@@ -799,8 +875,22 @@ def test_a_page_reads_live_exactly_when_a_strict_fix_of_the_same_items_is_refuse
     nested = client.get(f"{_PATH}/{pages['nested live'][0]['id']}", params={"expand": "items"})
     assert nested.json()["items"][0]["live"] is True
 
+    # An item counts after it stops being readable. Only an item that is gone cannot be fixed.
+    def unpublish(path, etag):
+        return _patch(client, path, {"published": False}, owner, etag=etag)
 
-def test_plain_and_strict_fix_conflict_when_a_mapped_live_page_was_snapshotted_in_v1(
+    def withdraw(path, etag):
+        return client.delete(path, headers=owner | {"If-Match": etag})
+
+    for end, strict in ((unpublish, 200), (withdraw, 400)):
+        note = create({"kind": "note", "text": end.__name__})
+        holder, path = page(note["id"]), f"{_PATH}/{note['id']}"
+        assert end(path, client.get(path).headers["etag"]).status_code in {200, 204}
+        assert client.get(f"{_PATH}/{holder['id']}").json()["live"] is True, end.__name__
+        assert fix(holder, require_snapshot=True).status_code == strict, end.__name__
+
+
+def test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_fixed_items(
     store, presentation, tmp_path, monkeypatch
 ):
     from dfo_apis.presentation.store.shares import LiveShareStore
@@ -817,6 +907,10 @@ def test_plain_and_strict_fix_conflict_when_a_mapped_live_page_was_snapshotted_i
     path = f"{_PATH}/{page}"
     client, _ = _writer_client(store, presentation, tmp_path)
     assert client.get(path, headers=owner).json()["live"] is True
+    outer = client.post(_PATH, json={"kind": "page", "items": [page]}, headers=owner)
+    holder = outer.headers["location"]
+    pinned = _patch(client, holder, {"fix": True}, owner, etag=outer.headers["etag"])
+    assert pinned.status_code == 200, pinned.text
     LiveShareStore(store=presentation).snapshot_share(
         share_id="LivePage",
         revision=1,
@@ -824,11 +918,23 @@ def test_plain_and_strict_fix_conflict_when_a_mapped_live_page_was_snapshotted_i
         renderings={},
     )
     snapshotted = client.get(path, headers=owner)
-    assert snapshotted.json()["live"] is False
+    assert snapshotted.json()["live"] is True
     etag = snapshotted.headers["etag"]
     for patch in ({"fix": True}, {"fix": True, "require_snapshot": True}):
         result = _patch(client, path, patch, owner, etag=etag)
         assert (result.status_code, result.json()["code"]) == (412, "edit_conflict")
+
+    assert legacy._map(presentation, store, copies).deferred == 0
+    mapped = client.get(path, headers=owner)
+    assert (mapped.json()["revision"], mapped.json()["live"]) == (2, False)
+    strict = {"fix": True, "require_snapshot": True}
+    fixed = _patch(client, path, strict, owner, etag=mapped.headers["etag"])
+    assert fixed.status_code == 200 and fixed.json()["live"] is False, fixed.text
+    # The outer page holds revision 1, recorded with a live item, and both bodies say so.
+    expanded = client.get(holder, params={"expand": "items"}).json()
+    assert (expanded["live"], expanded["items"][0]["live"]) == (True, True)
+    refused = _patch(client, holder, strict, owner, etag=client.get(holder).headers["etag"])
+    assert (refused.status_code, refused.json()["pointer"]) == (400, "/require_snapshot")
 
 
 def test_curating_an_ownerless_mapped_card_keeps_its_drawing(

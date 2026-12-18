@@ -191,27 +191,6 @@ def test_refine_lists_the_base_years_of_the_currency_it_sends():
     assert "currency=USD" in r.api.calls[0]["path"]
 
 
-TOOL_REQUESTS = {
-    "search": [("POST", r"/v2/search/resolve")],
-    "refine": [("GET", r"/v2/datasets/[^/?]+/options\?.*"), ("POST", r"/v2/datasets")],
-    "get_data": [
-        ("POST", r"/v2/datasets/[^/?]+/versions(\?rebuild=[^&]+)?"),
-        ("GET", r"/v2/datasets/[^/?]+/versions/[^/?]+"),
-        ("GET", r"/v2/jobs/[^/?]+"),
-    ],
-    "run_steps": [("POST", r"/v2/datasets")],
-    "chart": [("GET", r"/v2/components/[^/?]+"), ("POST", r"/v2/components")],
-    "describe": [
-        ("GET", r"/v2/datasets/[^/?]+"),
-        ("GET", r"/v2/datasets/[^/?]+/versions/[^/?]+"),
-        ("GET", r"/v2/jobs/[^/?]+"),
-        ("GET", r"/v2/components/[^/?]+"),
-        ("GET", r"/v2/graph/node/detail\?id=.+"),
-    ],
-}
-"""The requests each tool of dfo_tool.py makes, by method and path."""
-
-
 def example_actions() -> list[tuple[str, dict]]:
     """Every ready request the contract's examples hold: each `next` and each `edit`, which
     posts to route 5."""
@@ -254,11 +233,8 @@ def test_every_example_action_executes_on_the_mock():
     actions = example_actions()
     assert len(actions) >= 4, actions
     for path, action in actions:
+        assert action.keys() <= {"method", "href", "body"}, (path, action)
         method, href = action["method"], action["href"]
-        if tool := action.get("tool"):
-            assert any(
-                method == m and re.fullmatch(pattern, href) for m, pattern in TOOL_REQUESTS[tool]
-            ), (path, action)
         if method == "POST" and "body" not in action:
             continue  # the caller writes the body (NextRequest.body)
         r = httpx.request(method, f"{base()}/{world('R01')}{href}", json=action.get("body"))
@@ -268,6 +244,15 @@ def test_every_example_action_executes_on_the_mock():
             {"$ref": f"urn:dfo{documented[r.status_code]}"}, registry=SCHEMAS
         )
         assert not list(validator.iter_errors(r.json())), (path, action, r.text)
+
+
+def test_a_definition_post_with_no_body_reads_by_where_it_sits():
+    """`NextRequest.body`: a problem asks for a definition, an answer for the caller's steps."""
+    post = {"method": "POST", "href": "/v2/datasets"}
+    api = dfo_tool.Api(f"{base()}/{world('R01')}", False)
+    refused = {"code": "dataset_unknown", "action": "fix", "status": 404, "next": [post]}
+    assert "Next: POST /v2/datasets" in dfo_tool.render_problem(api, refused)
+    assert dfo_tool.next_call(api, post).startswith("run_steps")
 
 
 def test_answer_request_shapes():
@@ -937,6 +922,9 @@ def test_a_create_is_identified_by_its_caller_and_idempotency_key():
     assert (replay.status_code, replay.json()) == (200, first.json())
     reused = create({**note, "text": "Other"}, key)
     assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
+    sized = {"kind": "table", "source": {"dataset": R01["roles"]}}
+    replies = [create(sized | {"select": {"limit": n}}, "c" * 16) for n in (10, 10.0, 11)]
+    assert [reply.status_code for reply in replies] == [201, 200, 422], replies[1].text
     others = create(note, "b" * 128), create(note, key, headers={})
     assert [made.status_code for made in others] == [201, 201]
     assert len({made.json()["id"] for made in (first, *others)}) == 3

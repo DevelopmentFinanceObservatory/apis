@@ -122,6 +122,15 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def by_value(obj: Any) -> Any:
+    """JSON numbers of one value in one form, so `10.0` and `10` compare equal."""
+    if isinstance(obj, float) and obj.is_integer():
+        return int(obj)
+    if isinstance(obj, dict):
+        return {k: by_value(v) for k, v in obj.items()}
+    return [by_value(v) for v in obj] if isinstance(obj, list) else obj
+
+
 def canonical(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -525,7 +534,7 @@ def facts(world: World, vid: str, entry: dict) -> dict:
             "sources": [{"source": entry["source"], "revision": "2026-11", "known_by": "release"}],
         },
         "warnings": entry.get("warnings", []),
-        "next": [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}],
+        "next": [{"method": "POST", "href": "/v2/datasets"}],
     }
     if len(series) > 500:
         out["next_page_token"] = "500"
@@ -767,7 +776,6 @@ def post_answers(ctx: Ctx) -> Response:
     if status == "definite" and len(parts) == 1:
         body["next"] = [
             {
-                "tool": "get_data",
                 "method": "POST",
                 "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
             }
@@ -1329,7 +1337,6 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                     pointer=f"/derive/steps/{i}",
                     next=[
                         {
-                            "tool": "run_steps",
                             "method": "POST",
                             "href": "/v2/datasets",
                             "body": {"derive": body},
@@ -1397,7 +1404,6 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
             f"This version expired on {entry['expires_at'][:10]}.",
             next=[
                 {
-                    "tool": "get_data",
                     "method": "POST",
                     "href": f"/v2/datasets/{sid}/versions?rebuild={vid}",
                 }
@@ -1408,9 +1414,7 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
         return ctx.problem(
             "version_replaced",
             "This version was corrected.",
-            next=[
-                {"tool": "get_data", "method": "GET", "href": f"/v2/datasets/{sid}/versions/{new}"}
-            ],
+            next=[{"method": "GET", "href": f"/v2/datasets/{sid}/versions/{new}"}],
         )
     return ctx.problem("version_withdrawn", "This version was withdrawn. It cannot be served.")
 
@@ -1819,7 +1823,7 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
         return None, ctx.problem(
             "not_found",
             f"Dataset {sid} has no stored version to draw on. Get its data first.",
-            next=[{"tool": "get_data", "method": "POST", "href": f"/v2/datasets/{sid}/versions"}],
+            next=[{"method": "POST", "href": f"/v2/datasets/{sid}/versions"}],
         )
     entry, bad = version_or_problem(ctx, sid, vid)
     if bad:
@@ -1849,11 +1853,13 @@ def post_components(ctx: Ctx) -> Response:
         return ctx.problem(
             "request_invalid",
             "Send one Idempotency-Key header of 16 to 128 letters, digits, hyphens or underscores. "
-            "Use a new unique value for each create, and repeat it when you retry that create.",
+            "Use a new random value for each create, and repeat it when you retry that create.",
         )
     sent = canonical(
-        {"published": True}
-        | {k: v for k, v in data.items() if k not in ("listed", "cite") or v is not False}
+        by_value(
+            {"published": True}
+            | {k: v for k, v in data.items() if k not in ("listed", "cite") or v is not False}
+        )
     )
     # The mock's clock stands still, so a key lasts as long as its component does.
     made_from, made = ctx.world.creates.get((owner, keys[0]), (None, None))
@@ -1861,7 +1867,7 @@ def post_components(ctx: Ctx) -> Response:
         if made_from != sent:
             return ctx.problem(
                 "idempotency_key_reused",
-                "You sent this Idempotency-Key with another body in the last 24 hours. "
+                "This Idempotency-Key is bound to the other body you sent it with. "
                 "Send a new key to create another component.",
             )
         return ctx.json(component_view(ctx.world, ctx.world.components[made]), digest=True)
@@ -2005,7 +2011,7 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
             "edit_conflict",
             "The component changed since you read it. Read it again, then send the change.",
             current=current,
-            next=[{"tool": "describe", "method": "GET", "href": f"/v2/components/{id}"}],
+            next=[{"method": "GET", "href": f"/v2/components/{id}"}],
         )
     return component, None
 

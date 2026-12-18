@@ -523,19 +523,22 @@
   },
   {
     "id": "I-68",
-    "statement": "A caller's Idempotency-Key identifies one component create for 24 hours. Creates under different keys make different components, and a key sent with another body writes nothing.",
+    "statement": "A caller's Idempotency-Key identifies one component create for 24 hours, and until that create settles when that is later. Only an active owner's create replays. Creates under different keys make different components, and a key sent with another body writes nothing.",
     "tests": [
       "tests/apis/v2/test_component_write_routes_live.py::test_a_create_replays_by_caller_and_key_and_can_be_read_while_writes_are_off",
       "tests/apis/v2/test_component_write_routes_live.py::test_concurrent_creates_under_one_key_with_different_bodies_write_one_component",
       "tests/apis/v2/test_component_write_routes_live.py::test_an_idempotency_key_lasts_24_hours",
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_create_replays_only_for_an_active_owner",
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_retry_that_overlaps_the_withdrawal_of_its_component_makes_a_new_one",
       "tests/apis/presentation/components/test_component_write_crash_live.py::test_a_key_keeps_its_body_through_a_crash_before_settlement"
     ]
   },
   {
     "id": "I-69",
-    "statement": "A page body reads live exactly when an item of the page, or of a page inside it, has no fixed revision. A strict page fix saves only a page that reads false.",
+    "statement": "A page body reads live exactly when an item recorded in its revision, or in a page it holds at a fixed revision, has no fixed revision. Withdrawn and unpublished items count. A strict page fix saves only a page that reads false.",
     "tests": [
       "tests/apis/v2/test_component_write_routes_live.py::test_a_page_reads_live_exactly_when_a_strict_fix_of_the_same_items_is_refused",
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_fix_of_a_page_snapshotted_in_v1_conflicts_until_the_map_records_its_fixed_items",
       "tests/apis/v2/test_components_routes.py::test_a_page_body_states_whether_an_item_has_no_fixed_revision"
     ]
   }

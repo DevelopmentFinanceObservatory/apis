@@ -108,9 +108,22 @@ def _validate(payload: object, schema: str) -> dict[str, Any]:
     return payload
 
 
+def _by_value(value: object) -> object:
+    """JSON numbers of one value in one form. An integral float becomes the integer it equals,
+    so `10.0` and `1e1` match `10`. Every other value stays exact."""
+    match value:
+        case float() if value.is_integer():
+            return int(value)
+        case dict():
+            return {key: _by_value(member) for key, member in value.items()}
+        case list():
+            return [_by_value(member) for member in value]
+    return value
+
+
 def _request_key(value: object) -> str:
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        json.dumps(_by_value(value), sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
@@ -121,7 +134,7 @@ def _idempotency_key(request: Request) -> str:
             "request_invalid",
             detail=(
                 "Send one Idempotency-Key header of 16 to 128 letters, digits, hyphens or "
-                "underscores. Use a new unique value for each create, and repeat it when you "
+                "underscores. Use a new random value for each create, and repeat it when you "
                 "retry that create."
             ),
         )
@@ -382,7 +395,7 @@ def _write_errors(runtime: DatasetsRuntime) -> Generator[None]:
         raise ProblemError(
             "idempotency_key_reused",
             detail=(
-                "You sent this Idempotency-Key with another body in the last 24 hours. Send a new "
+                "This Idempotency-Key is bound to the other body you sent it with. Send a new "
                 "key to create another component."
             ),
         ) from None
@@ -548,11 +561,44 @@ def _create(
     if caller.token and not caller.may("components"):
         raise ProblemError("forbidden", detail="The components scope is required.")
     _listed(caller, payload)
+    key = _request_key({"key": _idempotency_key(request)})
+    for _ in range(2):
+        try:
+            return _create_or_replay(
+                request=request,
+                runtime=runtime,
+                presentation=presentation,
+                caller=caller,
+                payload=payload,
+                key=key,
+                window=window,
+                legacy_frames=legacy_frames,
+            )
+        except ProblemError as exc:
+            # The key's component was withdrawn before its body was read. That frees the key,
+            # so the second pass makes a new component, as a request sent later would.
+            if exc.code != "component_withdrawn":
+                raise
+    raise ProblemError(
+        "service_unavailable", detail="The component was withdrawn during the create. Retry it."
+    )
+
+
+def _create_or_replay(
+    *,
+    request: Request,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    caller: V2Caller,
+    payload: dict[str, Any],
+    key: str,
+    window: Window,
+    legacy_frames: Callable[[], LegacyFrames | None],
+) -> Response:
     body = {"published": True, **payload}
     for optional_flag in ("listed", "cite"):
         if body.get(optional_flag) is False:
             body.pop(optional_flag)
-    key = _request_key({"key": _idempotency_key(request)})
     body_hash = _request_key(body)
     body.pop("snapshot", None)
     with _write_errors(runtime):
@@ -563,6 +609,7 @@ def _create(
             actor_key=_actor(caller),
             dedup_key=key,
             body_hash=body_hash,
+            owner=_owner_model(_owner(caller)),
         )
         if previous is None:
             items = _creation_items(presentation, runtime.store, caller, payload)

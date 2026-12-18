@@ -30,7 +30,6 @@
     "sentence": "Official development assistance from the United Kingdom to each recipient, 2022, in current US dollars, from OECD DAC2a.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_b16ef6b82a263dc2ca2edcfe0727e89e/versions"
      }

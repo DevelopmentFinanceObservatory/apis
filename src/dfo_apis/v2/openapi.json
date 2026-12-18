@@ -2091,7 +2091,7 @@
      "versions"
     ],
     "summary": "Route 11. Files by format, or a paged JSON preview",
-    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet, tool get_data. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.",
     "x-route": 11,
     "x-cache-class": [
      {
@@ -2888,12 +2888,12 @@
      "components"
     ],
     "summary": "Route 16. Create a component or page",
-    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are the same when their members are equal, and published true, listed false and cite false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A replay adds nothing to the daily counts.",
+    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true, listed false and cite false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
     "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
-    "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
+    "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
      "X-API-Key",
@@ -2951,7 +2951,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The same caller sent this Idempotency-Key with the same body in the last 24 hours. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.",
+      "description": "The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3827,7 +3827,7 @@
     "name": "Idempotency-Key",
     "in": "header",
     "required": true,
-    "description": "A value the caller makes to identify one create. Send a new unique value for each create, and repeat it when retrying that create. It is scoped to the caller, which is the component's owner, or the address of a caller without a token, and it lasts 24 hours. A missing or malformed key, or more than one, answers 400 request_invalid.",
+    "description": "A random value the caller makes to identify one create. Send a new one for each create, unique and hard to guess, such as a version 4 UUID, and repeat it when retrying that create. It is scoped to the caller, which is the component's owner, or the address of a caller without a token. It lasts 24 hours, or until its create settles when that is later. Signing in changes the caller, so a key sent before a sign-in is new after it, and repeating it makes a second component. To retry across a sign-in, first read GET /v2/components?owner=me, and send the create only if its component is not there. A missing or malformed key, or more than one, answers 400 request_invalid.",
     "schema": {
      "type": "string",
      "pattern": "^[A-Za-z0-9_-]{16,128}$"
@@ -4551,7 +4551,6 @@
       "detail": "The question asks for an argument and names no data to show.",
       "next": [
        {
-        "tool": "run_steps",
         "method": "POST",
         "href": "/v2/datasets"
        }
@@ -4776,21 +4775,9 @@
      "method",
      "href"
     ],
-    "description": "A ready request. `next` is a list of these everywhere (answer, refusal, problem, version facts).",
-    "x-ruling": "C1 ruling 1. The member that names the MCP tool making the same request is `tool`, optional. It is not `action`, which means retry, fix or stop.",
+    "description": "A ready HTTP request, given by its method, href and body. `next` is a list of these everywhere (answer, refusal, problem, version facts).",
+    "x-ruling": "C1 ruling 1",
     "properties": {
-     "tool": {
-      "type": "string",
-      "enum": [
-       "search",
-       "refine",
-       "get_data",
-       "run_steps",
-       "chart",
-       "describe",
-       "get_skill"
-      ]
-     },
      "method": {
       "type": "string",
       "enum": [
@@ -4805,7 +4792,7 @@
      },
      "body": {
       "type": "object",
-      "description": "The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps."
+      "description": "The body to send. A POST without it takes a body the caller writes. For POST /v2/datasets, where the request sits says which body. In a problem it is the definition to store. In an answer, in version facts and in a requires_analysis refusal it is a derive with the caller's inputs and steps."
      }
     }
    },
@@ -11122,7 +11109,7 @@
      },
      "live": {
       "type": "boolean",
-      "description": "On every page and on no other kind. true when an available item of the page, or of a page inside it, has no fixed revision, so the page can show a change made after its own revision. Notes count. false when every available item has a fixed revision, and on a page with no available items. A page inside it counts by the items recorded for its fixed revision. It is computed at each read. A page fix with require_snapshot true succeeds only when the page it saves reads false."
+      "description": "On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false."
      },
      "cite": {
       "type": "boolean",

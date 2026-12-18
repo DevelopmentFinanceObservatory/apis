@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.limits.ledger import BUILD_CLASS, WRITE_CLASS, Window
+from dfo_apis.v2.limits.ledger import BUILD_CLASS, READ_HEAVY_CLASS, WRITE_CLASS, Window
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited, minute_limit
 
 _ANONYMOUS = V2Caller(tier=Tier.ANONYMOUS, key="ip:" + "a" * 32)
@@ -52,6 +52,21 @@ def test_the_contract_rate_admits_a_minute_of_requests_then_refuses_until_a_toke
     clock.now += _SECOND
     buckets.take(_ANONYMOUS, metered_class)
     _refused(buckets, _ANONYMOUS, metered_class)
+
+
+@pytest.mark.parametrize("metered_class", [READ_HEAVY_CLASS, WRITE_CLASS])
+def test_a_subject_in_two_tiers_has_the_allowance_of_each(metered_class: str) -> None:
+    clock = _Clock(origin=30 * 86_400 * _SECOND)
+    buckets = MinuteBuckets(clock=clock)
+    callers = [V2Caller(tier=tier, key="admin") for tier in (Tier.FIRST_PARTY, Tier.SIGNED_IN)]
+    limits = [minute_limit(caller, metered_class) for caller in callers]
+    assert limits[0] != limits[1]
+
+    for caller, limit in zip(callers, limits, strict=True):
+        windows = [buckets.take(caller, metered_class) for _ in range(limit)]
+        assert (windows[0].remaining, windows[-1].remaining) == (limit - 1, 0)
+    for caller in callers * 2:
+        assert _refused(buckets, caller, metered_class).retry_after == 1
 
 
 def test_a_bucket_refills_no_further_than_the_rate() -> None:

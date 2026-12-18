@@ -327,13 +327,17 @@ def replay_component_write(
     actor_key: str,
     dedup_key: str,
     body_hash: str | None = None,
+    owner: Owner | None = None,
     component_id: str | None = None,
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
 ) -> tuple[WriteResult, ...] | None:
     """Replay an accepted request before comparing its old edit validator.
 
+    A create passes its `owner`, who must still be active for the key to be read at all.
+
     Raises:
+        SubjectInactive: `owner` was deleted or its components moved to an account.
         KeyReused: the key identifies a live or pending request with another body.
     """
     key = (
@@ -342,6 +346,8 @@ def replay_component_write(
         else _digest([(component_id or "", operation, dedup_key)])
     )
     with presentation.transaction() as tx:
+        if owner is not None and not v2_components.subject_active(tx, owner):
+            raise SubjectInactive(owner.subject)
         prior = _prior_batch(tx, actor=actor_key, key=key)
         if not prior or any(row.state in {"lost", "abandoned", "refunded"} for row in prior):
             return None

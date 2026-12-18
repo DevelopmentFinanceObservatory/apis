@@ -149,8 +149,9 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
 def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[str]:
     """The pages with an item that has no fixed revision, directly or through a page they contain.
 
-    An empty page is fixed. A fixed item that is a page counts by the items recorded for that
-    revision, so the result for a set of fixed references does not change.
+    The references are the recorded ones (`page_items`), so a page reads live exactly when a
+    strict fix of the same references is refused. An empty page is fixed. A fixed item that is a
+    page counts by the items recorded for that revision, so the result does not change.
     """
     refs = [(page, *ref) for page, items in pages.items() for ref in items]
     live = {page for page, _, revision in refs if revision is None}
@@ -174,9 +175,8 @@ def live_pages(tx: Transaction, pages: Mapping[str, Iterable[ItemRef]]) -> set[s
     return live | {cast(str, row["page_id"]) for row in rows}
 
 
-def shown_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
-    """The references of the items a page can draw. An unavailable item never changes."""
-    return [(item.item_id, item.item_revision) for item in items if item.available]
+def item_refs(items: Iterable[ReadPageItem]) -> list[ItemRef]:
+    return [(item.item_id, item.item_revision) for item in items]
 
 
 def external_legacy_slots(
@@ -429,13 +429,13 @@ def listing_details(
             ([page.id for page in pages], [page.revision for page in pages]),
         ):
             details[str(row["page_id"])].items.append(ReadPageItem.model_validate(row))
+        for page_id in live_pages(
+            tx, {page.id: item_refs(details[page.id].items) for page in pages}
+        ):
+            details[page_id].live = True
         for page in pages:
             saved = details[page.id]
             saved.items = revision_page_items(tx, page, recorded_items=saved.items)
-        for page_id in live_pages(
-            tx, {page.id: shown_refs(details[page.id].items) for page in pages}
-        ):
-            details[page_id].live = True
     return details
 
 

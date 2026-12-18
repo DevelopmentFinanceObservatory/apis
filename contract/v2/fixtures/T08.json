@@ -63,7 +63,6 @@
        ],
        "next": [
         {
-         "tool": "run_steps",
          "method": "POST",
          "href": "/v2/datasets"
         }
@@ -113,7 +112,6 @@
     "sentence": "Gross national income of Germany, 2022, in current US dollars, from World Bank WDI.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_9a11cd993996dcacfc4ef05d28dbd3f2/versions"
      }
@@ -165,7 +163,6 @@
     "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions"
      }
@@ -197,7 +194,6 @@
     ],
     "next": [
      {
-      "tool": "run_steps",
       "method": "POST",
       "href": "/v2/datasets"
      }

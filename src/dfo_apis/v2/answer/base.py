@@ -203,7 +203,7 @@ def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
         "Read it from its dataset and versions routes.",
     )
     refusal["next"] = [
-        {"tool": "describe", "method": "GET", "href": f"/v2/datasets/{exc.dataset_id}"},
+        {"method": "GET", "href": f"/v2/datasets/{exc.dataset_id}"},
         {"method": "GET", "href": f"/v2/datasets/{exc.dataset_id}/versions"},
     ]
     return refusal

@@ -34,7 +34,6 @@
     "sentence": "Under-five mortality rate in Chad, per 1,000 live births, from UN IGME.",
     "next": [
      {
-      "tool": "get_data",
       "method": "POST",
       "href": "/v2/datasets/spec_0c41acf54a7c0d2e74ef665e261f5cfa/versions"
      }

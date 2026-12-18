@@ -96,6 +96,12 @@ def test_a_stored_refusal_keeps_its_pointer_wait_and_next() -> None:
     assert (body["pointer"], body["retry_after"], body["detail"]) == ("/set/window", 7, "Slow.")
 
 
+def test_a_stored_next_request_answers_with_the_contract_members_only() -> None:
+    request = {"method": "POST", "href": "/v2/datasets/spec_1/versions", "body": {}}
+    stored = {"code": "version_replaced", "next": [{"tool": "get_data", **request}]}
+    assert error_body(stored_problem(stored))["next"] == [request]
+
+
 def test_dataset_unknown_names_the_definition_post() -> None:
     body = error_body(stored_problem({"code": "spec_not_found", "detail": "No spec."}))
     assert body["code"] == "dataset_unknown"

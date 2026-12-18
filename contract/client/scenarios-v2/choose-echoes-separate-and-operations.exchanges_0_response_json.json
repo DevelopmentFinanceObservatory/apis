@@ -3,8 +3,7 @@
  "next": [
   {
    "href": "/v2/datasets",
-   "method": "POST",
-   "tool": "run_steps"
+   "method": "POST"
   }
  ],
  "parts": [

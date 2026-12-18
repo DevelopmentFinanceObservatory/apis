@@ -25,14 +25,15 @@ from dfo_apis.presentation.store.v2_component_reads import (
     RevisionEntry,
     component_revision,
     historical_page_drawings,
+    item_refs,
     list_components,
     listing_details,
     live_pages,
     mapped_revision,
+    page_items,
     revision_entries,
     revision_page_items,
     sample_components,
-    shown_refs,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
@@ -117,12 +118,12 @@ def _visible(revision: ComponentRevision, caller: V2Caller) -> None:
 
 
 def _read(tx: Transaction, revision: ComponentRevision) -> _Read:
-    items = revision_page_items(tx, revision) if revision.kind == "page" else []
+    recorded = page_items(tx, revision.id, revision.revision) if revision.kind == "page" else []
     return _Read(
         revision=revision,
         entries=revision_entries(tx, revision),
-        items=items,
-        live=bool(live_pages(tx, {revision.id: shown_refs(items)})),
+        items=revision_page_items(tx, revision, recorded_items=recorded) if recorded else [],
+        live=bool(live_pages(tx, {revision.id: item_refs(recorded)})),
     )
 
 

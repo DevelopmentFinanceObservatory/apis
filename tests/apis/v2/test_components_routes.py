@@ -17,6 +17,7 @@ from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.callers import address_caller, v2_caller
+from dfo_apis.v2.component_writes import _request_key
 from dfo_apis.v2.components import SAMPLE_PATH
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
@@ -280,7 +281,7 @@ def test_a_page_body_states_whether_an_item_has_no_fixed_revision(tmp_path, monk
         assert all("live" not in item for item in mine if item["kind"] != "page")
         assert not any(schema_errors("Component", body) for body in bodies)
 
-    # A saved item whose drawing is lost cannot change the page.
+    # A saved drawing that replaces a recorded item leaves the recorded reference as it is.
     lost = {"item_id": OTHER, "item_revision": None, "available": False}
     store.pinned, store.live_nested = {}, set()
     store.heads[PAGE]["current_revision"] = 2
@@ -289,7 +290,24 @@ def test_a_page_body_states_whether_an_item_has_no_fixed_revision(tmp_path, monk
         "legacy_share_revision": 1,
         "legacy_saved_items": [lost | {"frame_spec_id": None, "frame_content_version": None}],
     }
-    assert client.get(path, params={"revision": 1}).json()["live"] is False
+    assert client.get(path, params={"revision": 1}).json()["live"] is True
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "equal"),
+    [
+        ({"select": {"limit": 10}}, {"select": {"limit": 10.0}}, True),
+        ([0, 1e20], [-0.0, 10**20], True),
+        ({"a": 1, "b": 2}, {"b": 2.0, "a": 1.0}, True),
+        (2**53, 2**53 + 1, False),
+        (0.1, 0.2, False),
+        (10, "10", False),
+        ("10", "10.0", False),
+        (1, True, False),
+    ],
+)
+def test_request_bodies_are_compared_by_value(one, other, equal):
+    assert (_request_key(one) == _request_key(other)) is equal
 
 
 def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_path, monkeypatch):
