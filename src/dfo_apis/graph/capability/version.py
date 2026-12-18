@@ -22,7 +22,6 @@ as served, so deployments with different limits have different tokens.
 
 from __future__ import annotations
 
-import contextvars
 import hashlib
 import json
 from collections.abc import Mapping
@@ -30,13 +29,9 @@ from collections.abc import Mapping
 from dfo_apis.graph.capability.capabilities import DataBuilds, build_capabilities
 from dfo_apis.graph.capability.codes import GRAPH_CODE_CATALOGUE
 from dfo_apis.graph.capability.json_schema import served_wire_schemas
-from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.web.version import refusal_body_exemplars
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
-from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemIssue
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
-
-# Fix the trace id so rendered refusal bodies hash deterministically.
-_EXEMPLAR_TRACE_ID = "0" * 32
 
 # Fixed value for exemplar bodies and the hashed capability document.
 EXEMPLAR_CAPABILITY_VERSION = "graph_exemplar_placeholder"
@@ -52,43 +47,6 @@ def _pin_capability_version_and_build(document: Mapping[str, object]) -> dict[st
     pinned["build"] = EXEMPLAR_BUILD
     pinned["data_builds"] = DataBuilds().model_dump(mode="json")
     return pinned
-
-
-def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, object]]:
-    """Render one refusal body per code in sorted order. The first fills every optional
-    field so schema changes affect the hash. The caller binds a fixed trace id
-    in a fresh context to keep results deterministic.
-    """
-    set_trace_id(_EXEMPLAR_TRACE_ID)
-    envelope = Envelope(catalogue=catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION)
-    sorted_codes = sorted(catalogue)
-    exemplars: dict[str, dict[str, object]] = {}
-    for index, code in enumerate(sorted_codes):
-        if index == 0:
-            problem = envelope.details(
-                status=422,
-                code=code,
-                detail="exemplar detail",
-                pointer="/exemplar/pointer",
-                alternatives=[Alternative(ref="exemplar-ref", label="exemplar-label")],
-                truncated=True,
-                issues=[
-                    ProblemIssue(
-                        pointer="/exemplar/issue-pointer",
-                        member="exemplar-member",
-                        axis="exemplar-axis",
-                        alternatives=[Alternative(ref="issue-ref", label="issue-label")],
-                        truncated=False,
-                        code=code,
-                        detail="exemplar issue detail",
-                    )
-                ],
-                retryable=True,
-            )
-        else:
-            problem = envelope.details(status=422, code=code, retryable=False)
-        exemplars[code] = problem.to_json()
-    return exemplars
 
 
 def compute_graph_capability_version(
@@ -110,8 +68,8 @@ def compute_graph_capability_version(
 
     payload = {
         "capability_document": _pin_capability_version_and_build(capability_document),
-        "refusal_body_exemplars": contextvars.copy_context().run(
-            _render_body_exemplars, code_catalogue
+        "refusal_body_exemplars": refusal_body_exemplars(
+            code_catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION, status=422
         ),
         "wire_schemas": {
             name: strip_schema_annotations(schema) for name, schema in sorted(wire_schemas.items())

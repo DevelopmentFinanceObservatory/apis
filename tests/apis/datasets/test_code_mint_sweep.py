@@ -44,7 +44,6 @@ _SERVED_DATASETS_CODES: frozenset[str] = (
 # Exemptions use stable file/function/expression keys. Every other unresolved `code=` fails.
 _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
     {
-        ("src/dfo_apis/datasets/wire/version.py", "_render_body_exemplars", "code"),
         (
             "src/dfo_apis/datasets/versions/manifests/coverage.py",
             "warning_model",
