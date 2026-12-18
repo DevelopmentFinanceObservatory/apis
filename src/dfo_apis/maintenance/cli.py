@@ -72,9 +72,10 @@ each under the version's row lock: every object under the version's `{cv}/` pref
 pinned bucket. It then clears the version's `kept_at` and mark, so its row stays as an unkept
 version's does. A keep placed after the mark clears it, so the version is left alone. It writes
 one `datasets_expired_pinned_deleted` line with the versions done, the count of objects
-deleted and each failed listing or delete, and exits 1 when one failed, leaving that version
-marked for a second run. The identity that runs it needs `storage.objects.delete` on the
-pinned bucket. It reads the settings `sweep` reads.
+deleted, each failed listing or delete, and the busy versions it skipped in `deferred_versions`.
+It exits 1 after any failure or deferral. Rerun it to finish the marked versions. The identity
+that runs it needs `storage.objects.delete` on the pinned bucket. It reads the settings
+`sweep` reads.
 
 `admin load-id-map REPORT SNAPSHOT` runs by hand. It reduces an identity rehearsal
 (`scripts/identity_pilot.py`'s report over the snapshot it rehearsed) to the bare v1 `spec_`
