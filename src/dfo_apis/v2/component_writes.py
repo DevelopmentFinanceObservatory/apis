@@ -179,10 +179,10 @@ def _source(
     return dataset, fixed, version.version_id
 
 
-def _items(
+def _visible_members(
     tx: Transaction, caller: V2Caller, ids: list[str], *, component_id: str | None
-) -> tuple[PageItem, ...]:
-    items: list[PageItem] = []
+) -> tuple[ComponentRevision, ...]:
+    items: list[ComponentRevision] = []
     for item_id in ids:
         if item_id == component_id:
             raise ProblemError(
@@ -191,8 +191,12 @@ def _items(
         item = component_revision(tx, item_id)
         if item is None or item.withdrawn_at or not (item.public or _owns(caller, item)):
             raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
-        items.append(PageItem(id=item_id))
+        items.append(item)
     return tuple(items)
+
+
+def _items(members: tuple[ComponentRevision, ...]) -> tuple[PageItem, ...]:
+    return tuple(PageItem(id=member.id) for member in members)
 
 
 def _owner_model(owner: tuple[OwnerKind | None, str | None] | None) -> Owner | None:
@@ -205,12 +209,11 @@ def _owner_model(owner: tuple[OwnerKind | None, str | None] | None) -> Owner | N
 def _candidate(
     *,
     runtime: DatasetsRuntime,
-    presentation: DatasetStore,
     caller: V2Caller,
     body: dict[str, Any],
     key: str,
     current: ComponentRevision | None = None,
-    previous_items: tuple[PageItem, ...] | None = None,
+    items: tuple[PageItem, ...] = (),
 ) -> Edit:
     identity = (current.owner_kind, current.owner) if current else _owner(caller)
     owner = _owner_model(identity)
@@ -285,14 +288,6 @@ def _candidate(
                 )
     else:
         dataset, fixed, drawn = _source(runtime, body)
-    with presentation.transaction() as tx:
-        items = (
-            previous_items
-            if previous_items is not None
-            else _items(
-                tx, caller, body.get("items", []), component_id=current.id if current else None
-            )
-        )
     kept = owner is not None and owner.kind != "guest"
     same_citation = (
         current is not None
@@ -437,6 +432,48 @@ def _check_origin(request: Request, origins: frozenset[str]) -> None:
         raise ProblemError("forbidden", detail="This origin may not send this request.")
 
 
+def _creation_items(
+    presentation: DatasetStore, caller: V2Caller, payload: dict[str, Any]
+) -> tuple[PageItem, ...]:
+    """Freeze only the exact drawings the caller selected for this page."""
+    snapshot = payload.get("snapshot")
+    ids = payload.get("items", [])
+    if snapshot is not None and (payload["kind"] != "page" or len(snapshot) != len(ids)):
+        raise ProblemError(
+            "request_invalid", detail="Supply one drawing per page item.", pointer="/snapshot"
+        )
+    if not ids:
+        return ()
+    with presentation.transaction() as tx:
+        members = _visible_members(tx, caller, ids, component_id=None)
+    if snapshot is None:
+        return _items(members)
+    items = []
+    for index, (member, drawing) in enumerate(zip(members, snapshot, strict=True)):
+        if not _owns(caller, member):
+            raise ProblemError("forbidden", detail="Only the owner can save this drawing.")
+        source = member.editing_state.get("source") or {}
+        if (
+            member.revision != drawing["revision"]
+            or member.drawn_on != drawing["version"]
+            or not source.get("dataset")
+        ):
+            raise ProblemError(
+                "request_invalid",
+                detail="The drawing changed. Read the card again.",
+                pointer=f"/snapshot/{index}",
+            )
+        items.append(
+            PageItem(
+                id=member.id,
+                revision=member.revision,
+                frame_spec_id=source["dataset"],
+                frame_content_version=member.drawn_on,
+            )
+        )
+    return tuple(items)
+
+
 def _create(
     *,
     request: Request,
@@ -455,6 +492,7 @@ def _create(
         if body.get(optional_flag) is False:
             body.pop(optional_flag)
     key = _request_key(body)
+    body.pop("snapshot", None)
     with _write_errors(runtime):
         previous = replay_component_write(
             presentation=presentation,
@@ -464,13 +502,19 @@ def _create(
             dedup_key=key,
         )
         if previous is None:
+            items = _creation_items(presentation, caller, payload)
             args = _candidate(
                 runtime=runtime,
-                presentation=presentation,
                 caller=caller,
                 body=body,
                 key=key,
+                items=items,
             )
+            if args.owner is not None and args.owner.kind != "guest" and "snapshot" in payload:
+                versions = {
+                    item.frame_content_version for item in items if item.frame_content_version
+                }
+                args = args.model_copy(update={"versions": tuple(sorted(versions))})
             result = write_component(
                 presentation=presentation,
                 datasets=runtime.store,
@@ -669,7 +713,6 @@ def _fix_items(
             edits.append(
                 _candidate(
                     runtime=runtime,
-                    presentation=presentation,
                     caller=caller,
                     body=state,
                     key=_request_key([key, item.id]),
@@ -710,7 +753,7 @@ def _edit_batch(
     if component.kind == "page":
         with presentation.transaction() as tx:
             refs = (
-                _items(tx, caller, patch["items"], component_id=component.id)
+                _items(_visible_members(tx, caller, patch["items"], component_id=component.id))
                 if "items" in patch
                 else _saved_items(tx, component)
             )
@@ -732,12 +775,11 @@ def _edit_batch(
         _fixed_source(runtime, body, component)
     root = _candidate(
         runtime=runtime,
-        presentation=presentation,
         caller=caller,
         body=body,
         key=key,
         current=component,
-        previous_items=refs,
+        items=refs or (),
     )
     if refs is not None and root.owner is not None and root.owner.kind != "guest":
         # Preserve any already frozen frame on an ordinary text revision as well.

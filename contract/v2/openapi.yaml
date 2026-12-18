@@ -1170,7 +1170,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
           description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
@@ -5657,6 +5657,18 @@ components:
           type: array
           maxItems: 24
           items: { $ref: "#/components/schemas/ComponentId" }
+        snapshot:
+          type: array
+          minItems: 1
+          maxItems: 24
+          description: For a page only. One entry per item, in order. Save the caller's own drawings at the specified current revisions and versions without changing the original cards. A mismatch refuses the create. Retries use these exact references.
+          items:
+            type: object
+            required: [revision, version]
+            additionalProperties: false
+            properties:
+              revision: { type: integer, minimum: 1 }
+              version: { $ref: "#/components/schemas/VersionId" }
         published:
           type: boolean
           default: true

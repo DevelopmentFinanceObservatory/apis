@@ -208,6 +208,53 @@ def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revi
     assert owner_rows == [(4,)]
 
 
+def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    source = {"dataset": rig.dataset, "version": version}
+    card = client.post(_PATH, json={"kind": "table", "source": source, "title": "A"}, headers=owner)
+    assert card.status_code == 201, card.text
+    page = {"kind": "page", "items": [card.json()["id"]]}
+
+    def snapshot(revision):
+        body = {**page, "snapshot": [{"revision": revision, "version": version}]}
+        created = client.post(_PATH, json=body, headers=owner)
+        assert created.status_code == 201, created.text
+        replay = client.post(_PATH, json=body, headers=owner)
+        assert replay.status_code == 200 and replay.json()["id"] == created.json()["id"]
+        return created.headers["location"] + "?expand=items"
+
+    selected = {**page, "snapshot": [{"revision": 1, "version": version}]}
+    assert client.post(_PATH, json=selected, headers=mint(sub="other")).status_code == 403
+    first = snapshot(1)
+    ordinary = client.post(_PATH, json=page, headers=owner)
+    assert ordinary.status_code == 201
+    stale = {**page, "snapshot": [{"revision": 99, "version": version}]}
+    assert client.post(_PATH, json=stale, headers=owner).status_code == 400
+    assert client.post(_PATH, json={**stale, "items": []}, headers=owner).status_code == 400
+    changed = _patch(
+        client, card.headers["location"], {"title": "B"}, owner, etag=card.headers["etag"]
+    )
+    assert changed.status_code == 200, changed.text
+    second = snapshot(2)
+    replay = client.post(_PATH, json=page, headers=owner)
+    assert replay.status_code == 200 and replay.json()["id"] == ordinary.json()["id"]
+    saved = client.post(_PATH, json=selected, headers=owner)
+    assert saved.status_code == 200 and first.startswith(saved.headers["location"])
+    assert first != second
+    for url, revision, title in ((first, 1, "A"), (second, 2, "B")):
+        (item,) = client.get(url).json()["items"]
+        assert (item["revision"], item["title"], item["source"]["version"]) == (
+            revision,
+            title,
+            version,
+        )
+
+
 def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     store, presentation, tmp_path, monkeypatch
 ):
