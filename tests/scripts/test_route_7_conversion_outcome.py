@@ -5,6 +5,8 @@ on the route 7 lists it reads against the pages the replay read from route 7."""
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -294,7 +296,13 @@ _RECIPIENTS = {
 
 
 def _entity_item(ref: str, label: str) -> dict[str, Any]:
-    return {"id": ref, "label": label, "coverage": {"from": 2015, "to": 2022}, "edit": {}}
+    return {
+        "id": ref,
+        "label": label,
+        "coverage": {"from": 2015, "to": 2022},
+        "edit": {"base": "spec_x", "set": {"roles": {"recipient": [ref]}}},
+        "add": {"base": "spec_x", "set": {"roles": {"recipient": ["country/GHA", ref]}}},
+    }
 
 
 @pytest.mark.parametrize(
@@ -316,7 +324,13 @@ def _entity_item(ref: str, label: str) -> dict[str, Any]:
 def test_an_entity_row_is_judged_against_route_7s_page_for_its_role(items, outcome):
     """The v1 recipient menu against route 7's `role=recipient` page: the options with data,
     in order, each with its id, label and coverage; route 7 lists no option without data."""
-    v1 = {"parts": [{"spec": {"resolved": {"entity_options": [_RECIPIENTS]}}}]}
+    scenario = (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
+    )
+    spec = json.loads(scenario.read_bytes())["exchanges"][0]["response"]["json"]["parts"][0]["spec"]
+    spec["definition"]["identity"]["entities"]["destination"] = ["country/GHA"]
+    spec["resolved"] = {"entity_options": [_RECIPIENTS]}
+    v1 = {"parts": [{"spec": spec}]}
     v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
     page = {
         "part": 0,
