@@ -136,20 +136,6 @@ def _applied_migrations(conn: DBAPIConnection, *, bookkeeping_table: str) -> lis
         cursor.close()
 
 
-def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[str]) -> bool:
-    """Only a complete, nonempty earlier image can establish a rollback boundary."""
-    if not on_disk or not on_disk.issubset(row[0] for row in history):
-        return False
-    # A dev migration below 1000 can follow a v2 migration above it.
-    # A tie at the boundary cannot prove the missing file came later.
-    times = {version: applied_at for version, _, applied_at in history}
-    return max(times[v] for v in on_disk) < min(times[v] for v in missing)
-
-
-class RollbackPreconditionError(DatasetStoreError):
-    """The database contains rows an image without an approved migration cannot run beside."""
-
-
 @dataclass(frozen=True)
 class RollbackApproval:
     """The reviewed SHA-256 of a migration an earlier image may run beside, and a read that
@@ -333,60 +319,6 @@ def _precondition_rows(conn: DBAPIConnection, sql: str) -> int:
         cursor.close()
 
 
-def verify_rollback(
-    *,
-    connect: Callable[[], DBAPIConnection],
-    migrations_dir: Path = MIGRATIONS_DIR,
-    substitutions: Mapping[str, str],
-    bookkeeping_schema: str = _BOOKKEEPING_SCHEMA,
-    bookkeeping_table: str = _BOOKKEEPING_TABLE,
-) -> list[str]:
-    """Check the migration directory `migrations_dir` against the store's history without
-    applying SQL or backfilling legacy checksums. The tests of `_ROLLBACK_SAFE` approvals and
-    their preconditions run through it; `verify_compatible` applies the same approvals to
-    another image's manifest.
-
-    Each migration recorded in the database and absent from the directory needs an approval at
-    its recorded digest, and its precondition, when it has one, must return zero rows. A refused
-    precondition raises `RollbackPreconditionError` naming the migration and the row count."""
-    _validate_bookkeeping_identifiers(
-        bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
-    )
-    conn = connect()
-    try:
-        history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
-        recorded = {name: digest for name, digest, _ in history}
-        files = discover_migrations(migrations_dir)
-        on_disk = {path.name for path in files}
-        missing = recorded.keys() - on_disk
-        if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
-            raise MigrationChecksumError(
-                f"ambiguous rollback history, missing {', '.join(sorted(missing))}"
-            )
-        if not on_disk:
-            raise MigrationChecksumError("empty rollback image")
-        for path in files:
-            if recorded.get(path.name) != migration_content_hash(path):
-                raise MigrationChecksumError(f"cannot verify applied checksum for {path.name}")
-        for name in sorted(missing):
-            approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
-            if approval is None or recorded[name] != approval.digest:
-                raise MigrationChecksumError(
-                    f"unapproved rollback across {bookkeeping_table} {name}"
-                )
-            if approval.precondition is not None:
-                rows = _precondition_rows(conn, approval.precondition)
-                if rows:
-                    raise RollbackPreconditionError(
-                        f"rollback across {bookkeeping_table} {name} refused: "
-                        f"{rows} row(s) match its precondition"
-                    )
-            print(f"verified rollback across {bookkeeping_table} {name}")
-    finally:
-        conn.close()
-    return []
-
-
 def migration_manifest(migrations_dir: Path = MIGRATIONS_DIR) -> dict[str, str]:
     """Map each migration file in `migrations_dir` to its raw-byte SHA-256."""
     return {path.name: migration_content_hash(path) for path in discover_migrations(migrations_dir)}
@@ -453,6 +385,10 @@ class StateCheck:
             object.__setattr__(self, "created_by", self.trigger)
 
 
+# A trigger file stands for the code that reads its state: every image built from a deploying
+# branch (`v2`, `dev`, `main`) that carries the trigger carries that code, so an image whose
+# manifest has the trigger can read the state, and one that lacks it may not. Commits on other
+# branches can carry a trigger without the code; no deploy builds from them.
 V2_STATE: dict[str, tuple[StateCheck, ...]] = {
     _BOOKKEEPING_TABLE: (
         # The earlier image claims an operation row by id and runs it as a v1 operation.
@@ -467,8 +403,8 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "1002_v2_versions.sql",
             "SELECT count(*) FROM datasets.v2_version",
         ),
-        # An image without the identity filter serves a v2 identity as a v1 definition. 1001 is
-        # the first migration file that every image with the filter carries.
+        # An image without the v1 reader's identity filter serves a v2 identity as a v1
+        # definition. Every deploying-branch image that carries 1001 carries that filter.
         StateCheck(
             "v2_definitions_present",
             "1001_reference_gate_registry.sql",
@@ -476,7 +412,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             created_by="0002_spec_registry.sql",
         ),
         # An image without account labelling hashes every `account:` pin principal in `settle`,
-        # for good. 1021 is the first migration file that every image with the labelling carries.
+        # for good. Every deploying-branch image that carries 1021 carries the labelling.
         StateCheck(
             "account_pin_principals",
             "1021_v2_live_components.sql",
@@ -487,8 +423,8 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
     ),
     _PRESENTATION_TABLE: (
         # An image without v2 answer shares reads one as a v1 search share. A live one keeps no
-        # version, so `v2_versions_present` can miss it. 1000 is the first migration file that
-        # every image with v2 answer shares carries.
+        # version, so `v2_versions_present` can miss it. Every deploying-branch image that
+        # carries 1000 reads v2 answer shares.
         StateCheck(
             "answer_shares_present",
             "1000_v2_component.sql",
@@ -575,15 +511,15 @@ def verify_compatible(
         recorded = {name: digest for name, digest, _ in history}
         applied_at = {name: at for name, _, at in history}
         for name, digest in sorted(other.items()):
-            known = recorded.get(name, own.get(name))
-            if known is None:
+            if name not in recorded and name not in own:
                 refusals.append(Refusal("migration_unrecorded", name))
-            elif known != digest or own.get(name, digest) != digest:
+            elif recorded.get(name, digest) != digest or own.get(name, digest) != digest:
+                # A legacy row records no digest, so nothing proves its file is the other's.
                 refusals.append(Refusal("migration_digest_differs", name))
         lacked = sorted((recorded.keys() | own.keys()) - other.keys())
         shared = [applied_at[name] for name in other if name in applied_at]
         for name in lacked:
-            digest = recorded.get(name) or own[name]
+            digest = recorded[name] if name in recorded else own[name]
             if name in applied_at and shared and applied_at[name] <= max(shared):
                 refusals.append(Refusal("history_ambiguous", name))
             approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
@@ -603,6 +539,20 @@ def verify_compatible(
     finally:
         conn.close()
     return refusals
+
+
+def connect_building_connector(
+    settings: connection.BaseConnectionSettings,
+) -> Callable[[], DBAPIConnection]:
+    """A connect callable for `settings` that builds the Cloud SQL connector, when the settings
+    name an instance, on its call, so `run_compatibility_check` reports a connector that cannot
+    be built as `store_unreadable`."""
+
+    def connect() -> DBAPIConnection:
+        connector = connection.build_connector() if settings.instance_connection_name else None
+        return settings.connect_callable(connector=connector)()
+
+    return connect
 
 
 def print_unchecked(code: str, *, store: str, error: str) -> int:
@@ -818,15 +768,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    connector = connection.build_connector() if settings.instance_connection_name else None
     if compatible:
         return run_compatibility_check(
             other_manifest=args.other_manifest,
             other_manifest_env=args.other_manifest_env,
-            connect=settings.connect_callable(connector=connector),
+            connect=connect_building_connector(settings),
             migrations_dir=MIGRATIONS_DIR,
             bookkeeping_table=table,
         )
+    connector = connection.build_connector() if settings.instance_connection_name else None
     try:
         applied = apply_pending(
             connect=settings.connect_callable(connector=connector),

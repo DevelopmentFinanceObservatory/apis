@@ -1,4 +1,5 @@
-"""Both deploy jobs compare a rollback image with the order PostgreSQL recorded."""
+"""`verify_compatible` compares another image's manifest with the order PostgreSQL recorded,
+and runs the approval precondition of each applied file that image lacks."""
 
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -15,13 +16,13 @@ from dfo_apis.stores.database.migrate import (
     _PRESENTATION_TABLE,
     _ROLLBACK_SAFE,
     MIGRATIONS_DIR,
+    V2_STATE,
     MigrationChecksumError,
     RollbackApproval,
-    RollbackPreconditionError,
     apply_pending,
     discover_migrations,
     migration_content_hash,
-    verify_rollback,
+    verify_compatible,
 )
 from tests.apis.stores.database.conftest import RecordingConnection
 
@@ -44,20 +45,26 @@ def run_image(request, tmp_path: Path, monkeypatch):
     table = request.param
     for name in (_DEV, _V2, _LAST):
         monkeypatch.setitem(_ROLLBACK_SAFE, (table, name), RollbackApproval(_HASH))
-    schema = table.split(".")[0]
+    own = tmp_path / "own"
+    own.mkdir()
+
+    state = {check.sql for check in V2_STATE[table]}
 
     def run(image, history):
-        for name in image:
-            (tmp_path / name).write_text(_SQL)
-        conn = RecordingConnection(fetchall_result=history)
+        def answer(sql, _params):
+            # Each state check counts no rows here; `_rollback_across` seeds some.
+            conn.fetchall_result = [(0,)] if sql in state else history
+
+        conn = RecordingConnection(fetchall_result=history, on_execute=answer)
         try:
-            return verify_rollback(
-                # The recording cursor exposes a read-only description.
-                connect=lambda: cast(DBAPIConnection, conn),
-                migrations_dir=tmp_path,
-                substitutions={},
-                bookkeeping_schema=schema,
-                bookkeeping_table=table,
+            return _codes(
+                verify_compatible(
+                    # The recording cursor exposes a read-only description.
+                    connect=lambda: cast(DBAPIConnection, conn),
+                    other=dict.fromkeys(image, _HASH),
+                    migrations_dir=own,
+                    bookkeeping_table=table,
+                )
             )
         finally:
             assert (f"SELECT version, content_sha256, applied_at FROM {table}", ()) in conn.executed
@@ -74,31 +81,46 @@ def _row(version: str, second: int, checksum: str | None = _HASH):
     return version, checksum, _START + timedelta(seconds=second)
 
 
+def _codes(refusals) -> list[tuple[str, str]]:
+    return [(refusal.code, refusal.subject) for refusal in refusals]
+
+
 def test_older_image_skips_a_newer_suffix_even_across_number_blocks(run_image):
     # 0002 landed after 1000. PostgreSQL may return the rows in any order.
     history = [_row(_DEV, 2), _row(_BASE, 0), _row(_LAST, 3), _row(_V2, 1)]
     assert run_image([_BASE, _V2], history) == []
 
 
+# An empty manifest never reaches the check: `read_manifest` refuses it
+# (`test_verify_compatible.py::test_an_unreadable_manifest_is_unchecked[no-migrations]`).
 @pytest.mark.parametrize(
-    ("image", "history"),
+    ("image", "history", "refused"),
     [
-        ([_BASE, _DEV], [_row(_BASE, 0), _row(_V2, 1), _row(_DEV, 2), _row(_LAST, 3)]),
-        ([_BASE, _DEV], [_row(_BASE, 0), _row(_DEV, 1), _row(_V2, 1)]),
-        ([_BASE, _DEV], [_row(_BASE, 0), _row(_V2, 1)]),
-        ([], [_row(_V2, 0)]),
+        (
+            [_BASE, _DEV],
+            [_row(_BASE, 0), _row(_V2, 1), _row(_DEV, 2), _row(_LAST, 3)],
+            ("history_ambiguous", _V2),
+        ),
+        (
+            [_BASE, _DEV],
+            [_row(_BASE, 0), _row(_DEV, 1), _row(_V2, 1)],
+            ("history_ambiguous", _V2),
+        ),
+        ([_BASE, _DEV], [_row(_BASE, 0), _row(_V2, 1)], ("migration_unrecorded", _DEV)),
     ],
-    ids=["hole", "tie", "pending-and-missing", "empty-image"],
+    ids=["hole", "tie", "pending-and-missing"],
 )
-def test_ambiguous_or_divergent_history_fails_before_writes(run_image, image, history):
-    with pytest.raises(MigrationChecksumError, match=_V2):
-        run_image(image, history)
+def test_ambiguous_or_divergent_history_is_refused_without_writes(
+    run_image, image, history, refused
+):
+    assert run_image(image, history) == [refused]
 
 
 @pytest.mark.parametrize("checksum", ["changed", None])
 def test_rollback_requires_verified_shared_files(run_image, checksum):
-    with pytest.raises(MigrationChecksumError, match=_BASE):
-        run_image([_BASE], [_row(_BASE, 0, checksum), _row(_V2, 1)])
+    assert run_image([_BASE], [_row(_BASE, 0, checksum), _row(_V2, 1)]) == [
+        ("migration_digest_differs", _BASE)
+    ]
 
 
 _MEMO = "1000_memo.sql"
@@ -125,8 +147,9 @@ def test_up_refuses_even_the_newest_missing_file(tmp_path, name, digest):
     ],
 )
 def test_rollback_denies_unreviewed_sql(run_image, name, digest):
-    with pytest.raises(MigrationChecksumError, match=name):
-        run_image([_BASE], [_row(_BASE, 0), _row(name, 1, digest)])
+    assert run_image([_BASE], [_row(_BASE, 0), _row(name, 1, digest)]) == [
+        ("migration_unapproved", name)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -142,8 +165,7 @@ def test_review_is_scoped_to_the_datasets_table(run_image, request, name, digest
     if request.node.callspec.params["run_image"].startswith("datasets."):
         assert run_image([_BASE], history) == []
     else:
-        with pytest.raises(MigrationChecksumError, match=name):
-            run_image([_BASE], history)
+        assert run_image([_BASE], history) == [("migration_unapproved", name)]
 
 
 def test_every_v2_migration_on_disk_is_approved_at_its_digest():
@@ -175,7 +197,6 @@ def test_rollback_runs_a_missing_migration_s_precondition(tmp_path, monkeypatch,
         (_BOOKKEEPING_TABLE, _GUARDED),
         RollbackApproval(_HASH, precondition=_PRECONDITION),
     )
-    (tmp_path / _BASE).write_text(_SQL)
 
     def answer(sql, _params):
         conn.fetchall_result = list(live) if sql == _PRECONDITION else conn.fetchall_result
@@ -184,16 +205,12 @@ def test_rollback_runs_a_missing_migration_s_precondition(tmp_path, monkeypatch,
         fetchall_result=[_row(_BASE, 0), _row(_GUARDED, 1)], on_execute=answer
     )
 
-    def run():
-        return verify_rollback(
-            connect=lambda: cast(DBAPIConnection, conn), migrations_dir=tmp_path, substitutions={}
-        )
+    refusals = verify_compatible(
+        connect=lambda: cast(DBAPIConnection, conn), other={_BASE: _HASH}, migrations_dir=tmp_path
+    )
 
-    if live:
-        with pytest.raises(RollbackPreconditionError, match=rf"{_GUARDED} refused: 2 row"):
-            run()
-    else:
-        assert run() == []
+    expected = [("precondition_rows", _GUARDED, 2)] if live else []
+    assert [(r.code, r.subject, r.count) for r in refusals] == expected
     assert (_PRECONDITION, ()) in conn.executed
     assert conn.closed
 
@@ -204,12 +221,15 @@ def test_a_precondition_runs_only_for_a_missing_migration(tmp_path, monkeypatch)
         (_BOOKKEEPING_TABLE, _GUARDED),
         RollbackApproval(_HASH, precondition=_PRECONDITION),
     )
-    for name in (_BASE, _GUARDED):
-        (tmp_path / name).write_text(_SQL)
     conn = RecordingConnection(fetchall_result=[_row(_BASE, 0), _row(_GUARDED, 1)])
 
-    verify_rollback(
-        connect=lambda: cast(DBAPIConnection, conn), migrations_dir=tmp_path, substitutions={}
+    assert (
+        verify_compatible(
+            connect=lambda: cast(DBAPIConnection, conn),
+            other={_BASE: _HASH, _GUARDED: _HASH},
+            migrations_dir=tmp_path,
+        )
+        == []
     )
 
     assert (_PRECONDITION, ()) not in conn.executed
@@ -218,29 +238,31 @@ def test_a_precondition_runs_only_for_a_missing_migration(tmp_path, monkeypatch)
 def _rollback_across(
     tmp_path: Path, name: str, setup: str = "", *, table: str = _BOOKKEEPING_TABLE
 ):
-    """Run `verify_rollback` for an image missing `name`, with the migration's own precondition
+    """`verify_compatible`'s refusals, as `(code, subject)`, for an image missing `name` over a
+    store that applied it, with the migration's precondition and the state checks it unlocks
     answered by SQLite tables built from `setup`."""
     approval = _ROLLBACK_SAFE[(table, name)]
-    (tmp_path / _BASE).write_text(_SQL)
+    reads = {approval.precondition, *(check.sql for check in V2_STATE[table])}
     db = sqlite3.connect(":memory:")
     db.execute("ATTACH DATABASE ':memory:' AS datasets")
     db.execute("ATTACH DATABASE ':memory:' AS presentation")
     db.executescript(setup)
 
     def answer(sql, _params):
-        if sql == approval.precondition:
+        if sql in reads:
             conn.fetchall_result = db.execute(sql).fetchall()
 
     conn = RecordingConnection(
         fetchall_result=[_row(_BASE, 0), _row(name, 1, approval.digest)], on_execute=answer
     )
     try:
-        return verify_rollback(
-            connect=lambda: cast(DBAPIConnection, conn),
-            migrations_dir=tmp_path,
-            substitutions={},
-            bookkeeping_schema=table.split(".")[0],
-            bookkeeping_table=table,
+        return _codes(
+            verify_compatible(
+                connect=lambda: cast(DBAPIConnection, conn),
+                other={_BASE: _HASH},
+                migrations_dir=tmp_path,
+                bookkeeping_table=table,
+            )
         )
     finally:
         db.close()
@@ -270,11 +292,8 @@ def _operation(kind: str, state: str, deferrals: int = 0) -> str:
 )
 def test_rollback_across_file_jobs_waits_for_live_ones(tmp_path, setup, refused):
     name = "1005_v2_file_jobs.sql"
-    if refused:
-        with pytest.raises(RollbackPreconditionError, match=rf"{name} refused"):
-            _rollback_across(tmp_path, name, _OPERATION + setup)
-    else:
-        assert _rollback_across(tmp_path, name, _OPERATION + setup) == []
+    expected = [("precondition_rows", name)] if refused else []
+    assert _rollback_across(tmp_path, name, _OPERATION + setup) == expected
 
 
 @pytest.mark.parametrize(
@@ -289,11 +308,8 @@ def test_rollback_across_file_jobs_waits_for_live_ones(tmp_path, setup, refused)
 )
 def test_rollback_across_job_waits_refuses_a_live_deferred_job(tmp_path, setup, refused):
     name = "1009_v2_job_waits.sql"
-    if refused:
-        with pytest.raises(RollbackPreconditionError, match=rf"{name} refused"):
-            _rollback_across(tmp_path, name, _OPERATION + setup)
-    else:
-        assert _rollback_across(tmp_path, name, _OPERATION + setup) == []
+    expected = [("precondition_rows", name)] if refused else []
+    assert _rollback_across(tmp_path, name, _OPERATION + setup) == expected
 
 
 @pytest.mark.parametrize(
@@ -303,11 +319,8 @@ def test_rollback_across_job_waits_refuses_a_live_deferred_job(tmp_path, setup, 
 def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name, rows):
     setup = "CREATE TABLE datasets.pinned_version_map (old_dataset text, old_version text);"
     setup += "INSERT INTO datasets.pinned_version_map VALUES ('d', 'v');" * rows
-    if rows:
-        with pytest.raises(RollbackPreconditionError, match=rf"{name} refused: 1 row"):
-            _rollback_across(tmp_path, name, setup)
-    else:
-        assert _rollback_across(tmp_path, name, setup) == []
+    expected = [("precondition_rows", name)] if rows else []
+    assert _rollback_across(tmp_path, name, setup) == expected
 
 
 @pytest.mark.parametrize(
@@ -330,9 +343,8 @@ def test_identical_store_is_read_only(run_image):
     assert run_image([_BASE], [_row(_BASE, 0)]) == []
 
 
-def test_rollback_never_applies_pending_migrations(run_image):
-    with pytest.raises(MigrationChecksumError, match=_DEV):
-        run_image([_BASE, _DEV], [_row(_BASE, 0)])
+def test_an_image_with_a_file_the_store_never_applied_is_refused(run_image):
+    assert run_image([_BASE, _DEV], [_row(_BASE, 0)]) == [("migration_unrecorded", _DEV)]
 
 
 @pytest.mark.parametrize(
@@ -359,8 +371,7 @@ def test_rollback_never_applies_pending_migrations(run_image):
     ],
 )
 def test_component_rollback_requires_drained_work(tmp_path, name, schema, live, drained):
-    with pytest.raises(RollbackPreconditionError, match=name):
-        _rollback_across(tmp_path, name, schema + live)
+    assert _rollback_across(tmp_path, name, schema + live) == [("precondition_rows", name)]
     assert _rollback_across(tmp_path, name, schema + live + drained) == []
 
 
@@ -403,37 +414,40 @@ INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
 )
 def test_older_reader_requires_legacy_authority_and_completed_cleanup(tmp_path, name, change):
     assert _rollback_across(tmp_path, name, _PRESENTATION, table=_PRESENTATION_TABLE) == []
-    with pytest.raises(RollbackPreconditionError, match=name):
-        _rollback_across(tmp_path, name, _PRESENTATION + change, table=_PRESENTATION_TABLE)
+    refused = _rollback_across(tmp_path, name, _PRESENTATION + change, table=_PRESENTATION_TABLE)
+    assert ("precondition_rows", name) in refused
 
 
-def test_only_a_released_legacy_slot_can_lose_its_map(tmp_path):
+def test_only_a_released_legacy_slot_passes_the_withdrawal_precondition(tmp_path):
     state = _PRESENTATION + "INSERT INTO presentation.v2_component VALUES ('old','gone');"
     check = "1003_component_withdrawal.sql"
-    with pytest.raises(RollbackPreconditionError, match=check):
-        _rollback_across(tmp_path, check, state, table=_PRESENTATION_TABLE)
+    withdrawals = ("component_withdrawals_present", check)
+    assert _rollback_across(tmp_path, check, state, table=_PRESENTATION_TABLE) == [
+        ("precondition_rows", check)
+    ]
     marker = "INSERT INTO presentation.component_withdrawal VALUES ('old','done','v1','legacy_slot_empty');"
-    for name in ("1002_v2_component_map.sql", check):
-        assert _rollback_across(tmp_path, name, state + marker, table=_PRESENTATION_TABLE) == []
-    with pytest.raises(RollbackPreconditionError, match=check):
-        _rollback_across(
-            tmp_path,
-            check,
-            state + marker.replace("legacy_slot_empty", "legacy_deleted"),
-            table=_PRESENTATION_TABLE,
-        )
+    map_file = "1002_v2_component_map.sql"
+    assert _rollback_across(tmp_path, map_file, state + marker, table=_PRESENTATION_TABLE) == []
+    # The precondition passes; the withdrawal row itself refuses an image without 1003.
+    assert _rollback_across(tmp_path, check, state + marker, table=_PRESENTATION_TABLE) == [
+        withdrawals
+    ]
+    assert _rollback_across(
+        tmp_path,
+        check,
+        state + marker.replace("legacy_slot_empty", "legacy_deleted"),
+        table=_PRESENTATION_TABLE,
+    ) == [("precondition_rows", check), withdrawals]
 
 
-def test_completed_legacy_deletion_is_visible_to_the_older_reader(tmp_path):
+def test_a_completed_legacy_deletion_refuses_the_older_reader_by_its_withdrawal_row(tmp_path):
     state = _PRESENTATION + (
         "INSERT INTO presentation.component_withdrawal VALUES ('mapped','done','v1','legacy_deleted');"
     )
-    assert (
-        _rollback_across(
-            tmp_path, "1003_component_withdrawal.sql", state, table=_PRESENTATION_TABLE
-        )
-        == []
-    )
+    # The precondition passes; the withdrawal row itself refuses an image without 1003.
+    assert _rollback_across(
+        tmp_path, "1003_component_withdrawal.sql", state, table=_PRESENTATION_TABLE
+    ) == [("component_withdrawals_present", "1003_component_withdrawal.sql")]
 
 
 def test_presentation_approvals_use_the_presentation_ledger():

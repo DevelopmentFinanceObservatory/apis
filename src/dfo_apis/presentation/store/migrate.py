@@ -15,6 +15,7 @@ from dfo_apis.stores.database.migrate import (
     add_other_manifest_arguments,
     apply_pending,
     check_other_manifest_arguments,
+    connect_building_connector,
     print_unchecked,
     run_compatibility_check,
 )
@@ -50,17 +51,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    connector = (
-        dataset_store_connection.build_connector() if settings.instance_connection_name else None
-    )
     if compatible:
         return run_compatibility_check(
             other_manifest=args.other_manifest,
             other_manifest_env=args.other_manifest_env,
-            connect=settings.connect_callable(connector=connector),
+            connect=connect_building_connector(settings),
             migrations_dir=MIGRATIONS_DIR,
             bookkeeping_table=_BOOKKEEPING_TABLE,
         )
+    connector = (
+        dataset_store_connection.build_connector() if settings.instance_connection_name else None
+    )
     try:
         applied = apply_pending(
             connect=settings.connect_callable(connector=connector),

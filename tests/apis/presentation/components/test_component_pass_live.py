@@ -227,34 +227,34 @@ def test_an_old_pass_cannot_move_a_later_drawing_backwards(
 
 
 def test_rollback_precondition_requires_draining_component_passes(
-    presentation, store, copies, monkeypatch, tmp_path
+    presentation, store, copies, monkeypatch
 ):
-    from shutil import copyfile
-
     from dfo_apis.stores.database.migrate import (
         MIGRATIONS_DIR,
-        RollbackPreconditionError,
-        verify_rollback,
+        migration_manifest,
+        verify_compatible,
     )
     from tests.apis.stores.database.live_database import connect_live
 
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     name = "1021_v2_live_components.sql"
-    for source in MIGRATIONS_DIR.glob("*.sql"):
-        if source.name != name:
-            copyfile(source, tmp_path / source.name)
+    other = migration_manifest(MIGRATIONS_DIR)
+    del other[name]
+
+    def refusals():
+        return [
+            (r.code, r.subject, r.count)
+            for r in verify_compatible(connect=connect_live, other=other)
+        ]
 
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
     _component(presentation, store, copies, None)
     publication = _publish(store, copies, jobs, _B, step=1)
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "false")
-    with pytest.raises(
-        RollbackPreconditionError, match=r"1021_v2_live_components\.sql refused: 1 row"
-    ):
-        verify_rollback(connect=connect_live, migrations_dir=tmp_path, substitutions={})
+    assert refusals() == [("precondition_rows", name, 1)]
     _run(presentation, store, copies, jobs, publication)
-    assert verify_rollback(connect=connect_live, migrations_dir=tmp_path, substitutions={}) == []
+    assert refusals() == []
 
 
 def test_pass_skips_expired_fallback_and_updates_later_subscription(

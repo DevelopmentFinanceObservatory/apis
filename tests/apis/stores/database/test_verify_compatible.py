@@ -167,6 +167,38 @@ def test_a_configuration_error_is_unchecked(module, tmp_path: Path, monkeypatch,
     assert (line["unchecked"], line["store"]) == ("config_invalid", module._BOOKKEEPING_TABLE)
 
 
+@pytest.mark.parametrize("module", [datasets_migrate, presentation_migrate])
+def test_a_connector_that_cannot_be_built_is_unchecked(module, tmp_path: Path, monkeypatch, capsys):
+    for prefix in ("DATASET_STORE_", "PRESENTATION_STORE_"):
+        monkeypatch.setenv(f"{prefix}MIGRATOR_DB_USER", "migrator")
+        monkeypatch.setenv(f"{prefix}MIGRATOR_DB_PASSWORD", "secret")
+        monkeypatch.setenv(f"{prefix}INSTANCE_CONNECTION_NAME", "project:region:instance")
+
+    built = []
+
+    def no_connector():
+        built.append(True)
+        raise RuntimeError("no credentials")
+
+    monkeypatch.setattr(datasets_migrate.connection, "build_connector", no_connector)
+    manifest = tmp_path / "other.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "bookkeeping_table": module._BOOKKEEPING_TABLE,
+                "migrations": {"0001_bootstrap.sql": _DIGEST},
+            }
+        )
+    )
+
+    ran = module.main(["verify-compatible", "--other-manifest", str(manifest)])
+
+    assert ran == UNCHECKED_EXIT
+    line = json.loads(capsys.readouterr().out)
+    assert (line["unchecked"], line["store"]) == ("store_unreadable", module._BOOKKEEPING_TABLE)
+    assert built == [True]
+
+
 @pytest.mark.parametrize(
     "option",
     [
