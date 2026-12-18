@@ -169,9 +169,9 @@ def holder_holds(tx: Transaction, holder_id: str) -> list[ShareHold]:
 
 
 def release_share_slots(store: DatasetStore, *, share_id: str, max_slots: int) -> None:
-    """Release every slot hold after the share's deletion has committed."""
+    """Release every slot's `hold` row after the share's deletion has committed."""
     with store.transaction() as tx:
-        # Fence a pass or replace even if it has not yet written a hold on its slot.
+        # Fence a pass or replace even if it has not yet written its slot's `hold` row.
         for slot in range(1, max_slots + 1):
             lock_slot(tx, slot_holder(share_id, slot).id)
         holds = tx.fetch_all(

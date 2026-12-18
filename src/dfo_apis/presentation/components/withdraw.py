@@ -153,7 +153,7 @@ def withdraw_drawn_on(
     """Withdraw components indexed on these versions and collect affected page tags.
 
     Pages stay readable. Their withdrawn items stay as ids in every saved revision.
-    The immutable index covers prior drawings and components that never placed holds.
+    The immutable index covers prior drawings and components that never wrote a `hold` row.
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:

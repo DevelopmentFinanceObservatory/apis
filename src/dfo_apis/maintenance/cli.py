@@ -254,8 +254,9 @@ migrate-pins` kept as a v2 version that has no withdrawal, and names each such v
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
 version withdraws it. It exits 1 when a keep failed again, a job's task create failed, the
 check found an object under a purged version or failed to list or read, a withdrawal has been
-`withdrawing` for more than 24 hours, completing the withdrawals failed, or a revoked pair's
-version has no withdrawal.
+`withdrawing` for more than 24 hours, completing the withdrawals failed, a revoked pair's
+version has no withdrawal, or a component write could not be repaired. That repair reads the
+Presentation store wherever the job has its database user, component routes mounted or not.
 dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 

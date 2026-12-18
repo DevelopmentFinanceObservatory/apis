@@ -821,7 +821,7 @@ def _edit_batch(
         root = root.model_copy(
             update={"versions": tuple(sorted({*versions, *archived, *frozen_versions}))}
         )
-    # The page's foreign keys can refer to an item revision just inserted by this batch.
+    # The page's foreign keys can refer to an item revision this batch inserted.
     return [*edits, root]
 
 

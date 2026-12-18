@@ -2,8 +2,8 @@
 
 The lock order is shared retention fence, component row, settlement row, version rows
 in id order, then dependent rows. Release candidates join that same version lock set.
-Copies run outside the locks. Immediately before placing a hold, keep reacquires the
-fence and checks the reserved attempt and active component in the hold transaction.
+Copies run outside the locks. Immediately before writing a `hold` row, keep reacquires the
+fence and checks the reserved attempt and active component in that transaction.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ type SettlementState = Literal["settled", "refunded", "withdrawn"]
 
 
 class ComponentWithdrawn(Exception):
-    """The component has been withdrawn and cannot reserve or place holds."""
+    """The component has been withdrawn and cannot reserve versions or write `hold` rows."""
 
     def __init__(self, component_id: str) -> None:
         self.component_id = component_id
@@ -47,7 +47,7 @@ class ReservationCancelled(Exception):
 class Write:
     """The Dataset effects of one Presentation intent.
 
-    `versions` names the drawn sources. A citation names a fixed source among them.
+    `versions` lists the drawn sources. Each citation refers to a fixed source among them.
     `counts` comes from the caller's policy at admission. A withdrawal has no
     sources or counts.
     """
@@ -83,7 +83,7 @@ class Settlement:
 
 
 def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
-    """Check that sources exist and are available without placing a hold."""
+    """Check that sources exist and are available without writing a `hold` row."""
     with store.transaction() as tx:
         v2_versions.lock_retention(tx)
         inputs = v2_versions.input_closure(tx, versions)
@@ -92,10 +92,10 @@ def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
 
 
 def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
-    """Charge and record the full hold plan, then copy and keep its versions.
+    """Charge and record every planned `hold` row, then copy and keep its versions.
 
     Retry the same intent after an unfinished keep. After cancellation the same
-    intent can neither charge nor place another hold.
+    intent can neither charge nor write another `hold` row.
     """
     with store.transaction() as tx:
         component = _lock_component(tx, write.component_id)
@@ -141,7 +141,7 @@ def settle(
     component_id: str,
     outcome: Literal["committed", "lost"],
 ) -> Settlement:
-    """Record the Presentation outcome once and release superseded or provisional holds.
+    """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
     A lost outcome creates a tombstone even if reserve has never run. A committed
     outcome checks for takedowns before updating the newest drawn state or citing.
@@ -195,7 +195,7 @@ def settle(
 
 
 def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
-    """Reconcile the component's holds against its settled draw and pending attempts."""
+    """Reconcile the component's `hold` rows against its settled draw and pending attempts."""
     with store.transaction() as tx:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
@@ -204,7 +204,7 @@ def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
 
 
 def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int) -> None:
-    """Permanently stop new holds and release existing holds, including pending attempts."""
+    """Permanently stop new `hold` rows and release existing ones, including pending attempts."""
     with store.transaction() as tx:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
@@ -271,7 +271,7 @@ def _move_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]
     dependencies = sorted({version for closure in inputs.values() for version in closure})
     v2_versions.lock_input_versions(tx, dependencies)
     withdrawals = {row.version_id: row for row in v2_versions.withdrawals_of(tx, dependencies)}
-    # A withdrawn saved item is unavailable even if its own row has yet to
+    # A withdrawn saved item is unavailable even if its row has yet to
     # be marked. The page can still retain the drawings of its other items.
     surviving = [root for root, closure in inputs.items() if not withdrawals.keys() & closure]
     versions = sorted({version for root in surviving for version in inputs[root]})

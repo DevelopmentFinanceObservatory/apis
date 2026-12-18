@@ -334,7 +334,7 @@ async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
     """What `work` returns, or `TimeoutError` at `deadline`, a `time.monotonic` instant.
 
     Work due after `deadline` is never started. A worker thread still going at it cannot be
-    stopped and runs to its end, and the answer's permit holds it until then (`WorkClaims`).
+    stopped and runs to its end, and the answer keeps its permit until then (`WorkClaims`).
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -498,7 +498,7 @@ _RUNS: set[asyncio.Task[None]] = set()
 
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
-    streamed alike. An answer holds its permit (`WorkClaims`) from `try_acquire`, before any
+    streamed alike. An answer keeps its permit (`WorkClaims`) from `try_acquire`, before any
     count is charged, until the route has answered and its run's events and every worker
     thread the run started have ended, a run whose client has gone included."""
 

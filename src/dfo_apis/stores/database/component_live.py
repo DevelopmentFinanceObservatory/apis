@@ -1,4 +1,4 @@
-"""Dataset-side subscriptions for live components, including viewers without holds."""
+"""Dataset-side subscriptions for live components, including viewers without `hold` rows."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def present(tx: Transaction) -> bool:
 
 
 def datasets(tx: Transaction) -> list[str]:
-    """Datasets requiring independent live refresh, including those with no holds."""
+    """Datasets requiring independent live refresh, including those without `hold` rows."""
     if not present(tx):
         return []
     return [

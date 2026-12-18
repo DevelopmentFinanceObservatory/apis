@@ -183,7 +183,7 @@ class _BindAdmission:
 
 
 def install_class_admission(app: FastAPI) -> None:
-    """Own the executors around the app's lifespan and bind them to each request."""
+    """Run the executors around the app's lifespan and bind them to each request."""
     settings = AdmissionSettings()
     if settings.admission == "modules":
         return

@@ -299,7 +299,7 @@ def keep(
     whose row a build rewrote since places no `hold` row and copies nothing.
 
     `before_hold` acquires any caller locks and validates its reservation in the
-    hold transaction, before the version lock. A refusal leaves no new hold.
+    `hold` transaction, before the version lock. A refusal does not write a `hold` row.
 
     `spend` pays for the keep in the first transaction, when that transaction inserts the
     holder's `hold` row on a version with no `kept_at`, and returns the charge, which the same

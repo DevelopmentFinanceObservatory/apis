@@ -111,7 +111,7 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> None:
 
 
 def switch_component(*, deps: PassDeps, component_id: str, dataset_id: str, target: str) -> str:
-    """Change one drawing if the target is still the head for the state just read."""
+    """Change one drawing if the target is still the head for the state it read."""
     for _ in range(_MAX_COMPARE_RETRIES):
         with deps.presentation.transaction() as tx:
             current = tx.fetch_one(

@@ -223,7 +223,7 @@ A rollback dispatch on v2 waits for no CI on the tip and fails when the `v2` tip
 
 #### Drill
 
-1. Check dfo-ai's v2 settings history in the environment. A conversation held while its v2 switch was on may cite a route 4 answer or an identity version 2 definition, which the floor does not serve.
+1. Check dfo-ai's v2 settings history in the environment. A conversation held while its v2 switch was on may cite a v2 component or a Graph route, which the floor does not serve.
 1. Freeze pushes to `v2` with a ruleset that blocks updates to the branch, so no push deploys over the rollback while it runs.
 1. Turn the v2 switches off, so no route writes a version or a job. `recover` still restarts failed file jobs, inserts missing ones and writes purge rows, whatever the switches say.
 1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed.
@@ -237,11 +237,11 @@ Floor image: no drill has deployed it yet. The rollback builds the floor from so
 
 To roll forward, enable `deploy-v2.yml` and dispatch it with `target_sha` the `v2` tip and **rollback** cleared, then resume each schedule the warning named with `gcloud scheduler jobs resume <name> --location=<region> --project=<project>`, or on v2 apply the Terraform of `infra/dfo-v2/apis` by hand, which sets each schedule's `paused`. On dev and production a Terraform apply leaves a paused schedule paused, so the resume command is the only route there.
 
-The `landing` job in `.github/workflows/migrations.yml` proves the store side for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, since the floor image has no `recover` task and the task needs a Cloud Tasks queue and both buckets, which the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
+The `landing` job in `.github/workflows/migrations.yml` proves the store side for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, which needs a Cloud Tasks queue and both buckets that the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
 
-A migration the floor does not approve, anything after `1019`, fails the floor leg by design, and the preflight refuses a floor rollback once one has applied.
+A migration the floor does not approve, anything after `1021`, fails the floor leg by design, and the preflight refuses a floor rollback once one has applied.
 
-These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them. `reconcile-slot-holds` is a scheduled task, paused with the others.
+Run these operator commands on the image that serves, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. `reconcile-slot-holds` is a scheduled task, paused with the others.
 
 Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
 

@@ -198,7 +198,7 @@ def record_withdrawal(
 
 
 def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
-    """Tombstone v1 projections under the root lock held by the legacy delete."""
+    """Tombstone v1 projections under the root lock the legacy delete takes."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None

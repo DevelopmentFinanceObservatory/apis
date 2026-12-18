@@ -231,7 +231,7 @@ def _refuse_cut_over_cap(
 
 
 def _inline_build(runtime: DatasetsRuntime, job: Job) -> None:
-    """Run the reserved inline build with its own deadline."""
+    """Run the reserved inline build with a separate deadline."""
     deadline = time.monotonic() + RUN_DEADLINE_SECONDS
     try:
         run_build_job(

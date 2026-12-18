@@ -1182,7 +1182,7 @@ def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
 
 
 def end_keeps(tx: Transaction, version_ids: Sequence[str], *, lifetime: timedelta) -> bool:
-    """Start last-hold expiry on versions already locked in id order."""
+    """Start the expiry that follows the last `hold` row, on versions already locked in id order."""
     if not version_ids:
         return False
     rows = tx.fetch_all(

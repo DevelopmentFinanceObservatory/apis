@@ -1,7 +1,7 @@
 """Recoverable component writes across Presentation and Datasets.
 
 Presentation owns the intent and conditional revision commit. Datasets reserves
-counts and places holds before that commit, then checks for takedowns and settles it.
+counts and writes `hold` rows before that commit, then checks for takedowns and settles it.
 No transaction spans both stores.
 """
 
@@ -88,7 +88,7 @@ class LegacyProjection(BaseModel):
 
 
 class Edit(BaseModel):
-    """A normalized, authorized edit and the versions it needs.
+    """A normalised, authorised edit and the versions it needs.
 
     The caller scopes its canonical request key to the actor. On change, it supplies the
     owner and watermark it read. On a guest move the owner is the destination user.
@@ -307,7 +307,7 @@ def replay_component_write(
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
 ) -> tuple[WriteResult, ...] | None:
-    """Replay a previously accepted request before comparing its old edit validator."""
+    """Replay an accepted request before comparing its old edit validator."""
     key = (
         _digest({"request": dedup_key})
         if batch
@@ -852,7 +852,7 @@ def _encode_failure(exc: Exception) -> str:
 
 
 def _recorded_refusal(failure: str | None) -> Exception | None:
-    # Earlier writers stored only the exception name and recovery stores its own reason.
+    # Earlier writers stored only the exception name and recovery stores a separate reason.
     if failure is None or not failure.startswith("["):
         return None
     match json.loads(failure):
