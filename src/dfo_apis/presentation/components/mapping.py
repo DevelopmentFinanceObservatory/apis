@@ -471,11 +471,15 @@ class _Mapper:
             source_version=resolved.version_id if resolved and not live else None,
             drawn=resolved.version_id if resolved else None,
             retain_existing=resolved is not None and resolved.kept_at is not None,
-            history=self.slot_history(source.old_id, card_id, card_revision) if live else (),
+            history=self.slot_history(
+                source.old_id, card_id, card_revision, slot_revision=revision or card_revision
+            )
+            if live
+            else (),
         )
 
     def slot_history(
-        self, old_id: str, card_id: str, revision: int
+        self, old_id: str, card_id: str, revision: int, *, slot_revision: int
     ) -> tuple[dict[str, object], ...]:
         share_id, slot = old_id.split(":", 1)
         with self.presentation.transaction() as tx:
@@ -498,7 +502,7 @@ class _Mapper:
                 {
                     "version": version,
                     "since": cast(datetime, row["first_served_at"]).astimezone(UTC).isoformat(),
-                    "revision": revision,
+                    "revision": slot_revision,
                 }
             )
         return tuple(history)
