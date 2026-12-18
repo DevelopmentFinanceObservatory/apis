@@ -158,6 +158,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -433,7 +434,7 @@ def _run_build(
     try:
         lost = _lost_files(services, recorded) if recorded is not None and repairable else None
         with progress.writing():
-            derived = derived_definition(deps.spec_reader.read_definition(job.dataset))
+            derived = _build_definition(job.dataset, deps=deps, store=services.store)
             if derived is not None:
                 outcome = _derived_outcome(
                     job,
@@ -826,6 +827,7 @@ def _fixed_version(
     rebuilt = _input_build(
         dataset_id,
         mode=f"{REBUILD_MODE_PREFIX}{version_id}",
+        recorded=row,
         job=job,
         job_store=job_store,
         deps=deps,
@@ -861,6 +863,7 @@ def _input_build(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    recorded: v2_versions.Version | None = None,
 ) -> str:
     """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
     in the derived job's slot.
@@ -875,7 +878,9 @@ def _input_build(
         dataset=dataset_id,
         mode=mode,
         build_rule=job.build_rule,
-        estimate=tree_estimate(dataset_id, deps=deps, store=services.store).estimate,
+        estimate=tree_estimate(
+            dataset_id, deps=deps, store=services.store, recorded=recorded
+        ).estimate,
         inline=True,
         priority=job.priority,
         caller=job.caller,
@@ -896,6 +901,17 @@ def _input_build(
     raise InputBuilding(current.id)
 
 
+def _build_definition(
+    dataset_id: str, *, deps: DefinitionDeps, store: DatasetStore
+) -> dict[str, Any] | None:
+    """The derived definition with the same input targets for admission and execution."""
+    derived = derived_definition(deps.spec_reader.read_definition(dataset_id))
+    if derived is None:
+        return None
+    with store.transaction() as tx:
+        return {**derived, "inputs": resolved_inputs(tx, derived["inputs"])}
+
+
 def tree_estimate(
     dataset_id: str,
     *,
@@ -911,7 +927,7 @@ def tree_estimate(
     Raises:
         As `resolve_build_requests`.
     """
-    derived = derived_definition(deps.spec_reader.read_definition(dataset_id))
+    derived = _build_definition(dataset_id, deps=deps, store=store)
     if derived is None:
         stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
         query = legacy_build_definition(stored)
@@ -934,9 +950,13 @@ def _inputs_estimate(
     rows = requests = 0
     uncounted = False
     fixed: list[tuple[str, str | None]] = []
+    # Aliases can resolve to the same dataset. Price its tree once and charge each use.
+    followed: dict[str, TreeEstimate] = {}
     for value in inputs.values():
         if isinstance(value, str):
-            inner = tree_estimate(value, deps=deps, store=store)
+            if value not in followed:
+                followed[value] = tree_estimate(value, deps=deps, store=store)
+            inner = followed[value]
             rows += inner.estimate.rows
             requests += inner.estimate.requests
             uncounted |= inner.uncounted
@@ -959,7 +979,7 @@ def _inputs_estimate(
             else:
                 rows += stored_rows
             continue
-        rebuild = tree_estimate(row.dataset_id, deps=deps, store=store)
+        rebuild = tree_estimate(row.dataset_id, deps=deps, store=store, recorded=row)
         rows += max(stored_rows or 0, rebuild.estimate.rows)
         requests += rebuild.estimate.requests
         uncounted |= rebuild.uncounted
