@@ -126,18 +126,21 @@ def read_queries(path: Path) -> list[str]:
 
 def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
     """Whether the app reads `query` through the Gemini fallback when the parser service
-    answers `saved`, a banked reply: a 422, a target the contract refuses, or a reading the
+    answers `saved`, a banked reply: a 422, a target the contract refuses, a reading that
+    names a country the query does not (`entity_guard.unsupported_entities`), or a reading the
     parsed door refuses before any read (`parser_read.read_query`)."""
     from pydantic import ValidationError
 
     from dfo_apis.search.runtime.clients.parser_contract import Target
     from dfo_apis.search.runtime.errors import EngineInputError
-    from search.engine.entry import parser_read
+    from search.engine.entry import entity_guard, parser_read
 
     if saved["status"] != 200:
         return True
     try:
         target = Target.model_validate(saved["target"])
+        if entity_guard.unsupported_entities(target, query):
+            return True
         parser_read._request(target, query=query, routing=False, route_record=None)  # noqa: SLF001
     except (ValidationError, EngineInputError):
         return True

@@ -226,6 +226,14 @@ def _open_breaker() -> None:
             1,
             "refused",
         ),
+        # A place the query does not name (`entity_guard`): the misread that turned
+        # "bangladseh" into Canada.
+        (
+            "http://parser.test",
+            [_ok(_target(entities=[{"text": "Canada"}]))],
+            1,
+            "entity_unsupported",
+        ),
     ],
     ids=[
         "unset",
@@ -241,6 +249,7 @@ def _open_breaker() -> None:
         "auth",
         "breaker-open",
         "reading-the-door-refuses",
+        "reading-names-another-place",
     ],
 )
 def test_the_fallback_reads_what_the_service_does_not(
@@ -271,7 +280,7 @@ def test_the_fallback_reads_what_the_service_does_not(
     assert any(f"read by {_FALLBACK_READER} (parser {reason})" in m for m in logged)
     assert not any(f"read by {_PARSER_READER}" in m for m in logged)
     # A refusal logs where the reading failed and how, never the user's words in it.
-    assert not any("European Union" in m for m in logged)
+    assert not any("European Union" in m or "Canada" in m for m in logged)
 
 
 @pytest.mark.parametrize(

@@ -521,24 +521,32 @@ class Target(BaseModel):
         A part that repeats a top-level entity (by text) or date has a non-empty list, which
         replaces the top-level one for that part. The top-level list then applies only to
         the parts with an empty list, so it moves to each of them and the top level empties.
-        Every part keeps the scope `part_scopes` gives it, and `_scopes_are_unambiguous`
-        then refuses only what this cannot read.
+        With no part left empty the list applies to no part: it empties when every entry
+        appears in some part. Otherwise it stays, and `_scopes_are_unambiguous` refuses the
+        reading, so no entry is lost.
         """
         if self.kind != "resolution":
             return self
+        part_places = [{entity.text for entity in part.entities} for part in self.parts]
         places = {entity.text for entity in self.entities}
-        if any(places & {entity.text for entity in part.entities} for part in self.parts):
-            self.parts = [
-                part if part.entities else part.model_copy(update={"entities": self.entities})
-                for part in self.parts
-            ]
-            self.entities = []
+        if any(places & texts for texts in part_places):
+            if any(not texts for texts in part_places):
+                self.parts = [
+                    part if part.entities else part.model_copy(update={"entities": self.entities})
+                    for part in self.parts
+                ]
+                self.entities = []
+            elif places <= set().union(*part_places):
+                self.entities = []
         if any(date in self.dates for part in self.parts for date in part.dates):
-            self.parts = [
-                part if part.dates else part.model_copy(update={"dates": self.dates})
-                for part in self.parts
-            ]
-            self.dates = []
+            if any(not part.dates for part in self.parts):
+                self.parts = [
+                    part if part.dates else part.model_copy(update={"dates": self.dates})
+                    for part in self.parts
+                ]
+                self.dates = []
+            elif all(any(date in part.dates for part in self.parts) for date in self.dates):
+                self.dates = []
         return self
 
     @model_validator(mode="after")

@@ -233,6 +233,14 @@ def test_the_gate_replay_records_a_miss(replay: tuple[Path, Path, int]) -> None:
 # A part with no measure is a target the contract refuses, so the app reads its query
 # through the fallback.
 REFUSED = {"status": 200, "model": MODEL, "route": "fast", "target": {**TARGET, "parts": [{}]}}
+# A reading that names a country the query does not, which the entity guard sends to the
+# fallback.
+SWAPPED = {
+    "status": 200,
+    "model": MODEL,
+    "route": "fast",
+    "target": {**TARGET, "entities": [{"text": "Canada", "role": "destination"}]},
+}
 
 
 def _bank(store: Path, replies: dict[str, dict]) -> AsyncMock:
@@ -257,8 +265,9 @@ def _bank(store: Path, replies: dict[str, dict]) -> AsyncMock:
         (REPLY, ["parser"]),
         ({"status": 422}, ["parser", "fallback"]),
         (REFUSED, ["parser", "fallback"]),
+        (SWAPPED, ["parser", "fallback"]),
     ],
-    ids=["read", "unparsable", "refused"],
+    ids=["read", "unparsable", "refused", "swapped-country"],
 )
 def test_recording_samples_the_fallback_only_where_the_app_falls_back(
     tmp_path: Path, reply: dict, stages: list[str]
