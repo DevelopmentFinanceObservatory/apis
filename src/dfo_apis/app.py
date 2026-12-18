@@ -2,8 +2,7 @@
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 `DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.
-`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH`
-each mount one `/v2` route group (`dfo_apis.v2`). With all four off, `/v2` is not served. The
+`DFO_V2_MOUNT_SERVICE`, `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS` and `DFO_V2_MOUNT_SEARCH` mount one `/v2` route group apiece (`dfo_apis.v2`). With all four off, `/v2` is not served. The
 search group reads the `SearchDeps` the Search surface's lifespan sets in a `SearchDepsCell`.
 `build_presentation_surface` builds the Presentation surface for any app that composes it.
 Datasets requires `DATASET_STORE_RUNTIME_DB_USER` and Graph requires

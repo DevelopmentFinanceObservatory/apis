@@ -1,9 +1,9 @@
 """Model spend and daily counts of `/v2`, kept in `datasets.daily_count`.
 
 Spend is reserved before it is spent. Before a model call `SpendLedger.reserve` adds the most
-the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's tier rows: the
+the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's tier rows. They are the
 tier's row for the UTC day and, for an anonymous caller, the anonymous row for the clock hour.
-One statement adds to every row only while each total stays within its ceiling, so concurrent
+One statement adds to every row only while every total stays within its ceiling, so concurrent
 reservations cannot overrun one. With `parts` the same statement adds an answer's parts to the
 caller's daily `answer` count, so the count and the reservation are written together or not at
 all. An answer's parts counted past those it delivers are taken back from the count of the day
@@ -22,9 +22,9 @@ retry reserves again, when it is sent, in the day and hour it is sent.
 | every tier   | `tier:total`, day                  | the daily ceiling                           |
 
 Every reservation also adds to the `tier:total` day row, limited by the whole daily ceiling, in
-the same statement. The shares are read from the current `SpendSettings` on each call, so two
-revisions with different splits, or a split changed during the day, can each admit a share's
-reservation; the total row still holds the day to the ceiling.
+the same statement. The shares are read from the current `SpendSettings` on every call, so two
+revisions with different splits, or a split changed during the day, can both admit a share's
+reservation. The total row keeps the day to the ceiling.
 
 A spent share refuses `503 model_unavailable` with `Retry-After` until the window ends
 (`SpendExhausted`). A daily count over the tier's limit (`x-limits` in the contract) refuses
@@ -41,8 +41,8 @@ raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs onl
 reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
 read) that the store cannot write is skipped, and the request is served. A correction or a release the
 store cannot write is skipped too, which keeps the full reservation or count. A correction or a
-release runs under its own deadline, `CLEANUP_BOUND_S` from when it starts, in place of the
-request's, so one made after the request's deadline has passed still writes.
+release runs under its deadline, `CLEANUP_BOUND_S` from when it starts, in place of the
+request's, so one made after the request's deadline has passed writes all the same.
 
 The ledger is synchronous over a `DatasetStore`. Async callers run it in a worker thread.
 """
@@ -70,7 +70,7 @@ from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
 
-# The longest a statement waits for a row lock, and its whole bound: the wait plus 50 ms to run.
+# The longest a statement waits for a row lock, and its whole bound, the wait plus 50 ms to run.
 _LOCK_TIMEOUT_MS = 500
 _STATEMENT_TIMEOUT_MS = 550
 LOCK_TIMEOUT = f"{_LOCK_TIMEOUT_MS}ms"
@@ -345,10 +345,10 @@ class SpendLedger:
 
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> bool:
         """Correct the reservation's rows, its share's and the total row, once, from the amount
-        reserved to `actual_cost_micros`, charging at most the amount reserved, so no correction
+        reserved to `actual_cost_micros`, charging at most the amount reserved. So no correction
         takes a row past the ceiling its reservation was admitted under. A store fault skips
         the correction, which keeps the full reservation, and returns False. Runs under the
-        ledger's own deadline (`CLEANUP_BOUND_S`)."""
+        ledger's deadline (`CLEANUP_BOUND_S`)."""
         charged = min(actual_cost_micros, reservation.amount_micros)
         try:
             with self._transaction("settling a reservation", cleanup=True) as tx:
@@ -383,8 +383,8 @@ class SpendLedger:
 
         Under `deadline`, a `time.monotonic` instant, the borrow waits no later than the
         deadline, the count is skipped once the deadline has passed, and its statement times
-        out at the deadline, so a count the caller stopped awaiting there writes nothing and
-        holds no thread after it.
+        out at the deadline. So a count the caller stopped awaiting there writes nothing and
+        leaves nothing running in a thread after it.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
@@ -415,8 +415,8 @@ class SpendLedger:
 
     def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> bool:
         """Take `parts` back from the caller's daily `answer` count of `day`, the day that
-        counted them, never below zero. A store fault skips the release, which keeps them
-        counted, and returns False. Runs under the ledger's own deadline (`CLEANUP_BOUND_S`)."""
+        counted them, to a floor of zero. A store fault skips the release, which keeps them
+        counted, and returns False. Runs under the ledger's deadline (`CLEANUP_BOUND_S`)."""
         try:
             with self._transaction(f"releasing parts of {caller.key!r}", cleanup=True) as tx:
                 tx.execute(_RELEASE_SQL, (parts, caller.key, ANSWER_CLASS, day))
@@ -425,7 +425,7 @@ class SpendLedger:
         return True
 
     def _write_count(self, add: _Add, now: datetime, *, deadline: float | None) -> bool:
-        """Whether `add` was written; `False` when the store skipped it.
+        """Whether `add` was written, `False` when the store skipped it.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
@@ -467,8 +467,8 @@ class SpendLedger:
         self, doing: str, *, deadline: float | None = None, cleanup: bool = False
     ) -> Generator[Transaction]:
         """A transaction whose borrow and statements run under the store's borrow timeout and
-        the lock and statement timeouts, each cut to the time `deadline`, a `time.monotonic`
-        instant, leaves. The request's bound deadline narrows `deadline`; a `cleanup`
+        the lock and statement timeouts, all cut to the time `deadline`, a `time.monotonic`
+        instant, leaves. The request's bound deadline narrows `deadline`. A `cleanup`
         transaction binds `CLEANUP_BOUND_S` from now in its place. A store fault, a timeout or
         a deadline passed before the first statement raises `_StoreFailed` after the
         transaction rolls back."""

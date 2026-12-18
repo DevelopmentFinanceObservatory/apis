@@ -99,7 +99,7 @@ class BaseRequest:
 
 
 class RequestInvalid(ValueError):
-    """A body the engine's request models refuse: `400 request_invalid` at `pointer`."""
+    """A body the engine's request models refuse, as `400 request_invalid` at `pointer`."""
 
     def __init__(self, detail: str, *, pointer: str) -> None:
         super().__init__(detail)
@@ -155,9 +155,9 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
 
 
 def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
-    """The v1 scope `Entry` of the route 4 carried entry `entry`, `context.carried_entries`'s
+    """The v1 scope `Entry` of the route 4 `CarriedEntry` `entry`, `context.carried_entries`'s
     `index`th. v1's `Entry` states an origin, which route 4's `CarriedEntry` may omit, and
-    compile weighs a carried entry by its axis, option and concept alone. An entry that
+    compile weighs a `CarriedEntry` by its axis, option and concept alone. An entry that
     omits it is stated as switched on the choice its body member names."""
     if "origin" in entry:
         return entry
@@ -165,7 +165,7 @@ def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
 
 
 def question_text(parts: Sequence[Mapping[str, Any]]) -> str:
-    """The question a `parts` body asks, as the answer states it: the part texts joined."""
+    """The question a `parts` body asks, as the answer states it, the part texts joined."""
     return PART_TEXT_SEPARATOR.join(part["text"] for part in parts)
 
 
