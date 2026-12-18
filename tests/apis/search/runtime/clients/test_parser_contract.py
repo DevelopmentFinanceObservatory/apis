@@ -426,6 +426,29 @@ def test_a_part_repeating_a_top_level_entry_reads_as_each_part_scoped(reading, c
 
 
 @pytest.mark.parametrize(
+    "reading",
+    [
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "external debt", "entities": [_KENYA]}],
+            "entities": [_KENYA, {"text": "Chad"}],
+        },
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "GDP", "dates": [_Y2020]}],
+            "dates": [_Y2020, _Y2021],
+        },
+    ],
+    ids=["entity", "date"],
+)
+def test_a_repeated_top_level_list_no_empty_part_can_take_is_refused(reading):
+    """With every part holding its own list, a top-level list one part repeats has nowhere
+    to move, so the reading is refused: moving it would drop Chad or 2021 silently."""
+    with pytest.raises(ValidationError):
+        Target.model_validate(reading)
+
+
+@pytest.mark.parametrize(
     ("unit", "dates", "posted"),
     [
         (TargetUnit(), [], {"variable_text": "aid"}),

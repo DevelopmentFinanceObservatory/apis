@@ -521,19 +521,23 @@ class Target(BaseModel):
         A part that repeats a top-level entity (by text) or date has a non-empty list, which
         replaces the top-level one for that part. The top-level list then applies only to
         the parts with an empty list, so it moves to each of them and the top level empties.
-        Every part keeps the scope `part_scopes` gives it, and `_scopes_are_unambiguous`
-        then refuses only what this cannot read.
+        With no part left empty the list has nowhere to go, so it stays and
+        `_scopes_are_unambiguous` refuses it.
         """
         if self.kind != "resolution":
             return self
         places = {entity.text for entity in self.entities}
-        if any(places & {entity.text for entity in part.entities} for part in self.parts):
+        if any(not part.entities for part in self.parts) and any(
+            places & {entity.text for entity in part.entities} for part in self.parts
+        ):
             self.parts = [
                 part if part.entities else part.model_copy(update={"entities": self.entities})
                 for part in self.parts
             ]
             self.entities = []
-        if any(date in self.dates for part in self.parts for date in part.dates):
+        if any(not part.dates for part in self.parts) and any(
+            date in self.dates for part in self.parts for date in part.dates
+        ):
             self.parts = [
                 part if part.dates else part.model_copy(update={"dates": self.dates})
                 for part in self.parts
