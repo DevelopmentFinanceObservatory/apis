@@ -8,12 +8,12 @@ quoted SHA-256 of the body, and a `GET` whose `If-None-Match` names it answers `
 
 from __future__ import annotations
 
-import hashlib
 from enum import StrEnum
 
 from fastapi import Request, Response
 
 from dfo_apis.v2.contract import header_const
+from dfo_data_tools.platform.web.static_response import strong_etag
 
 
 class CacheClass(StrEnum):
@@ -32,11 +32,6 @@ _HEADER_COMPONENTS = {
     CacheClass.SHORT: "CacheShort",
     CacheClass.NO_STORE: "CacheNoStore",
 }
-
-
-def strong_etag(body: bytes) -> str:
-    """The strong validator of `body`: its SHA-256, hex, in quotes."""
-    return f'"{hashlib.sha256(body).hexdigest()}"'
 
 
 def _none_match(header: str | None, etag: str) -> bool:
