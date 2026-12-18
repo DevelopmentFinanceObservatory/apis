@@ -534,6 +534,7 @@ containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
     door
+    search_parts
     access | models | responses | slot_pass
     slots
 ignore_imports =

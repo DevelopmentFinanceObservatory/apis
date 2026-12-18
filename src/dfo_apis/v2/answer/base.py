@@ -4,9 +4,9 @@
 The base is promoted into the registry first (`builds.stored_dataset`), since the answer
 names it as a dataset a version request builds. The answer is the dataset's described part
 (`described.described_part`, without option coverage, with the observations and skills an
-answer to a question reads), projected as a one-part answer whose question, and its part's,
-is the base id: the describe posts no words. Its scope options are the ones the dataset has,
-so each rule axis's active option is `settled_by: held`. It calls no model and reserves no
+answer to a question reads), projected as a one-part answer. Its question, and its part's,
+is the base id. The describe posts no words. Its scope options are the ones the dataset has,
+so every rule axis's active option is `settled_by: held`. It calls no model and reserves no
 spend, and route 7 shares its cached parts. A derived base, or one the engine refuses, is a one-part
 `unsupported` answer (`description_unavailable`).
 """
@@ -59,8 +59,8 @@ async def base_answer(
     budget: RequestBudget,
     checks: edit_checks.EditChecks,
 ) -> Projected:
-    """The one-part answer for `request`: the described dataset. `named` keeps the base's
-    stored definition and every id the projection mints, and each edit it offers is checked
+    """The one-part answer for `request`, the described dataset. `named` keeps the base's
+    stored definition and every id the projection mints, and every edit it offers is checked
     by `checks`, route 5's (`project_checked`).
 
     Call inside `bound_search_deps`. `store` has the stored definitions. The describe runs
@@ -126,9 +126,9 @@ async def project_checked(
     checks: edit_checks.EditChecks,
 ) -> Projected:
     """`project_named` in a worker thread, so the route 5 option checks (`edits.options_edit`)
-    leave the event loop free. It runs inside `edits.option_checks`, which reads each base's
+    leave the event loop free. It runs inside `edits.option_checks`, which reads every base's
     stored scope once, and inside `edit_checks.checking` over `checks`, the checks route 5
-    stores by, so each edit the answer offers is checked as route 5 checks it."""
+    stores by, so every edit the answer offers is checked as route 5 checks it."""
 
     def checked() -> Projected:
         with edits.option_checks(), edit_checks.checking(checks, subject="route 4's answer"):
@@ -153,10 +153,10 @@ def refused_answer(
 
 
 async def withhold_quarantined(answer: dict[str, Any], *, store: DatasetStore) -> None:
-    """Replace, in `answer`, each part that names a quarantined dataset id (`quarantined_named`,
+    """Replace, in `answer`, every part that names a quarantined dataset id (`quarantined_named`,
     the quarantine route 6 applies) with an `unsupported` part whose refusal is
     `identity_quarantined`, so no event names the id. The answer's status follows its parts,
-    and its `next` stays only while a part still has steps and a dataset.
+    and its `next` stays only while a part has steps and a dataset.
 
     Raises:
         ProblemError: `upstream_unavailable` when the quarantine cannot be read.

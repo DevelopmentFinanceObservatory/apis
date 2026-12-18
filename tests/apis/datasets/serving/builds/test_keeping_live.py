@@ -325,7 +325,11 @@ def _fail() -> None:
     raise OSError("the pinned bucket did not answer")
 
 
-def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
+@pytest.mark.parametrize("row", ["unexpired", "expired-before-recover", "unbuilt-marked"])
+def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies, row):
+    """`recover` finishes the keep, also when the row's `expires_at` passed after the keep
+    placed its `hold`, and also on an expired row no release built that carries a mark, as a
+    v1 pin's version stored over a kept, expired row is: every pending keep is `recover`'s."""
     _publish(store, working)
 
     with pytest.raises(keeping.KeepUnfinished):
@@ -333,6 +337,20 @@ def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, cop
     version, holds = _read(store)
     assert version.kept_at is None
     assert len(holds) == 1
+    if row != "unexpired":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
+    if row == "unbuilt-marked":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET release = NULL, delete_marked_at = now() "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
 
     recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
 
@@ -2143,24 +2161,66 @@ def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, c
     assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
 
 
-def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
-    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
-    paid nothing and so carry no charge, and a later paying holder of the kept version pays
-    nothing either."""
-    published = _publish(store, working)
-    in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
+def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_v1_doors(
+    store, working, copies, monkeypatch
+):
+    from pydantic import SecretStr
 
-    kept = keeping.keep_in_place(
-        store,
-        version=in_place,
-        holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
-    )
-    keeping.keep(
-        store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
-    )
+    from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT, answer_holder
+    from dfo_apis.presentation.store.shares import LiveShareStore
+    from dfo_data_tools.platform.runtime.config import CallerSettings
+    from tests.apis.presentation.shares.test_shares_door import Allowances
+    from tests.apis.presentation.store.conftest import FakePresentationStore
 
-    assert (kept.written, kept.placed) == (True, 2)
-    with store.transaction() as tx:
-        charges = [hold.charge for hold in v2.live_holds(tx, in_place.version_id)]
-    assert charges == [None, None, None]
-    assert _spent(store) == {}
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    version = _built(store, working)
+    frames = _frame_store(store, copies)
+    surface = presentation_surface(
+        frame_store=frames,
+        revision_store=FakeRevisionStore(),
+        release_registry=FakeReleaseRegistry(
+            release=load_release(catalogue_dir=require_catalogue_dir())
+        ),
+        share_store=LiveShareStore(store=FakePresentationStore()),
+        allowances=Allowances(limit=5),
+        caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-test-key")),
+        dataset_store=store,
+    )
+    drawn = {"part_index": 0, "dataset": version.dataset_id, "version": version.version_id}
+    answer = {"query": "aid to Kenya", "parts": [drawn]}
+    with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
+        getattr(client.app.state, SHARES_DEPS_SLOT.name).slot_pins = frames
+        created = client.post(
+            "/api/presentation/shares",
+            json={"kind": "search", "latest": False, "answer": answer},
+            headers={"x-forwarded-for": "203.0.113.7"},
+        )
+        assert created.status_code == 201, created.text
+        share_id = created.json()["id"]
+        (part,) = client.get(f"/api/presentation/shares/{share_id}").json()["payload"]["parts"]
+
+    assert (part["spec_id"], part["content_version"], part["artifact_digest"]) == (
+        version.dataset_id,
+        version.version_id,
+        _digest(version, "csv"),
+    )
+    _, holds = _read_version(store, version.version_id)
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", answer_holder(share_id).id)]
+
+    # A reader of v1 shares opens the part's version, rows and CSV through the v1 doors, from
+    # the pinned bucket once the working objects have gone.
+    for format_ in version.files:
+        (working.root / version.files[format_].object_name).unlink()
+    clients = _v2_doors(store, copies)
+    opened = clients["version"].get(f"/api/datasets/{part['spec_id']}/{part['content_version']}")
+    assert opened.status_code == 200, opened.text
+    assert part["artifact_digest"] in [a["artifact_digest"] for a in opened.json()["artifacts"]]
+    rows = _get(clients, "observations", version)
+    assert rows.status_code == 200, rows.text
+    assert rows.json()["total_obs"] == 2
+    csv = clients["files"].get(
+        f"/api/datasets/{part['spec_id']}/{part['content_version']}/files/{part['artifact_digest']}",
+        follow_redirects=False,
+    )
+    assert csv.status_code == 302, csv.text
+    assert csv.headers["location"].startswith("https://storage.test/pinned/")

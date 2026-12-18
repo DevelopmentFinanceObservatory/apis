@@ -23,7 +23,6 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Coroutine, Sequence
-from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
@@ -117,7 +116,7 @@ from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.data_tools.release.support import serving_index
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -3362,9 +3361,7 @@ def _resolve_gni_request(
         finally:
             reset_trace_id(token)
 
-    with mock.patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with mock.patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         return asyncio.run(_resolve())
 
 

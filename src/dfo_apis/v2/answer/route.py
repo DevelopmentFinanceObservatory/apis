@@ -1,20 +1,20 @@
 """Route 4, `POST /v2/search/resolve`: the answer, buffered or as the five-event stream.
 
 `answer_events` is the one sequence both transports drain. It sends `accepted` and builds the
-request's one budget (`request_budget`), whose absolute deadlines bound whichever leg runs: the
+request's one budget (`request_budget`). Its absolute deadlines bound whichever leg runs. The legs are the
 describe of a `base`, or for a question or parts the engine run, buffered with its
-observations under the caller's spend scope, and the readings of each ambiguous name
-(`expand.expand_candidates`), which stop at the soft deadline. Every leg ends at the hard
+observations under the caller's spend scope, and the readings of every ambiguous name
+(`expand.expand_candidates`). The readings stop at the soft deadline. Every leg ends at the hard
 deadline. It projects the answer once, off the event loop (`base.project_checked`), and sends
-`interpretation`, then each part in order, the same object as `result.parts[i]`, and last
+`interpretation`, then every part in order, the same object as `result.parts[i]`, and last
 `result`, the answer and the buffered body. The projection, the definition-row writes and the
 daily count start only before the hard deadline and stop being awaited at it
 (`_by_deadline`), so no step runs the answer past its budget.
 
-One event leaves before the run ends: when the engine reads a question or parts before its
-fan-out (`resolve_async`'s `on_interpretation`), `interpretation` is sent at once with each
+One event leaves before the run ends. When the engine reads a question or parts before its
+fan-out (`resolve_async`'s `on_interpretation`), `interpretation` is sent at once. It has every
 part's question as the engine reads it, and the route of a Studio offer that preceded it, and
-is not sent again. A run that sends no interpretation, such as a cached answer, sends it from
+is not sent again. A run that has no interpretation to send, such as a cached answer, sends it from
 the answer.
 
 Before the interpretation or any part leaves, a part that names a quarantined dataset id, which
@@ -23,27 +23,27 @@ route 6 refuses, becomes an `unsupported` part with the `identity_quarantined` r
 
 Every event leaves through `emitted`, the one emit function. It walks the event's data for
 every dataset id it names (part datasets, candidates, alternatives, edit bases, refusal and
-base links), takes each one's definition row from the request's `naming.Named` map, which the
-projection and the described base fill, and writes the rows the request has not yet written
+base links). It takes every one's definition row from the request's `naming.Named` map, which the
+projection and the described base fill. It writes the rows the request has not yet written
 before the event leaves. An id missing from the map is logged and fails the answer with `500
 internal_error`, and no event naming it is sent. The engine writes the durable answer
 memo when its run completes, before projection. A timed-out run is not memoised, and the
 memo stores the answer before its names are read, so a partial reading is not memoised
 either.
 
-The stream sends each event as `event: <kind>` and one line of JSON, and a comment every
+The stream sends every event as `event: <kind>` and one line of JSON, and a comment every
 `KEEPALIVE_S` seconds. A failure after `accepted` that would have made the buffered response
 a non-2xx status is the `error` event, a problem, and ends the stream; a failure before it is
 a problem response on either transport. A refusal of the question or a part stays inside the
 answer. The buffered body is the `result` event's data, or the problem with its status.
 
 The run is a task outside the request, so it writes its definition rows and the memo
-after a client disconnects. Each instance bounds two things apart from v1's streams and the
+after a client disconnects. Every instance bounds two things apart from v1's streams and the
 version request's open waits. One is the answers whose work runs (`ActiveAnswers`), buffered
-and streamed alike. Each holds its permit until its run's events end, a run whose client
+and streamed alike. Every answer keeps its permit until its run's events end, a run whose client
 has gone included, and until every worker thread the run started has ended, one cut at a
-deadline included (`executor.holding_threads`). Delivering the answer holds no permit. The other is the open answer streams (`OpenStreams`),
-each holding its slot until its socket closes.
+deadline included (`executor.holding_threads`). Delivering the answer is outside the permit. The other is the open answer streams (`OpenStreams`),
+a stream taking a slot until its socket closes.
 
 Before any work the route screens the caller (`admission.Admission.screen`): `401
 unauthenticated` for a caller principal that fails its check, and `429 rate_limited` for an
@@ -58,15 +58,15 @@ forbidden`, and maps the body to the engine's request
 (`mapped_request`, `400 request_invalid` with a pointer for a body the engine's request models
 refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
 answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
-counted, those of an answer that did not call a model and a question's parts past its first,
-are counted under the hard deadline on either transport, each part after its rows are
-written and before its `part` event leaves. Every count is a hold. The run owns the count:
-every exit of the answer, a failure, a cut or a success, settles it to the parts the
-response delivered once the response has ended (`_Run`, `Delivery`), so an answer is charged
+counted are those of an answer that did not call a model and a question's parts past its first.
+They are counted under the hard deadline on either transport, a part at a time after its rows are
+written and before its `part` event leaves. Every count is a reservation. The run owns the count.
+Every exit of the answer, a failure, a cut or a success, settles it to the parts the
+response delivered once the response has ended (`_Run`, `Delivery`). So an answer is charged
 the parts it delivered, a stream whose client left is charged the `part` frames sent before
-it left, and a buffered answer that fails or whose client left before the body is charged
+it left. A buffered answer that fails or whose client left before the body is charged
 none. Every admitted response
-has the bucket's `X-RateLimit-*` headers; a capacity refusal takes no token and has none.
+has the bucket's `X-RateLimit-*` headers. A capacity refusal takes nothing from the bucket and has none.
 """
 
 from __future__ import annotations
@@ -82,7 +82,6 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, 
 from concurrent import futures
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 import jsonschema
@@ -188,21 +187,21 @@ async def answer_events(
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
     `base` body reads its stored definition from the dataset store `store` returns. The
-    definition rows go to `definitions`. Each edit the answer offers is checked by the checks
-    `checks` returns, route 5's. The model calls reserve through `spend`, which counts each
-    part of a question or parts body before its event leaves; the run settles the count
-    (`_Run`). Each stage after the engine is marked on `record` (`ResolveRecord.mark`).
+    definition rows go to `definitions`. Every edit the answer offers is checked by the checks
+    `checks` returns, route 5's. The model calls reserve through `spend`, which counts every
+    part of a question or parts body before its event leaves. The run settles the count
+    (`_Run`). Every stage after the engine is marked on `record` (`ResolveRecord.mark`).
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
             `error` event after `accepted`.
         Exception: an unexpected failure, which the route answers `internal_error`.
     """
-    as_of = datetime.now(UTC).date()
     named = Named()
     budget = request_budget(
         kind="dataset_resubmit" if isinstance(request, BaseRequest) else request.input.kind
     )
+    as_of = budget.day
     emit = functools.partial(emitted, named=named, definitions=definitions, deadline=budget.hard)
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     if isinstance(request, BaseRequest):
@@ -264,7 +263,7 @@ async def answer_events(
         if "route" in answer:
             interpretation["route"] = answer["route"]
         yield await emit("interpretation", interpretation)
-    # A question's or parts body's answer counts each part before its event leaves, on
+    # A question's or parts body's answer counts every part before its event leaves, on
     # either transport. A `base` is a `read-heavy` read, counted at admission.
     metered = not isinstance(request, BaseRequest)
     for position, part in enumerate(parts):
@@ -289,16 +288,16 @@ def _asked_parts(body: Mapping[str, Any]) -> int:
 
 
 def _interpretation_parts(texts: Sequence[str | None], question: str) -> list[dict[str, Any]]:
-    """The `interpretation` event's parts: each part's question is the text the part answers,
+    """The `interpretation` event's parts: every part's question is the text the part answers,
     the engine's `variable_text` that the projection puts on `result.parts[i]`, or `question`,
     the answer's question, for a part with none."""
     return [{"index": i, "question": text or question} for i, text in enumerate(texts)]
 
 
 class _EarlyInterpretation:
-    """The `interpretation` event the engine's reading gives before its fan-out: each part's
+    """The `interpretation` event the engine's reading gives before its fan-out. It has every part's
     question from the text the part will answer (`InterpretationEvent.part_texts`), as the
-    answer's parts state it, and the route of the Studio offer that preceded it, projected as
+    answer's parts state it. It also has the route of the Studio offer that preceded it, projected as
     the answer projects it. `interpretation` resolves on the first reading."""
 
     def __init__(self, context: ProjectionContext, *, question: str) -> None:
@@ -326,8 +325,8 @@ class _EarlyInterpretation:
 async def _by_deadline[T](work: Coroutine[Any, Any, T], deadline: float) -> T:
     """What `work` returns, or `TimeoutError` at `deadline`, a `time.monotonic` instant.
 
-    Work due after `deadline` is never started. A worker thread still going at it cannot be
-    stopped and runs to its end, and the answer's permit holds it until then (`_Permit`).
+    Work due after `deadline` is never started. A worker thread running at it cannot be
+    stopped and runs to its end, and the answer's permit stays taken until then (`_Permit`).
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -418,7 +417,7 @@ async def _engine_answer(
     `budget`. The readings stop at its soft deadline and both end at its hard one.
     `on_interpretation` gets the engine's reading, and any Studio offer before it, while the
     run goes on (`resolve_async`). The projection starts only before the hard deadline and is
-    awaited no longer than it (`_by_deadline`), and the graph reads its edit checks make run
+    awaited at most as long as it (`_by_deadline`). The graph reads its edit checks make run
     under the same deadline (`request_deadline`), so a cut projection's worker thread ends
     its reads, and gives up the answer's permit, at the deadline too.
 
@@ -433,7 +432,9 @@ async def _engine_answer(
     bound = pipeline_deps(deps, uncached=skip_cache)
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
-        return await resolve_async(ResolveRequest(input=parsed, response_options=options), **bound)
+        return await resolve_async(
+            ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
+        )
 
     with spending(spend), leaving_party_totals_out():
         async with _within(budget):
@@ -489,8 +490,8 @@ _RUNS: set[asyncio.Task[None]] = set()
 
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
-    streamed alike. An answer holds its permit (`_Permit`) from `try_acquire`, before any
-    count is charged, until the route has answered and its run's events and every worker
+    streamed alike. An answer keeps its permit (`_Permit`) from `try_acquire`, before any
+    count is charged. The permit lasts until the route has answered and its run's events and every worker
     thread the run started have ended, a run whose client has gone included."""
 
     def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
@@ -513,8 +514,8 @@ class ActiveAnswers:
 
 class _Permit:
     """One answer's permit in `ActiveAnswers`. It has one claim for the route, dropped once
-    the route has answered (`drop`), and one for each task or worker thread it holds
-    (`hold`), and is given back when the last claim ends. A hold after that, from work the
+    the route has answered (`drop`), and one for every task or worker thread it tracks
+    (`hold`), and is given back when the last claim ends. A claim after that, from work the
     run left behind that outlives every claim, is not counted."""
 
     def __init__(self, answers: ActiveAnswers) -> None:
@@ -569,14 +570,14 @@ DELIVERY_WAIT_S = 5.0
 
 
 class _Run:
-    """One answer's events, produced by a task outside the request that holds `permit`.
+    """One answer's events, produced by a task outside the request that keeps `permit`.
 
     The permit bounds compute: the run gives it back when its events end, and every worker
-    thread they started has ended. The run owns the answer's part count: once its events end,
+    thread they started has ended. The run owns the answer's part count. Once its events end,
     on every path, it waits for the response to end (`Delivery.closed`), as long as the
-    response takes an item or sends a part at least every `DELIVERY_WAIT_S`, and settles the parts
+    response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the parts
     `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
-    caller is charged the parts it was sent and no others. Model spend settles to what each
+    caller is charged the parts it was sent and no others. Model spend settles to what every
     call cost whatever is delivered. `line` wraps the run and the settlement, and writes the
     request's `resolve` line (`resolve_line`) after both, with `record`'s stages.
     """
@@ -648,7 +649,7 @@ class _Run:
         delivery = self.delivery
         sent = await self._delivered()
         if sent is None:
-            # The response sends no part after this, and a send in flight is charged.
+            # No part follows in the response, and a send in flight is charged.
             delivery.closed.set()
             sent = delivery.sent + delivery.sending
             log_event(
@@ -674,7 +675,7 @@ class _Run:
             )
 
     async def _delivered(self) -> int | None:
-        """The parts delivered once the response has ended, or None when it made no progress
+        """The parts delivered once the response has ended, or None when there was no progress
         for `DELIVERY_WAIT_S`."""
         delivery = self.delivery
         while True:
@@ -786,7 +787,7 @@ class _BufferedAnswer(Response):
 
 @dataclass(frozen=True, slots=True)
 class AnswerCallers:
-    """How route 4 knows its caller: the Datasets principals and the caller settings."""
+    """How route 4 knows its caller, from the Datasets principals and the caller settings."""
 
     principals: Principals
     caller: CallerSettings
@@ -814,12 +815,12 @@ def _bound_release_id() -> str | None:
 
 @dataclass(frozen=True, kw_only=True)
 class AnswerServices:
-    """What route 4 reads besides Search's dependencies. Each instance keeps one.
+    """What route 4 reads besides Search's dependencies. Every instance keeps one.
 
     `definitions` returns the store the definition rows go to. Omitted, the rows go to the
     dataset store the route reads a `base` body from, the Datasets runtime's store, which the
     `/v2` app's lifespan builds once over a borrow of the shared pool and releases. `checks`
-    returns the checks each offered edit is checked by; omitted, they are the Datasets
+    returns the checks every offered edit is checked by; omitted, they are the Datasets
     runtime's, route 5's (`definitions.stored_edit_checks`). Routes 4 and 7 read the same.
     """
 
@@ -1027,7 +1028,7 @@ def answer_router(
 ) -> APIRouter:
     """Route 4 over the Search dependencies in `cell`, reading the stored definition a
     `base` body names from the dataset store `store` returns. The definition rows go to
-    `services.definitions`, or to `store` when it is omitted, and each offered edit is
+    `services.definitions`, or to `store` when it is omitted, and every offered edit is
     checked by the checks `checks` returns. A store that is unavailable answers its problem
     before any work."""
     router = APIRouter()

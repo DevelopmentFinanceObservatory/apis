@@ -5,7 +5,7 @@ bucket a build writes to, the version files a route signs and reads, the task cl
 build is dispatched through, and the request scope that binds one catalogue and one graph
 release. It also counts two things per process: the inline build slots (`InlineSlots`) and the
 open waits (`OpenWaits`), per caller and in all, caps the JSON row pages it reads at once
-(`PageReads`), and keeps each caller's per-minute token buckets (`minute.MinuteBuckets`),
+(`PageReads`), and keeps every caller's per-minute token buckets (`minute.MinuteBuckets`),
 which its admission (`admission.Admission`) takes from.
 
 In the composed app the runtime is built from the Datasets surface's `Deps`
@@ -259,7 +259,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
     dataset-store pool. Call it inside the composed app's lifespan, after the Datasets
     surface's has set its `Deps`. It keeps the process's catalogue and graph release services
     for the block, taken in a worker thread since a first take loads them, and gives both back
-    on exit. With identity version 2 on, it logs each `datasets.held_id` digest other than the
+    on exit. With identity version 2 on, it logs every `datasets.held_id` digest other than the
     packaged rules' (`held_digests.report_stale_holds`) before serving."""
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.doors.minting.definition import definition_deps

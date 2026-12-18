@@ -234,7 +234,7 @@ class Bank:
 
     def save(self, to: Path | None = None) -> None:
         """Write every read to `to`, by default the file the bank opened. A recording writes a
-        file that does not exist yet; a top-up replaces `to` whole."""
+        file that does not exist yet. A top-up replaces `to` whole."""
         self.check()
         target = self.path if to is None else to
         payload = gzip.compress(canonical(self._reads).encode(), mtime=0)

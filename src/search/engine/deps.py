@@ -214,7 +214,7 @@ class SearchDepsCell:
 
     The surface's lifespan sets the cell once it has assembled `SearchDeps` and clears it on
     exit (`search.engine.app.search_surface`). The request scope is the one the surface binds
-    around each of its requests: the origin and conversion catalogues' snapshots, the
+    around every one of its requests: the origin and conversion catalogues' snapshots, the
     served graph release and the variable breadth reader.
     """
 

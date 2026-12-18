@@ -19,9 +19,9 @@ It reads its arguments and the bound code index, and does no I/O. The rules it f
   window. A included entry asking for it is dropped, since only the user may change the
   period asked for.
 - A stored entry (`HeldEntry`) states the option a stored dataset has on one axis. Stored
-  entries rank below every explicit and included entry and above defaults: one whose axis an
-  entry settles, whose axis is absent or whose option the axis does not offer is left out,
-  and one that conflicts with an applied entry on another axis is left out too, so its axis
+  entries rank below every explicit and included entry and above defaults. One whose axis an
+  entry settles, whose axis is absent or whose option the axis does not offer is left out.
+  One that conflicts with an applied entry on another axis is left out too, so its axis
   is re-elected as a default would be. Any other stored entry settles its axis on its option,
   whatever its availability, with default provenance, so a stored dataset compiled with its
   stored entries and no other compiles to itself.
@@ -282,8 +282,8 @@ def _kept(
     fixed: Mapping[ScopeAxis, _Settled],
     conflicts: Mapping[frozenset[str], str],
 ) -> dict[ScopeAxis, _Settled]:
-    """The stored entries that settle their axis: each on an axis no entry settles, whose
-    table offers its option, and that conflicts with no applied entry."""
+    """The stored entries that settle their axis: those on an axis no entry settles, whose
+    table offers their option, and that conflict with no applied entry."""
     kept: dict[ScopeAxis, _Settled] = {}
     for entry in held:
         table = tables.get(entry.axis)
@@ -309,8 +309,8 @@ def _derived_default(
 ) -> _Settled | Refusal:
     """The default of `table`'s axis: the first preferred option that is available and
     that no settled option conflicts with. A default yields to an entry, then to a stored
-    option (`kept`), and not to another default derived earlier: when only defaults block
-    every option, the first one the entries and stored options allow is taken, and when stored
+    option (`kept`), and not to another default derived earlier. When only defaults block
+    every option, the first one the entries and stored options allow is taken. When stored
     options block every option too, the first one the entries allow. When entries block
     every option, the first blocking entry is refused. An axis whose every preferred option
     is unavailable keeps the option already selected by the base."""

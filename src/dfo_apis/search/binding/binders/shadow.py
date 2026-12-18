@@ -11,7 +11,7 @@ connections are separate, so it never takes a served call's connection. At most
 while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage,
 and a read it swallows stays out of the served part's degraded reads (`degraded_reads`). A
 shadow call reserves its cost in the first-party tier through the request scope's
-`for_service`, at its model's price row, so a metered `/v2` answer's comparison spends none
+`for_service`, at its model's price row. So a metered `/v2` answer's comparison spends none
 of the caller's share and is always reserved. Under an `UNMETERED` request it is unmetered
 too.
 

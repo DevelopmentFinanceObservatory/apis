@@ -11,8 +11,8 @@ Schema-qualify every dataset table as `datasets.<table>`.
 transactions, and so how many pool borrows, that request made.
 
 Under a bound request deadline (`request_deadline`) a transaction waits for a pooled connection
-no longer than the deadline leaves, and one whose deadline has passed raises `PoolTimeoutError`
-without waiting, so no borrow holds a request's worker thread past the request's cut.
+at most as long as the deadline leaves. One whose deadline has passed raises `PoolTimeoutError`
+without waiting, so no borrow keeps a request's worker thread past the request's cut.
 """
 
 from __future__ import annotations

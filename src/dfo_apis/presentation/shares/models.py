@@ -19,8 +19,11 @@ from dfo_apis.presentation.store.shares import MAX_SHARE_PAYLOAD_BYTES, ShareKin
 from dfo_data_tools.assembler.core.write_token import request_digest
 
 __all__ = [
+    "MAX_ANSWER_PARTS",
     "MAX_LIVE_SHARE_DATA_CARDS",
     "MAX_SHARE_CARDS",
+    "SearchAnswerBody",
+    "SearchAnswerPart",
 ]
 
 
@@ -34,6 +37,14 @@ MAX_LIVE_SHARE_DATA_CARDS = 20
 
 
 _MAX_TITLE_LENGTH = 300
+
+
+MAX_ANSWER_PARTS = 6
+"""The most parts a v2 answer's share names, the most an answer has (the website's
+`SEARCH_SHARE_MAX_PARTS`)."""
+
+
+_MAX_ANSWER_TEXT_LENGTH = 500
 
 
 # How many cards each kind takes, on create and on replace.
@@ -78,6 +89,53 @@ class ShareCardBody(BaseModel):
 
     component_id: str = Field(description="the card's cmp_ id")
     revision: StrictInt = Field(ge=1, description="the card revision the slot shows")
+
+
+class SearchAnswerPart(BaseModel):
+    """One part of a v2 answer a search share stores."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    part_index: StrictInt = Field(ge=0, description="the part's position in the answer")
+    dataset: str = Field(
+        pattern=r"^spec_[0-9a-f]{32}$",
+        description="the identity version 2 dataset id the part answers with",
+    )
+    question: str | None = Field(
+        default=None,
+        max_length=_MAX_ANSWER_TEXT_LENGTH,
+        description="the part's question, stored as its variable_text",
+    )
+    version: str | None = Field(
+        default=None,
+        pattern=r"^cv_[0-9a-f]{32}$",
+        description="the version of the dataset the part was drawn from. A snapshot keeps it "
+        "and needs one per part; a live share opens each dataset at its latest version and "
+        "reads none",
+    )
+
+
+class SearchAnswerBody(BaseModel):
+    """The v2 answer a search share stores, with its query and its parts. The door reads every
+    dataset's definition and latest version and writes the share's payload from them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(
+        min_length=1, max_length=_MAX_ANSWER_TEXT_LENGTH, description="the question asked"
+    )
+    parts: list[SearchAnswerPart] = Field(
+        min_length=1,
+        max_length=MAX_ANSWER_PARTS,
+        description="the answer's parts; two parts may name the same dataset",
+    )
+
+    @field_validator("parts")
+    @classmethod
+    def _distinct_positions(cls, parts: list[SearchAnswerPart]) -> list[SearchAnswerPart]:
+        if len({part.part_index for part in parts}) != len(parts):
+            raise ValueError("two parts name the same part_index")
+        return parts
 
 
 class ShareCardsBody(BaseModel):
@@ -128,6 +186,13 @@ class CreateShareBody(BaseModel):
         description="website-owned JSON stored with the share as given and read back on GET, "
         f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8",
     )
+    answer: SearchAnswerBody | None = Field(
+        default=None,
+        description="a v2 answer to share, with kind search and no payload: the door reads "
+        "each part's dataset definition, keeps the version each part names for a snapshot "
+        "(latest=false), and writes the payload itself. A live share keeps nothing and opens "
+        "each dataset at its latest version",
+    )
     write_token: str | None = Field(
         default=None,
         description='a shw_ token this client minted for the new share: "shw_" + '
@@ -150,6 +215,12 @@ class CreateShareBody(BaseModel):
     def _snapshot_conversation(self) -> Self:
         if self.kind == "conversation" and self.latest:
             raise ValueError("a conversation share is a snapshot: send latest=false")
+        return self
+
+    @model_validator(mode="after")
+    def _answer_of_a_search(self) -> Self:
+        if self.answer is not None and (self.kind != "search" or self.payload is not None):
+            raise ValueError("an answer is shared as kind search with no payload")
         return self
 
     @property
@@ -175,6 +246,9 @@ class CreateShareBody(BaseModel):
             CreateRequestInvalid: The payload has a value RFC 8785 cannot represent.
         """
         body = self.model_dump(mode="json", exclude={"write_token"})
+        # A body without an answer keeps the digest it had before creates took one.
+        if body["answer"] is None:
+            del body["answer"]
         if body["kind"] is None:
             body["kind"] = "card"
         return request_digest(body, pointer="/payload")

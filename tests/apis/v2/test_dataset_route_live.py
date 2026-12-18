@@ -190,6 +190,42 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
     assert rig.client.get(f"/v2/datasets/{'spec_' + 'f' * 32}/versions/{old}").status_code == 404
 
 
+def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal(
+    store, tmp_path: Path
+):
+    """The map row precedes the keep (`pin_migration.map_pair`), so a keep that failed or is
+    still running leaves a row naming a version its own route does not serve: a stored row
+    that expired unkept, or no row yet. The old path answers that route's refusal, not a `308`
+    to it, and the `308` comes back once the keep finishes."""
+    rig = _rig(store, tmp_path)
+    kept = _built(rig)["id"]
+    old, unwritten = "cv_" + "a" * 32, "cv_" + "b" * 32
+    with store.transaction() as tx:
+        for old_version, new_version in ((old, kept), (unwritten, "cv_" + "c" * 32)):
+            assert pinned_map.insert_pinned_mapping(
+                tx,
+                pinned_map.PinnedMapping(
+                    _MOVED_TO, old_version, rig.dataset, new_version, "rows_equal"
+                ),
+            )
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (kept,),
+        )
+
+    expired = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}")
+    target = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{kept}")
+    missing = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{unwritten}")
+
+    assert (expired.status_code, expired.json()["code"]) == (410, "version_expired")
+    assert expired.json()["next"] == target.json()["next"]
+    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+    with store.transaction() as tx:
+        v2.insert_hold(tx, version_id=kept, holder_kind="pin", holder_id="migrated")
+        v2.mark_kept(tx, kept)
+    assert rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}").status_code == 308
+
+
 @pytest.mark.parametrize("kind", ["spec_v1", "ops"])
 def test_a_version_of_a_moved_dataset_with_no_row_answers_404_naming_the_new_dataset(
     store, tmp_path: Path, kind

@@ -12,7 +12,7 @@ its text, then the enrichment columns of every role in column order (`enriched_c
 `<role>_label`, `<role>_code`, for a role on a flow axis `<role>_party_kind`, and the
 columns v1's default enrichment (`default_enrichment.enrichment_columns`) gives the role's
 graph property (`graph_role`), such as `<role>_type`, `<role>_party_class` and
-`<role>_party_whole`, with v1's cells. Each file's
+`<role>_party_whole`, with v1's cells. Every file's
 size and SHA-256 come from the bytes written.
 
 The codebook (`codebook`, `codes.json`) is internal: no route serves it. It has every code the
@@ -22,8 +22,9 @@ columns and coverage from (`TableScan.record`), so a bundle reads no graph and n
 and its bytes are a function of the version's row and its recorded files.
 
 A version `admin migrate-pins` keeps from a frame v1 pinned has the Parquet and the CSV,
-written by the same writers from the pinned rows under `{cv}/kept/` (`kept_prefix`,
-`encode_version_files`) in the pinned bucket. It reads no graph and no code index, so its CSV's
+written by the same writers from the pinned rows under `{cv}/kept/{sha}/`, named by each
+file's content hash (`kept_prefix`, `encode_version_files`), staged in the working bucket and
+copied to the pinned bucket. It reads no graph and no code index, so its CSV's
 enrichment columns are empty, and it has no codebook, so it has no bundle until a build
 completes its row.
 """
@@ -109,10 +110,10 @@ def standard_code(ref: str, enrichment: CsvEnrichment) -> str | None:
 
 def enrichment_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
     """The `(role, field)` enrichment columns of a frame with `roles`, grouped by role in
-    column order: its label, its standard code, its party kind on a flow axis, then the
+    column order. They are its label, its standard code, its party kind on a flow axis. Then come the
     columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
     mint's `options.enrichment: "default"` parses them (`enrichment_columns`,
-    `parse_column_tokens`): the place type of a typed role and the party kind, class and whole
+    `parse_column_tokens`). Those are the place type of a typed role and the party kind, class and whole
     of a flow party role. A `recipient` column gets the columns of `financingRecipient`."""
     requests: list[tuple[str, str]] = []
     for role in roles:
@@ -140,7 +141,7 @@ def graph_role(role: str) -> str:
 
 
 def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
-    """The CSV type of each column of a frame with `columns` and of its enrichment columns
+    """The CSV type of every column of a frame with `columns` and of its enrichment columns
     (`enrichment_requests`), from the canonical frame schema: `value` a number, every other
     column text. A slice whose cells are all empty types its columns as every other slice does."""
     roles = [column for column in columns if column not in FIXED_COLUMNS]
@@ -237,7 +238,9 @@ def attempt_names(*, version_id: str, job_id: str, attempt: int) -> tuple[str, .
 
 
 def kept_prefix(version_id: str) -> str:
-    """The object-name prefix of the files `admin migrate-pins` writes for a version."""
+    """The object-name prefix of the files `admin migrate-pins` writes for a version; each file
+    sits under a directory of its content hash below it
+    (`pin_migration.recorded_kept_files`)."""
     return f"{version_id}/{KEPT_DIRECTORY}/"
 
 

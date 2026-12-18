@@ -1,11 +1,11 @@
-"""The per-minute rate of a metered class, a token bucket kept in each instance.
+"""The per-minute rate of a metered class, a token bucket kept in every instance.
 
 A caller's bucket for a class starts with the tier's per-minute limit in tokens (`x-limits` in
 the contract) and refills at that many tokens a minute. A request takes one token. With none
 left it answers `429 rate_limited`, with `Retry-After` until a token is back. Every answer
 reports the bucket in the `X-RateLimit-*` headers: the limit, the whole tokens left, and the
 whole seconds until the bucket is full again. During a scale-out a caller can briefly pass the
-limit, since each instance keeps separate buckets.
+limit, since every instance keeps separate buckets.
 
 Buckets are keyed by the caller key (`callers.V2Caller.key`) and the class, so every anonymous
 caller the service cannot name by address shares the `unresolved` bucket.
@@ -54,7 +54,7 @@ class MinuteBuckets:
     """Every caller's bucket of every metered class in this instance, at most `max_buckets`.
     `clock` reads integer nanoseconds on a monotonic clock.
 
-    A bucket counts in nanoseconds scaled by its limit, so a refill interval of a minute over
+    A bucket counts in nanoseconds scaled by its limit. So a refill interval of a minute over
     the limit is exact and the boundary of a full bucket does not depend on the clock's
     origin."""
 
@@ -93,8 +93,8 @@ class MinuteBuckets:
         key = (caller.key, metered_class)
         with self._lock:
             now = self._clock() * limit
-            # Each bucket is kept as the moment it is full again, in nanoseconds times the
-            # limit: a minute's nanoseconds past it for each token taken, so a token costs a
+            # Every bucket is kept as the moment it is full again, in nanoseconds times the
+            # limit. Every token taken moves it a minute's nanoseconds later. So a token costs a
             # whole number of units and the bucket has a token while that moment is under a
             # minute away.
             full_at = max(self._buckets.get(key, now), now)

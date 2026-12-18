@@ -101,7 +101,7 @@ def write_definition_rows(
     time it leaves (`bound_statement`).
 
     Raises:
-        DeadlinePassed: `deadline` has passed; nothing is written.
+        DeadlinePassed: `deadline` has passed, and nothing is written.
     """
     if not rows:
         return

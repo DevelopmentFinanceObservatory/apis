@@ -7386,6 +7386,25 @@
       "lifecycle": "active"
     },
     {
+      "code": "share_not_convertible",
+      "classification": "refusal",
+      "definition": "A snapshot conversion names a live share of a v2 answer, whose parts open their datasets' latest versions and keep none. A snapshot of the answer is a new share create naming the version each part was drawn from.",
+      "owning_contract": "presentation",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "presentation.shares",
+          "operations": [
+            "POST /api/presentation/shares/{share_id}/snapshot"
+          ],
+          "channel": "problem_details",
+          "http_status": 409
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "share_not_replaceable",
       "classification": "refusal",
       "definition": "A replace names a snapshot share, whose cards are fixed for good. Only a live share takes new cards.",
@@ -9610,6 +9629,25 @@
           ],
           "channel": "problem_details",
           "http_status": 403
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "version_required",
+      "classification": "refusal",
+      "definition": "A snapshot share of a v2 answer names a part without `version`, the version of its dataset the part was drawn from, which the snapshot keeps. The problem's pointer names the part, and its detail the version request, `POST /v2/datasets/{id}/versions`, that gives one.",
+      "owning_contract": "presentation",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "presentation.shares",
+          "operations": [
+            "POST /api/presentation/shares"
+          ],
+          "channel": "problem_details",
+          "http_status": 409
         }
       ],
       "lifecycle": "active"

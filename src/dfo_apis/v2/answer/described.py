@@ -1,17 +1,16 @@
 """The described part of a stored dataset, shared by the routes that read one.
 
 `described_part` looks the dataset up (`known.known_definition`, which reads the registry and
-then a definition row an answer stored, and writes nothing), and runs `describe_resolution`
-over its definition, the engine's describe entry, which reads the stored identity as stored at
+then a definition row an answer stored, and writes nothing). It runs `describe_resolution`
+over its definition, the engine's describe entry. That entry reads the stored identity as stored at
 either identity version and calls no model. With `coverage` it asks the engine for option
-coverage (`include_option_coverage`), the probes that give each constraint-slot option its
-rows and parent and each entity option its coverage. With `answer` it asks for the reads a
+coverage (`include_option_coverage`), the probes that give every constraint-slot option its
+rows and parent and every entity option its coverage. With `answer` it asks for the reads a
 route 4 answer shows, observations and skills.
 
-Parts are cached per instance in `DescribedParts`, keyed by the generation stamp the request
-binds, the content key of the release it binds (`served_content_key`), whose code index and
-coverage decide each option's availability, the dataset id, its definition's digest and the
-coverage and answer flags, so a visitor who opens several pickers on one dataset costs one
+Parts are cached per instance in `DescribedParts`. The key has the generation stamp the request
+binds, the content key of the release it binds (`served_content_key`), the dataset id, its definition's digest and the
+coverage and answer flags. The release's code index and coverage decide every option's availability. A visitor who opens several pickers on one dataset costs one
 describe. An entry built with coverage or answer reads also serves an ask without them. A
 part built from a cut read (`DescribedPart.cut`) is returned uncached, and a request that
 sets `skip_cache` neither reads nor writes the cache. The lookup runs before
@@ -23,7 +22,7 @@ composite datasets limit the engine's reads
 (`search.engine.region.resubmit_request.payload_definition_plan`). A plan that leaves party
 totals out has the engine leave the group totals of the open party roles out of the groups
 the preview reads, before it ranks or counts them
-(`search.engine.region.observations.party_totals`), so the preview and its counts read only
+(`search.engine.region.observations.party_totals`). The preview and its counts then read only
 cells a built version of the dataset keeps.
 """
 
@@ -75,7 +74,7 @@ class DescribedPart:
     """One dataset's described part, with the one-part `resolution` it came from, which an
     answer projects, and the public `definition` it describes. `coverage` is true when the
     engine ran the option coverage probes for it, `answer` when it read the observations and
-    skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
+    skills a route 4 answer shows, and `cut` when a read behind it was cut or failed. A cut
     part may lack options or counts a complete read would give. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
     definition the importer reads (`identity_entry.base_definition`). `identity` is the stored
@@ -126,8 +125,8 @@ _SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
 
 
 class DescribedParts:
-    """The described parts one instance keeps, at most `maxsize`, each for the lifetime its
-    generation stamp gives (`ttu_from_stamp_key`)."""
+    """The described parts one instance keeps, at most `maxsize`, for the lifetime their
+    generation stamps give (`ttu_from_stamp_key`)."""
 
     def __init__(self, *, maxsize: int = CACHE_ENTRIES) -> None:
         self._entries: TLRUCache[_Key, DescribedPart] = TLRUCache(
@@ -200,7 +199,7 @@ async def described_part(
 
     Call inside `bound_search_deps`, whose generation stamp and bound release key the entry.
     The stored definition is read in a short transaction on `store` that closes before the
-    engine runs, so the run does not take a pool connection, and before `parts`, so a moved or
+    engine runs, so the run does not take a pool connection. It closes before `parts` too, so a moved or
     quarantined id is refused before the cache is read. `named` keeps the stored definition,
     which route 4 writes as the dataset's definition row before it names the id, a refusal's
     links included. `answer` asks for the observations and skills a route 4 answer shows.
@@ -261,7 +260,7 @@ class DescribedIdentity:
 
 async def described_identity(dataset_id: str, *, store: DatasetStore) -> DescribedIdentity:
     """The stored identity and public definition of the dataset `dataset_id`, looked up as
-    `described_part` looks it up, for a read that needs no described part, such as route 7's
+    `described_part` looks it up. It serves a read without a described part, such as route 7's
     entity roles, whose options the options door computes from the identity.
 
     Raises:

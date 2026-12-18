@@ -336,14 +336,14 @@ _REF_KEY = "ref"
 @dataclass
 class _Coder:
     """Integer codes for the text cells of one role's pass, one dictionary per key column, in
-    first-seen order, a null cell coded like any value, so equal texts share a code across
+    first-seen order. A null cell is coded like any value, so equal texts share a code across
     chunks and two cells match exactly when their codes do."""
 
     codes: dict[str, dict[str | None, int]] = field(default_factory=dict)
     values: dict[str, list[str | None]] = field(default_factory=dict)
 
     def encode(self, name: str, column: pa.ChunkedArray | pa.Array) -> np.ndarray:
-        """The code of each cell of the text `column` under key `name`."""
+        """The code of every cell of the text `column` under key `name`."""
         codes = self.codes.setdefault(name, {})
         values = self.values.setdefault(name, [])
         array = column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column
@@ -369,8 +369,8 @@ class _Coder:
 class _RoleCells:
     """What one role's pass read of a frame whose observation-group columns are `columns`, as
     integer codes of their text (`cell_keys`, `_Coder`), one array per chunk with a column per
-    key of `names`: `totals`, the distinct cells of the total rows, each with its total ref
-    last, and `others`, the distinct cells in which the role contains another party, a null
+    key of `names`. `totals` lists the distinct cells of the total rows, with its total ref
+    last, and `others` the distinct cells in which the role contains another party, a null
     cell included."""
 
     role: str
@@ -381,7 +381,7 @@ class _RoleCells:
 
     @property
     def names(self) -> list[str]:
-        """The cell's key columns: `time_period`, provenance, then each observation-group
+        """The cell's key columns: `time_period`, provenance, then every observation-group
         column."""
         return [_PERIOD_KEY, _DATASET_KEY, *(_series_key(at) for at in range(len(self.columns)))]
 
@@ -409,9 +409,8 @@ class _RoleCells:
 
 
 def _row_ids(cells: np.ndarray, widths: Sequence[int]) -> np.ndarray:
-    """One int64 per row of the code array `cells`, equal exactly for equal rows: the codes
-    read as one mixed-radix number under `widths`, or the row's rank among the distinct rows
-    where that number would not fit in 63 bits."""
+    """One int64 per row of the code array `cells`, equal exactly for equal rows. It is the codes
+    read as one mixed-radix number under `widths`. Where that number would not fit in 63 bits, it is the row's rank among the distinct rows."""
     if not len(cells):
         return np.empty(0, dtype=np.int64)
     if math.prod(widths) < 1 << 62:
@@ -457,7 +456,7 @@ def _cell_cut(
     another party in a different cell of the same group, and keeps them all if not. A ref no cell loses
     is not named, so a cut that loses nothing is empty.
 
-    The cells are compared as integer codes (`_Coder`). Python reads each distinct (ref,
+    The cells are compared as integer codes (`_Coder`). Python reads every distinct (ref,
     `time_period`, provenance) that may be a whole total, the refs lost and the cells a lost
     ref kept."""
     names = cells.names
@@ -468,7 +467,7 @@ def _cell_cut(
     periods = cells.coder.values[_PERIOD_KEY]
     datasets = cells.coder.values[_DATASET_KEY]
     refs = cells.coder.values[_REF_KEY]
-    # A period that is not text is null here: it reads as no whole total and names no cell.
+    # A period that is not text is null here, so it reads as no whole total and names no cell.
     text_period = np.array([periods[code] is not None for code in totals[:, 0]], dtype=bool)
     stays = _staying_totals(cells, totals, others, widths, role=role, parties=parties)
 
@@ -505,9 +504,9 @@ def _staying_totals(
     role: str,
     parties: Mapping[str, PartyRow],
 ) -> np.ndarray:
-    """Whether each distinct total cell of `totals` keeps its row (`series_kept_masks`): the
-    cells as rows of one provenance, observation group and party, a row of another party with
-    a null `role` cell, each with a mask of the `time_period` values it holds."""
+    """Whether every distinct total cell of `totals` keeps its row (`series_kept_masks`). The
+    cells are rows of one provenance, observation group and party, or of another party with
+    a null `role` cell. Every cell comes with a mask of the `time_period` values it has."""
     names = cells.names
     ref_at = len(names)
     periods = cells.coder.values[_PERIOD_KEY]
@@ -568,15 +567,14 @@ def series_kept_masks(
     roles: Sequence[str],
     parties: Mapping[str, PartyRow],
 ) -> np.ndarray:
-    """The periods each row of `series` keeps through the cut of its open party `roles`, with
-    kinds from the code index's `parties`. `series` holds one row per distinct series of a
+    """The periods every row of `series` keeps through the cut of its open party `roles`, with
+    kinds from the code index's `parties`. `series` has one row per distinct `series` of a
     frame, under the frame's column names and without `time_period`; `masks` is its
-    `(rows, words)` uint64 masks, bit `b` of a row set when it holds `periods[b]`.
+    `(rows, words)` uint64 masks, bit `b` of a row set when it has `periods[b]`.
 
-    Each role, in order, reads the masks the roles before it narrowed. A row's party on the
-    role is a total where `is_declared_total` says so for the row's `provenance` (`_total_rows`),
-    its observation group is its cells in `_series_columns`, its dataset its `provenance`, and
-    a total reads as whole in a period where `row_party_cell` of `PARTY_WHOLE_FIELD` gives
+    Every role, in order, reads the masks the roles before it narrowed. A row's party on the
+    role is a total where `is_declared_total` says so for the row's `provenance` (`_total_rows`). Its observation group is its cells in `_series_columns`, and its dataset is its `provenance`.
+    A total reads as whole in a period where `row_party_cell` of `PARTY_WHOLE_FIELD` gives
     `true` for that dataset. The rule is `_kept_period_masks`. The build's cut
     (`cut_party_totals`) and a count read from coverage
     (`search.engine.region.observations.party_totals.coverage_cut`) both decide here."""
@@ -667,13 +665,13 @@ def _kept_period_masks(
     group: np.ndarray,
     dataset: np.ndarray,
 ) -> np.ndarray:
-    """The rule of the cut, for one open party role: `masks` with each total row's periods
+    """The rule of the cut, for one open party role: `masks` with every total row's periods
     narrowed to those it keeps. A row is one party of one observation `group` of the role in
-    one `dataset`, `masks` its `(rows, words)` uint64 masks of the periods it holds, `total`
-    whether its party is a declared total, and `whole` the periods in which a total reads as
-    a whole total. A cell is a group, a dataset and a period. A cell holding another party
-    loses its totals. Any other cell keeps its whole totals and loses the rest; when it has
-    no whole total, it keeps its totals only where the group holds no other party in any
+    one `dataset`. `masks` is its `(rows, words)` uint64 masks of the periods it has. `total`
+    says whether its party is a declared total, and `whole` the periods in which a total reads as
+    a whole total. A cell is a group, a dataset and a period. A cell with another party
+    loses its totals. Any other cell keeps its whole totals and loses the rest. When it has
+    no whole total, it keeps its totals only where the group has no other party in any
     period or dataset. `series_kept_masks` derives its inputs."""
     out = masks.copy()
     rows = np.flatnonzero(total)
@@ -717,7 +715,7 @@ def _distinct_codes(cells: np.ndarray, widths: Sequence[int]) -> np.ndarray:
 def _code_matched(
     left: np.ndarray, right: np.ndarray, at: Sequence[int], widths: Sequence[int]
 ) -> np.ndarray:
-    """Whether each row of the code array `left` has the codes of some row of `right` in
+    """Whether every row of the code array `left` has the codes of some row of `right` in
     columns `at`."""
     if not len(left) or not len(right):
         return np.zeros(len(left), dtype=bool)
