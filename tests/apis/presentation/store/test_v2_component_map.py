@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from shutil import copyfile
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pg8000.legacy
@@ -21,6 +22,7 @@ from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareN
 from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -573,3 +575,72 @@ def test_unpublished_v2_page_stays_private_on_legacy_reader(presentation, store,
     alias = client.get("/v2/components/oldOneAb", follow_redirects=False)
     assert (alias.status_code, alias.json()["code"]) == (410, "component_withdrawn")
     assert client.get(f"/v2/components/{page}").status_code == 404
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("first_projection", ["before", "after", "older-mapper"])
+def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
+    presentation, store, copies, tmp_path, monkeypatch, empty, first_projection
+):
+    old_id = "oldOneAb"
+    _card_revision(presentation, 1, _DERIVED)
+    # A legacy slot can save a frame different from the one on the card's original intent.
+    _share(presentation, old_id, mode="live", kind="canvas", version=_OTHER)
+    if first_projection == "older-mapper":
+        commit = mapping._Mapper.commit
+
+        def without_saved_items(self, source, *, state, **kwargs):
+            state.pop("legacy_saved_items", None)
+            return commit(self, source, state=state, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(mapping._Mapper, "commit", without_saved_items)
+            assert _map(presentation, store, copies).deferred == 0
+    elif first_projection == "before":
+        assert _map(presentation, store, copies).deferred == 0
+    _card_revision(presentation, 2, _DERIVED)
+    _share(
+        presentation,
+        old_id,
+        revision=2,
+        card_revision=None if empty else 2,
+        version=_DERIVED,
+    )
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    assert page is not None
+    assert ("component", page) in _holders(store, _OTHER)
+
+    def saved_rows(component, frame):
+        return [
+            {
+                "legacy_revision": component.editing_state["legacy_revision"],
+                "frame": frame.content_version,
+            }
+        ]
+
+    _, rig = _writer_client(store, presentation, tmp_path)
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=SimpleNamespace(rows=saved_rows),
+        )
+    )
+    historical = client.get(f"/v2/components/{old_id}?revision=1&expand=items")
+    assert historical.status_code == 200, historical.text
+    (item,) = historical.json()["items"]
+    assert item["payload"]["rows"] == [{"legacy_revision": 1, "frame": _OTHER}]
+    assert item["drawn_on"] == {"version": _OTHER}
+    assert "legacy_saved_items" not in historical.json()
+    head = client.get(f"/v2/components/{page}?expand=items")
+    assert head.status_code == 200, head.text
+    if empty:
+        assert head.json()["items"] == []
+    else:
+        (replacement,) = head.json()["items"]
+        assert replacement["payload"]["rows"] == [{"legacy_revision": 2, "frame": _DERIVED}]
