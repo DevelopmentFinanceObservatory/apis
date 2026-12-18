@@ -8,7 +8,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.serving.builds.component_retention import ReservationCancelled
+from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished
 from dfo_apis.presentation.components.accounts import AccountDeletion, AccountMove
+from dfo_apis.presentation.components.write import EditConflict, IntentAbandoned
 from dfo_apis.v2 import component_accounts as operations
 from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
@@ -86,3 +89,25 @@ def test_freeze_stops_moves_but_permits_account_cleanup(monkeypatch, verify_acco
     moved = _client().post(MOVE_GUEST, headers=_SITE, json=_MOVE)
     assert moved.status_code == 200 and moved.json()["moved"] == 1
     assert move.call_args.kwargs["guest"] == _MOVE["guest"]
+
+
+@pytest.mark.parametrize(
+    "interruption",
+    [
+        EditConflict("card"),
+        IntentAbandoned(),
+        KeepUnfinished("version"),
+        ReservationCancelled("intent"),
+    ],
+)
+def test_interrupted_guest_move_can_be_retried(monkeypatch, verify_accounts, interruption):
+    move = Mock(side_effect=[interruption, AccountMove(moved=1, cancelled=0)])
+    monkeypatch.setattr(operations, "move_guest", move)
+    client = _client()
+    response = client.post(MOVE_GUEST, headers=_SITE, json=_MOVE)
+    assert response.status_code == 503
+    problem = response.json()
+    assert problem["code"] == "service_unavailable" and problem["action"] == "retry"
+    assert response.headers["retry-after"] == str(problem["retry_after"])
+    resumed = client.post(MOVE_GUEST, headers=_SITE, json=_MOVE)
+    assert resumed.status_code == 200 and resumed.json() == {"moved": 1, "cancelled": 0}

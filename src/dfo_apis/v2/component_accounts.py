@@ -10,8 +10,10 @@ from fastapi import APIRouter, Request, Response
 
 from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
 from dfo_apis.datasets.runtime.config import PrincipalSource
+from dfo_apis.datasets.serving.builds.component_retention import ReservationCancelled
+from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished
 from dfo_apis.presentation.components.accounts import delete_account, move_guest
-from dfo_apis.presentation.components.write import EditConflict
+from dfo_apis.presentation.components.write import EditConflict, IntentAbandoned
 from dfo_apis.presentation.store.v2_components import SubjectInactive
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.v2.access import valid_subject
@@ -94,7 +96,7 @@ def account_router(
             raise ProblemError(
                 "forbidden", detail="The account or guest is no longer active."
             ) from None
-        except EditConflict:
+        except (EditConflict, IntentAbandoned, KeepUnfinished, ReservationCancelled):
             raise ProblemError("service_unavailable", detail="Retry the guest move.") from None
         return json_response(asdict(result))
 
