@@ -93,6 +93,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Protocol
 
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
@@ -620,6 +621,14 @@ def _derived_outcome(
             progress=progress,
             lost=lost,
         )
+    except AnalysisRefused as refused:
+        if refused.code is RefusalCode.PLACE_LEVELS_MIXED and any(
+            step["op"] == "rank" for step in definition["steps"]
+        ):
+            raise DefinitionNotBuildable(
+                "The ranking requires places at a comparable level and known party kinds."
+            ) from refused
+        raise
     except InputUnreadable:
         withdrawn = _withdrawn_input(versions, store=services.store)
         if withdrawn is None:

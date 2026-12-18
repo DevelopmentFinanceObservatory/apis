@@ -60,10 +60,11 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import Frame, stream_frame_sha256
-from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
+from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, UNTYPED, kind_column
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.pricing import Price
@@ -107,6 +108,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     series_entries,
 )
 from dfo_apis.datasets.serving.builds.files import (
+    ENRICHMENT_SLICE_ROWS,
     CsvEnrichment,
     attempt_names,
     write_version_files,
@@ -153,10 +155,12 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, row_party_cell
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_trace,
 )
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 HALF_RULE = "half1"
 
@@ -274,7 +278,9 @@ class StoredVersions:
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
     groupby_index: CodeIndex | None = None
+    with_rank_metadata: bool = False
     versions: dict[str, Version] = field(default_factory=dict)
+    temporary_rank_fields: dict[str, bool] = field(default_factory=dict, init=False)
 
     @property
     def code_index(self) -> None:
@@ -394,16 +400,66 @@ class StoredVersions:
         version = self.version(str(root.source))
         frame = self.stored_frame(version)
         groupby = root.rendering.get("groupby")
-        if groupby is None:
-            return frame
-        if self.groupby_index is None:
-            raise InputUnreadable("a summed root needs the code index")
-        return grouped_frame(
-            frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
-        )
+        index = self.groupby_index
+        if groupby is not None:
+            if index is None:
+                raise InputUnreadable("a summed root needs the code index")
+            frame = grouped_frame(
+                frame, groupby=groupby, code_index=index, subject_id=version.dataset_id
+            )
+        if self.with_rank_metadata and index is not None:
+            frame = _rank_frame(frame, code_index=index, temporary=self.temporary_rank_fields)
+        return frame
 
     def recipe(self, **_: object) -> None:
         return None
+
+
+def _rank_frame(frame: Frame, *, code_index: CodeIndex, temporary: dict[str, bool]) -> Frame:
+    """Supply the rank engine's party checks with the row's dataset and year classification."""
+    table = frame.table
+    roles = frame_entity_columns(frame.columns)
+    extra: dict[str, pa.ChunkedArray] = {}
+    for role in sorted(PARTY_ROLES.intersection(roles)):
+        name = kind_column(role)
+        if name in frame.columns:
+            temporary[name] = False
+            continue
+        if pc.count_distinct(table[role]).as_py() < 2:
+            continue
+        batches = table.select([role, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN]).to_batches(
+            max_chunksize=ENRICHMENT_SLICE_ROWS
+        )
+        extra[name] = pa.chunked_array(
+            [
+                pa.array(
+                    [
+                        row_party_cell(
+                            PARTY_KIND_FIELD,
+                            ref,
+                            role=role,
+                            parties=code_index.parties,
+                            period=period,
+                            provenance=provenance,
+                        )
+                        or UNTYPED
+                        for ref, period, provenance in zip(
+                            *(column.to_pylist() for column in batch.columns), strict=True
+                        )
+                    ],
+                    type=pa.string(),
+                )
+                for batch in batches
+            ],
+            type=pa.string(),
+        )
+        temporary.setdefault(name, True)
+    if not extra:
+        return frame
+    table = table.drop([STATUS_COLUMN])
+    for name, cells in extra.items():
+        table = table.append_column(name, cells)
+    return build_frame_from_arrow(table, role_keys=(*roles, *extra))
 
 
 def grouped_frame(
@@ -508,7 +564,10 @@ def build_derived(
     release = current_release()
     read_at = job.claimed_at if job.claimed_at is not None else utc_now()
     source = StoredVersions(
-        store=services.store, reads=services.reads, groupby_index=deps.code_index
+        store=services.store,
+        reads=services.reads,
+        groupby_index=deps.code_index,
+        with_rank_metadata=any(step["op"] == "rank" for step in definition["steps"]),
     )
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, versions=versions)
@@ -532,6 +591,13 @@ def build_derived(
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
         frame = computed.evaluation.frame
+        # Rank's temporary classifications belong to the analysis, outside the stored grain.
+        extra = [name for name in frame.columns if source.temporary_rank_fields.get(name)]
+        if extra:
+            table = frame.table.drop([STATUS_COLUMN, *extra])
+            frame = build_frame_from_arrow(
+                table, role_keys=frame_entity_columns(table.column_names)
+            )
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
