@@ -10,6 +10,7 @@ from search.eval.checks import (
     agreement,
     assumptions,
     candidates,
+    departures,
     disposition,
     entities,
     entry_path,
@@ -25,6 +26,7 @@ from search.eval.checks import (
     skills,
     structural,
     task_outcome,
+    total,
     warnings,
 )
 from search.eval.checks.base import (
@@ -69,6 +71,7 @@ __all__ = [
     "answer_result",
     "assumptions",
     "candidates",
+    "departures",
     "disposition",
     "entities",
     "entry_path",
@@ -91,5 +94,6 @@ __all__ = [
     "skills",
     "structural",
     "task_outcome",
+    "total",
     "warnings",
 ]
