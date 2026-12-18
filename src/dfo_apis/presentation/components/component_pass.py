@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from threading import Lock
+from time import monotonic
 from typing import cast
 
 import pyarrow.parquet as pq
@@ -15,6 +16,7 @@ from pyarrow import ArrowInvalid
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import (
+    JOB_LEASE_SECONDS,
     Job,
     JobStore,
     advance_pass,
@@ -42,7 +44,13 @@ from dfo_apis.stores.database import component_live, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
-from dfo_data_tools.assembler.core.ports import DraftNotFound, FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
+from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
+    DraftNotFound,
+    FrameRef,
+    FrameUnavailable,
+)
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
@@ -88,7 +96,14 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> None:
         if "intent" in selection:
             from dfo_apis.presentation.components.chart import chart_intent, draw_chart
 
-            rows = draw_chart(stream, version=target, kind=kind, intent=chart_intent(state)).rows
+            rows = draw_chart(
+                stream,
+                version=target,
+                kind=kind,
+                intent=chart_intent(state),
+                datasets=deps.datasets,
+                stored_selection=True,
+            ).rows
         else:
             rows = read_rows(stream, kind=kind, select=selection)
     if not rows:
@@ -162,6 +177,16 @@ def switch_component(*, deps: PassDeps, component_id: str, dataset_id: str, targ
             continue
         except (component_retention.ComponentWithdrawn, keeping.VersionWithdrawn, SubjectInactive):
             return "superseded"
+        except keeping.VersionExpired as exc:
+            if reason is None or exc.version_id == target:
+                raise
+            logger.info(
+                "component_pass component=%s target=%s outcome=expired version=%s",
+                component_id,
+                target,
+                exc.version_id,
+            )
+            return "expired"
         return "fallback" if reason is not None else "switched"
     raise EditConflict(component_id)
 
@@ -170,25 +195,34 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
     """Run bounded subscription batches and resume from the durable job cursor."""
     target = job.pass_version
     assert target is not None and job.kind == "component_pass"
+    scan_after: int | None = None
+    retry_error: Exception | None = None
     while True:
         with deps.datasets.transaction() as tx:
             if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                 return False
             cursor = pass_cursor(tx, job.id)
+            after = cursor if scan_after is None else scan_after
             dataset = v2_versions.get_dataset(tx, job.dataset)
+            is_head = dataset is not None and dataset.latest_version == target
             batch = (
                 component_live.batch(
-                    tx, dataset_id=job.dataset, target=target, after=cursor, limit=_BATCH
+                    tx, dataset_id=job.dataset, target=target, after=after, limit=_BATCH
                 )
-                if component_live.present(tx)
-                and dataset is not None
-                and dataset.latest_version == target
+                if component_live.present(tx) and is_head
                 else []
             )
             if not batch:
+                if retry_error is not None and is_head:
+                    raise retry_error
                 complete_job(tx, job_id=job.id, attempt=job.attempt_count, version_id=target)
                 return True
 
+        # A slow draw can use much of a lease. Checkpoint between draws before
+        # starting another large group of them.
+        deadline = monotonic() + JOB_LEASE_SECONDS / 3
+        visited: set[int] = set()
+        last_visited = after
         for member in batch:
             try:
                 outcome = switch_component(
@@ -197,46 +231,55 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                     dataset_id=job.dataset,
                     target=target,
                 )
-            except keeping.VersionExpired as exc:
-                # The old drawing can expire without a hold. Leave the subscription intact
-                # so the next compatible publication can still draw it.
-                logger.info(
-                    "component_pass component=%s target=%s outcome=expired version=%s",
+            except Exception as exc:
+                logger.error(
+                    "component_pass component=%s target=%s outcome=failed error=%s",
                     member.component_id,
                     target,
-                    exc.version_id,
+                    type(exc).__name__,
                 )
-                continue
-            logger.info(
-                "component_pass component=%s target=%s outcome=%s",
-                member.component_id,
-                target,
-                outcome,
-            )
+                if retry_error is None:
+                    retry_error = exc
+            else:
+                if outcome != "expired":
+                    logger.info(
+                        "component_pass component=%s target=%s outcome=%s",
+                        member.component_id,
+                        target,
+                        outcome,
+                    )
+            visited.add(member.pass_id)
+            last_visited = member.pass_id
+            if monotonic() >= deadline:
+                break
 
         with deps.datasets.transaction() as tx:
+            # After a fault, renew the lease while scanning later subscribers.
+            # Their successful switches will exclude them from the retry.
             advanced = advance_pass(
                 tx,
                 job_id=job.id,
                 attempt=job.attempt_count,
                 expected=cursor,
-                cursor=batch[-1].pass_id,
+                cursor=cursor if retry_error is not None else last_visited,
             )
             if advanced is None:
                 return False
+            if retry_error is not None:
+                scan_after = last_visited
+                continue
             # A subscriber can obtain a cursor before the transaction inserting it commits.
-            visited = {member.pass_id for member in batch}
-            after = component_live.batch(
+            remaining = component_live.batch(
                 tx,
                 dataset_id=job.dataset,
                 target=target,
-                after=cursor,
-                limit=len(batch) + 1,
+                after=after,
+                limit=len(visited) + 1,
             )
             missed = next(
                 (
                     member.pass_id
-                    for member in after
+                    for member in remaining
                     if member.pass_id < advanced and member.pass_id not in visited
                 ),
                 None,
@@ -301,10 +344,16 @@ class LiveComponentPass:
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),
                 release_registry=BakedReleaseRegistry(),
             )
-        except (DraftNotFound, ComponentHoldsNoData, FrameUnavailable) as exc:
-            raise SelectionRejected("version_incompatible", str(exc)) from exc
-        except ComponentExportMismatch as exc:
+        except FrameUnavailable as exc:
+            if exc.reason in TRANSIENT_FRAME_REASONS:
+                raise
+            raise SelectionRejected("version_incompatible", exc.detail) from exc
+        except (BindingInvalid, ComponentExportMismatch) as exc:
             raise SelectionRejected("value_unmatched", str(exc)) from exc
+        except ResourceExhausted as exc:
+            raise SelectionRejected("limit_exceeded", exc.detail) from exc
+        except (AssemblerRefusal, DraftNotFound, ComponentHoldsNoData) as exc:
+            raise SelectionRejected("version_incompatible", str(exc)) from exc
         bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(export.data))))
 
     def close(self) -> None:

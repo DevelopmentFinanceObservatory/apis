@@ -13,14 +13,16 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import VALUE_COLUMN
 
-from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished
+from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.publication import Published
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore, pass_cursor
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance.upkeep import run_refresh_live_components
+from dfo_apis.presentation.components import component_pass
 from dfo_apis.presentation.components.component_pass import PassDeps, run_component_pass
 from dfo_apis.presentation.components.write import Edit
 from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.stores.artifacts.named import SourceObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
@@ -302,6 +304,77 @@ def test_pass_retries_transient_keep_without_advancing_cursor(
     with store.transaction() as tx:
         assert pass_cursor(tx, job.id) == 0
     assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _A
+
+    assert run_component_pass(job=job, deps=deps)
+    assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _B
+
+
+def test_pass_retries_failed_draw_after_visiting_later_batches(
+    presentation, store, copies, monkeypatch, caplog
+):
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setattr(component_pass, "_BATCH", 1)
+    jobs = LiveJobStore(store=store, backlog_max=20)
+    _publish(store, copies, jobs, _A)
+    first = _component(presentation, store, copies, Owner(kind="guest", subject="visitor"))
+    later = _component(presentation, store, copies, None)
+    pending = _publish(store, copies, jobs, _B, step=1).component_pass_job
+    assert pending is not None
+    job = jobs.claim(pending.id, submission_count=pending.submission_count)
+    assert job is not None
+    deps = PassDeps(
+        presentation, store, copies, {Tier.working: copies.source, Tier.pinned: copies.target}
+    )
+    original = component_pass._check_draw
+
+    def interrupted(row, target, deps):
+        if row["id"] == first.component_id:
+            raise OSError("the frame store is unavailable")
+        original(row, target, deps)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(component_pass, "_check_draw", interrupted)
+        with pytest.raises(OSError, match="the frame store is unavailable"):
+            run_component_pass(job=job, deps=deps)
+    assert writer_fixtures._component(presentation, later.component_id)["drawn_on"] == _B
+    assert f"component={first.component_id} target={_B} outcome=failed" in caplog.text
+    assert writer_fixtures._component(presentation, first.component_id)["drawn_on"] == _A
+    assert jobs.get(job.id).status == "running"
+    with store.transaction() as tx:
+        assert pass_cursor(tx, job.id) == 0
+
+    assert run_component_pass(job=job, deps=deps)
+    assert writer_fixtures._component(presentation, first.component_id)["drawn_on"] == _B
+    assert jobs.get(job.id).status == "succeeded"
+
+
+def test_pass_does_not_skip_an_expired_target_after_validating_its_frame(
+    presentation, store, copies, monkeypatch
+):
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    jobs = LiveJobStore(store=store, backlog_max=20)
+    _publish(store, copies, jobs, _A)
+    item = _component(presentation, store, copies, Owner(kind="user", subject="account"))
+    pending = _publish(store, copies, jobs, _B, step=1).component_pass_job
+    assert pending is not None
+    job = jobs.claim(pending.id, submission_count=pending.submission_count)
+    assert job is not None
+    deps = PassDeps(
+        presentation, store, copies, {Tier.working: copies.source, Tier.pinned: copies.target}
+    )
+
+    def missing_copy(_, object_name, **kwargs):
+        raise SourceObjectMissing(bucket="working", object_name=object_name)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(copies), "copy", missing_copy)
+        with pytest.raises(VersionExpired) as failure:
+            run_component_pass(job=job, deps=deps)
+    assert failure.value.version_id == _B
+    assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _A
+    assert jobs.get(job.id).status == "running"
+    with store.transaction() as tx:
+        assert pass_cursor(tx, job.id) == 0
 
     assert run_component_pass(job=job, deps=deps)
     assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _B

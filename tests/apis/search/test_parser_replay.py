@@ -21,6 +21,7 @@ import httpx
 import pytest
 from fastapi import Request
 from pydantic import SecretStr
+from starlette.applications import Starlette
 
 import search.engine.app as app_module
 from dfo_apis.search.binding.binders.fallback import Fallbacks
@@ -96,6 +97,7 @@ def _request(headers: dict[str, str]) -> Request:
     return Request(
         {
             "type": "http",
+            "app": Starlette(),
             "method": "POST",
             "path": "/api/search/resolve",
             "query_string": b"",

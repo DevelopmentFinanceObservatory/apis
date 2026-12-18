@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Event
+from threading import Barrier, Event, Lock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -226,6 +226,51 @@ def test_crash_recovery_finishes_the_recorded_outcome(
     assert write.recover_component_writes(presentation=presentation, datasets=store).settled == 0
 
 
+def test_recovery_withdraws_a_card_with_a_taken_down_historical_drawing(
+    presentation, store, copies, monkeypatch
+):
+    from dfo_apis.stores.database import v2_versions
+
+    commit = write._commit_batch
+
+    def lose_response(*args):
+        commit(*args)
+        raise WriterStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", lose_response)
+        with pytest.raises(WriterStopped):
+            _write(presentation, store, copies, _SOURCE)
+    with presentation.transaction() as tx:
+        original = tx.fetch_one("SELECT id, state_seq FROM presentation.v2_component")
+        historic_index = tx.fetch_one(
+            "SELECT version_id FROM presentation.v2_component_version "
+            "WHERE comp_id = %s AND revision = 1 AND role = 'drawn_on'",
+            (original["id"],),
+        )
+    assert historic_index == {"version_id": _DERIVED}
+    replaced = _SOURCE.model_copy(
+        update={
+            "component_id": original["id"],
+            "base_seq": original["state_seq"],
+            "expected_owner": _OWNER,
+            "source_version": _OTHER,
+            "cite": None,
+            "counts": (),
+            "dedup_key": "clean-edit",
+        }
+    )
+    _write(presentation, store, copies, replaced)
+    assert _component(presentation, original["id"])["drawn_on"] == _OTHER
+    with store.transaction() as tx:
+        v2_versions.insert_withdrawal(
+            tx, version_id=_DERIVED, withdrawn_by="operator", reason="historical_draw"
+        )
+    assert write.recover_component_writes(presentation=presentation, datasets=store).settled == 1
+    assert _component(presentation, original["id"])["withdrawn_at"] is not None
+    assert _holders(store, _OTHER) == set()
+
+
 def test_repair_abandons_a_parked_writer_before_it_reserves(
     presentation, store, copies, monkeypatch
 ):
@@ -255,6 +300,77 @@ def test_repair_abandons_a_parked_writer_before_it_reserves(
     assert _states(presentation) == ["refunded"]
     assert _counts(store) == {}
     assert _holders(store, _DERIVED) == set()
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_a_resumed_pending_intent_renews_its_expired_lease_before_reserving(
+    presentation, store, copies, monkeypatch, replay
+):
+    reserve = component_retention.reserve
+
+    def stop_before_reserve(*args, **kwargs):
+        raise WriterStopped
+
+    with monkeypatch.context() as patch:
+        patch.setattr(component_retention, "reserve", stop_before_reserve)
+        with pytest.raises(WriterStopped):
+            _write(presentation, store, copies, _SOURCE)
+    _expire(presentation)
+
+    def recovery_at_reserve(*args, **kwargs):
+        assert (
+            write.recover_component_writes(presentation=presentation, datasets=store).settled == 0
+        )
+        return reserve(*args, **kwargs)
+
+    monkeypatch.setattr(component_retention, "reserve", recovery_at_reserve)
+    if replay:
+        result = write.replay_component_write(
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            actor_key=_SOURCE.actor_key,
+            dedup_key=_SOURCE.dedup_key,
+        )
+        assert result is not None and result[0].revision == 1
+    else:
+        assert _write(presentation, store, copies, _SOURCE).revision == 1
+    assert _states(presentation) == ["settled"]
+
+
+def test_concurrent_duplicate_returns_the_original_allowance_refusal(
+    presentation, store, copies, monkeypatch
+):
+    reserve = component_retention.reserve
+    participants = Barrier(2)
+    first_done = Event()
+    position = Lock()
+    refusals = []
+    metered = _NOTE.model_copy(update={"counts": (("account", "component", 0),)})
+
+    def aligned_reserve(*args, **kwargs):
+        with position:
+            first = not refusals
+            refusals.append(first)
+        participants.wait(5)
+        if not first:
+            assert first_done.wait(5)
+        return reserve(*args, **kwargs)
+
+    def attempt():
+        try:
+            return _write(presentation, store, copies, metered)
+        finally:
+            first_done.set()
+
+    monkeypatch.setattr(component_retention, "reserve", aligned_reserve)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        futures = [threads.submit(attempt) for _ in range(2)]
+        for future in futures:
+            with pytest.raises(component_retention.CountRefused) as refused:
+                future.result(10)
+            assert (refused.value.metered_class, refused.value.limit) == ("component", 0)
+    assert _states(presentation) == ["refunded"]
 
 
 def test_account_fence_wins_against_a_create_parked_before_commit(

@@ -103,6 +103,16 @@ def proxy_codes_schema() -> dict[str, Any]:
     return _load("proxy-codes.schema.json")
 
 
+def route_tombstones() -> dict[str, Any]:
+    """`route-tombstones.json`: retired website routes and their recovery requests."""
+    return _load("route-tombstones.json")
+
+
+def route_tombstones_schema() -> dict[str, Any]:
+    """The shape of the tombstone table and its path parameter patterns."""
+    return _load("route-tombstones.schema.json")
+
+
 def warning_codes() -> dict[str, Any]:
     """`warning-codes.json`: the code of each warning a client issues itself."""
     return _load("warning-codes.json")

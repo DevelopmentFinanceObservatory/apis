@@ -137,6 +137,7 @@ class LivePresentationStore:
         result: RevisionRecord | None = None
         try:
             with self._store.transaction() as tx:
+                _refuse_withdrawn_legacy_card(tx, component_id=component_id)
                 if revision is None:
                     row = tx.fetch_one(
                         f"SELECT {_REVISION_COLUMNS} FROM presentation.component_revision "
@@ -344,6 +345,7 @@ class LivePresentationStore:
     ) -> _LiveWriteContext:
         if not is_create:
             guard_legacy_write(tx, component_id)
+            _refuse_withdrawn_legacy_card(tx, component_id=component_id)
 
         # Lock composition before component.
         resolved_composition_id: str | None = None
@@ -607,6 +609,24 @@ def _wrap_unavailable[T](
     if failure is not None:
         raise failure
     return cast("T", result)
+
+
+def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None:
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
+        is None
+    ):
+        return
+    if (
+        tx.fetch_one(
+            "SELECT 1 FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component c ON c.id = m.comp_id "
+            "WHERE m.old_id = %s AND m.kind = 'component' AND c.withdrawn_at IS NOT NULL",
+            (component_id,),
+        )
+        is not None
+    ):
+        raise DraftNotFound(subject_kind="component", subject_id=component_id)
 
 
 def _require_component(tx: Transaction, *, component_id: str) -> None:

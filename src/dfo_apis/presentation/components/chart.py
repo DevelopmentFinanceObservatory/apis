@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC
 from typing import TYPE_CHECKING, BinaryIO, cast
 
 import pyarrow.parquet as pq
-from dfo_frame_grammar import STAT_VAR_COLUMN, STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
+from dfo_frame_grammar import (
+    STAT_VAR_COLUMN,
+    STATUS_COLUMN,
+    TIME_PERIOD_COLUMN,
+    VALUE_COLUMN,
+    Frame,
+)
 
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.presentation.components.selection import (
+    CHART_PAYLOAD_BYTES,
     ROW_ENVELOPE_BYTES,
     SelectionRejected,
     bounded_rows,
@@ -38,6 +47,7 @@ from dfo_data_tools.assembler.mint.validate import component_registry, validate
 from dfo_data_tools.assembler.pipeline.candidate import build_candidate
 from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
 from dfo_data_tools.assembler.pipeline.write import series_coordinates_for_storage
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.output.formats import (
     STORED_FRAME_DECODE_ERRORS,
     canonical_frame_document,
@@ -45,14 +55,16 @@ from dfo_data_tools.materialise.output.formats import (
 )
 
 if TYPE_CHECKING:
+    from dfo_apis.stores.database.store import DatasetStore
     from dfo_apis.stores.database.v2_versions import Version
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
     from dfo_data_tools.platform.wire.caller import Caller
+
+logger = logging.getLogger(__name__)
 
 _MEMBER = {"line": "line_chart", "bar": "bar_chart", "table": "table", "key_number": "stat_card"}
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _INTENT_POINTER = "/select/intent"
-# Leave room for component attributes, the stored ID, and revision history.
-_RESPONSE_OVERHEAD_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -93,6 +105,25 @@ class ChartDrawing:
         }
 
 
+@dataclass(slots=True)
+class _DecodedFrame:
+    version: Version | None = None
+    frame: ResolvedFrame | None = None
+
+
+_decoded_frame = ContextVar[_DecodedFrame | None]("component_decoded_frame", default=None)
+
+
+@contextmanager
+def component_draw_scope() -> Generator[None]:
+    """Reuse a decoded frame across consecutive items in a page without retaining several large frames."""
+    token = _decoded_frame.set(_DecodedFrame())
+    try:
+        yield
+    finally:
+        _decoded_frame.reset(token)
+
+
 @dataclass(frozen=True)
 class _ChartFrameStore:
     """A read-only assembler port over one frame already resolved by the caller."""
@@ -120,7 +151,14 @@ def chart_intent(state: Mapping[str, object]) -> dict[str, object]:
 
 
 def draw_chart(
-    stream: BinaryIO, *, version: Version, kind: str, intent: Mapping[str, object]
+    stream: BinaryIO,
+    *,
+    version: Version,
+    kind: str,
+    intent: Mapping[str, object],
+    datasets: DatasetStore | None = None,
+    enrichment: EnrichmentLookup | None = None,
+    stored_selection: bool = False,
 ) -> ChartDrawing:
     """Resolve and validate a drawing without changing either store."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
@@ -139,7 +177,7 @@ def draw_chart(
             )
     release = BakedReleaseRegistry().pinned()
     with _selection_errors(pointer=_INTENT_POINTER):
-        frame = _read_frame(stream, version=version)
+        frame = _draw_frame(stream, version=version, datasets=datasets, enrichment=enrichment)
         patch = _patch(frame, member=member, intent=intent)
         candidate = build_candidate(
             patch=patch,
@@ -149,6 +187,7 @@ def draw_chart(
             frame_store=_ChartFrameStore(frame),
             resolved_frame=frame,
             clock=lambda: version.built_at,
+            stored_selection=stored_selection,
         )
         _validate_drawing(candidate.minted, release=release)
         rows = _drawn_rows(frame, series=candidate.series, minted=candidate.minted)
@@ -170,10 +209,7 @@ def draw_chart(
             ),
             **period_fields(intent=candidate.stored_intent, component=candidate.minted.component),
         }
-        if (
-            len(encoded({"chart": chart, "rows": rows}))
-            > ROW_ENVELOPE_BYTES - _RESPONSE_OVERHEAD_BYTES
-        ):
+        if len(encoded({"chart": chart, "rows": rows})) > CHART_PAYLOAD_BYTES:
             raise SelectionRejected(
                 "limit_exceeded",
                 "The resolved chart and its rows must fit in the component response.",
@@ -182,7 +218,13 @@ def draw_chart(
 
 
 def frame_view(
-    stream: BinaryIO, *, version: Version, dimension: str | None = None, query: str | None = None
+    stream: BinaryIO,
+    *,
+    version: Version,
+    dimension: str | None = None,
+    query: str | None = None,
+    datasets: DatasetStore | None = None,
+    enrichment: EnrichmentLookup | None = None,
 ) -> Mapping[str, object]:
     """Describe the canonical frame and its selectable values without a legacy frame read."""
     if dimension is not None and not isinstance(dimension, str):
@@ -192,7 +234,7 @@ def frame_view(
     if query is not None and not isinstance(query, str):
         raise SelectionRejected("version_incompatible", "The query must be text.", pointer="/query")
     with _selection_errors(pointer="/dimension"):
-        frame = _read_frame(stream, version=version)
+        frame = _read_frame(stream, version=version, datasets=datasets, enrichment=enrichment)
         result = get_frame_view(
             frame_ref=frame.frame_ref,
             frame_store=_ChartFrameStore(frame),
@@ -217,9 +259,7 @@ def _selection_errors(*, pointer: str) -> Generator[None]:
     except AssemblerRefusal as exc:
         raise SelectionRejected("version_incompatible", exc.detail, pointer=pointer) from None
     except MemoryError:
-        raise SelectionRejected(
-            "limit_exceeded", "The chart frame is too large.", pointer=pointer
-        ) from None
+        raise
     except (*STORED_FRAME_DECODE_ERRORS, TypeError, ValueError, KeyError, RecursionError):
         raise SelectionRejected(
             "version_incompatible",
@@ -228,7 +268,32 @@ def _selection_errors(*, pointer: str) -> Generator[None]:
         ) from None
 
 
-def _read_frame(stream: BinaryIO, *, version: Version) -> ResolvedFrame:
+def _draw_frame(
+    stream: BinaryIO,
+    *,
+    version: Version,
+    datasets: DatasetStore | None,
+    enrichment: EnrichmentLookup | None,
+) -> ResolvedFrame:
+    cache = _decoded_frame.get()
+    if cache is not None and version == cache.version and cache.frame is not None:
+        return cache.frame
+    if cache is not None:
+        cache.frame = None
+    frame = _read_frame(stream, version=version, datasets=datasets, enrichment=enrichment)
+    if cache is not None:
+        cache.version = version
+        cache.frame = frame
+    return frame
+
+
+def _read_frame(
+    stream: BinaryIO,
+    *,
+    version: Version,
+    datasets: DatasetStore | None,
+    enrichment: EnrichmentLookup | None,
+) -> ResolvedFrame:
     file = version.files.get("parquet")
     if file is None or file.bytes <= 0:
         raise SelectionRejected("version_incompatible", "The source version has no Parquet frame.")
@@ -242,31 +307,84 @@ def _read_frame(stream: BinaryIO, *, version: Version) -> ResolvedFrame:
         raise SelectionRejected(
             "version_incompatible", "The Parquet frame does not match the recorded version."
         )
-    document = canonical_frame_document(read_canonical_frame_table(data))
-    manifest = (
-        version.manifest
-        if version.manifest is not None
-        else {"continuations": version.facts.get("continuations", ())}
-    )
+    table = read_canonical_frame_table(data)
+    document = canonical_frame_document(table)
+    manifest = chart_manifest(version, datasets=datasets)
     continuation = frame_continuation(manifest=manifest)
     resolved = version.resolved_periods or {}
     period, rule = resolved.get("period"), resolved.get("rule")
+    labels = _labels(Frame(columns=tuple(table.column_names), table=table), enrichment=enrichment)
+    labels.update(
+        (ref, label)
+        for ref, source in citation_sources_by_ref(manifest).items()
+        if isinstance(label := source.get("label"), str)
+    )
     return ResolvedFrame(
         frame_ref=FrameRef(spec_id=version.dataset_id, content_version=version.version_id),
         frame=document,
         structural_view=compute_structural_view(frame=document, continuation=continuation),
         manifest=manifest,
-        labels={
-            ref: label
-            for ref, source in citation_sources_by_ref(manifest).items()
-            if isinstance(label := source.get("label"), str)
-        },
+        labels=labels,
         retrieved_on=version.built_at.astimezone(UTC).date(),
         anchor=RollingAnchor(period=period, rule=rule)
         if isinstance(period, str) and isinstance(rule, str)
         else None,
         continuation=continuation,
     )
+
+
+def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, str]:
+    if enrichment is None:
+        return {}
+    from dfo_apis.datasets.serving.builds.facts import frame_refs
+    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+
+    refs = frame_refs(lambda: iter((frame,)))
+    try:
+        facts = enrichment.lookup(refs, deadline=bounded_deadline(None))
+    except GraphReadError as exc:
+        logger.warning(
+            "Component labels unavailable for %d references: %s", len(refs), type(exc).__name__
+        )
+        return {}
+    bare = {ref: values["label"] for ref, values in facts.items() if values.get("label")}
+    return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
+
+
+def chart_manifest(version: Version, *, datasets: DatasetStore | None) -> Mapping[str, object]:
+    """Use recorded input lineage when a derived version has no native manifest."""
+    if version.manifest is not None:
+        return version.manifest
+    manifest: dict[str, object] = {"computed": bool(version.inputs)}
+    if datasets is None or not version.inputs:
+        return manifest
+
+    from dfo_apis.datasets.analysis.builds.build import input_continuations
+    from dfo_apis.stores.database.v2_versions import Lineage, get_lineages
+
+    citations: dict[str, Mapping[str, object]] = {}
+    with datasets.transaction() as tx:
+
+        def read(ids: Sequence[str]) -> Mapping[str, Lineage]:
+            lineages = get_lineages(tx, ids)
+            roots = [version_id for version_id, found in lineages.items() if found.has_manifest]
+            if roots:
+                rows = tx.fetch_all(
+                    "SELECT manifest -> 'citation' AS citation FROM datasets.v2_version "
+                    "WHERE id = ANY(%s) ORDER BY id",
+                    (roots,),
+                )
+                for row in rows:
+                    for ref, citation in citation_sources_by_ref(row).items():
+                        citations.setdefault(ref, citation)
+            return lineages
+
+        continuations = input_continuations(
+            (version.inputs[name] for name in sorted(version.inputs)), read=read
+        )
+    manifest["continuations"] = [entry.as_entry() for entry in continuations]
+    manifest["citation"] = {"sources": list(citations.values())}
+    return manifest
 
 
 def _patch(frame: ResolvedFrame, *, member: str, intent: Mapping[str, object]) -> dict[str, object]:
@@ -279,10 +397,11 @@ def _patch(frame: ResolvedFrame, *, member: str, intent: Mapping[str, object]) -
         variables = list(dict.fromkeys(row[column] for row in rows))
         if not variables:
             raise SelectionRejected("value_unmatched", "The source frame has no observations.")
-        patch["select"] = {
-            **selection,
-            STAT_VAR_COLUMN: variables[0] if len(variables) == 1 else variables,
-        }
+        if not selection or len(variables) == 1:
+            patch["select"] = {
+                **selection,
+                STAT_VAR_COLUMN: variables[0] if len(variables) == 1 else variables,
+            }
     patch["type"] = member
     patch["frame_ref"] = {
         "spec_id": frame.frame_ref.spec_id,

@@ -309,24 +309,24 @@ def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
     return cast(str, row["id"]) if row else None
 
 
+def can_replace_withdrawn_slot(cause: object) -> bool:
+    """A later v1 slot drawing may replace an emptied slot or a removed version."""
+    return isinstance(cause, str) and (
+        cause == "legacy_slot_empty" or cause.startswith("takedown:")
+    )
+
+
 def legacy_stamp(
     tx: Transaction, old_id: str, *, kind: Literal["component", "share", "slot"]
 ) -> tuple[int, str | None, datetime | None] | None:
     """Read the v1 watermark a mapper or the first v2 edit must still match."""
     if kind == "component":
+        # A v1 card has a write token but no recorded account. Share owners
+        # can reference cards created by anyone.
         row = tx.fetch_one(
-            """
-            SELECT (SELECT max(revision) FROM presentation.component_revision
-                    WHERE component_id = %s) AS revision,
-                   CASE WHEN count(DISTINCT s.owner) = 1 THEN min(s.owner) END AS owner,
-                   NULL AS deleted_at
-            FROM presentation.share_slot AS slot JOIN presentation.share AS s ON s.id = slot.share_id
-            WHERE slot.component_id = %s AND s.owner IS NOT NULL AND s.deleted_at IS NULL
-              AND slot.revision = (
-                  SELECT max(r.revision) FROM presentation.share_revision r WHERE r.share_id = s.id
-              )
-            """,
-            (old_id, old_id),
+            "SELECT max(revision) AS revision, NULL AS owner, NULL AS deleted_at "
+            "FROM presentation.component_revision WHERE component_id = %s",
+            (old_id,),
         )
     else:
         row = tx.fetch_one(

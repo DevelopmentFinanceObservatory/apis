@@ -121,9 +121,9 @@ def _member(dcid: str, index: CodeIndex) -> dict:
         "label": dcid,
         "arcs": {
             "name": {"nodes": [{"value": dcid}]},
-            "populationType": {"nodes": [{"dcid": _FIVE_TUPLE.pop_type_dcid}]},
-            "measuredProperty": {"nodes": [{"dcid": _FIVE_TUPLE.meas_prop_dcid}]},
-            "statType": {"nodes": [{"dcid": _FIVE_TUPLE.stat_type_dcid}]},
+            "populationType": {"nodes": [{"dcid": _FIVE_TUPLE.population_type}]},
+            "measuredProperty": {"nodes": [{"dcid": _FIVE_TUPLE.measured_property}]},
+            "statType": {"nodes": [{"dcid": _FIVE_TUPLE.stat_type}]},
             "constraintProperties": {
                 "nodes": [{"dcid": prop} for prop in row.constraint_properties]
             },

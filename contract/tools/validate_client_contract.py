@@ -170,6 +170,7 @@ PACKAGE_DIR = (
     REPO_ROOT.parent / "packages" if IN_APIS else REPO_ROOT / "python"
 ) / "client-contract/src/dfo_client_contract"
 REGISTRY_PATH = REPO_ROOT / "registries" / "codes.json"
+V2_OPENAPI_PATH = REPO_ROOT.parent / "src" / "dfo_apis" / "v2" / "openapi.json"
 # The bytes `scenarios/` may hold, records and body files together. Each test
 # of this module copies the whole package, so the budget bounds their disk use.
 SCENARIOS_BUDGET = 19_000_000
@@ -888,20 +889,8 @@ def _check_proxy_problem(label: str, response: Mapping[str, Any]) -> list[str]:
     return problems
 
 
-_ROUTE_PARAMETER = re.compile(r"\{(dataset|version|ops|ocv|revision|id2?|digest|ref)(\+)?\}")
+_ROUTE_PARAMETER = re.compile(r"\{([a-z][a-z0-9]*)(\+)?\}")
 _ROUTE_LITERAL = re.compile(r"[A-Za-z0-9_-]+")
-_SAFE_ROUTE_SEGMENT = r"[A-Za-z0-9_.-]+"
-_ROUTE_SEGMENTS = {
-    "dataset": r"(?:spec|ops)_[a-f0-9]{32}",
-    "version": r"(?:cv|ocv)_[a-f0-9]{32}",
-    "ops": r"ops_[a-f0-9]{32}",
-    "ocv": r"ocv_[a-f0-9]{32}",
-    "revision": r"[0-9]+",
-    "id": _SAFE_ROUTE_SEGMENT,
-    "id2": _SAFE_ROUTE_SEGMENT,
-    "digest": r"(?:sha256:)?[a-f0-9]{64}",
-    "ref": _SAFE_ROUTE_SEGMENT,
-}
 _ROUTE_GROUPS = {
     "datasets": "datasets",
     "graph": "graph",
@@ -912,7 +901,7 @@ _ROUTE_GROUPS = {
 }
 
 
-def _route_parts(path: str) -> tuple[str, ...] | None:
+def _route_parts(path: str, patterns: Mapping[str, str]) -> tuple[str, ...] | None:
     parts = tuple(path.split("/")[1:])
     parameters: set[str] = set()
     for part in parts:
@@ -922,20 +911,17 @@ def _route_parts(path: str) -> tuple[str, ...] | None:
         if match is None:
             return None
         name, greedy = match.groups()
-        if name in parameters or (greedy and name != "ref"):
+        if name not in patterns or name in parameters or (greedy and name != "ref"):
             return None
         parameters.add(name)
     return parts
 
 
-def _route_segment_accepts(pattern: str, segment: str) -> bool:
+def _route_segment_accepts(pattern: str, segment: str, patterns: Mapping[str, str]) -> bool:
     parameter = _ROUTE_PARAMETER.fullmatch(pattern)
     if parameter is None:
         return pattern == segment
-    return (
-        segment not in {".", ".."}
-        and re.fullmatch(_ROUTE_SEGMENTS[parameter[1]], segment) is not None
-    )
+    return segment not in {".", ".."} and re.fullmatch(patterns[parameter[1]], segment) is not None
 
 
 def _route_at_depth(parts: tuple[str, ...], depth: int) -> tuple[str, ...] | None:
@@ -948,7 +934,10 @@ def _route_at_depth(parts: tuple[str, ...], depth: int) -> tuple[str, ...] | Non
 
 
 def _route_overlap(
-    left: tuple[str, ...], right: tuple[str, ...], excluding: Collection[str]
+    left: tuple[str, ...],
+    right: tuple[str, ...],
+    excluding: Collection[str],
+    patterns: Mapping[str, str],
 ) -> str | None:
     # Each pattern has at most one variable-width segment. After the fixed prefixes
     # and suffixes fit without overlap, growing a shared width cannot create a new case.
@@ -978,8 +967,8 @@ def _route_overlap(
                     candidate
                     for candidate in candidates
                     if candidate not in excluded
-                    and _route_segment_accepts(part, candidate)
-                    and _route_segment_accepts(other, candidate)
+                    and _route_segment_accepts(part, candidate, patterns)
+                    and _route_segment_accepts(other, candidate, patterns)
                 ),
                 None,
             )
@@ -991,7 +980,10 @@ def _route_overlap(
     return None
 
 
-def _route_next_problem(href: str, captures: set[str]) -> str | None:
+def _route_next_problem(
+    request: dict[str, str], captures: set[str], v2: _Routes | None
+) -> str | None:
+    href = request["href"]
     names = set(re.findall(r"\{([a-z0-9]+)\}", href))
     if names - captures:
         return f"next uses a parameter absent from the legacy path: {sorted(names - captures)}"
@@ -1005,17 +997,28 @@ def _route_next_problem(href: str, captures: set[str]) -> str | None:
         or any(part in {"", ".", ".."} for part in parsed.path.split("/")[2:])
     ):
         return "next must name a local /v2 request"
+    if v2 is not None:
+        operation = v2.operation("", {"origin_path": target, "method": request["method"]})
+        if operation is None or operation[2] is None:
+            return f"next {request['method']} {href} matches no v2 operation"
     return None
 
 
-def _check_route_tombstones(document: dict[str, Any]) -> list[str]:
-    """The website matcher has an unambiguous pattern and only local recovery requests."""
+@lru_cache(maxsize=4)
+def _v2_recovery_routes(contents: bytes) -> _Routes:
+    return _Routes(json.loads(contents, object_pairs_hook=_reject_duplicate_keys))
+
+
+def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any]) -> list[str]:
+    """Check the website's pattern overlaps and the available recovery operations."""
+    patterns = schema["x-segment-patterns"]
+    v2 = _v2_recovery_routes(V2_OPENAPI_PATH.read_bytes()) if IN_APIS else None
     problems: list[str] = []
     prior: list[tuple[dict[str, Any], tuple[str, ...]]] = []
     for row in document["routes"]:
         path = row["path"]
         label = f"route-tombstones.json: {path}"
-        parts = _route_parts(path)
+        parts = _route_parts(path, patterns)
         if parts is None or parts[:2] != ("api", _ROUTE_GROUPS[row["group"]]):
             problems.append(f"{label}: malformed route pattern for its group")
             continue
@@ -1023,7 +1026,7 @@ def _check_route_tombstones(document: dict[str, Any]) -> list[str]:
         problems.extend(
             f"{label}: {fault}"
             for request in row["next"]
-            if (fault := _route_next_problem(request["href"], captures))
+            if (fault := _route_next_problem(request, captures, v2))
         )
         for earlier, before in prior:
             methods = sorted(set(earlier["methods"]) & set(row["methods"]))
@@ -1032,6 +1035,7 @@ def _check_route_tombstones(document: dict[str, Any]) -> list[str]:
                     parts,
                     before,
                     set(row.get("except_last", ())) | set(earlier.get("except_last", ())),
+                    patterns,
                 )
             ):
                 problems.append(
@@ -5678,7 +5682,10 @@ def validate() -> list[str]:
     tombstone_errors = _schema_problems(
         "route-tombstones.json", validators["route-tombstones.schema.json"], tombstones
     )
-    problems.extend(tombstone_errors or _check_route_tombstones(tombstones))
+    problems.extend(
+        tombstone_errors
+        or _check_route_tombstones(tombstones, validators["route-tombstones.schema.json"].schema)
+    )
     if proxy_rows and not any(
         row["code"] == "route_removed" and row["status"] == 410 for row in proxy_rows
     ):

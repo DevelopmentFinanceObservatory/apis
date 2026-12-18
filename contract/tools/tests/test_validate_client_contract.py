@@ -183,6 +183,16 @@ def test_the_real_contract_is_valid(package_dir: Path) -> None:
         ("next", [{"method": "GET", "href": "/v2/../admin"}], "local /v2 request"),
         (
             "next",
+            [{"method": "GET", "href": "/v2/absent/endpoint"}],
+            "matches no v2 operation",
+        ),
+        (
+            "next",
+            [{"method": "PATCH", "href": "/v2/graph/node/detail"}],
+            "matches no v2 operation",
+        ),
+        (
+            "next",
             [{"method": "GET", "href": "/v2/graph/node/detail?id={missing}"}],
             "parameter absent",
         ),

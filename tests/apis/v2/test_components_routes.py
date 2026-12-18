@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -18,7 +18,12 @@ from dfo_apis.v2.components import SAMPLE_PATH
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.versions import encode_page_token
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
+from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.v2.token_support import install_signer
 
 NOTE = "comp_" + "0" * 25 + "1"
@@ -117,10 +122,11 @@ class Store:
         ]
 
 
-def _client(store):
+def _client(store, *, request_scope=nullcontext, gzip=False):
     principals = Principals(header="x-dfo-principal", secrets=())
     settings = CallerSettings()
     runtime = SimpleNamespace(
+        request_scope=request_scope,
         admission=Admission(
             caller_of=lambda request: v2_caller(request, principals=principals, caller=settings),
             address_of=lambda request: address_caller(request, settings),
@@ -128,9 +134,13 @@ def _client(store):
             ledger=lambda: SimpleNamespace(count=lambda *_, **__: None),
         ),
     )
-    return TestClient(
-        build_v2_app([RouteGroup.COMPONENTS], datasets=runtime, component_store=store)
-    )
+    inner = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime, component_store=store)
+    if gzip:
+        app = FastAPI()
+        app.add_middleware(BufferedGzipMiddleware)
+        mount_v2(app, inner)
+        return TestClient(app)
+    return TestClient(inner)
 
 
 def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_validator(
@@ -149,7 +159,7 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert client.get(f"{path}?view=legacy&expand=items").json()["code"] == "request_invalid"
     read = client.get(path, headers=headers())
     assert read.status_code == 200, read.text
-    assert read.headers["cache-control"] == "no-store"
+    assert read.headers["cache-control"] == "no-store, no-transform"
     assert read.headers["etag"].startswith('"')
     assert read.headers["cache-tag"] == NOTE
     assert read.headers["x-ratelimit-limit"] == "120"
@@ -200,6 +210,30 @@ def test_page_expansion_uses_the_saved_revision_and_requires_current_public_visi
     assert client.get(f"/v2/components/{NOTE}").status_code == 410
 
 
+def test_an_undrawable_page_item_is_returned_as_an_id_but_a_retryable_fault_propagates(monkeypatch):
+    from dfo_apis.v2 import components
+
+    draw = components.attach_drawing
+    failure = "binding_invalid"
+
+    def draw_item(body, component, **options):
+        if component.id == NOTE:
+            raise ProblemError(failure)
+        return draw(body, component, **options)
+
+    monkeypatch.setattr(components, "attach_drawing", draw_item)
+    client = _client(Store())
+    path = f"/v2/components/{PAGE}?expand=items"
+    for failure in ("binding_invalid", "select_limit_exceeded", "service_unavailable"):
+        response = client.get(path)
+        if failure == "service_unavailable":
+            assert (response.status_code, response.json()["code"]) == (503, failure)
+        else:
+            assert response.status_code == 200
+            first, second = response.json()["items"]
+            assert first == NOTE and second["id"] == OTHER
+
+
 def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_path, monkeypatch):
     headers = install_signer(tmp_path, monkeypatch)
     client = _client(Store())
@@ -212,6 +246,10 @@ def test_owner_and_listed_queries_are_exclusive_and_the_mount_has_no_writes(tmp_
     second = client.get(f"{path}?owner=me&page_size=1&page_token={token}", headers=headers())
     assert [first.json()["items"][0]["id"], second.json()["items"][0]["id"]] == [NOTE, PAGE]
     assert [item["id"] for item in client.get(f"{path}?listed=true").json()["items"]] == [PAGE]
+    for timestamp in ("0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"):
+        invalid = encode_page_token({"mode": "listed", "created": timestamp, "id": PAGE})
+        response = client.get(path, params={"listed": "true", "page_token": invalid})
+        assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
     assert client.post(path, json={}).status_code == 405
 
 
@@ -224,22 +262,25 @@ def test_the_old_component_id_redirects_to_the_visible_canonical_id():
 
 def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     store = Store()
+    catalogue = object()
     store.heads[NOTE]["kind"] = "table"
     selected = {
         1: [{"period": "2020", "value": 12, "label": "Kenya, all"}],
         2: [{"period": "2024", "value": 27, "label": "Uganda"}],
     }
 
-    def draw(body, component, *, runtime, legacy_frames, saved=None):
-        if component.id == NOTE and (component.current or saved is not None):
+    def draw(body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None):
+        # The legacy frame reader uses the bound catalogue in this worker thread.
+        assert current_catalogue() is catalogue
+        if component.id == NOTE and (component.current or frozen_revision):
             body["payload"] = {"rows": selected[component.revision]}
-            if saved is not None:
-                assert saved.item_revision == 1
+            if frozen_revision:
+                assert component.revision == 1
             return "cv_" + str(component.revision) * 32
         return None
 
     monkeypatch.setattr("dfo_apis.v2.components.attach_drawing", draw)
-    client = _client(store)
+    client = _client(store, request_scope=lambda: bound_catalogue(catalogue))
     path = f"/v2/components/{NOTE}"
     current = client.get(path)
     assert current.json()["payload"]["rows"] == selected[2]
@@ -259,12 +300,55 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     )
 
 
+def test_component_validators_name_the_identity_bytes_even_when_the_client_accepts_gzip():
+    store = Store()
+    store.revisions[(NOTE, 2)]["text"] = "Published component text. " * 100
+    client = _client(store, gzip=True)
+    for query in ("", "?revision=1", "?revision=2", "?expand=items"):
+        if query == "?revision=1":
+            store.revisions[(NOTE, 1)]["text"] = store.revisions[(NOTE, 2)]["text"]
+        path = f"/v2/components/{NOTE}{query}"
+        identity = client.get(path, headers={"Accept-Encoding": "identity"})
+        accepts_gzip = client.get(path, headers={"Accept-Encoding": "gzip"})
+        assert identity.status_code == accepts_gzip.status_code == 200
+        assert len(identity.content) > 1024
+        etag = strong_etag(identity.content)
+        assert accepts_gzip.headers["etag"] == identity.headers["etag"] == etag
+        assert "content-encoding" not in accepts_gzip.headers
+        cached = client.get(path, headers={"Accept-Encoding": "gzip", "If-None-Match": f"W/{etag}"})
+        assert (cached.status_code, cached.content, cached.headers["etag"]) == (304, b"", etag)
+        expected = (
+            "public, max-age=60, s-maxage=86400, no-transform"
+            if query == "?revision=1"
+            else "public, max-age=0, must-revalidate, s-maxage=60, no-transform"
+        )
+        assert cached.headers["cache-control"] == identity.headers["cache-control"] == expected
+        image = f"/v2/components/{NOTE}?format=png"
+        if query == "?revision=1":
+            image += "&revision=1"
+        assert identity.json()["links"]["image"] == image
+
+
 def test_a_published_component_has_a_real_png_preview():
     client = _client(Store())
     response = client.get(f"/v2/components/{NOTE}?format=png")
     with Image.open(io.BytesIO(response.content)) as raster:
         assert raster.format == "PNG" and raster.size == (800, 420)
     assert response.headers["cache-tag"] == NOTE
+
+
+def test_a_chart_with_no_recoverable_rows_refuses_a_blank_png(monkeypatch):
+    store = Store()
+    store.heads[NOTE]["kind"] = "table"
+    store.revisions[(NOTE, 2)]["source"] = {"dataset": "spec_" + "0" * 32}
+
+    def no_rows(body, component, **options):
+        body["payload"] = {"rows": []}
+
+    monkeypatch.setattr("dfo_apis.v2.components.attach_drawing", no_rows)
+    response = _client(store).get(f"/v2/components/{NOTE}?format=png")
+    assert response.status_code == 422
+    assert response.json()["code"] == "binding_invalid"
 
 
 def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
@@ -288,6 +372,12 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
     assert SAMPLE_PATH not in inner.openapi()["paths"]
     assert SAMPLE_PATH not in public_read_paths(inner)
     assert client.get(SAMPLE_PATH + "?limit=invalid").status_code == 403
+    response = client.get(
+        SAMPLE_PATH,
+        params={"created_before": "9999-12-31T23:59:59-01:00"},
+        headers={"x-dfo-principal": "verify"},
+    )
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
     response = client.get(SAMPLE_PATH + "?limit=2", headers={"x-dfo-principal": "verify"})
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert response.json()["items"] == [

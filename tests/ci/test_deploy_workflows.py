@@ -203,7 +203,7 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Only one of the two maintenance updates runs per deployment.
-    # Ten job update sites, fourteen job executions, two service updates, two reads of the apis
+    # Ten job update sites, fifteen job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads each of the verify and held id check
     # executions: two of its status and one of its task.
     assert Counter(targets) == {
@@ -213,7 +213,7 @@ def test_every_name_comes_from_the_environment_variables():
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
                 "JOB_DATASETS_MIGRATE": 4,
-                "JOB_PRESENTATION_MIGRATE": 2,
+                "JOB_PRESENTATION_MIGRATE": 3,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -603,7 +603,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
-        "Verify the datasets rollback again after the switch",
+        "Verify both stores again after the rollback switch",
         "Settle rows the previous image wrote",
         "Rewrite warnings in an old format",
         "Backfill warning counts",
@@ -948,7 +948,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                 "Point the datasets maintenance job at the new image": (
                     " && inputs.environment != 'v2'"
                 ),
-                "Verify the datasets rollback again after the switch": rollback,
+                "Verify both stores again after the rollback switch": rollback,
                 "Report held ids recorded under another taxonomy": (
                     " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
                 ),
@@ -1189,6 +1189,12 @@ def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
             text=True,
         ).splitlines()
     )
+    font_inputs = {
+        "src/dfo_apis/v2/fonts/DejaVuSans.ttf",
+        "src/dfo_apis/v2/fonts/LICENSE-DejaVuSans.md",
+    }
+    assert all((root / path).is_file() for path in font_inputs)
+    required.update(font_inputs)
     excluded = {
         f"{folder}{name}"
         for folder in ("", "nested/", "src/dfo_apis/", "packages/dfo-data-tools/src/")

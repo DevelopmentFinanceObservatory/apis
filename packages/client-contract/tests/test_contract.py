@@ -3,6 +3,7 @@ loudly rather than reading as an empty suite."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,29 @@ def test_the_served_document_names_its_commit() -> None:
     source = dfo_client_contract.served_source()
     assert dfo_client_contract.openapi()["openapi"].startswith("3.")
     assert len(source["commit"]) == 40
+
+
+def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_rows() -> (
+    None
+):
+    rows = {
+        row["path"]: row for row in dfo_client_contract.route_tombstones()["routes"]
+    }
+    patterns = dfo_client_contract.route_tombstones_schema()["x-segment-patterns"]
+    assert re.fullmatch(patterns["dataset"], "spec_" + "a" * 32)
+    assert not re.fullmatch(patterns["dataset"], "healthz")
+    assert not re.fullmatch(patterns["version"], "versions")
+    assert not re.fullmatch(patterns["dataset"], "operations")
+    assert "/api/graph/schema/node/{ref+}" not in rows
+    for path in (
+        "/api/datasets/{dataset}",
+        "/api/datasets/{dataset}/{version}",
+        "/api/graph/variables/table",
+    ):
+        assert rows[path]["redirect"] is False
+    for suffix in ("", "/file", "/files/{digest}"):
+        row = rows[f"/api/datasets/derived/{{ops}}/{{ocv}}{suffix}"]
+        assert row["next"] == [{"method": "GET", "href": "/v2/datasets/{ops}"}]
 
 
 def test_records_load() -> None:

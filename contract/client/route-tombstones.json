@@ -219,11 +219,11 @@
       ],
       "path": "/api/datasets/derived/{ops}/{ocv}",
       "redirect": false,
-      "detail": "Read the derived version and use its recorded output and format.",
+      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/datasets/{ops}/versions/{ocv}"
+          "href": "/v2/datasets/{ops}"
         }
       ]
     },
@@ -234,11 +234,11 @@
       ],
       "path": "/api/datasets/derived/{ops}/{ocv}/file",
       "redirect": false,
-      "detail": "Read the derived version's files and choose the matching format.",
+      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/datasets/{ops}/versions/{ocv}"
+          "href": "/v2/datasets/{ops}"
         }
       ]
     },
@@ -249,11 +249,11 @@
       ],
       "path": "/api/datasets/derived/{ops}/{ocv}/files/{digest}",
       "redirect": false,
-      "detail": "Read the derived version's files and choose the matching format.",
+      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
       "next": [
         {
           "method": "GET",
-          "href": "/v2/datasets/{ops}/versions/{ocv}"
+          "href": "/v2/datasets/{ops}"
         }
       ]
     },
@@ -429,7 +429,7 @@
         "GET"
       ],
       "path": "/api/datasets/{dataset}",
-      "redirect": true,
+      "redirect": false,
       "detail": "Read the dataset's description. Recreate any groupings or file selections as v2 requests.",
       "next": [
         {
@@ -505,7 +505,7 @@
         "GET"
       ],
       "path": "/api/datasets/{dataset}/{version}",
-      "redirect": true,
+      "redirect": false,
       "detail": "Read the same version's facts. Recreate grouping, file, and bundle selections as v2 requests.",
       "next": [
         {
@@ -774,21 +774,6 @@
       "methods": [
         "GET"
       ],
-      "path": "/api/graph/schema/node/{ref+}",
-      "redirect": false,
-      "detail": "Read neighbours from the node detail's model view.",
-      "next": [
-        {
-          "method": "GET",
-          "href": "/v2/graph/node/detail?id={ref}&view=model"
-        }
-      ]
-    },
-    {
-      "group": "graph",
-      "methods": [
-        "GET"
-      ],
       "path": "/api/graph/sources",
       "redirect": false,
       "detail": "Read the source roots and their catalogue cards.",
@@ -820,8 +805,8 @@
         "GET"
       ],
       "path": "/api/graph/variables/table",
-      "redirect": true,
-      "detail": "Download the complete indicator table as Parquet.",
+      "redirect": false,
+      "detail": "Request the v2 indicator table and read its download response using the v2 contract.",
       "next": [
         {
           "method": "GET",

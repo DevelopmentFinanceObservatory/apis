@@ -2,6 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/route-tombstones.schema.json",
   "title": "Website route tombstones",
+  "x-segment-patterns": {
+    "dataset": "(?:spec|ops)_[a-f0-9]{32}",
+    "version": "(?:cv|ocv)_[a-f0-9]{32}",
+    "ops": "ops_[a-f0-9]{32}",
+    "ocv": "ocv_[a-f0-9]{32}",
+    "revision": "[0-9]+",
+    "id": "[A-Za-z0-9_.-]+",
+    "id2": "[A-Za-z0-9_.-]+",
+    "digest": "(?:sha256:)?[a-f0-9]{64}",
+    "ref": "[A-Za-z0-9_.-]+"
+  },
   "type": "object",
   "additionalProperties": false,
   "required": [

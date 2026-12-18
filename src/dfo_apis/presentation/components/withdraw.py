@@ -77,12 +77,15 @@ def withdraw_component(
     cause: str,
     by: str,
     tags: Sequence[str] = (),
+    expected_state_seq: int | None = None,
 ) -> bool:
-    """Withdraw one component. A retry finishes a release that did not acknowledge."""
+    """Withdraw one component, optionally only at the sequence read by the caller."""
     with presentation.transaction() as tx:
         v2_components.lock_legacy_components(tx, [component_id])
         component = v2_components.lock_components(tx, [component_id]).get(component_id)
-        if component is None:
+        if component is None or (
+            expected_state_seq is not None and component["state_seq"] != expected_state_seq
+        ):
             return False
         changed = component["withdrawn_at"] is None
         if changed:

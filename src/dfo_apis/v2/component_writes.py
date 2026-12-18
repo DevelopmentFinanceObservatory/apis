@@ -20,6 +20,7 @@ from dfo_apis.datasets.serving.builds.component_retention import (
     ComponentWithdrawn,
     ReservationCancelled,
 )
+from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.components.write import (
     Edit,
     EditConflict,
@@ -46,7 +47,15 @@ from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.component_render import LegacyFrames, version_payload
-from dfo_apis.v2.components import _get, _missing, _owner, _owns, _run_read, component_href
+from dfo_apis.v2.components import (
+    _get,
+    _missing,
+    _owner,
+    _owns,
+    _run_read,
+    component_href,
+    validator_cache_control,
+)
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.limits.admission import Admission
@@ -61,7 +70,6 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
-_FENCES = frozenset("«»≪≫⟪⟫〈〉《》")
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
 
@@ -84,13 +92,13 @@ def _validate(payload: object, schema: str) -> dict[str, Any]:
     assert isinstance(payload, dict)
     for key in ("title", "text"):
         value = payload.get(key)
-        if isinstance(value, str) and (
-            (value and not value.isprintable())
-            or _FENCES.intersection(unicodedata.normalize("NFKC", value))
+        multiline = "\t\r\n" if key == "text" else ""
+        if isinstance(value, str) and any(
+            char not in multiline and unicodedata.category(char) in {"Cc", "Cs"} for char in value
         ):
             raise ProblemError(
                 "request_invalid",
-                detail="Use plain text without fence or control characters.",
+                detail="Use text without control characters here.",
                 pointer=f"/{key}",
             )
     return payload
@@ -214,7 +222,7 @@ def _candidate(
     key: str,
     current: ComponentRevision | None = None,
     items: tuple[PageItem, ...] = (),
-    cite_requested: bool = False,
+    preserve_legacy_hold: bool = False,
 ) -> Edit:
     identity = (current.owner_kind, current.owner) if current else _owner(caller)
     owner = _owner_model(identity)
@@ -237,7 +245,8 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="A component without an owner must be published."
         )
-    if cite_requested and (
+    cited = body.get("cite") is True
+    if cited and (
         kind != "source"
         or not published
         or owner is None
@@ -260,12 +269,18 @@ def _candidate(
         )
     ):
         dataset, fixed, drawn = source.get("dataset"), source.get("version"), current.drawn_on
-        fallback = current.fallback if fixed is None else None
+        selection_changed = body.get("select") != current.editing_state.get("select")
+        legacy_dropped = (
+            "legacy_component_id" in current.editing_state and "legacy_component_id" not in body
+        )
+        if fixed is None and not selection_changed:
+            fallback = current.fallback
         if (
             drawn is not None
             and dataset is not None
             and (
-                body.get("select") != current.editing_state.get("select")
+                selection_changed
+                or legacy_dropped
                 or (
                     "intent" in body.get("select", {})
                     and body.get("title") != current.editing_state.get("title")
@@ -274,7 +289,13 @@ def _candidate(
         ):
             with runtime.store.transaction() as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            if not version_payload(runtime, version, kind=kind, state=body)["rows"]:
+            if not version_payload(
+                runtime,
+                version,
+                kind=kind,
+                state=body,
+                stored_selection=not (selection_changed or legacy_dropped),
+            )["rows"]:
                 raise ProblemError(
                     "binding_invalid",
                     detail="The component selection draws no values.",
@@ -283,6 +304,12 @@ def _candidate(
     else:
         dataset, fixed, drawn = _source(runtime, body)
     kept = owner is not None and owner.kind != "guest"
+    same_citation = (
+        current is not None
+        and current.editing_state.get("cite") is True
+        and prior.get("version") == fixed
+    )
+    cite_requested = cited and not same_citation
     return Edit(
         actor_key=_actor(caller),
         dedup_key=key,
@@ -290,13 +317,14 @@ def _candidate(
         base_seq=current.state_seq if current else 0,
         expected_owner=owner if current else None,
         owner=owner,
-        address_key=caller.key if owner is None else None,
+        address_key=caller.key if owner is None and current is None else None,
         editing_state=body,
         listed=listed,
         source_dataset=dataset,
         source_version=fixed,
         drawn_on=drawn,
         fallback=fallback,
+        preserve_legacy_hold=preserve_legacy_hold,
         versions=(drawn,) if kept and drawn is not None else (),
         cite=fixed if cite_requested else None,
         counts=component_count_keys(caller, cite=cite_requested),
@@ -372,7 +400,7 @@ def _success(
     response: Response, *, window: Window, status: int, component_id: str | None = None
 ) -> Response:
     response.status_code = status
-    response.headers["Cache-Control"] = CacheClass.NO_STORE.cache_control
+    response.headers["Cache-Control"] = validator_cache_control(CacheClass.NO_STORE)
     response.headers.update(window.headers())
     if component_id is not None:
         response.headers["Location"] = component_href(component_id)
@@ -389,10 +417,13 @@ def _if_match(request: Request) -> str:
 
 
 def _conflict(component_id: str, current: str | None) -> ProblemError:
+    headers = {"Cache-Control": validator_cache_control(CacheClass.NO_STORE)}
+    if current is not None:
+        headers["ETag"] = current
     return ProblemError(
         "edit_conflict",
         detail=_CONFLICT_DETAIL,
-        headers={"ETag": current} if current else None,
+        headers=headers,
         current=current,
         next_requests=[{"method": "GET", "href": component_href(component_id)}],
     )
@@ -422,7 +453,10 @@ def _check_origin(request: Request, origins: frozenset[str]) -> None:
 
 
 def _creation_items(
-    presentation: DatasetStore, caller: V2Caller, payload: dict[str, Any]
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    caller: V2Caller,
+    payload: dict[str, Any],
 ) -> tuple[PageItem, ...]:
     """Freeze only the exact drawings the caller selected for this page."""
     snapshot = payload.get("snapshot")
@@ -433,6 +467,10 @@ def _creation_items(
         )
     if not ids:
         return ()
+    if payload["kind"] != "page":
+        raise ProblemError(
+            "request_invalid", detail="Only a page can contain items.", pointer="/items"
+        )
     with presentation.transaction() as tx:
         members = _visible_members(tx, caller, ids, component_id=None)
     if snapshot is None:
@@ -452,12 +490,19 @@ def _creation_items(
                 detail="The drawing changed. Read the card again.",
                 pointer=f"/snapshot/{index}",
             )
+        dataset, version = source["dataset"], member.drawn_on
+        old_dataset = member.editing_state.get("legacy_frame_spec_id")
+        old_version = member.editing_state.get("legacy_frame_content_version")
+        if isinstance(old_dataset, str) and isinstance(old_version, str):
+            with datasets.transaction() as tx:
+                if _saved_version(tx, old_dataset, old_version) == version:
+                    dataset, version = old_dataset, old_version
         items.append(
             PageItem(
                 id=member.id,
                 revision=member.revision,
-                frame_spec_id=source["dataset"],
-                frame_content_version=member.drawn_on,
+                frame_spec_id=dataset,
+                frame_content_version=version,
             )
         )
     return tuple(items)
@@ -491,19 +536,16 @@ def _create(
             dedup_key=key,
         )
         if previous is None:
-            items = _creation_items(presentation, caller, payload)
+            items = _creation_items(presentation, runtime.store, caller, payload)
             args = _candidate(
                 runtime=runtime,
                 caller=caller,
                 body=body,
                 key=key,
                 items=items,
-                cite_requested=body.get("cite") is True,
             )
             if "snapshot" in payload:
-                versions = {
-                    item.frame_content_version for item in items if item.frame_content_version
-                }
+                versions = {drawing["version"] for drawing in payload["snapshot"]}
                 args = args.model_copy(update={"versions": tuple(sorted(versions))})
             result = write_component(
                 presentation=presentation,
@@ -547,16 +589,21 @@ def _withdraw(
     match = _if_match(request)
     key = _request_key({"if_match": match})
 
-    def plain() -> Response:
-        return _plain(
-            request,
-            store=presentation,
-            runtime=runtime,
-            caller=caller,
-            component_id=component_id,
-            window=window,
-            legacy_frames=legacy_frames,
-        )
+    def validator() -> str | None:
+        try:
+            return _plain(
+                request,
+                store=presentation,
+                runtime=runtime,
+                caller=caller,
+                component_id=component_id,
+                window=window,
+                legacy_frames=legacy_frames,
+            ).headers.get("etag")
+        except ProblemError as exc:
+            if exc.current and exc.headers and exc.headers.get("ETag") == exc.current:
+                return exc.current
+            raise
 
     try:
         with _write_errors(runtime):
@@ -571,7 +618,7 @@ def _withdraw(
             )
             if previous is None:
                 _authorized_edit(component, caller)
-                etag = plain().headers.get("etag")
+                etag = validator()
                 if match != etag:
                     raise _conflict(component_id, etag)
                 owner = _owner_model(_owner(caller))
@@ -590,7 +637,7 @@ def _withdraw(
                     ),
                 )
     except (EditConflict, LegacyOutOfDate):
-        raise _conflict(component_id, plain().headers.get("etag")) from None
+        raise _conflict(component_id, validator()) from None
     return Response(
         status_code=204,
         headers={
@@ -622,12 +669,14 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
             state[key] = value
     if not state.get("published", True) and "listed" not in patch:
         state["listed"] = False
-    if "cite" not in patch and (
-        not state.get("published", True)
-        or state.get("source") != current.editing_state.get("source")
+    prior_source = current.editing_state.get("source") or {}
+    same_draw = current.drawn_on is not None and state.get("source") == {
+        **prior_source,
+        "version": current.drawn_on,
+    }
+    if state.get("select") != current.editing_state.get("select") or (
+        state.get("source") != current.editing_state.get("source") and not same_draw
     ):
-        state.pop("cite", None)
-    if any(state.get(key) != current.editing_state.get(key) for key in ("source", "select")):
         state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     return state
 
@@ -751,6 +800,32 @@ def _mapped_frames(presentation: DatasetStore, page_id: str) -> set[str]:
         }
 
 
+def _has_live_page_items(presentation: DatasetStore, refs: tuple[PageItem, ...]) -> bool:
+    if any(item.revision is None for item in refs):
+        return True
+    if not refs:
+        return False
+    with presentation.transaction() as tx:
+        # Fixed pages can contain other fixed pages. Follow their recorded revisions only.
+        return (
+            tx.fetch_one(
+                """
+            WITH RECURSIVE items(item_id, item_revision) AS (
+                SELECT * FROM unnest(%s::text[], %s::integer[])
+                UNION
+                SELECT child.item_id, child.item_revision
+                FROM items AS parent
+                JOIN presentation.v2_page_item AS child
+                  ON child.page_id = parent.item_id AND child.page_revision = parent.item_revision
+            )
+            SELECT 1 FROM items WHERE item_revision IS NULL LIMIT 1
+            """,
+                ([item.id for item in refs], [item.revision for item in refs]),
+            )
+            is not None
+        )
+
+
 def _edit_batch(
     *,
     runtime: DatasetsRuntime,
@@ -762,14 +837,25 @@ def _edit_batch(
 ) -> list[Edit]:
     body = _merged(component, patch)
     fix = patch.get("fix") is True
+    require_snapshot = patch.get("require_snapshot") is True
     refs: tuple[PageItem, ...] | None = None
     if component.kind == "page":
         with presentation.transaction() as tx:
-            refs = (
-                _items(_visible_members(tx, caller, patch["items"], component_id=component.id))
-                if "items" in patch
-                else _saved_items(tx, component)
-            )
+            legacy_share = component.editing_state.get("legacy_share_id")
+            if (
+                require_snapshot
+                and isinstance(legacy_share, str)
+                and current_alias(tx, legacy_share) != component.id
+            ):
+                raise LegacyOutOfDate(legacy_share)
+            refs = _saved_items(tx, component)
+            if "items" in patch:
+                saved = {item.id: item for item in refs}
+                requested = patch["items"]
+                new_ids = [item_id for item_id in requested if item_id not in saved]
+                members = _visible_members(tx, caller, new_ids, component_id=component.id)
+                saved.update((item.id, item) for item in _items(members))
+                refs = tuple(saved[item_id] for item_id in requested)
     edits: list[Edit] = []
     versions: tuple[str, ...] = ()
     if fix and refs is not None:
@@ -780,7 +866,7 @@ def _edit_batch(
             refs=refs,
             key=key,
         )
-        if patch.get("require_snapshot") is True and any(item.revision is None for item in refs):
+        if require_snapshot and _has_live_page_items(presentation, refs):
             raise ProblemError(
                 "request_invalid",
                 detail="Every page item must have a fixed revision.",
@@ -792,6 +878,13 @@ def _edit_batch(
                 "request_invalid", detail="A note has no frame to fix.", pointer="/fix"
             )
         _fixed_source(runtime, body, component)
+    preserve_legacy_hold = (
+        patch.keys() == {"listed"}
+        and component.owner is None
+        and any(
+            key in component.editing_state for key in ("legacy_component_id", "legacy_share_id")
+        )
+    )
     root = _candidate(
         runtime=runtime,
         caller=caller,
@@ -799,9 +892,9 @@ def _edit_batch(
         key=key,
         current=component,
         items=refs or (),
-        cite_requested=patch.get("cite") is True,
+        preserve_legacy_hold=preserve_legacy_hold,
     )
-    if refs is not None and root.owner is not None:
+    if refs is not None and (root.owner is not None or preserve_legacy_hold):
         # Keep the mapped archive and record guest frames for the move at sign-in.
         archived = _mapped_frames(presentation, component.id)
         with runtime.store.transaction() as tx:

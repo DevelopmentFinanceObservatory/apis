@@ -23,6 +23,7 @@ from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
+from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
 from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
@@ -30,7 +31,7 @@ from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_r
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import insert_withdrawal
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
+from dfo_data_tools.assembler.core.ports import DraftNotFound, EditConflict, FrameRef
 from dfo_data_tools.assembler.core.write_token import (
     SHARE_WRITE_TOKEN_PREFIX,
     mint_write_token,
@@ -382,6 +383,36 @@ def test_recovery_releases_legacy_holds_after_deletion_was_recorded(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_mapped_live_page_can_readd_its_own_slot(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert page and slot
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    headers["Content-Type"] = "application/merge-patch+json"
+    client, _ = _writer_client(store, presentation, tmp_path)
+    path = f"/v2/components/{page}"
+    initial = client.get(path, headers=headers)
+    assert initial.status_code == 200, initial.text
+    removed = client.patch(
+        path, json={"items": []}, headers={**headers, "If-Match": initial.headers["etag"]}
+    )
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["items"] == []
+    restored = client.patch(
+        path, json={"items": [slot]}, headers={**headers, "If-Match": removed.headers["etag"]}
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["items"] == [slot]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withdrawn(
     presentation, store, copies, tmp_path
 ):
@@ -407,6 +438,30 @@ def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withd
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(presentation, store, copies):
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    old_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert old_slot
+    assert withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=old_slot,
+        cause=f"takedown:{_DERIVED}",
+        by="operator",
+    )
+    _share(presentation, "oldOneAb", revision=2, version=_OTHER)
+    assert _map(presentation, store, copies).deferred == 0
+    new_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert new_slot and new_slot != old_slot
+    assert writer_fixtures._component(presentation, new_slot)["drawn_on"] == _OTHER
+    assert writer_fixtures._component(presentation, old_slot)["withdrawn_at"] is not None
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_owner_export_advances_the_current_mapping_without_replacing_its_revision(
     presentation, store, copies
 ):
@@ -420,6 +475,108 @@ def test_owner_export_advances_the_current_mapping_without_replacing_its_revisio
         assert tx.fetch_one(
             "SELECT owner, current_revision FROM presentation.v2_component WHERE id = %s", (page,)
         ) == {"owner": "account", "current_revision": 1}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_withdrawing_a_mapped_card_closes_its_legacy_revision_reads(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED)
+    assert _map(presentation, store, copies).deferred == 0
+    card = mapping.mapped_component_id(presentation, _CARD)
+    assert card is not None
+    legacy = LivePresentationStore(store=presentation)
+    assert legacy.read_current(component_id=_CARD).revision == 1
+    assert legacy.read_revision(component_id=_CARD, revision=1).revision == 1
+
+    assert withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=card,
+        cause=f"takedown:{_DERIVED}",
+        by="operator",
+    )
+
+    with pytest.raises(DraftNotFound):
+        legacy.read_current(component_id=_CARD)
+    with pytest.raises(DraftNotFound):
+        legacy.read_revision(component_id=_CARD, revision=1)
+    with (
+        pytest.raises(DraftNotFound),
+        legacy.begin_write(component_id=_CARD, is_create=False, composition_id=None),
+    ):
+        pytest.fail("the withdrawn legacy card accepted a write")
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("existing_inferred_owner", [False, True])
+def test_the_share_owner_has_no_write_authority_over_its_legacy_card(
+    presentation, store, copies, tmp_path, monkeypatch, existing_inferred_owner
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    card = mapping.mapped_component_id(presentation, _CARD)
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert card and page and slot
+
+    if existing_inferred_owner:
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.v2_component SET owner_kind = 'user', owner = 'account' "
+                "WHERE id = %s",
+                (card,),
+            )
+            tx.execute(
+                "UPDATE presentation.v2_component_map SET legacy_owner = 'account' WHERE old_id = %s",
+                (_CARD,),
+            )
+        assert mapping.mapped_component_id(presentation, _CARD) is None
+        assert _map(presentation, store, copies).mapped == 1
+        assert mapping.mapped_component_id(presentation, _CARD) == card
+
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    client, _ = _writer_client(store, presentation, tmp_path)
+    refused = client.delete(f"/v2/components/{card}", headers=headers)
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["code"] == "not_found"
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT id, owner FROM presentation.v2_component WHERE id = ANY(%s)",
+            ([card, page, slot],),
+        )
+    assert {row["id"]: row["owner"] for row in rows} == {
+        card: None,
+        page: "account",
+        slot: "account",
+    }
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_scheduled_mapping_continues_past_an_unexpected_error(
+    presentation, store, copies, monkeypatch, caplog
+):
+    _share(presentation, "oldOneAb", card_revision=None, kind="canvas")
+    _share(presentation, "oldTwoAb", card_revision=None, kind="canvas")
+    original = mapping._Mapper.share
+
+    def map_share(mapper, old_id):
+        if old_id == "oldOneAb":
+            raise RuntimeError("an invalid stored projection")
+        return original(mapper, old_id)
+
+    monkeypatch.setattr(mapping._Mapper, "share", map_share)
+    result = mapping.map_scheduled_components(
+        presentation=presentation, datasets=store, copies=copies
+    )
+    assert result == mapping.Mapped(1, 1, None)
+    assert "component_mapping_failed id=oldOneAb" in caplog.text
+    assert mapping.mapped_component_id(presentation, "oldTwoAb") is not None
 
 
 @pytest.mark.live
@@ -632,7 +789,8 @@ def test_unpublished_v2_page_stays_private_on_legacy_reader(presentation, store,
         LiveShareStore(store=presentation).read_share(share_id="oldOneAb")
     client = _client(presentation)
     alias = client.get("/v2/components/oldOneAb", follow_redirects=False)
-    assert (alias.status_code, alias.json()["code"]) == (410, "component_withdrawn")
+    assert (alias.status_code, alias.json()["code"]) == (404, "not_found")
+    assert "cache-tag" not in alias.headers
     assert client.get(f"/v2/components/{page}").status_code == 404
 
 
@@ -716,6 +874,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
         "snapshot",
         "native",
         "switch-replace",
+        "switch-title-edit",
         "switch-snapshot",
         "switch-withdraw",
     ],
@@ -766,6 +925,32 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
     if transition.startswith("switch-"):
         slot = mapping.mapped_component_id(presentation, f"{old_id}:1")
         assert slot is not None
+        if transition == "switch-title-edit":
+            with presentation.transaction() as tx:
+                current = tx.fetch_one(
+                    "SELECT c.*, r.editing_state FROM presentation.v2_component c "
+                    "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
+                    "AND r.revision = c.current_revision WHERE c.id = %s",
+                    (slot,),
+                )
+            owner = v2_components.owner_of(current)
+            write_component(
+                presentation=presentation,
+                datasets=store,
+                copies=copies,
+                edit=Edit(
+                    actor_key="user:account",
+                    dedup_key="edit-live-slot-title",
+                    component_id=slot,
+                    base_seq=current["state_seq"],
+                    owner=owner,
+                    expected_owner=owner,
+                    editing_state={**current["editing_state"], "title": "A new title"},
+                    source_dataset=_DATASET,
+                    drawn_on=_OTHER,
+                    versions=(_OTHER,) if owner is not None else (),
+                ),
+            )
         with store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
@@ -934,6 +1119,8 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
         visible = client.get(path).json()["items"][0]
         assert visible["drawn_on"]["version"] == _OTHER
         assert all(h["version"] != _DERIVED for h in visible["history"])
+        if count > 50:
+            assert visible["history"][-1]["since"] > start.isoformat()
 
 
 @pytest.mark.live

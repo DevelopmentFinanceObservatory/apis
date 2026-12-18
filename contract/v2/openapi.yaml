@@ -1173,9 +1173,9 @@ paths:
       x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
-          description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
+          description: The same owner and canonical body made an active component in the last 24 hours, or for an ownerless component the same address and body. A withdrawn component does not prevent a new create.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
@@ -1184,7 +1184,7 @@ paths:
         "201":
           description: Created.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
@@ -1256,8 +1256,8 @@ paths:
       x-route: 18
       x-cache-class:
         - { class: no-store, when: unpublished or view given or an old alias }
-        - { class: stored, when: published and revision= given and view omitted }
-        - { class: short, when: published and no revision= and view omitted }
+        - { class: stored, when: published and an older revision without expansion or a view }
+        - { class: short, when: published and current or expanded without a view }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
       x-metered: read-heavy
       x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
@@ -1289,11 +1289,7 @@ paths:
         "200":
           description: The component, with format=png its image, with format=csv its shown rows. By default an older revision has its editing state and no payload. With view=presentation the saved revision includes its original drawing when available. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.
           headers:
-            Cache-Control:
-              {
-                description: "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a component",
-                schema: { type: string },
-              }
+            Cache-Control: { $ref: "#/components/headers/ComponentReadCache" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
@@ -1305,20 +1301,24 @@ paths:
               x-note: payload.rows as CSV (format=csv).
               schema: { type: string }
             image/png:
-              x-ruling: C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.
+              x-ruling: C1 ruling 10. The image bytes of a published component, stored class for older revisions, short class for the current revision.
               schema: { type: string, contentMediaType: image/png }
-        "304": { $ref: "#/components/responses/NotModified" }
+        "304":
+          description: If-None-Match matched.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/ComponentReadCache" }
+            ETag: { $ref: "#/components/headers/ComponentETag" }
         "308":
           description: A current old alias redirects to its canonical component and maps any requested legacy revision.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
-        "404": { $ref: "#/components/responses/Problem" }
-        "410": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/ComponentReadProblem" }
+        "410": { $ref: "#/components/responses/ComponentReadProblem" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
-        "422": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/ComponentReadProblem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1326,7 +1326,7 @@ paths:
       operationId: reviseComponent
       tags: [components]
       summary: Route 19. Revise
-      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item would remain live. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted.
+      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted. An edit keeps cite unless it sends cite false. Changing a cited version counts as a new citation.
       x-route: 19
       x-cache-class: no-store
       x-caller: owner
@@ -1350,7 +1350,7 @@ paths:
           description: The revised component, with its new ETag.
           x-ruling: C1 ruling 9
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
@@ -1361,7 +1361,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "412": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/ComponentEditConflict" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
@@ -1373,6 +1373,7 @@ paths:
       operationId: withdrawComponent
       tags: [components]
       summary: Route 20. Withdraw
+      description: An owner can withdraw an unavailable drawing using the validator returned by its default GET problem.
       x-route: 20
       x-cache-class: no-store
       x-caller: owner
@@ -1393,7 +1394,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "412": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/ComponentEditConflict" }
         "428": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
@@ -1529,7 +1530,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
+      description: Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. DELETE also accepts the owner's withdrawal validator from an unavailable drawing's default GET problem. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1567,8 +1568,15 @@ components:
     VersionETag:
       description: The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/"..."). If-None-Match takes either form.
       schema: { type: string, pattern: '^(W/)?"' }
+    ComponentCacheNoStore:
+      schema: { type: string, const: "no-store, no-transform" }
+    ComponentCacheStored:
+      schema: { type: string, const: "public, max-age=60, s-maxage=86400, no-transform" }
+    ComponentReadCache:
+      description: A stored response uses a 60-second browser TTL and a one-day shared-cache TTL. A response with a strong validator includes no-transform.
+      schema: { type: string }
     ComponentETag:
-      description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
+      description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand. When the owner's default GET cannot draw the component, its problem has an ETag for the current component state that DELETE accepts. Responses with this header use no-transform to keep the validator strong.
       schema: { type: string, pattern: '^"[0-9a-f]+"$' }
     Location:
       schema: { type: string }
@@ -1595,6 +1603,33 @@ components:
       description: RFC 9457 problem. Always no-store.
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ComponentReadProblem:
+      description: A component read problem. When an owner reads unavailable plain JSON, ETag and current carry the validator for withdrawing it.
+      headers:
+        Cache-Control:
+          schema: { type: string, enum: [no-store, "no-store, no-transform"] }
+        ETag: { $ref: "#/components/headers/ComponentETag" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ComponentEditConflict:
+      description: The component changed. The ETag names the current plain JSON representation.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
+        ETag: { $ref: "#/components/headers/ComponentETag" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
         X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
         X-RateLimit-Remaining:
@@ -2208,7 +2243,7 @@ components:
           x-ruling: C1 ruling 1
         current:
           type: string
-          description: The current ETag, on 412.
+          description: The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable.
           x-ruling: C1 ruling 8
         trace_id: { type: string }
       if:
@@ -4128,29 +4163,29 @@ components:
       - requested_window
       title: BaseIdentity
       description: 'The spec1 identity-core projection document for one Spec: exactly what
-    
+
         gets hashed to produce its spec_id, serialised once and echoed back
-    
+
         verbatim -- never re-derived by a second, parallel implementation.
-    
-    
+
+
         Every Spec carries one, on `Spec.definition.identity` (see
-    
+
         `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec''s own
-    
+
         `definition.identity` byte-for-byte as its edited `identity`. Directional
-    
+
         entities live directly in `identity.entities.origin` and
-    
+
         `identity.entities.destination`. StatVar members are graph state, derived from the
-    
+
         identity, and no member here.
-    
-    
+
+
         The document is hashed whole. `"spec_"` plus the first 32 hex digits of
-    
+
         the SHA-256 of its RFC 8785 serialisation, with null members omitted, is
-    
+
         the Spec''s spec_id.'
     DefinitionV1_HeldKind:
       type: string
@@ -4175,17 +4210,17 @@ components:
       - ref
       title: IdentityBindingExact
       description: 'A single bound dcid, denoting that code alone -- never its subtree,
-    
+
         even where the code is a hierarchical (non-leaf) code (see
-    
+
         `docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`
-    
+
         denotes a hierarchical code''s whole subtree, `exact` denotes the code
-    
+
         alone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.
-    
+
         No engine `Binding` arm maps onto this state and no minting site
-    
+
         produces it -- see `IdentityBinding`''s own docstring.'
     DefinitionV1_IdentityBindingSet:
       properties:
@@ -4254,11 +4289,11 @@ components:
       - role
       title: IdentityCurrencyRole
       description: 'The role-shaped form of a unit request''s `currency`: the currency of
-    
+
         the entity bound to this spec role, resolved per row. Field-for-field mirror
-    
+
         of the identity core''s own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`
-    
+
         (`dfo_spec_kit.identity`''s `_build_currency`, the object arm).'
     DefinitionV1_IdentityFacetValueAbsent:
       properties:
@@ -4277,17 +4312,17 @@ components:
       - ref
       title: IdentityFacetValueAbsent
       description: 'A measurementMethod or unit facet bound to no declared value:
-    
+
         `{"state": "value", "ref": null}` asks for the facets that declare no value
-    
+
         on the axis, the ones Data Commons serves without that member. An unbound
-    
+
         axis admits every facet; this binding admits only those without a value.
-    
+
         Mirrors the identity core''s null facet ref (`docs/identity-v1.md` in
-    
+
         `spec-kit`). `ref` serialises as `null` even under `exclude_none`, since
-    
+
         the identity core refuses a value binding with neither `ref` nor `request`.'
     DefinitionV1_IdentityFacetValueNationalCurrency:
       properties:
@@ -4305,17 +4340,17 @@ components:
       - national_currency
       title: IdentityFacetValueNationalCurrency
       description: 'A unit-axis facet bound to each entity''s own currency: at each entity bound to
-    
+
         `national_currency.role`, the facets whose unit is the one currency the graph''s
-    
+
         `nationalCurrencyOf` names for that entity, served as published and never converted.
-    
+
         The conversion request naming the same role (`IdentityFacetValueRequest` with an
-    
+
         `IdentityCurrencyRole` currency) converts each row instead, and mints a different id.
-    
+
         Mirrors the identity core''s national-currency binding (`docs/identity-v1.md` in
-    
+
         `spec-kit`).'
     DefinitionV1_IdentityFacetValueRequest:
       properties:
@@ -4333,15 +4368,15 @@ components:
       - request
       title: IdentityFacetValueRequest
       description: 'A unit-axis facet bound via the request form: "serve whatever facet
-    
+
         honours this completed currency/prices/base_year request" rather than a
-    
+
         literal graph ref. `state` reuses the value-state spelling since this is
-    
+
         still a single-valued binding to the identity core -- `request` is what
-    
+
         distinguishes it from `IdentityBindingValue`''s `ref` form (see
-    
+
         `_facet_binding_tag`, this union''s discriminator).'
     DefinitionV1_IdentityShapeDenominatorRef:
       properties:
@@ -4368,11 +4403,11 @@ components:
       type: object
       title: IdentityShapeDenominatorUnresolved
       description: 'The described arm''s `measurement_denominator`, present on the graph but
-    
+
         never resolved to a dcid (e.g. a dcid-less ProvisionalNode) -- distinct
-    
+
         from the member being absent entirely, which means no denominator arc
-    
+
         exists at all.'
     DefinitionV1_IdentityShapePin:
       properties:
@@ -4392,11 +4427,11 @@ components:
       - id
       title: IdentityShapePin
       description: 'The pinned-ask arm of the identity core''s `shape` union
-    
+
         (`kind: "stat_var"`): a single StatVar dcid, minted by Datasets''
-    
+
         statvar_set. See `BaseIdentity`''s cross-member validator -- when this arm
-    
+
         is chosen, `slots` must be empty.'
     DefinitionV1_IdentityShapeSchema:
       properties:
@@ -4446,22 +4481,22 @@ components:
       type: object
       title: IdentityShapeSchema
       description: 'The described-ask arm of the identity core''s `shape` union
-    
+
         (`kind: "statvar_schema"`): up to five sparse schema members mapping 1:1
-    
+
         onto Search''s FiveTuple (see `engine.shape.identity_shape_for`, the
-    
+
         adapter that builds this from a ShapeDraft''s or a grounded wire Shape''s
-    
+
         five-tuple dcids). Minted by Search for every standard and family shape.
-    
-    
+
+
         Every member is optional and sparse -- an absent member contributes no
-    
+
         bytes, the same sparse rule the facets map follows -- but an arm
-    
+
         describing nothing is invalid: at least one member must be present (see
-    
+
         `_at_least_one_schema_member`).'
     DefinitionV1_IdentitySlot:
       properties:
@@ -4492,16 +4527,16 @@ components:
       - binding
       title: IdentitySlot
       description: 'One what/how slot''s identity contribution: property dcid + binding state.
-    
-    
+
+
         Never a where/when/source slot: `where` is carried by entity roles instead,
-    
+
         `when` is carried by `requested_window` instead, and `source` is carried by
-    
+
         `facets.provenance` instead -- all three would otherwise hash resolved
-    
+
         graph state rather than what was actually asked. Every IdentitySlot here
-    
+
         carries a real constraint property by construction of the shape grammar.'
     DefinitionV1_IdentityUnitRequest:
       properties:
@@ -4534,58 +4569,58 @@ components:
       - prices
       title: IdentityUnitRequest
       description: 'A completed unit-conversion request, in the identity core''s own wire
-    
+
         shape (`dfo_spec_kit.identity`''s `_build_unit_request`) -- legal only
-    
+
         inside a unit-axis facet binding''s `request` member
-    
+
         (`IdentityFacetValueRequest`; see `BaseIdentity`''s model validator, which
-    
+
         refuses this form on any other axis).
-    
-    
+
+
         Field-for-field mirror of the identity core''s own `_UNIT_REQUEST_KEYS`
-    
+
         schema: `currency` is upper-case ISO 4217 or a role object naming
-    
+
         the spec role whose bound entity''s currency to use (see
-    
+
         `IdentityCurrency`; the identity core NFC-normalises a string spelling
-    
+
         but does not case-fold, so a lower-case currency refuses here rather
-    
+
         than silently normalising to a different meaning at hash time), `prices`
-    
+
         is current (nominal) or constant (real, anchored to
-    
+
         `base_year`), and `base_year` is present exactly when `prices=="constant"`
-    
+
         -- both directions enforced below, matching the identity core''s own
-    
+
         `invalid_unit_request` pair of checks. `base_year` is `StrictInt`,
-    
+
         matching `_require_integral_number`''s own exclusion of `bool` (a Python
-    
+
         `int` subclass) and of numeric strings -- a lax `int` field would coerce
-    
+
         JSON `true` to `1` and `"2023"` to `2023`, hashing a malformed request
-    
+
         under an unintended base year instead of refusing it. Under simultaneous
-    
+
         violations
-    
+
         (e.g. a lower-case currency together with a missing base_year) the two
-    
+
         layers can report a different invariant first: this model''s per-field
-    
+
         `currency` pattern validates ahead of `_base_year_matches_prices` (a
-    
+
         `mode="after"` validator, which never runs once a field has already
-    
+
         failed), while the identity core checks `prices`-vs-`base_year` before
-    
+
         the currency regex. Same HTTP status/code either way -- message content
-    
+
         only.'
     DefinitionV1_IdentityWindowAll:
       properties:
@@ -5725,13 +5760,13 @@ components:
         listed: { type: boolean }
         cite:
           type: boolean
-          description: true on a source component makes it a citation, and its version permanent.
+          description: true on a source component makes it a citation, and its version permanent. Send false to clear the citation from this component before unpublishing it. Versions already cited remain permanent.
         fix:
           const: true
           description: Turns a live component into a fixed one on the version it draws. On a page it does the same, in one request and one transaction, to every item the caller owns.
         require_snapshot:
           const: true
-          description: Use with fix true on a page to require a fixed revision for every item. Unavailable items with saved revisions still count as fixed.
+          description: Use with fix true on a page to require a fixed revision for every item, including items in nested pages. Unavailable items with saved revisions still count as fixed.
 
     # ---------- page lists ----------
     OptionPage:

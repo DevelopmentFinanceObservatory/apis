@@ -641,10 +641,21 @@ def _frame_view(
                     detail="Every frame reader is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.files.open(tier, name) as stream:
-                return frame_view(stream, version=version, dimension=dimension, query=query)
+            with runtime.request_scope(), runtime.files.open(tier, name) as stream:
+                return frame_view(
+                    stream,
+                    version=version,
+                    dimension=dimension,
+                    query=query,
+                    datasets=runtime.store,
+                    enrichment=runtime.enrichment,
+                )
     except ObjectMissing:
         raise _expired(version, what="frame") from None
+    except MemoryError:
+        raise ProblemError(
+            "service_unavailable", detail="Component frame readers are busy."
+        ) from None
     except SelectionRejected as exc:
         raise ProblemError("request_invalid", detail=exc.detail, pointer=exc.pointer) from None
 

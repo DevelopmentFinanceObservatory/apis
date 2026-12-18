@@ -82,6 +82,11 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
 
 
 def test_presentation_view_serves_the_renderers_catalogue_without_a_v1_mount() -> None:
+    from dfo_apis.presentation.components.selection import (
+        CHART_PAYLOAD_BYTES,
+        ROW_ENVELOPE_BYTES,
+        ROW_LIMIT,
+    )
     from dfo_apis.presentation.doors.release import release_document
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
@@ -92,6 +97,12 @@ def test_presentation_view_serves_the_renderers_catalogue_without_a_v1_mount() -
     assert "presentation" not in plain.json()
     assert response.headers["etag"] != plain.headers["etag"]
     expected = release_document(BakedReleaseRegistry().pinned())
+    expected["limits"] = {
+        **expected["limits"],
+        "MAX_COMPONENT_ROWS": ROW_LIMIT,
+        "MAX_ENVELOPE_BYTES": ROW_ENVELOPE_BYTES,
+        "MAX_CHART_PAYLOAD_BYTES": CHART_PAYLOAD_BYTES,
+    }
     assert response.json() == {**plain.json(), "presentation": expected}
     assert schema_errors("ServiceDocument", response.json()) == []
     assert expected["limits"] and expected["retry_modes"] and expected["intent_schemas_tolerant"]

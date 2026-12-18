@@ -966,10 +966,10 @@ def test_a_store_leaves_every_job_of_a_kind_it_does_not_name(store, jobs, clock)
 def test_the_age_sweep_leaves_a_pending_job_of_a_kind_it_does_not_name(store, clock):
     """`run_age_operations` fails a pending job of a kind its image names once the operation
     deadline passes, and leaves a pending job of a kind a later release added."""
-    # A later release widens the kind check, as 1008 did for `pass`.
+    # A later release can widen the kind check, as 1021 did for `component_pass`.
     admin = connect_live()
     try:
-        admin.run("ALTER TABLE datasets.operation DROP CONSTRAINT operation_kind_check")
+        admin.run("ALTER TABLE datasets.operation DROP CONSTRAINT operation_kind_1021_check")
         admin.commit()
     finally:
         admin.close()

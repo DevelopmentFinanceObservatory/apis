@@ -177,15 +177,18 @@ def test_a_guest_move_cannot_commit_after_its_target_account_is_deleted(
             assert entered.wait(5)
             assert accounts.delete_account(
                 presentation=presentation, datasets=store, user="account"
-            ) == accounts.AccountDeletion(withdrawn=0, cancelled=1)
+            ) == accounts.AccountDeletion(withdrawn=1, cancelled=1)
         finally:
             resume.set()
         with pytest.raises(write.IntentAbandoned):
             future.result(10)
 
     row = writer_fixtures._component(presentation, component.component_id)
-    assert (row["owner_kind"], row["owner"]) == ("guest", "visitor")
+    assert row["withdrawn_at"] is not None
     assert _holders(store, _DERIVED) == set()
+    assert accounts.delete_account(
+        presentation=presentation, datasets=store, user="account"
+    ) == accounts.AccountDeletion(withdrawn=0, cancelled=0)
 
 
 def test_guest_move_preserves_expired_item_and_keeps_later_valid_item(
@@ -396,13 +399,30 @@ def test_guest_move_keeps_available_snapshot_roots_without_reviving_failed_input
         presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
     ) == accounts.AccountMove(moved=0, cancelled=0)
     assert _counts(store) == initial_counts
-    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert _holders(store, _INPUT) == set()
+    expected = (
+        set()
+        if withdrawn
+        else {
+            ("component", unavailable.component_id),
+            ("component", page.component_id),
+        }
+    )
+    assert _holders(store, _DERIVED) == expected
     assert _holders(store, _OTHER) == {
         ("component", page.component_id),
         ("component", valid.component_id),
     }
-    owner = writer_fixtures._component(presentation, unavailable.component_id)
-    assert owner["owner_kind"] == ("guest" if withdrawn else "user")
+    moved_item = writer_fixtures._component(presentation, unavailable.component_id)
+    if withdrawn:
+        assert moved_item["withdrawn_at"] is not None
+        with presentation.transaction() as tx:
+            assert tx.fetch_one(
+                "SELECT cause, withdrawn_by FROM presentation.component_withdrawal WHERE component_id = %s",
+                (unavailable.component_id,),
+            ) == {"cause": f"takedown:{_INPUT}", "withdrawn_by": "operator"}
+    else:
+        assert moved_item["owner_kind"] == "user"
     owner = writer_fixtures._component(presentation, page.component_id)
     assert (owner["owner_kind"], owner["owner"], owner["current_revision"]) == (
         "user",

@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from functools import cache
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import APIRouter, FastAPI, Request, Response
 
@@ -81,10 +81,24 @@ def service_document(*, release_id: str | None, question_characters: int) -> dic
 @cache
 def _presentation_release() -> dict[str, object]:
     """The same baked catalogue used to render components in this process."""
+    from dfo_apis.presentation.components.selection import (
+        CHART_PAYLOAD_BYTES,
+        ROW_ENVELOPE_BYTES,
+        ROW_LIMIT,
+    )
     from dfo_apis.presentation.doors.release import release_document
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
-    return release_document(BakedReleaseRegistry().pinned())
+    served = release_document(BakedReleaseRegistry().pinned())
+    return {
+        **served,
+        "limits": {
+            **cast("Mapping[str, int]", served["limits"]),
+            "MAX_COMPONENT_ROWS": ROW_LIMIT,
+            "MAX_ENVELOPE_BYTES": ROW_ENVELOPE_BYTES,
+            "MAX_CHART_PAYLOAD_BYTES": CHART_PAYLOAD_BYTES,
+        },
+    }
 
 
 def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:

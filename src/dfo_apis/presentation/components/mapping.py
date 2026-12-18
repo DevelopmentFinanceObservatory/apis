@@ -173,6 +173,9 @@ def map_components(
         ) as exc:
             deferred += 1
             logger.info("component_mapping_deferred id=%s reason=%s", old_id, str(exc))
+        except Exception as exc:
+            deferred += 1
+            logger.error("component_mapping_failed id=%s error=%s", old_id, type(exc).__name__)
         else:
             mapped += 1
     next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
@@ -228,20 +231,11 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
         """
         WITH share_head AS (
             SELECT share_id, max(revision) AS revision FROM presentation.share_revision GROUP BY share_id
-        ), card_owner AS (
-            SELECT sl.component_id,
-                CASE WHEN count(DISTINCT s.owner) = 1 THEN min(s.owner) END AS owner
-            FROM presentation.share_slot sl JOIN share_head h
-              ON h.share_id = sl.share_id AND h.revision = sl.revision
-            JOIN presentation.share s ON s.id = sl.share_id
-            WHERE s.deleted_at IS NULL AND s.owner IS NOT NULL
-            GROUP BY sl.component_id
         ), source AS (
-            SELECT h.component_id AS old_id, 'component' AS kind, h.revision, o.owner,
+            SELECT h.component_id AS old_id, 'component' AS kind, h.revision, NULL::text AS owner,
                    NULL::timestamptz AS deleted_at, NULL::text AS mode
             FROM (SELECT component_id, max(revision) AS revision FROM presentation.component_revision
                   GROUP BY component_id) h
-            LEFT JOIN card_owner o ON o.component_id = h.component_id
             UNION ALL
             SELECT s.id, 'share', h.revision, s.owner, s.deleted_at, s.mode
             FROM presentation.share s JOIN share_head h ON h.share_id = s.id
@@ -329,7 +323,12 @@ class _Mapper:
             if source.mapped_revision >= revision:
                 revision = source.mapped_revision
             self.card_revision(source, old_id, revision)
-            source = self.source(old_id, kind="component")
+            updated = self.source(old_id, kind="component")
+            if updated == source:
+                raise MappingDeferred("the component projection did not advance")
+            source = updated
+        if source.mapped_revision < target:
+            raise MappingDeferred("the mapped component cannot record the requested revision")
         assert source.mapped_id is not None
         return source.mapped_id
 
@@ -370,7 +369,10 @@ class _Mapper:
                 versions=tuple(sorted(versions | self.retained_page_versions(source))),
                 retain_existing=True,
             )
-            source = self.source(old_id, kind="share")
+            updated = self.source(old_id, kind="share")
+            if updated == source:
+                raise MappingDeferred("the share projection did not advance")
+            source = updated
         if source.deleted_at is not None:
             self.withdraw_share_slots(source.old_id)
         assert source.mapped_id is not None
@@ -455,9 +457,9 @@ class _Mapper:
         source = self.source(old_slot, kind="slot")
         if (
             source.current is not None
-            and source.current["withdrawal_cause"] == "legacy_slot_empty"
             and source.current["authority"] == "v1"
             and revision > source.mapped_revision
+            and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
         ):
             source = _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
         if not source.includes(revision):
@@ -621,6 +623,7 @@ class _Mapper:
         retain_existing: bool = False,
         history: tuple[dict[str, object], ...] = (),
     ) -> None:
+        base_seq = cast(int, source.current["state_seq"]) if source.current else 0
         legacy = LegacyProjection(
             old_id=source.old_id,
             kind=source.kind,
@@ -637,6 +640,7 @@ class _Mapper:
             dedup_key=json.dumps(
                 [
                     source.old_id,
+                    base_seq,
                     revision,
                     source.head,
                     source.owner,
@@ -645,7 +649,7 @@ class _Mapper:
                 separators=(",", ":"),
             ),
             component_id=source.mapped_id,
-            base_seq=cast(int, source.current["state_seq"]) if source.current else 0,
+            base_seq=base_seq,
             expected_owner=v2_components.owner_of(source.current) if source.current else None,
             owner=Owner(kind="user", subject=source.owner) if source.owner else None,
             editing_state=state,

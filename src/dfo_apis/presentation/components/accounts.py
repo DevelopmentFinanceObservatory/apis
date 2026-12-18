@@ -81,7 +81,9 @@ def delete_account(
     cancelled = cancel_subject_writes(presentation=presentation, datasets=datasets, owner=owner)
     withdrawn = 0
     after = ""
-    while batch := _owned(presentation, owner, after=after, include_pending_release=True):
+    while batch := _owned(
+        presentation, owner, after=after, include_pending_release=True, include_moved_guests=True
+    ):
         for row in batch:
             after = cast(str, row["id"])
             withdrawn += withdraw_component(
@@ -96,20 +98,40 @@ def delete_account(
 
 
 def _owned(
-    presentation: DatasetStore, owner: Owner, *, after: str, include_pending_release: bool = False
+    presentation: DatasetStore,
+    owner: Owner,
+    *,
+    after: str,
+    include_pending_release: bool = False,
+    include_moved_guests: bool = False,
 ) -> list[Row]:
     with presentation.transaction() as tx:
         return tx.fetch_all(
             """
             SELECT c.id FROM presentation.v2_component c
-            WHERE owner_kind = %s AND owner = %s AND c.id > %s
+            WHERE c.id > %s AND (
+                (c.owner_kind = %s AND c.owner = %s)
+                OR (%s AND c.owner_kind = 'guest' AND EXISTS (
+                    SELECT 1 FROM presentation.component_subject guest
+                    WHERE guest.owner_kind = 'guest' AND guest.owner = c.owner
+                      AND guest.state = 'moved' AND guest.moved_to = %s
+                ))
+              )
               AND (c.withdrawn_at IS NULL OR (%s AND EXISTS (
                   SELECT 1 FROM presentation.component_withdrawal w
                   WHERE w.component_id = c.id AND w.released_at IS NULL
               )))
             ORDER BY c.id LIMIT %s
             """,
-            (owner.kind, owner.subject, after, include_pending_release, _BATCH),
+            (
+                after,
+                owner.kind,
+                owner.subject,
+                include_moved_guests,
+                owner.subject,
+                include_pending_release,
+                _BATCH,
+            ),
         )
 
 
@@ -156,7 +178,7 @@ def _move_component(
             return _transfer_component(
                 presentation=presentation, datasets=datasets, copies=copies, edit=edit
             )
-        except EditConflict:
+        except (EditConflict, component_retention.ReservationCancelled):
             continue
     raise EditConflict(component_id)
 
@@ -164,8 +186,10 @@ def _move_component(
 def _transfer_component(
     *, presentation: DatasetStore, datasets: DatasetStore, copies: NamedCopies, edit: Edit
 ) -> bool:
+    assert edit.component_id is not None
     attempt = edit
     drawn = edit.drawn_on or edit.source_version
+    retried_withdrawals: set[str] = set()
     while True:
         try:
             result = write_component(
@@ -173,33 +197,37 @@ def _transfer_component(
             )
         except component_retention.ComponentWithdrawn:
             return False
-        except (keeping.VersionUnknown, keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
+        except keeping.VersionWithdrawn as exc:
             with datasets.transaction() as tx:
-                drawn_unavailable = (
-                    drawn is not None and exc.version_id in v2_versions.input_closure(tx, [drawn])
+                drawn_withdrawals = v2_versions.withdrawals_of(
+                    tx, v2_versions.input_closure(tx, [drawn]) if drawn is not None else []
                 )
-                versions = tuple(
-                    version
-                    for version in attempt.versions
-                    if exc.version_id not in v2_versions.input_closure(tx, [version])
-                )
-
-            if drawn_unavailable and isinstance(exc, keeping.VersionWithdrawn):
-                # The guest fence still applies. Let the takedown own this component.
-                return False
-            if drawn_unavailable and not attempt.unavailable_move:
-                attempt = edit.model_copy(
-                    update={"dedup_key": f"{edit.dedup_key}:expired", "unavailable_move": True}
-                )
-            elif versions != attempt.versions:
-                # The original revision keeps its references. Only shrink the hold plan.
-                attempt = edit.model_copy(
-                    update={
-                        "dedup_key": f"{edit.dedup_key}:retain:{','.join(versions)}",
-                        "versions": versions,
-                    }
-                )
-            else:
+            if not drawn_withdrawals:
+                # A saved page item was withdrawn during the copy. A fresh plan drops it.
+                if exc.version_id in retried_withdrawals:
+                    raise
+                retried_withdrawals.add(exc.version_id)
+                continue
+            withdrawal = drawn_withdrawals[0]
+            if not withdraw_component(
+                presentation=presentation,
+                datasets=datasets,
+                component_id=edit.component_id,
+                expected_state_seq=edit.base_seq,
+                cause=f"takedown:{withdrawal.version_id}",
+                by=withdrawal.withdrawn_by,
+            ):
+                raise EditConflict(edit.component_id) from exc
+            return False
+        except (keeping.VersionUnknown, keeping.VersionExpired) as exc:
+            if exc.version_id in attempt.move_excluded_versions:
                 raise
+            excluded = (*attempt.move_excluded_versions, exc.version_id)
+            attempt = edit.model_copy(
+                update={
+                    "dedup_key": f"{edit.dedup_key}:retain:{','.join(excluded)}",
+                    "move_excluded_versions": excluded,
+                }
+            )
         else:
             return not result.replayed

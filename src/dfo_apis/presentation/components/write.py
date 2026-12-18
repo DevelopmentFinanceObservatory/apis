@@ -13,7 +13,7 @@ import logging
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Event, Thread
 from typing import Literal, cast
 from uuid import UUID, uuid4
@@ -118,6 +118,8 @@ class Edit(BaseModel):
     items: tuple[PageItem, ...] = ()
     legacy: LegacyProjection | None = None
     unavailable_move: bool = False
+    move_excluded_versions: tuple[str, ...] = ()
+    preserve_legacy_hold: bool = False
 
     @model_validator(mode="after")
     def check_operation(self) -> Edit:
@@ -145,7 +147,7 @@ class Edit(BaseModel):
             or self.owner.kind != "user"
         ):
             raise ValueError("a guest move needs a guest and a destination user")
-        if self.unavailable_move and self.operation != "move":
+        if (self.unavailable_move or self.move_excluded_versions) and self.operation != "move":
             raise ValueError("only a guest move may preserve unavailable sources")
         if self.source_version is not None and self.drawn_on not in (None, self.source_version):
             raise ValueError("a fixed source draws on its own version")
@@ -186,6 +188,7 @@ class _Intent:
     component_id: str
     attempt: int
     state: str
+    failure: str | None
     created_at: datetime
     lease_expired: bool
     edit: Edit
@@ -199,6 +202,7 @@ class _Intent:
             component_id=cast(str, row["component_id"]),
             attempt=cast(int, row["attempt"]),
             state=cast(str, row["state"]),
+            failure=cast(str | None, row["failure"]),
             created_at=cast(datetime, row["created_at"]),
             lease_expired=cast(bool, row["lease_expired"]),
             edit=Edit.model_validate(row["request"]),
@@ -269,17 +273,30 @@ def _run_intents(
             keeping.VersionExpired,
             keeping.VersionWithdrawn,
         ) as exc:
-            intents = _lose_batch(presentation, intents[0].batch_id, reason=type(exc).__name__)
+            intents = _lose_batch(presentation, intents[0].batch_id, reason=_encode_failure(exc))
             _close_batch(presentation, datasets, intents)
             if any(intent.state in {"lost", "abandoned", "refunded"} for intent in intents):
+                if isinstance(
+                    exc, (IntentAbandoned, component_retention.ReservationCancelled)
+                ) and (refused := _recorded_refusal(intents[0].failure)):
+                    raise refused from None
                 raise
             replayed = True
 
     results = _close_batch(presentation, datasets, intents)
     if any(result.state == "refunded" for result in results):
         raise IntentAbandoned(str(intents[0].batch_id))
-    for result in results:
-        if result.withdrawal is not None:
+    root = intents[-1].edit
+    frozen_members = (
+        {(item.id, item.revision) for item in root.items}
+        if root.editing_state.get("kind") == "page" and results[-1].state == "settled"
+        else set()
+    )
+    for intent, result in zip(intents, results, strict=True):
+        if (
+            result.withdrawal is not None
+            and (intent.component_id, intent.revision) not in frozen_members
+        ):
             row = result.withdrawal
             raise keeping.VersionWithdrawn(row.version_id, row.replaced_by, reason=row.reason)
 
@@ -313,10 +330,12 @@ def replay_component_write(
         prior = _prior_batch(tx, actor=actor_key, key=key)
         if not prior or any(row.state in {"lost", "abandoned", "refunded"} for row in prior):
             return None
-        if prior[0].created_at <= _now(tx) - _DEDUP_AGE and all(
-            row.state in _TERMINAL for row in prior
+        if _withdrawn_create(tx, prior) or (
+            prior[0].created_at <= _now(tx) - _DEDUP_AGE
+            and all(row.state in _TERMINAL for row in prior)
         ):
             return None
+        _renew_pending_batch(tx, prior)
 
     replayed = any(row.state in {"committed", "settled", "withdrawn"} for row in prior)
     return _run_intents(presentation, datasets, copies, prior, replayed=replayed)
@@ -328,6 +347,25 @@ def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:
         (actor, key),
     )
     return _batch(tx, cast(UUID, prior["batch_id"])) if prior else []
+
+
+def _withdrawn_create(tx: Transaction, intents: Sequence[_Intent]) -> bool:
+    if len(intents) != 1:
+        return False
+    intent = intents[0]
+    if (
+        intent.revision is None
+        or intent.edit.component_id is not None
+        or intent.edit.legacy is not None
+    ):
+        return False
+    return (
+        tx.fetch_one(
+            "SELECT 1 FROM presentation.v2_component WHERE id = %s AND withdrawn_at IS NOT NULL",
+            (intent.component_id,),
+        )
+        is not None
+    )
 
 
 def _open_batch(
@@ -344,11 +382,14 @@ def _open_batch(
         old = _prior_batch(tx, actor=actor, key=key)
         now = _now(tx)
         expired = bool(old and old[0].created_at <= now - _DEDUP_AGE)
+        withdrawn_create = _withdrawn_create(tx, old)
         if (
             old
+            and not withdrawn_create
             and not all(row.state == "refunded" for row in old)
             and (not expired or not all(row.state in _TERMINAL for row in old))
         ):
+            _renew_pending_batch(tx, old)
             return old, any(row.state in {"committed", "settled", "withdrawn"} for row in old)
 
         attempt = old[0].attempt + 1 if old else 1
@@ -368,7 +409,9 @@ def _open_batch(
             component_id = edit.component_id
             if component_id is None:
                 component_id = (
-                    old[0].component_id if old and not expired else mint_v2_component_id()
+                    old[0].component_id
+                    if old and not expired and not withdrawn_create
+                    else mint_v2_component_id()
                 )
             tx.execute(
                 """
@@ -414,6 +457,18 @@ def _batch(tx: Transaction, batch_id: UUID) -> list[_Intent]:
     return [_Intent.from_row(row) for row in rows]
 
 
+def _renew_pending_batch(tx: Transaction, intents: Sequence[_Intent]) -> bool:
+    """Refresh a pending attempt while its intent rows are locked."""
+    if not intents or any(intent.state != "pending" for intent in intents):
+        return False
+    tx.execute(
+        "UPDATE presentation.component_write SET lease_until = now() + %s::interval "
+        "WHERE batch_id = %s",
+        (_LEASE, intents[0].batch_id),
+    )
+    return True
+
+
 @contextmanager
 def _heartbeat(presentation: DatasetStore, batch_id: UUID) -> Generator[None]:
     done = Event()
@@ -422,14 +477,8 @@ def _heartbeat(presentation: DatasetStore, batch_id: UUID) -> Generator[None]:
         while not done.wait(_HEARTBEAT_SECONDS):
             try:
                 with presentation.transaction() as tx:
-                    intents = _batch(tx, batch_id)
-                    if not intents or any(intent.state != "pending" for intent in intents):
+                    if not _renew_pending_batch(tx, _batch(tx, batch_id)):
                         return
-                    tx.execute(
-                        "UPDATE presentation.component_write SET lease_until = now() + %s::interval "
-                        "WHERE batch_id = %s",
-                        (_LEASE, batch_id),
-                    )
             except Exception:
                 logger.warning("component intent heartbeat failed for %s", batch_id, exc_info=True)
 
@@ -464,6 +513,9 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         state_seq=_intent_seq(edit),
         versions=() if withdraw or edit.unavailable_move else versions,
         keep=keep and not edit.unavailable_move,
+        keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
+        moving=edit.operation == "move",
+        move_excluded_versions=edit.move_excluded_versions,
         cite=edit.cite,
         counts=edit.counts,
         withdraw=withdraw,
@@ -580,7 +632,7 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
         prior_revision = cast(int, mapped["legacy_revision"])
         refilled_slot = (
             legacy.kind == "slot"
-            and mapped["cause"] == "legacy_slot_empty"
+            and v2_components.can_replace_withdrawn_slot(mapped["cause"])
             and prior_revision < legacy.revision
         )
         if (
@@ -739,7 +791,8 @@ def _update_component(
             SET current_revision = %s, state_seq = %s, source_dataset = %s, source_version = %s,
                 drawn_on = %s, drawn_since = %s, fallback = %s::jsonb, history = %s::jsonb,
                 published = %s, listed = %s, updated_at = now(), kind = %s,
-                owner_kind = %s, owner = %s, address_key = %s
+                owner_kind = %s, owner = %s,
+                address_key = CASE WHEN %s THEN address_key ELSE %s END
             WHERE id = %s AND state_seq = %s AND withdrawn_at IS NULL
             """,
             (
@@ -756,6 +809,7 @@ def _update_component(
                 edit.editing_state["kind"],
                 edit.owner.kind if edit.owner else None,
                 edit.owner.subject if edit.owner else None,
+                edit.owner is None and edit.legacy is None,
                 edit.address_key,
                 intent.component_id,
                 edit.base_seq,
@@ -816,6 +870,57 @@ def _index_versions(
             "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
             (version_id, intent.component_id, revision, role),
         )
+
+
+def _encode_failure(exc: Exception) -> str:
+    """Keep the typed refusal available to another worker on the same pending batch."""
+    kind = type(exc).__name__
+    match exc:
+        case component_retention.CountRefused():
+            count = (exc.caller_key, exc.metered_class, exc.limit)
+            data = [count, exc.used, exc.day.isoformat(), exc.now.isoformat()]
+        case EditConflict() | component_retention.ComponentWithdrawn():
+            data = [exc.component_id]
+        case keeping.VersionUnknown():
+            data = [exc.version_id]
+        case keeping.VersionExpired():
+            data = [exc.version_id, exc.detail]
+        case keeping.VersionWithdrawn():
+            data = [exc.version_id, exc.replaced_by, exc.reason]
+        case SubjectInactive() | v2_components.LegacyOutOfDate():
+            data = []
+        case _:
+            return kind
+    return json.dumps([kind, data], separators=(",", ":"))
+
+
+def _recorded_refusal(failure: str | None) -> Exception | None:
+    # Earlier writers stored only the exception name and recovery stores its own reason.
+    if failure is None or not failure.startswith("["):
+        return None
+    match json.loads(failure):
+        case ["CountRefused", [[caller, metered_class, limit], used, day, now]]:
+            return component_retention.CountRefused(
+                (caller, metered_class, limit),
+                used=used,
+                day=date.fromisoformat(day),
+                now=datetime.fromisoformat(now),
+            )
+        case ["EditConflict", [component_id]]:
+            return EditConflict(component_id)
+        case ["ComponentWithdrawn", [component_id]]:
+            return component_retention.ComponentWithdrawn(component_id)
+        case ["VersionUnknown", [version_id]]:
+            return keeping.VersionUnknown(version_id)
+        case ["VersionExpired", [version_id, detail]]:
+            return keeping.VersionExpired(version_id, detail=detail)
+        case ["VersionWithdrawn", [version_id, replaced_by, reason]]:
+            return keeping.VersionWithdrawn(version_id, replaced_by, reason=reason)
+        case ["SubjectInactive", []]:
+            return SubjectInactive()
+        case ["LegacyOutOfDate", []]:
+            return v2_components.LegacyOutOfDate()
+    return None
 
 
 def _lose_batch(presentation: DatasetStore, batch_id: UUID, *, reason: str) -> list[_Intent]:

@@ -71,6 +71,7 @@ class SavedDrawing(BaseModel):
     frame_content_version: str
     since: datetime
     slot_id: str | None = None
+    truncated: bool = False
 
 
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
@@ -146,12 +147,8 @@ def external_legacy_slots(
           AND NOT EXISTS (
               SELECT 1
               FROM presentation.v2_component_map AS parent
-              JOIN presentation.v2_component AS page ON page.id = parent.comp_id
-              JOIN presentation.v2_page_item AS member
-                ON member.page_id = page.id AND member.page_revision = page.current_revision
               WHERE parent.kind = 'share' AND parent.comp_id = %s
                 AND parent.old_id = split_part(slot.old_id, ':', 1)
-                AND member.item_id = slot.comp_id
           )
         """,
         (list(item_ids), page_id),
@@ -233,9 +230,13 @@ def historical_page_drawings(
             LEFT JOIN presentation.share_revision later
                 ON later.share_id = s.share_id AND later.revision = s.revision + 1
             WHERE s.share_id = %s AND s.revision = %s AND s.component_id IS NOT NULL
-        ), legacy AS (
+        ), legacy_window AS (
             SELECT m.position, f.frame_spec_id, f.frame_content_version,
-                   GREATEST(m.starts_at, f.first_served_at) AS since, f.id AS ordinal
+                   GREATEST(m.starts_at, f.first_served_at) AS since, f.id AS ordinal,
+                   count(*) OVER (PARTITION BY m.position) > 50 AS truncated,
+                   row_number() OVER (
+                       PARTITION BY m.position ORDER BY f.first_served_at DESC, f.id DESC
+                   ) AS rank
             FROM membership m
             CROSS JOIN LATERAL (
                 SELECT timeline.* FROM (
@@ -250,28 +251,34 @@ def historical_page_drawings(
                         SELECT * FROM presentation.served_frame f
                         WHERE f.share_id = m.share_id AND f.slot = m.slot
                           AND f.first_served_at > m.starts_at AND f.first_served_at < m.ends_at
-                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT 50
+                          AND f.component_id = m.component_id
+                          AND f.component_revision = m.component_revision
+                          AND f.frame_spec_id IS NOT NULL
+                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT 51
                     )
                 ) timeline
                 WHERE timeline.component_id = m.component_id
                   AND timeline.component_revision = m.component_revision
                   AND timeline.frame_spec_id IS NOT NULL
-                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 50
+                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 51
             ) f
             WHERE m.starts_at < m.ends_at
+        ), legacy AS (
+            SELECT position, frame_spec_id, frame_content_version, since, ordinal, truncated
+            FROM legacy_window WHERE rank <= 50
         ), projected AS (
             SELECT m.position, m.starts_at, m.ends_at, slot.id AS slot_id,
                    r.editing_state->'source'->>'dataset' AS frame_spec_id,
                    draw.entry->>'version' AS frame_content_version,
                    (draw.entry->>'since')::timestamptz AS since,
                    -draw.ordinal AS ordinal, r.drawn_version,
+                   jsonb_array_length(slot.history) >= 50 AS truncated,
                    row_number() OVER (PARTITION BY m.position ORDER BY draw.ordinal DESC) AS oldest
             FROM membership m
             JOIN presentation.v2_page_item item ON item.page_id = %s AND item.page_revision = %s
                 AND item.position = m.position AND item.item_revision IS NULL
             JOIN presentation.v2_component slot ON slot.id = item.item_id AND slot.published
             JOIN presentation.v2_component_revision r ON r.component_id = slot.id
-                AND r.revision = m.revision
                 AND r.editing_state->>'legacy_component_id' = m.component_id
                 AND r.editing_state->>'legacy_revision' = m.component_revision::text
                 AND COALESCE((r.editing_state->>'published')::boolean, true)
@@ -282,7 +289,8 @@ def historical_page_drawings(
         ), merged AS (
             SELECT *, NULL::text AS slot_id, false AS is_v2 FROM legacy
             UNION ALL
-            SELECT position, frame_spec_id, frame_content_version, since, ordinal, slot_id, true AS is_v2
+            SELECT position, frame_spec_id, frame_content_version, since, ordinal,
+                   truncated, slot_id, true AS is_v2
             FROM projected
             WHERE starts_at <= since AND since < ends_at AND frame_spec_id IS NOT NULL
               -- The mapper's initialization can have its commit time. The immutable
@@ -291,7 +299,7 @@ def historical_page_drawings(
         )
         -- Each input already has at most 50 entries. The same draw may appear
         -- under both ids, so apply the public limit only after resolving them.
-        SELECT position, frame_spec_id, frame_content_version, since, slot_id
+        SELECT position, frame_spec_id, frame_content_version, since, slot_id, truncated
         FROM merged ORDER BY position, since DESC, is_v2 DESC, ordinal DESC
         """,
         (before, old_id, old_revision, page.id, page.revision),
