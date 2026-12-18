@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 from dfo_data_tools.materialise.download.bundle_naming import version_tag
 from dfo_data_tools.materialise.download.license_type import PUBLIC_DOMAIN, licence_title
 from dfo_data_tools.platform.vocabulary.columns import plural_noun
+from dfo_data_tools.platform.wire.links import source_documentation_path
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.download.bundle import (
@@ -563,10 +564,11 @@ def _source_block(source: SourceProvenance, *, context: BundleContext) -> str:
     if documentation.version_history:
         blocks.append(_releases(documentation))
     if source.ref is not None:
+        documentation_path = source_documentation_path(source.ref, v2=context.emit_v2_paths)
         blocks.append(
             "### Full documentation\n\n"
             f"- {site_path(context, f'/data/sources/{source.ref}')}\n"
-            f"- {site_path(context, f'/api/graph/documentation/{source.ref}')}"
+            f"- {site_path(context, documentation_path)}"
         )
     return "\n\n".join(blocks)
 

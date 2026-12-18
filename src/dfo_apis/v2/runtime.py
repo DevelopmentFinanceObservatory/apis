@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from fastapi import Request
 
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 OPEN_WAITS_PER_CALLER = WAIT_CALLER_LIMIT
 # Open waits one instance allows. Provisional until the concurrency sweep sets the figure: at 50,
@@ -185,6 +186,7 @@ class DatasetsRuntime:
     request_scope: Callable[[], AbstractContextManager[object]]
     settings: DatasetsBuildSettings
     principals: Principals
+    enrichment: EnrichmentLookup | None = None
     build_rule: str = DATASETS_CAPABILITY_VERSION
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
@@ -332,6 +334,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 request_scope=request_scope,
                 settings=bundle.settings,
                 principals=Principals.resolve(settings=bundle.settings),
+                enrichment=bundle.enrichment,
             )
         )
         yield

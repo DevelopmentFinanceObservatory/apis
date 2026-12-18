@@ -9,30 +9,56 @@ import os
 import time
 from collections.abc import Iterator
 from datetime import timedelta
+from typing import cast
 
+import httpx
 import pytest
+from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
+from dfo_apis.datasets.identities.adapter import build_identity_document
+from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
+from dfo_apis.datasets.wire.models.mint import Scope
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs.definition import public_definition
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.inputs import resolved_inputs
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
+    _CSV_HEADER,
+    _FACET,
+    _STAT_VAR,
+    _csv_row,
+)
 from tests.apis.datasets.serving.builds._support import (
+    REFRESH_DATE,
     assert_expiry_within_working_objects,
     build_deps,
 )
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -110,8 +136,9 @@ def _rank(source: str, name: str = "top") -> dict:
     return {"as": name, "op": "rank", "input": source, "by": "value"}
 
 
-def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(rig):
-    base = _base(rig)
+@pytest.mark.parametrize("legacy", [False, True], ids=["public", "legacy"])
+def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(rig, legacy):
+    base = rig.dataset if legacy else _base(rig)
     derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
 
     created = _build(rig, derived)
@@ -159,6 +186,267 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
 
     assert again.status_code == 200, again.text
     assert again.json()["id"] == facts["id"]
+
+
+@pytest.mark.parametrize(
+    "extra, expected_status, chained",
+    [
+        ("DACAllRecipients", 201, False),
+        ("country/ZZZ", 422, False),
+        ("DACAllRecipients", 201, True),
+    ],
+    ids=["total", "unknown", "compared"],
+)
+def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, chained):
+    donor = "country/DEU"
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    graph = FakeMintGraphReader(
+        arcs={
+            _STAT_VAR: {
+                "typeOf": ("StatisticalVariable",),
+                "observationProperties": ("financingProvider", "financingRecipient"),
+                "measuredProperty": ("amount",),
+            },
+            "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+            "USD": {"typeOf": ("UnitOfMeasure",)},
+            "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
+        },
+        facets={(_STAT_VAR, recipient): [_FACET] for recipient in values},
+    )
+    # The fake's reverse subject pages have a different type, but this test only uses forward reads.
+    reader = cast("GraphReader", graph)
+    index = build_coverage_index(
+        [(_STAT_VAR, "facet1", donor, recipient, [2016]) for recipient in values],
+        role_names={
+            _STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
+        },
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+            )
+        },
+    )
+    body = _CSV_HEADER.replace(",recipient,", ",financingProvider,financingRecipient,") + "".join(
+        _csv_row(recipient=f"{donor},{recipient}", year="2016", value=str(value))
+        for recipient, value in values.items()
+    )
+    sdmx = SdmxClient(
+        base_url="https://datacommons.one.org/core/api",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                text=body,
+                headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+            )
+        ),
+    )
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        graph=reader,
+        enrichment=EnrichmentLookup(reader),
+        coverage=FakeCoverageService(index),
+        sdmx=sdmx,
+    )
+    rig.runtime = dataclasses.replace(rig.runtime, definition_deps=lambda: rig.deps)
+    rig.client = TestClient(
+        build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
+    )
+    scope = Scope.model_validate(
+        {
+            "entities": {"financingProvider": [donor], "financingRecipient": list(values)},
+            "facets": {
+                "provenance": {"ref": "OECD_DAC2A"},
+                "measurementMethod": {"ref": "GrantEquivalent"},
+                "unit": {"ref": "USD"},
+            },
+        }
+    )
+    shape = resolve_shape(f"dcid:{_STAT_VAR}", graph=reader)
+    base = recompute_identity(
+        build_identity_document(shape, scope=scope, graph=reader, version=IDENTITY_VERSION)
+    )
+    rig.deps.registry.register_definition(
+        identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
+    )
+    inputs = {"aid": base.spec_id}
+    steps = []
+    rank_input = "aid"
+    if chained:
+        public = public_definition(dict(base.identity))
+        public["roles"] = {"provider": [donor], "recipient": list(values)}
+        peer, _ = prepare_definition(public, rules=enabled_rules())
+        assert peer != base.spec_id
+        _store_definition(rig.store, peer, public)
+        inputs["peer"] = peer
+        rank_input = "combined"
+        steps.append(
+            {"as": rank_input, "op": "compare", "input": "aid", "of": "peer", "operation": "sum"}
+        )
+    steps.append({**_rank(rank_input), "limit": 2})
+    derived = _derived(rig, {"inputs": inputs, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == expected_status, created.text
+    if expected_status == 422:
+        assert created.json()["code"] == "requested_option_unavailable"
+        assert _sql(
+            "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
+        ) == [("failed",)]
+        return
+    version = created.json()
+    assert version["resolved_periods"]["period"] == "2016"
+    source = rig.client.get(
+        f"/v2/datasets/{base.spec_id}/versions/{version['inputs']['aid']}/data?format=json"
+    )
+    assert source.status_code == 200, source.text
+    assert {row["financingRecipient"]: row["value"] for row in source.json()["items"]} == values
+    response = rig.client.get(f"/v2/datasets/{derived}/versions/{version['id']}/data?format=json")
+    assert response.status_code == 200, response.text
+    rows = response.json()["items"]
+    multiplier = 2 if chained else 1
+    assert {row["financingRecipient"]: row["value"] for row in rows} == {
+        "country/KEN": 3000 * multiplier,
+        "country/NGA": 2000 * multiplier,
+    }
+    if chained:
+        assert all("financingProvider" not in row for row in rows)
+    else:
+        assert all(row["financingProvider"] == donor for row in rows)
+    assert all("financingRecipient_party_kind" not in row and row["status"] is None for row in rows)
+
+
+@pytest.mark.parametrize(
+    "extra_types, expected_status, chained",
+    [
+        (("Country", "Place"), 201, False),
+        (("City", "Place"), 422, False),
+        ((), 422, False),
+        (("Country", "Place"), 201, True),
+        (("City", "Place"), 422, True),
+    ],
+    ids=["countries", "mixed", "unknown", "compared-countries", "compared-mixed"],
+)
+def test_population_rank_checks_graph_place_types(rig, extra_types, expected_status, chained):
+    stat_var = "Count_Person"
+    extra = "country/ZZZ"
+    values = {"country/GHA": 1000, "country/KEN": 3000, "country/NGA": 2000, extra: 9000}
+    graph = FakeMintGraphReader(
+        arcs={
+            stat_var: {"typeOf": ("StatisticalVariable",), "measuredProperty": ("count",)},
+            "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+            "USD": {"typeOf": ("UnitOfMeasure",)},
+            "GrantEquivalent": {"typeOf": ("MeasurementMethod",)},
+            **{
+                place: {"typeOf": extra_types if place == extra else ("Country", "Place")}
+                for place in values
+            },
+        },
+        facets={(stat_var, place): [_FACET] for place in values},
+    )
+    reader = cast("GraphReader", graph)
+    index = build_coverage_index(
+        [(stat_var, "facet1", ABSENT_ENTITY, place, [2016]) for place in values],
+        role_names={stat_var: RoleNames(donor=None, recipient="observationAbout")},
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+            )
+        },
+    )
+    body = _CSV_HEADER.replace(",recipient,", ",observationAbout,") + "".join(
+        _csv_row(recipient=place, year="2016", value=str(value)).replace(_STAT_VAR, stat_var)
+        for place, value in values.items()
+    )
+    sdmx = SdmxClient(
+        base_url="https://datacommons.one.org/core/api",
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                text=body,
+                headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+            )
+        ),
+    )
+    rig.deps = dataclasses.replace(
+        rig.deps,
+        graph=reader,
+        enrichment=EnrichmentLookup(reader),
+        coverage=FakeCoverageService(index),
+        sdmx=sdmx,
+    )
+    rig.runtime = dataclasses.replace(rig.runtime, definition_deps=lambda: rig.deps)
+    rig.client = TestClient(
+        build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
+    )
+    scope = Scope.model_validate(
+        {
+            "entities": {"observationAbout": list(values)},
+            "facets": {
+                "provenance": {"ref": "OECD_DAC2A"},
+                "measurementMethod": {"ref": "GrantEquivalent"},
+                "unit": {"ref": "USD"},
+            },
+        }
+    )
+    shape = resolve_shape(f"dcid:{stat_var}", graph=reader)
+    base = recompute_identity(
+        build_identity_document(shape, scope=scope, graph=reader, version=IDENTITY_VERSION)
+    )
+    rig.deps.registry.register_definition(
+        identity_definition=base.identity, schema_version=1, supplied_spec_id=base.spec_id
+    )
+    built = _build(rig, base.spec_id)
+    assert built.status_code == 201, built.text
+    base_version_id = built.json()["id"]
+    with rig.store.transaction() as tx:
+        base_version = v2_versions.get_version(tx, base_version_id)
+    assert base_version is not None
+    reads = rig.runtime.build_services.reads
+    frame = read_version_frame(base_version, reads=reads)
+    assert "observationAbout_type" not in frame.columns
+    assert {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()} == values
+
+    inputs = {"population": base.spec_id}
+    steps = []
+    rank_input = "population"
+    if chained:
+        inputs["peer"] = base.spec_id
+        rank_input = "combined"
+        steps.append(
+            {
+                "as": rank_input,
+                "op": "compare",
+                "input": "population",
+                "of": "peer",
+                "operation": "sum",
+            }
+        )
+    steps.append({**_rank(rank_input), "limit": 2})
+    derived = _derived(rig, {"inputs": inputs, "steps": steps})
+
+    created = _build(rig, derived)
+
+    assert created.status_code == expected_status, created.text
+    if expected_status == 422:
+        assert created.json()["code"] == "requested_option_unavailable"
+        assert _sql(
+            "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", derived
+        ) == [("failed",)]
+        return
+    version = created.json()
+    assert version["resolved_periods"]["period"] == "2016"
+    assert version["inputs"] == dict.fromkeys(inputs, base_version_id)
+    with rig.store.transaction() as tx:
+        record = v2_versions.get_version(tx, version["id"])
+    assert record is not None
+    frame = read_version_frame(record, reads=reads)
+    assert "observationAbout_type" not in frame.columns
+    multiplier = 2 if chained else 1
+    assert {row["observationAbout"]: row["value"] for row in frame.table.to_pylist()} == {
+        "country/KEN": 3000 * multiplier,
+        extra: 9000 * multiplier,
+    }
 
 
 def test_a_rank_of_a_growth_ranks_each_members_whole_span(rig):
@@ -228,6 +516,72 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
         input_cv,
     )
     assert refreshed != parquet
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
+def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, monkeypatch, nested):
+    from tests.apis.v2 import test_versions_live
+
+    # Only the mapped definition names recipient as a comparison key. Adding that
+    # key to the original sum changes its rows and therefore its version id.
+    monkeypatch.setitem(
+        test_versions_live._V2_DEFINITION, "roles", {"recipient": ["country/KEN", "country/UGA"]}
+    )
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    if nested:
+        derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": [step]})
+    built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    recorded = built.json()["id"]
+
+    assert _build(rig, target).status_code == 201
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx,
+            v2_versions.IdMapping(old_id=original, new_id=target, kind="spec_v1", support="single"),
+        )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        recorded,
+    )
+
+    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["inputs"] == built.json()["inputs"]
+    assert rebuilt.json()["id"] == recorded
+
+
+def test_a_restored_compare_reads_its_fixed_derives_recorded_lines(rig, monkeypatch):
+    from tests.apis.v2 import test_versions_live
+
+    monkeypatch.setitem(
+        test_versions_live._V2_DEFINITION, "roles", {"recipient": ["country/KEN", "country/UGA"]}
+    )
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    assert _build(rig, inner).status_code == 201
+    outer = _fixed_derive(rig, (inner, _latest(rig, inner)), (original, _latest(rig, original)))
+    saved = rig.client.get(f"/v2/datasets/{outer}").json()["definition"]
+    assert _build(rig, target).status_code == 201
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx,
+            v2_versions.IdMapping(old_id=original, new_id=target, kind="spec_v1", support="single"),
+        )
+
+    restored = rig.client.post("/v2/datasets", json={"id": outer, "definition": saved})
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["definition"] == saved
 
 
 def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig):
@@ -317,18 +671,149 @@ def _with_years(rig, years: tuple[int, ...]) -> None:
     rig.client = TestClient(app, follow_redirects=False)
 
 
+def _restore_rank(rig, value: str | dict[str, str]) -> str:
+    canonical = canonicalize(
+        {"identity_version": 2, "inputs": {"aid": value}, "steps": [_rank("aid")]},
+        rules=enabled_rules(),
+    )
+    body = {"id": mint_spec_id(canonical), "definition": json.loads(canonical)}
+    response = rig.client.post("/v2/datasets", json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["id"] == body["id"]
+    assert response.json()["definition"] == body["definition"]
+    return response.json()["id"]
+
+
+def _old_pair(rig, base: str, first: str) -> tuple[str, str]:
+    old, cv = "spec_" + "f" * 32, "cv_" + "e" * 32
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx, v2_versions.IdMapping(old_id=old, new_id=base, kind="spec_v1", support="single")
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(old, cv, base, first, "single")
+        )
+    return old, cv
+
+
+@pytest.mark.parametrize("with_pin", [False, True], ids=["unmapped-version", "also-pinned"])
+def test_a_fixed_input_keeps_its_native_version_after_its_dataset_moves(rig, with_pin):
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    first = _latest(rig, original)
+    # Sum two aliases of the same version. The v1 definition has no dimensions to rank by.
+    fixed = _fixed_derive(rig, (original, first), (original, first))
+    saved = rig.client.get(f"/v2/datasets/{fixed}").json()["definition"]
+    before = tree_estimate(fixed, deps=rig.deps, store=rig.store)
+    assert not before.uncounted
+
+    if with_pin:
+        assert _build(rig, target).status_code == 201
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx,
+            v2_versions.IdMapping(old_id=original, new_id=target, kind="spec_v1", support="single"),
+        )
+        if with_pin:
+            assert pinned_map.insert_pinned_mapping(
+                tx,
+                pinned_map.PinnedMapping(original, first, target, _latest(rig, target), "single"),
+            )
+
+    restored = rig.client.post("/v2/datasets", json={"id": fixed, "definition": saved})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == fixed
+    assert restored.json()["definition"] == saved
+    assert tree_estimate(fixed, deps=rig.deps, store=rig.store) == before
+    built = _build(rig, fixed)
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"f0": first, "f1": first}
+
+    # The mapped dataset remains usable. Quarantining the original must still refuse
+    # a restore that reads its version, even if a competing pin points elsewhere.
+    _sql(
+        "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+        "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+        original,
+        b"held",
+        b"incoming",
+    )
+    refused = rig.client.post("/v2/datasets", json={"id": fixed, "definition": saved})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "identity_quarantined"
+
+
+def test_a_version_under_another_old_id_cannot_override_a_pin_for_the_same_target(rig):
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    assert _build(rig, target).status_code == 201
+    first, kept = _latest(rig, original), _latest(rig, target)
+    other = "spec_" + "a" * 32
+    native = {"dataset": original, "version": first}
+    legacy = {"dataset": other, "version": first}
+    current = {"dataset": original, "version": kept}
+    absent = {"dataset": other, "version": "cv_" + "b" * 32}
+    with rig.store.transaction() as tx:
+        for old in (original, other):
+            assert v2_versions.insert_id_mapping(
+                tx,
+                v2_versions.IdMapping(old_id=old, new_id=target, kind="spec_v1", support="single"),
+            )
+        # Without a pin, neither an unrelated owner nor a missing row supplies a version.
+        unresolved = resolved_inputs(tx, {"legacy": legacy, "absent": absent})
+        assert unresolved["legacy"] == {"dataset": target, "version": first}
+        assert unresolved["absent"] == {"dataset": target, "version": absent["version"]}
+
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(other, first, target, kept, "single")
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(other, kept, target, absent["version"], "single")
+        )
+        resolved = resolved_inputs(tx, {"native": native, "legacy": legacy, "current": current})
+
+    assert resolved["native"] == native
+    assert resolved["legacy"] == resolved["current"] == {"dataset": target, "version": kept}
+
+
+def test_a_restored_derive_builds_a_mapped_input_without_an_old_registry_row(rig):
+    base = _base(rig)
+    old = "spec_" + "a" * 32
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx, v2_versions.IdMapping(old_id=old, new_id=base, kind="spec_v1", support="single")
+        )
+    following = _restore_rank(rig, old)
+
+    built = _build(rig, following)
+
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"aid": _latest(rig, base)}
+    assert _stale(rig, following) is False
+    assert _build(rig, following).status_code == 200
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", old) == [(0,)]
+
+
+@pytest.mark.parametrize("restored", [False, True], ids=["native", "mapped"])
 @pytest.mark.parametrize("levels", [1, 2], ids=["derived", "derived-of-derived"])
 def test_an_input_refreshed_under_a_new_release_stales_its_follower_and_not_a_fixed_derive(
-    rig, monkeypatch: pytest.MonkeyPatch, levels
+    rig, monkeypatch: pytest.MonkeyPatch, levels, restored
 ):
     _known_by_release(monkeypatch)
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     first = _latest(rig, base)
-    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
-    fixed = _derived(
-        rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
-    )
+    if restored:
+        old, cv = _old_pair(rig, base, first)
+        following = _restore_rank(rig, old)
+        fixed = _restore_rank(rig, {"dataset": old, "version": cv})
+    else:
+        following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+        fixed = _derived(
+            rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
+        )
     for _ in range(levels - 1):
         following = _derived(rig, {"inputs": {"inner": following}, "steps": [_rank("inner")]})
         fixed = _derived(rig, {"inputs": {"inner": fixed}, "steps": [_rank("inner")]})
@@ -401,7 +886,7 @@ def test_a_stored_derive_reads_each_dataset_once_whatever_its_aliases(
     rig, monkeypatch: pytest.MonkeyPatch
 ):
     """Depth three, each level naming the one below under one input name or under eight: a
-    stored-version read and route 6 run the same statements for both."""
+    build estimate, stored-version read and route 6 run the same statements for both."""
     # Eight aliases count the base's rows and requests 512 times.
     for limit in ("ANONYMOUS_ROWS", "ANONYMOUS_REQUESTS", "CEILING_ROWS", "CEILING_REQUESTS"):
         monkeypatch.setattr(v2_jobs, limit, 10**9)
@@ -418,13 +903,17 @@ def test_a_stored_derive_reads_each_dataset_once_whatever_its_aliases(
         assert built.status_code in (200, 201), built.text
     ran = _statements(monkeypatch)
     counts = {}
+    costs = {}
     for dataset_id in (single, eight):
         ran.clear()
+        costs[dataset_id] = tree_estimate(dataset_id, deps=rig.deps, store=rig.store).estimate
         assert _build(rig, dataset_id).status_code == 200
         assert _stale(rig, dataset_id) is False
         counts[dataset_id] = len(ran)
 
     assert counts[eight] == counts[single]
+    assert costs[eight].rows == 512 * costs[single].rows
+    assert costs[eight].requests == 512 * costs[single].requests
 
 
 @pytest.mark.parametrize(
@@ -466,7 +955,6 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
 
 def test_an_input_recording_no_row_count_is_priced_by_its_parquet_footer(rig):
     from dfo_apis.datasets.analysis.builds.build import version_rows
-    from dfo_apis.stores.database import v2_versions
 
     base = _base(rig)
     assert _build(rig, base).status_code == 201
@@ -841,6 +1329,39 @@ def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
     assert _operations() == before
 
 
+def test_an_expired_fixed_derive_is_priced_over_its_recorded_inputs(rig, monkeypatch):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following)
+    assert built.status_code == 201, built.text
+    recorded = built.json()["id"]
+    fixed = _fixed_derive(rig, (following, recorded))
+    _stored_rows(built.json()["inputs"]["aid"], 30)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        recorded,
+    )
+    # A fresh build of the follower would exceed the cap. Its recorded input is still fresh.
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=201, requests=1))
+    assert tree_estimate(following, deps=rig.deps, store=rig.store).estimate.rows == 201
+    assert tree_estimate(fixed, deps=rig.deps, store=rig.store).estimate == Estimate(
+        rows=30, requests=0
+    )
+
+    created = _build(rig, fixed)
+
+    assert created.status_code == 201, created.text
+    assert created.json()["inputs"] == {"f0": recorded}
+    assert _sql(
+        "SELECT estimate_requests FROM datasets.operation "
+        "WHERE kind = 'build' AND dataset = %s AND request_identity->>'mode' = %s",
+        following,
+        f"rebuild:{recorded}",
+    ) == [(0,)]
+
+
 def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> list:
     """Route 8's inline jobs, held unstarted until the test starts them (`_start_inline`)."""
     held: list = []
@@ -1057,11 +1578,16 @@ def test_a_derived_job_woken_by_a_failed_input_fails_with_its_problem_and_builds
     assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", base) == [(1,)]
 
 
-def test_a_withdrawn_fixed_input_answers_its_410(rig):
+@pytest.mark.parametrize("restored", [False, True], ids=["native", "mapped"])
+def test_a_withdrawn_fixed_input_answers_its_410(rig, restored):
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     first = _latest(rig, base)
-    fixed = _fixed_derive(rig, (base, first))
+    if restored:
+        old, cv = _old_pair(rig, base, first)
+        fixed = _restore_rank(rig, {"dataset": old, "version": cv})
+    else:
+        fixed = _fixed_derive(rig, (base, first))
     _take_down(rig, first)
 
     built = _build(rig, fixed)

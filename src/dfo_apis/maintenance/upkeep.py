@@ -798,17 +798,19 @@ def run_v2_retention(*, store: DatasetStore) -> int:
 def run_delete_expired_pinned(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
     """Delete the pinned objects of every v2 version marked at least a day ago and still not
     kept (`expiry.delete_marked`), write one `datasets_expired_pinned_deleted` line, and return
-    how many listings or deletes failed."""
+    how many listings or deletes failed plus the number of deferred versions."""
     assert isinstance(artifact_store, LiveArtifactStore)
     outcome = delete_marked(store, artifact_store.named_objects(Tier.pinned))
+    unfinished = len(outcome.failed) + len(outcome.deferred)
     emit(
         "datasets_expired_pinned_deleted",
-        severity="ERROR" if outcome.failed else "INFO",
+        severity="ERROR" if outcome.failed else "WARNING" if outcome.deferred else "INFO",
         versions=outcome.versions,
         deleted_objects=len(outcome.objects),
         failed_deletes=outcome.failed,
+        deferred_versions=outcome.deferred,
     )
-    return len(outcome.failed)
+    return unfinished
 
 
 def delete_expired_pinned_command() -> int:

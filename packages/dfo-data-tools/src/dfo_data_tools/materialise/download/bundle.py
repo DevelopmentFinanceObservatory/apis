@@ -38,6 +38,7 @@ from dfo_data_tools.materialise.vocabulary.cell_safety import spreadsheet_safe
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.platform.vocabulary.publisher import DFO_NAME
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
+from dfo_data_tools.platform.wire.links import source_documentation_path
 
 DATAPACKAGE_PROFILE_URL = "https://datapackage.org/profiles/2.0/datapackage.json"
 """Data Package 2.0 `$schema` URL. Python frictionless 5.19 recognises only the
@@ -307,6 +308,8 @@ class BundleContext:
     rebuild_request: Mapping[str, object] | None = None
     """The exact `POST /api/datasets` body that re-mints the dataset, `None` for a card
     export."""
+    emit_v2_paths: bool = False
+    """Use the v2 source documentation links when the public gateway serves them."""
 
 
 @dataclass(frozen=True)
@@ -481,7 +484,9 @@ def _links_entry(context: BundleContext, members: Sequence[MemberProvenance]) ->
     if context.links.site is not None:
         links["site"] = context.links.site
     documentation = {
-        source.ref: site_path(context, f"/api/graph/documentation/{source.ref}")
+        source.ref: site_path(
+            context, source_documentation_path(source.ref, v2=context.emit_v2_paths)
+        )
         for source in _distinct_sources(members)
         if source.ref is not None
     }

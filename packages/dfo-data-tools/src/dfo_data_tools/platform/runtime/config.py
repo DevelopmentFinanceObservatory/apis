@@ -77,14 +77,22 @@ def executor_max_workers() -> int:
     return _PlatformSettings().executor_max_workers
 
 
-class PublicSiteSettings(BaseSettings):
+class RouteEmissionSettings(BaseSettings):
+    """Emit v2 destinations only once the public gateway serves the equivalent reads."""
+
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+
+    emit_v2_paths: bool = False
+
+
+class PublicSiteSettings(RouteEmissionSettings):
     """The public website both surfaces link to from download bundles.
 
     `public_site_url` (`DFO_PUBLIC_SITE_URL`, required) is the website origin, which also
     proxies `/api/*`. Bundles print every link under it. `site_dataset_links`
     (`DFO_SITE_DATASET_LINKS`, default false) adds the website's `/data?spec=&v=` page to
     bundles of a standalone definition with a described identity, once the website serves
-    that route. A pinned definition (`kind: "stat_var"`) gets none, because the website
+    that route. `DFO_EMIT_V2_PATHS` selects the equivalent v2 links. A pinned definition (`kind: "stat_var"`) gets none, because the website
     replays the identity through Search, which refuses the pinned arm.
     """
 
@@ -114,7 +122,7 @@ class PublicSiteSettings(BaseSettings):
 
     @classmethod
     def from_env(cls) -> PublicSiteSettings:
-        """Read both variables. Raises `ValueError` naming the variable at fault."""
+        """Read the public link settings. Raises `ValueError` naming the variable at fault."""
         try:
             return cls()
         except ValidationError as exc:

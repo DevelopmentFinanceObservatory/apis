@@ -21,14 +21,18 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from dfo_apis.datasets.doors.stored import description
 from dfo_apis.datasets.versions.manifests.description_facts import role_dimensions
 from dfo_apis.datasets.versions.storage.description_store import insert_description
+from dfo_apis.stores.database.pinned_map import PinnedMapping
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -55,6 +59,7 @@ from dfo_data_tools.description.text import blocks as description_blocks
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.materialise.frames.statistics import EntityFigure, RoleFigure
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.web.static_response import encode_json_body
 from tests.apis.datasets._app_factories import RunningClient
 from tests.apis.datasets._description_doubles import (
@@ -1095,3 +1100,58 @@ def test_freshness_states_partial_periods_only_under_a_schema_holding_them() -> 
     freshness = version.body()["freshness"]
 
     assert ("partial_periods" in freshness) is description_blocks.STATES_PARTIAL_PERIODS
+
+
+@pytest.mark.parametrize(
+    ("enabled", "found_hash", "alias", "matches"),
+    [
+        (False, "exact", False, False),
+        (True, "wrong", False, False),
+        (True, "exact", False, True),
+        (True, "wrong", True, False),
+        (True, "exact", True, True),
+    ],
+)
+def test_citation_switch_requires_proof_for_the_exact_version(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, found_hash: str, alias: bool, matches: bool
+) -> None:
+    subject_id, cv = NUMERATOR
+    record = _record(subject_id, cv, dimensions=None)
+    site = PublicSiteSettings(public_site_url="https://site.test", emit_v2_paths=enabled)
+    store = SimpleNamespace(transaction=lambda: nullcontext(object()))
+    deps = SimpleNamespace(
+        settings=SimpleNamespace(site=site), v2_files=SimpleNamespace(store=store)
+    )
+    mapped_id, mapped_cv = DENOMINATOR if alias else NUMERATOR
+    calls: list[str] = []
+
+    def version_row(tx, version_id):
+        calls.append(version_id)
+        if version_id != mapped_cv:
+            return None
+        return Version(
+            version_id=mapped_cv,
+            dataset_id=mapped_id,
+            built_at=_RECORDED,
+            read_at=_RECORDED,
+            release=None,
+            release_read_at=_RECORDED,
+            facts={"rows_sha256": found_hash},
+            files={},
+        )
+
+    def pinned_pair(tx, dataset_id, version_id):
+        assert (dataset_id, version_id) == NUMERATOR
+        assert alias
+        return PinnedMapping(dataset_id, version_id, mapped_id, mapped_cv, support="rows_equal")
+
+    monkeypatch.setattr(description.v2_versions, "get_version", version_row)
+    monkeypatch.setattr(description.v2_versions, "get_withdrawal", lambda tx, version_id: None)
+    monkeypatch.setattr(description.pinned_map, "get_pinned_mapping", pinned_pair)
+    described = description.Described(record=record, marked=None, frame_sha256="exact")
+
+    path = description._v2_citation_path(described, deps=deps)  # ty: ignore[invalid-argument-type]
+
+    expected_reads = [cv, mapped_cv] if alias else [cv]
+    assert calls == (expected_reads if enabled else [])
+    assert path == (f"/v2/datasets/{subject_id}/versions/{cv}" if matches else None)

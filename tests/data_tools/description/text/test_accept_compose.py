@@ -21,6 +21,7 @@ from dataclasses import replace
 from functools import cache
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from dfo_descriptions import check_description, operations
@@ -688,6 +689,19 @@ def test_worked_example_serves_the_designs_description(path: str) -> None:
     expected = _worked_example_wire(words.revision)
 
     assert _cut(_at(served, path), _at(expected, path)) == _at(expected, path)
+
+
+def test_description_switch_keeps_unproven_data_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DFO_EMIT_V2_PATHS", raising=False)
+    legacy = checked_version_description(_worked_example(), todays_words())
+    monkeypatch.setenv("DFO_EMIT_V2_PATHS", "true")
+
+    switched = checked_version_description(_worked_example(), todays_words())
+
+    assert switched["sources"][0]["documentation"] == "/v2/graph/node/detail?id=" + quote(
+        CRS, safe=""
+    )
+    assert switched["cite"]["data"] == legacy["cite"]["data"]
 
 
 def test_worked_example_gaps_are_exactly_the_unfilled_fields() -> None:
