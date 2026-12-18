@@ -847,10 +847,11 @@ class ParsedInput(StrictModel):
         description=(
             "whether the answer gains from Studio analysis, as the Studio router reads it: "
             "none, offer (it may) or auto (it needs it). A requires_analysis request at "
-            "offer or auto carries route mode auto. A resolution at offer or auto resolves "
-            "its parts as usual and carries route mode offer, so the data it asks for is "
-            "answered beside the offer. A catalogue or out_of_scope request carries no "
-            "route"
+            "offer or auto, and a resolution at auto, move to Studio: the answer is "
+            "declined with reason 'requires_analysis' and carries route mode auto. A "
+            "resolution at offer resolves its parts as usual and carries route mode offer, "
+            "so the data it asks for is answered beside the offer. A catalogue or "
+            "out_of_scope request carries no route"
         ),
     )
     entities: list[ParsedEntity] | None = Field(

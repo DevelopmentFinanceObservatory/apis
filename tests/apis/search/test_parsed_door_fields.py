@@ -463,18 +463,19 @@ _FERTILITY = [ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(
 
 
 @pytest.mark.parametrize(
-    ("kind", "analysis", "route"),
+    ("kind", "analysis", "route", "answer"),
     [
-        ("resolution", "auto", "offer"),
-        ("resolution", "offer", "offer"),
-        ("resolution", "none", None),
-        ("requires_analysis", "auto", "auto"),
-        ("catalogue", "offer", None),
+        ("resolution", "auto", "auto", "declined"),
+        ("resolution", "offer", "offer", "resolution"),
+        ("resolution", "none", None, "resolution"),
+        ("requires_analysis", "auto", "auto", "declined"),
+        ("catalogue", "offer", None, "catalogue"),
     ],
 )
-def test_analysis_routes_the_answer_and_a_resolution_still_answers(kind, analysis, route) -> None:
-    """A resolution the parser reads as needing analysis still resolves its parts, offering
-    Studio beside them; a requires-analysis request declines and moves to Studio."""
+def test_analysis_routes_the_answer(kind, analysis, route, answer) -> None:
+    """A request needing analysis, a resolution at auto among them, declines as requiring
+    analysis and moves to Studio. A resolution at offer resolves its parts and offers
+    Studio beside them."""
     parts = _FERTILITY if kind == "resolution" else []
     entities = None if kind == "resolution" else [ParsedEntity(text="Kenya")]
     response = _resolve(
@@ -483,7 +484,10 @@ def test_analysis_routes_the_answer_and_a_resolution_still_answers(kind, analysi
     assert (response.route.mode if response.route is not None else None) == route
     if response.route is not None:
         assert response.route.probability is None
-    if kind == "resolution":
+    assert response.kind == answer
+    if answer == "declined":
+        assert response.reason == "requires_analysis"
+    if answer == "resolution":
         assert response.parts[0].status == "definite"
 
 
