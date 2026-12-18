@@ -9,13 +9,20 @@ passes. The query is split into words, and every run of words that is a country'
 "German", "Germans") is a match. Matches are taken longest first without overlap, so "Papua New
 Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". No match crosses a comma or
 semicolon, so "Korea, South Africa" names two countries. A country passes when a taken match is
-one of its names. Matching ignores casing, accents and punctuation, except that a
-name of three letters or fewer ("US", "DRC", "KEN") counts only in capitals.
+one of its names. Matching ignores casing, accents and punctuation, except that a name of three
+letters or fewer ("US", "KEN") counts only in capitals, since many are everyday words ("can",
+"per", "us"). The few in `_ANY_CASING` count in any casing.
 
-Known and accepted: typos, lower-case codes, shared names ("North and South Sudan") and unspaced
-scripts send a correct reading to the fallback. A longer phrase passes the country inside it:
-"Latin American" names the United States, "Indian Ocean" India, "French-speaking" and "French
-Guiana" France, "Latin America" the United States through its alias "America".
+A country also passes when words no match took are a close misspelling of one of its names
+(`_misspelt`): "Liberis" names Liberia. A word that spells a country exactly names only that
+country, so "Austria" does not support a reading of Australia.
+
+Known and accepted: distant typos, typos of names of four letters or fewer, lower-case codes,
+shared names ("North and South Sudan") and unspaced scripts send a correct reading to the
+fallback. A longer phrase passes the country inside it: "Latin American" names the United States,
+"Indian Ocean" India, "French-speaking" and "French Guiana" France, "Latin America" the United
+States through its alias "America", and "Central African countries" the Central African Republic
+through its alias "Central Africa".
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ import unicodedata
 from collections import defaultdict
 from functools import cache
 
+from rapidfuzz.distance import Levenshtein
 from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
 
@@ -35,8 +43,13 @@ from search.engine.entry.country_adjectives import ADJECTIVES
 
 _SHORT_NAME = 3
 
-# Short names that count in any casing.
-_ANY_CASING = frozenset({"lao"})
+# Short names people write in lower case ("uk aid") that are not everyday words in a query.
+_ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
+
+# A misspelling differs from the name by at most this share of the longer one's letters. Both
+# have more than `_EXACT_ONLY` letters, since in a shorter word one letter makes another name.
+_MISSPELT = 0.25
+_EXACT_ONLY = 4
 
 _LIST_BREAK = re.compile(r"[,;]")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
@@ -87,10 +100,14 @@ def _longest_name() -> int:
     return max(len(name.split()) for name in country_names())
 
 
-def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
+def _names_in(
+    query: str, table: dict[str, tuple[frozenset[str], ...]]
+) -> tuple[set[str], list[str | None]]:
     """The table keys `query` writes: every run of whole words that is a key, taken longest
     first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
-    Commas and semicolons stay in the word list as ",", which no key holds, so no run crosses one."""
+    Commas and semicolons stay in the word list as ",", which no key contains, so no run crosses one.
+    With the keys, the query's folded words in order, None for a comma or where a key took the
+    word."""
     written = " , ".join(_fold(c, casefold=False) for c in _LIST_BREAK.split(query)).split()
     words = [word.casefold() for word in written]
     longest = _longest_name()
@@ -111,7 +128,25 @@ def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[s
         if taken.isdisjoint(range(start, end)):
             taken.update(range(start, end))
             named.add(key)
-    return named
+    return named, [None if i in taken or word == "," else word for i, word in enumerate(words)]
+
+
+def _misspelt(names: frozenset[str], words: list[str | None]) -> bool:
+    """Whether a run of the untaken `words` is a close misspelling of one of `names`. A run may
+    have one word more or fewer than the name, for a space typed or dropped inside it."""
+    for name in names:
+        if len(name) <= _EXACT_ONLY:
+            continue
+        width = len(name.split())
+        for size in range(max(1, width - 1), width + 2):
+            for start in range(len(words) - size + 1):
+                run = [word for word in words[start : start + size] if word is not None]
+                written = " ".join(run)
+                if len(run) < size or len(written) <= _EXACT_ONLY:
+                    continue
+                if Levenshtein.normalized_distance(written, name) <= _MISSPELT:
+                    return True
+    return False
 
 
 def unsupported_entities(target: Target, query: str) -> list[str]:
@@ -122,9 +157,10 @@ def unsupported_entities(target: Target, query: str) -> list[str]:
     for p, part in enumerate(target.parts):
         entries.extend((f"parts/{p}/entities/{i}", e.text) for i, e in enumerate(part.entities))
     table = country_names()
-    named = _names_in(query, table)
+    named, untaken = _names_in(query, table)
     return [
         pointer
         for pointer, text in entries
-        if (countries := table.get(_fold(text))) and not any(names & named for names in countries)
+        if (countries := table.get(_fold(text)))
+        and not any(names & named or _misspelt(names, untaken) for names in countries)
     ]
