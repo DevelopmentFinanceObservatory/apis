@@ -119,6 +119,7 @@ def test_contract_history_is_checked_on_both_ci_paths():
         )
         assert 'contract/tools/validate_all.sh "$BASE"' in step["run"]
         assert ("--registry-only" in step["run"]) is cached
+        assert "invariants" in step["name"]
         checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
         if cached:
             assert step["if"] == checkout["if"] == "needs.passed-tree.outputs.passed == 'true'"

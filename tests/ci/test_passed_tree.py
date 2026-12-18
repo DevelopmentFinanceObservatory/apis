@@ -532,7 +532,14 @@ def test_durations_are_saved_only_when_the_shards_ran():
 
 def test_registry_is_rechecked_when_a_record_skips_the_shards():
     """Each event has a baseline even if the tree has already passed."""
-    steps = [s for s in _JOBS["test"]["steps"][1:] if "registry" in s["name"]]
-    assert len(steps) == 3
+    steps = _JOBS["test"]["steps"]
+    checks = [step for step in steps if "--registry-only" in step.get("run", "")]
+    assert len(checks) == 1
+    check = checks[0]
+    assert 'contract/tools/validate_all.sh "$BASE" --registry-only' in check["run"]
+    preparation = steps[: steps.index(check)]
+    (checkout,) = (s for s in preparation if s.get("uses", "").startswith("actions/checkout@"))
+    (install,) = (s for s in preparation if "setup-uv@" in s.get("uses", ""))
+    steps = [checkout, install, check]
     for step in steps:
         assert _clauses(step["if"]) == {"needs.passed-tree.outputs.passed == 'true'"}, step["name"]

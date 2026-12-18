@@ -1,0 +1,524 @@
+[
+  {
+    "id": "I-01",
+    "statement": "Compute a spec_ id from the first 32 lowercase hex digits of SHA-256 over the canonical identity. A registry lookup cannot change it.",
+    "tests": [
+      "tests/apis/search/models/spec/test_spec_id.py::test_served_document_rfc8785_hash_reproduces_spec_id",
+      "tests/apis/stores/specs/test_identity_vectors_cross_check.py::test_registering_a_vector_recomputes_its_pinned_spec_id"
+    ]
+  },
+  {
+    "id": "I-02",
+    "statement": "Identity v2 records intent using stable slot keys, excluded family properties and aliases. Catalogue growth preserves existing ids.",
+    "tests": [
+      "tests/apis/datasets/identities/test_identity_v2.py::test_append_only_changes_keep_existing_bytes",
+      "tests/apis/datasets/identities/test_identity_v2.py::test_non_nfc_alias_cannot_silently_drop_absent",
+      "tests/apis/datasets/identities/test_identity_v2.py::test_published_vectors"
+    ]
+  },
+  {
+    "id": "I-03",
+    "statement": "Normalize text to NFC and sets to sorted unique values. A singleton set has the same identity as its sole value.",
+    "tests": [
+      "tests/apis/search/models/spec/test_spec_id.py::test_served_duplicate_set_members_reproduce_spec_id",
+      "tests/apis/search/models/spec/test_spec_id.py::test_served_singleton_set_collapses_and_reproduces_spec_id"
+    ]
+  },
+  {
+    "id": "I-04",
+    "statement": "Omitting time requests all years. Keep an open range open in the identity even when a read ends earlier.",
+    "tests": [
+      "tests/apis/search/models/spec/test_spec_id.py::test_reversed_requested_window_raises_identity_error",
+      "tests/apis/datasets/doors/minting/test_mint_open_ended_window.py::test_a_new_calendar_year_leaves_an_open_ended_dataset_whose_data_has_ended_unchanged"
+    ]
+  },
+  {
+    "id": "I-05",
+    "statement": "Keep the requested scope in the identity and report gaps between it and the data served.",
+    "tests": [
+      "tests/data_tools/materialise/run/test_pipeline.py::test_coverage_below_scope_carries_only_the_unserved_entity"
+    ]
+  },
+  {
+    "id": "I-06",
+    "statement": "Each shape chooses either a described shape or a pinned statistical variable. An edit preserves that distinction.",
+    "tests": [
+      "tests/apis/datasets/identities/test_identity_v2.py::test_closed_schema_and_canonicalizer_refuse_the_same_shapes",
+      "tests/apis/datasets/identities/test_identity_v2.py::test_pinned_shape_refuses_all_open_roles"
+    ]
+  },
+  {
+    "id": "I-07",
+    "statement": "A pinned variable names its dcid without a second shape description or open role.",
+    "tests": [
+      "tests/apis/datasets/identities/test_identity_v2.py::test_pinned_shape_refuses_all_open_roles"
+    ]
+  },
+  {
+    "id": "I-08",
+    "statement": "A bound slot value must appear on a variable the definition admits. Unbound and excluded properties have distinct meanings.",
+    "tests": [
+      "tests/apis/search/test_observability.py::TestBuildStatVarsSlotValuesArcDerived::test_set_binding_contributes_only_the_member_each_stat_var_asserts",
+      "tests/apis/search/models/spec/test_spec_id.py::test_served_multi_value_slot_reproduces_spec_id"
+    ]
+  },
+  {
+    "id": "I-09",
+    "statement": "Combine entities within one role by union and distinct roles by intersection. An open role cannot also bind an entity.",
+    "tests": [
+      "tests/apis/datasets/identities/test_identity_v2.py::test_open_party_axes_are_canonical_and_cannot_also_be_bound",
+      "tests/apis/search/models/spec/test_spec_id.py::test_entities_same_role_bucket_order_independent"
+    ]
+  },
+  {
+    "id": "I-10",
+    "statement": "Provenance, measurement method and unit constrain the identity only where specified.",
+    "tests": [
+      "tests/apis/search/models/spec/test_spec_id.py::test_a_facet_value_pin_mints_its_own_id_matching_the_spec_kit_vector",
+      "tests/apis/search/models/spec/test_spec_id.py::test_served_facet_set_reproduces_spec_id"
+    ]
+  },
+  {
+    "id": "I-11",
+    "statement": "An answer can name a dataset in the memo. Registration, a version request or a component makes its definition durable.",
+    "tests": [
+      "tests/apis/v2/answer/test_base.py::test_route_6_and_route_7_serve_a_definition_row_and_register_nothing",
+      "tests/apis/v2/test_versions_live.py::test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source"
+    ]
+  },
+  {
+    "id": "I-12",
+    "statement": "Derive members from the identity. Reject caller-supplied member lists.",
+    "tests": [
+      "tests/apis/datasets/test_members_door.py::test_no_input_takes_a_posted_member_list",
+      "tests/apis/search/models/test_dataset_resubmit.py::TestResubmitCandidatesEntry::test_a_candidate_refuses_posted_members"
+    ]
+  },
+  {
+    "id": "I-13",
+    "statement": "An edit replaces only the specified scope members and preserves the remaining intent.",
+    "tests": [
+      "tests/apis/search/families/values/test_measure_sibling_identity.py::test_non_measure_slots_entities_and_window_are_byte_identical"
+    ]
+  },
+  {
+    "id": "I-14",
+    "statement": "Describe an existing dataset from its stored definition without invoking a language model.",
+    "tests": [
+      "tests/apis/v2/answer/test_base.py::test_a_base_alone_calls_no_model_reserves_no_spend_and_meters_read_heavy",
+      "tests/apis/v2/answer/test_base.py::test_a_base_alone_describes_with_the_reads_an_answer_shows"
+    ]
+  },
+  {
+    "id": "I-15",
+    "statement": "A cv_ id hashes the dataset id and canonical rows. It is stable across chunk boundaries.",
+    "tests": [
+      "tests/apis/datasets/serving/builds/test_build_units.py::TestVersionId::test_another_dataset_or_other_rows_have_another_id",
+      "tests/apis/datasets/serving/builds/test_build_units.py::TestVersionId::test_the_same_rows_of_one_dataset_have_one_id_however_they_are_chunked"
+    ]
+  },
+  {
+    "id": "I-16",
+    "statement": "A citation keeps a version permanently. An unkept version expires after 30 days and a rebuild reports whether it reproduced the version.",
+    "tests": [
+      "tests/apis/v2/test_versions_live.py::test_a_kept_version_serves_route_11_from_the_pinned_bucket",
+      "tests/apis/v2/test_versions_live.py::test_a_rebuild_of_an_expired_version_looks_up_none_of_its_files",
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused"
+    ]
+  },
+  {
+    "id": "I-17",
+    "statement": "Define totals and reductions before hashing. File rendering cannot change a version's rows.",
+    "tests": [
+      "tests/apis/datasets/identities/test_identity_v2.py::test_party_totals_only_affects_open_party_roles",
+      "tests/apis/datasets/frames/test_move_facts.py::test_a_sum_across_the_stat_vars_of_a_latest_frame_of_several_years_refuses"
+    ]
+  },
+  {
+    "id": "I-18",
+    "statement": "A hold keeps a copy in pinned storage. A permanent citation covers its inputs and survives the loss of temporary holds.",
+    "tests": [
+      "tests/apis/datasets/test_component_retention_live.py::test_both_failed_citations_end_temporary_holds_after_a_partial_copy",
+      "tests/apis/datasets/test_component_retention_live.py::test_one_failed_citation_spares_another_attempt_and_the_winner_cites_once",
+      "tests/apis/datasets/test_component_retention_live.py::test_ordinary_derived_components_keep_transitive_inputs_until_the_last_release"
+    ]
+  },
+  {
+    "id": "I-19",
+    "statement": "Withdrawal closes over derived versions, components and pages. Revocation takes precedence over expiry and survives rebuilds.",
+    "tests": [
+      "tests/apis/maintenance/test_component_takedown_live.py::test_takedown_reaches_derived_guest_and_tokenless_draws_and_tags_parent_pages",
+      "tests/apis/v2/test_takedown_route_live.py::test_a_rebuild_distinguishes_withdrawal_from_expiry"
+    ]
+  },
+  {
+    "id": "I-20",
+    "statement": "A rebuild records its own build time and lifetime. Equal rows for the same dataset reproduce the version id.",
+    "tests": [
+      "tests/apis/v2/test_versions_live.py::test_a_rebuild_of_the_same_rows_returns_the_same_version",
+      "tests/apis/v2/test_versions_live.py::test_a_rebuild_that_returns_another_version_says_what_changed"
+    ]
+  },
+  {
+    "id": "I-21",
+    "statement": "Read one release per build. Refuse an inconsistent upstream read with upstream_version_changed. A later release may make a completed drawing stale.",
+    "tests": [
+      "tests/apis/datasets/doors/worker/test_worker.py::test_a_definition_whose_members_changed_since_submission_fails_retryable_at_once",
+      "tests/apis/v2/test_derived_build_live.py::test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_request_rebuilds"
+    ]
+  },
+  {
+    "id": "I-22",
+    "statement": "A successful job points to a version a caller can read.",
+    "tests": [
+      "tests/apis/v2/test_versions_live.py::test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success"
+    ]
+  },
+  {
+    "id": "I-23",
+    "statement": "Each definite answer states what it serves in a confirmation sentence, including its assumptions and departures.",
+    "tests": [
+      "tests/apis/v2/answer/test_projection.py::test_a_definite_parts_sentence_closes_with_its_assumptions_clause",
+      "tests/apis/v2/answer/test_projection.py::test_a_definite_parts_sentence_closes_with_its_departures"
+    ]
+  },
+  {
+    "id": "I-24",
+    "statement": "The unit carries the price basis. Measure labels leave that qualification to the unit.",
+    "tests": [
+      "tests/apis/search/test_measure_alternatives.py::test_a_non_price_basis_qualifier_stays_in_the_label",
+      "tests/apis/search/reading/words/test_unit_lexicon.py::test_price_basis_values_are_current_or_constant"
+    ]
+  },
+  {
+    "id": "I-25",
+    "statement": "Represent departures from the request with ordered, typed codes.",
+    "tests": [
+      "tests/apis/search/models/test_roundtrip.py::TestDepartures::test_ordered_departures_roundtrip"
+    ]
+  },
+  {
+    "id": "I-26",
+    "statement": "Apply an explicit qualifier or explain why the request cannot be met. Never silently substitute a different qualifier.",
+    "tests": [
+      "tests/apis/search/test_operations_e2e.py::test_a_cue_away_from_its_place_leaves_its_qualifier_unapplied_with_a_departure",
+      "tests/apis/search/test_qualifier_admission.py::test_a_code_only_another_datasets_rows_hold_is_unavailable_on_a_crs_shape"
+    ]
+  },
+  {
+    "id": "I-27",
+    "statement": "A weak match carries loose_match. Distinguish definite, candidate and declined outcomes without a confidence grade.",
+    "tests": [
+      "tests/apis/v2/answer/test_projection.py::test_loose_match_follows_the_weak_score_grade",
+      "tests/apis/v2/answer/test_projection.py::test_a_declined_answer_carries_the_registry_action_of_its_reason"
+    ]
+  },
+  {
+    "id": "I-28",
+    "statement": "A no-data outcome names the applicable registered reason in precedence order.",
+    "tests": [
+      "tests/apis/app/openapi/test_code_registry.py::test_every_no_data_reason_is_a_registry_code"
+    ]
+  },
+  {
+    "id": "I-29",
+    "statement": "Fold compatible bindings of one shape unless the caller asked to keep parts separate.",
+    "tests": [
+      "tests/apis/search/render/test_compose_envelope.py::test_a_folded_part_keeps_its_items_beside_a_separate_part_of_the_same_spec",
+      "tests/apis/search/test_parsed_pipeline.py::TestPartDedupe::test_a_part_marked_separate_never_folds_into_a_same_shape_part"
+    ]
+  },
+  {
+    "id": "I-30",
+    "statement": "Reopen an answer's dataset by id to replay its definition.",
+    "tests": [
+      "tests/apis/v2/answer/test_base.py::test_an_id_an_answer_named_and_nobody_built_opens_on_route_4_and_route_7"
+    ]
+  },
+  {
+    "id": "I-31",
+    "statement": "Infer flow direction only from the caller's wording.",
+    "tests": [
+      "tests/apis/search/test_observation_series_roles.py::test_directional_wording_with_no_declaring_shape_in_the_recall_does_not_refuse",
+      "tests/apis/search/test_observation_series_roles.py::test_standard_shape_without_directional_wording_is_unaffected"
+    ]
+  },
+  {
+    "id": "I-32",
+    "statement": "Ambiguous names yield distinct candidate readings with dataset ids.",
+    "tests": [
+      "tests/apis/v2/answer/test_projection.py::test_an_ambiguous_name_offers_each_reading_as_a_new_question",
+      "tests/apis/v2/answer/test_projection.py::test_equal_dataset_ids_collapse_to_one_candidate"
+    ]
+  },
+  {
+    "id": "I-33",
+    "statement": "Reuse an answer while its memo key remains valid. A fresh run may differ.",
+    "tests": [
+      "tests/apis/v2/answer/test_route.py::test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent"
+    ]
+  },
+  {
+    "id": "I-34",
+    "statement": "Decline catalogue questions with catalogue_question and direct the caller to GET /v2.",
+    "tests": [
+      "tests/apis/v2/answer/test_projection.py::test_a_catalogue_question_names_the_read_that_answers_it"
+    ]
+  },
+  {
+    "id": "I-35",
+    "statement": "A definite part and its version cite their sources and state the available licence and coverage.",
+    "tests": [
+      "tests/apis/v2/answer/test_projection.py::test_a_definite_part_states_its_served_variables_summable_axes_and_open_roles",
+      "tests/apis/datasets/test_manifest_assembly.py::test_a_citation_source_reads_either_licence_spelling"
+    ]
+  },
+  {
+    "id": "I-36",
+    "statement": "Retain observation values at source precision except for a requested conversion or computation.",
+    "tests": [
+      "tests/data_tools/materialise/rates/test_accept_estimates_past_series.py::test_the_reported_value_wins_a_year_both_series_hold",
+      "tests/apis/datasets/serving/builds/test_build_units.py::TestVersionId::test_another_dataset_or_other_rows_have_another_id"
+    ]
+  },
+  {
+    "id": "I-37",
+    "statement": "Hold back partial and projected periods by default and identify the affected runs consistently across reads.",
+    "tests": [
+      "tests/apis/search/test_held_back_agreement.py::test_a_composite_answer_and_its_mint_state_the_same_runs"
+    ]
+  },
+  {
+    "id": "I-38",
+    "statement": "A latest read chooses one common period across variables.",
+    "tests": [
+      "tests/apis/search/test_latest_period_parity.py::test_search_and_datasets_serve_one_latest_period_from_the_same_entities"
+    ]
+  },
+  {
+    "id": "I-39",
+    "statement": "A request for the last N years selects the newest available years in the data.",
+    "tests": [
+      "tests/apis/search/reading/words/test_time_bind.py::TestRelativeSpans::test_last_n_years"
+    ]
+  },
+  {
+    "id": "I-40",
+    "statement": "Keep missing observations distinct from zero. Do not invent a total from an incomplete group.",
+    "tests": [
+      "tests/data_tools/materialise/rates/test_rate_tables.py::test_missing_value_cell_is_a_coverage_gap_not_a_validation_failure",
+      "tests/data_tools/materialise/run/test_composite.py::test_a_leading_missing_year_drops_the_years_one_component_does_not_cover"
+    ]
+  },
+  {
+    "id": "I-41",
+    "statement": "Permit sums over statistical variables only when the declared slots and measures support them.",
+    "tests": [
+      "tests/apis/search/test_slot_summable.py::TestAgreesWithGroupby::test_every_declared_code_system_agrees",
+      "tests/apis/search/test_slot_summable.py::TestAgreesWithGroupby::test_the_fixture_code_systems_read_their_declared_summability"
+    ]
+  },
+  {
+    "id": "I-42",
+    "statement": "Every displayed value comes from a selected frame row. CSV exports the rows in payload.rows.",
+    "tests": [
+      "tests/apis/v2/test_components_routes.py::test_csv_uses_the_selected_revision_rows_and_its_own_validator"
+    ]
+  },
+  {
+    "id": "I-43",
+    "statement": "Trace each figure in the facts to stored rows or a recorded computation.",
+    "tests": [
+      "tests/apis/datasets/doors/stored/test_description_backfill.py::test_series_facts_come_from_the_series_statistics_while_they_are_held",
+      "tests/data_tools/materialise/rates/test_accept_estimates_past_series.py::test_the_mints_figures_count_estimated_values_from_each_rows_method"
+    ]
+  },
+  {
+    "id": "I-44",
+    "statement": "Use a native facet or a declared conversion recipe for a requested unit.",
+    "tests": [
+      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_declared_non_nominal_qualifier_refuses_recipe_not_declared_with_its_cause",
+      "tests/data_tools/materialise/facets/test_group_facets.py::test_group_request_prefers_native_currency_candidate_over_a_higher_ranked_alternative"
+    ]
+  },
+  {
+    "id": "I-45",
+    "statement": "Validate requested currency codes, roles and price bases against the unit vocabulary.",
+    "tests": [
+      "tests/apis/search/test_problem_details.py::TestResubmitIdentityRefusals::test_unit_request_lowercase_currency_is_request_invalid_400",
+      "tests/data_tools/materialise/facets/test_series_breadth.py::test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover"
+    ]
+  },
+  {
+    "id": "I-46",
+    "statement": "A missing exchange rate produces a coverage gap. Record the effect of missing deflators on the served rows.",
+    "tests": [
+      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_legacy_native_currency_refuses_rate_coverage_gap_with_its_cause",
+      "tests/data_tools/materialise/rates/test_rate_tables.py::test_missing_value_cell_is_a_coverage_gap_not_a_validation_failure"
+    ]
+  },
+  {
+    "id": "I-47",
+    "statement": "Honor a named price basis or refuse the request when the basis is unavailable.",
+    "tests": [
+      "tests/apis/search/reading/words/test_unit_lexicon.py::test_price_basis_values_are_current_or_constant",
+      "tests/apis/search/test_price_basis_routes.py::test_each_listed_route_reaches_its_basis_and_an_omitted_basis_refuses"
+    ]
+  },
+  {
+    "id": "I-48",
+    "statement": "Refuse a currency conversion on an incompatible measure.",
+    "tests": [
+      "tests/apis/datasets/doors/minting/test_definition_door.py::TestConversionRefusalsMapTo422OnRetrieval::test_non_currency_native_unit_refuses_facet_binding_unsupported"
+    ]
+  },
+  {
+    "id": "I-49",
+    "statement": "Elect one complete candidate for the unbound facet axes.",
+    "tests": [
+      "tests/apis/search/test_facet_election_agreement.py::test_a_plan_continues_the_whole_selection_a_mint_serves"
+    ]
+  },
+  {
+    "id": "I-50",
+    "statement": "Respect bound axes before applying a declared default measurement method and the remaining ranking rules.",
+    "tests": [
+      "tests/data_tools/materialise/facets/test_declared_default_arc.py::test_declared_method_decides_the_unbound_axis",
+      "tests/data_tools/materialise/facets/test_group_facets.py::test_member_missing_bound_axis_refuses_with_its_own_alternatives_and_pointer"
+    ]
+  },
+  {
+    "id": "I-51",
+    "statement": "A multi-member read uses the same group election across Search and Datasets.",
+    "tests": [
+      "tests/apis/search/test_dataset_election_grid.py::test_a_code_only_the_second_dataset_carries_elects_it_at_every_door",
+      "tests/data_tools/materialise/facets/test_group_facets.py::test_index_sourced_group_agrees_on_provenance_and_unit_despite_differing_facet_ids_and_methods"
+    ]
+  },
+  {
+    "id": "I-52",
+    "statement": "A frame cannot mix incompatible observation cadences within a group.",
+    "tests": [
+      "tests/data_tools/materialise/vocabulary/test_dispatch_cadence.py::test_a_mint_refuses_rows_of_two_grains"
+    ]
+  },
+  {
+    "id": "I-53",
+    "statement": "An empty probe can report an empty result. Check eligibility before storing an empty version.",
+    "tests": [
+      "tests/apis/datasets/doors/minting/test_definition_door_currency.py::test_an_empty_probe_writes_nothing_until_its_registry_check_completes",
+      "tests/data_tools/materialise/facets/test_group_facets.py::test_members_with_no_bound_entity_and_no_coverage_are_the_empty_result"
+    ]
+  },
+  {
+    "id": "I-54",
+    "statement": "Refuse a mint if a missing breadth read could change a tie. Continue if the outcome is independent of that read.",
+    "tests": [
+      "tests/data_tools/materialise/facets/test_accept_facet_election.py::test_a_mint_refuses_a_single_place_tie_its_unread_breadth_would_decide"
+    ]
+  },
+  {
+    "id": "I-55",
+    "statement": "Exclude superseded and duplicate series under the registry rules.",
+    "tests": [
+      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_a_mint_naming_a_superseded_variable_refuses_excluded_by_registry",
+      "tests/apis/datasets/versions/manifests/test_origin_warnings.py::test_the_mint_door_refuses_a_superseded_or_excluded_variable"
+    ]
+  },
+  {
+    "id": "I-56",
+    "statement": "Cite each source and processing level with the reference and label of the source actually used.",
+    "tests": [
+      "tests/data_tools/materialise/reads/test_source_citations.py::TestNaming::test_a_dataset_cited_directly_does_not_climb_to_its_source",
+      "tests/data_tools/materialise/reads/test_source_citations.py::TestNaming::test_a_source_parent_is_no_publication_and_the_node_keeps_its_own_name_and_url"
+    ]
+  },
+  {
+    "id": "I-57",
+    "statement": "Use the provenance licence when unambiguous. Conflicting values leave the licence unset.",
+    "tests": [
+      "tests/data_tools/materialise/reads/test_source_citations.py::TestDeclaredDataset::test_a_dataset_takes_its_members_shared_licence_when_its_node_states_none",
+      "tests/data_tools/materialise/reads/test_source_citations.py::TestLicence::test_two_licence_values_on_one_node_is_no_licence"
+    ]
+  },
+  {
+    "id": "I-58",
+    "statement": "Record the release, index stamp, source revisions and applied scope in the trace.",
+    "tests": [
+      "tests/apis/datasets/test_materialisation_record.py::test_a_new_manifest_trace_carries_the_run_generation_stamp_and_source_tokens"
+    ]
+  },
+  {
+    "id": "I-59",
+    "statement": "Identify the originating data commons for each entity and facet.",
+    "tests": [
+      "tests/apis/graph/doors/test_variables_door.py::test_each_item_carries_its_label_origins_datasets_and_sources"
+    ]
+  },
+  {
+    "id": "I-60",
+    "statement": "Protect spreadsheet cells against formula execution and remove characters the format cannot store.",
+    "tests": [
+      "tests/data_tools/materialise/output/test_formats.py::test_write_csv_neutralises_formula_trigger_cells",
+      "tests/apis/v2/test_component_export.py::test_csv_reuses_the_spreadsheet_safe_cell_encoding"
+    ]
+  },
+  {
+    "id": "I-61",
+    "statement": "A stable file path redirects without caching to a short-lived signed URL.",
+    "tests": [
+      "tests/apis/v2/test_versions_live.py::test_route_11_redirects_a_stored_file_and_pages_json_rows",
+      "tests/apis/v2/test_runtime.py::test_a_version_file_is_read_before_a_cached_url_is_reused"
+    ]
+  },
+  {
+    "id": "I-62",
+    "statement": "Only published components are publicly readable. Mutations check ownership and the current strong validator.",
+    "tests": [
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_revision_checks_the_validator_and_can_replay_the_same_edit",
+      "tests/apis/v2/test_components_routes.py::test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_validator",
+      "tests/apis/v2/test_component_write_routes_live.py::test_an_admin_changes_only_listed_and_unpublishing_hides_all_revisions"
+    ]
+  },
+  {
+    "id": "I-63",
+    "statement": "Charge component writes by caller and UTC day. Return the reservation after failure and count guests against their address.",
+    "tests": [
+      "tests/apis/v2/limits/test_ledger_live.py::test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_transaction",
+      "tests/apis/v2/test_component_write_routes_live.py::test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address",
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused"
+    ]
+  },
+  {
+    "id": "I-64",
+    "statement": "A problem uses a stable registered code and an action. Retired codes remain reserved.",
+    "tests": [
+      "tests/apis/v2/answer/test_projection.py::test_a_declined_answer_carries_the_registry_action_of_its_reason",
+      "tests/apis/contract/test_client_contract.py::test_every_action_names_an_active_registry_code"
+    ]
+  },
+  {
+    "id": "I-65",
+    "statement": "GET /v2 identifies the component contract version. Changes within that version preserve existing component shapes.",
+    "tests": [
+      "tests/apis/v2/test_service.py::test_the_service_document_names_the_release_and_the_contract_figures",
+      "tests/apis/v2/test_component_write_routes_live.py::test_a_create_replays_by_owner_and_body_and_can_be_read_while_writes_are_off"
+    ]
+  },
+  {
+    "id": "I-66",
+    "statement": "Preserve selection order in charts and tables and disclose truncation.",
+    "tests": [
+      "tests/apis/v2/test_components_routes.py::test_csv_uses_the_selected_revision_rows_and_its_own_validator",
+      "tests/apis/v2/test_component_export.py::test_png_table_reports_preview_truncation_and_csv_uses_all_rows"
+    ]
+  },
+  {
+    "id": "I-67",
+    "statement": "Draw a live component on the latest passing version. Record the fallback and retain the history of earlier drawings.",
+    "tests": [
+      "tests/apis/presentation/components/test_component_pass_live.py::test_independent_publication_switches_twice_and_records_fallback",
+      "tests/apis/v2/test_component_write_routes_live.py::test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revision"
+    ]
+  }
+]
