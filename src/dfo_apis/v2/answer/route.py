@@ -555,9 +555,10 @@ class _Run:
     on every path, it waits for the response to end (`Delivery.closed`), as long as the
     response takes an item or sends a part at least every `DELIVERY_WAIT_S`. It then settles the parts
     `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
-    caller is charged the parts it was sent and no others. Model spend settles to what every
-    call cost whatever is delivered. `line` wraps the run and the settlement, and writes the
-    request's `resolve` line (`resolve_line`) after both, with `record`'s stages.
+    caller is charged the parts it was sent and no others. Model spend settles once, to what
+    every call cost, when the events end, whatever is delivered (`RequestSpend.close`). `line`
+    wraps the run and the settlement, and writes the request's `resolve` line (`resolve_line`)
+    after both, with `record`'s stages.
     """
 
     def __init__(
@@ -614,6 +615,7 @@ class _Run:
                 finally:
                     if not self._computed.done():
                         self._computed.set_result(None)
+                    await self._close_spend()
                     await self._settle()
 
     def _note_metrics(self) -> None:
@@ -621,6 +623,14 @@ class _Run:
         since the metrics are logged when the response ends and the line comes later."""
         if isinstance(self._request, ResolveRequest):
             note_metrics(self._request, self.record)
+
+    async def _close_spend(self) -> None:
+        """Settle the answer's model spend once its events have ended, before the response
+        has delivered them (`RequestSpend.close`)."""
+        try:
+            await self._spend.close()
+        except Exception:
+            logger.exception("route 4's model spend was not settled")
 
     async def _settle(self) -> None:
         """Settle the parts counted to those delivered once the response has ended."""
@@ -1117,7 +1127,9 @@ def answer_router(
                 return _problem(refused, headers)
             user_agent = request.headers.get("user-agent")
             # The run settles the parts `spend` counts once the response has delivered them.
-            spend = RequestSpend(ledger=ledger, caller=caller, parts=_asked_parts(checked))
+            spend = RequestSpend(
+                ledger=ledger, caller=caller, parts=_asked_parts(checked), per_answer=True
+            )
             record = ResolveRecord()
             events = bound_events(checked, mapped, spend, record, definitions, user_agent)
             with (

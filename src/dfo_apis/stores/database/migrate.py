@@ -282,6 +282,12 @@ _ROLLBACK_SAFE = {
         precondition="SELECT id FROM datasets.operation "
         "WHERE kind = 'component_pass' AND state IN ('pending', 'running')",
     ),
+    # Defaulted spend columns the prior image never names. It counts reservations in
+    # `spend_micros` and ignores what this image writes to `reserved_micros`, which the slots
+    # count out within two minutes.
+    (_BOOKKEEPING_TABLE, "1022_daily_count_reserved.sql"): RollbackApproval(
+        "1232d35c386bccb312fa1eb2a884395187ad1e22a7f7a178c0b600a93ff52dcf"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"

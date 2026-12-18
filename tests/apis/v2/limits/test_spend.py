@@ -39,6 +39,7 @@ from dfo_apis.v2.limits.ledger import (
 from dfo_apis.v2.limits.prices import (
     PRICES,
     UnpricedModel,
+    answer_reserve_micros,
     check_priced,
     cost_micros,
 )
@@ -640,3 +641,77 @@ def test_a_metered_and_an_unmetered_flight_do_not_share_a_call(monkeypatch):
     caps = sorted(config.max_output_tokens or 0 for config in gemini.configs)
     assert caps == [0, PRICES[_MODEL].max_output_tokens]
     assert [name for name, _ in events].count("settle") == 1
+
+
+# ---------------------------------------------------------------- one reservation per answer
+
+
+def _answer_scope(ledger: _Ledger, *, parts: int = 1) -> RequestSpend:
+    return RequestSpend(ledger=ledger, caller=_CALLER, parts=parts, per_answer=True)
+
+
+def test_an_answer_reserves_its_stages_once_and_settles_once_when_it_closes(monkeypatch):
+    """Three model calls draw from one ledger reservation for the answer's stages, and the
+    answer settles it once, to what the three calls cost."""
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+    llm = _llm(monkeypatch, _Gemini(events))
+
+    async def run():
+        with spending(scope):
+            for _ in range(3):
+                await llm.generate_structured(prompt="p", system="s", schema=_Answer)
+        await scope.close()
+
+    asyncio.run(run())
+    actual = cost_micros(PRICES[_MODEL], input_tokens=100, output_tokens=20 + 30)
+    assert events == [
+        ("reserve", answer_reserve_micros(PRICES[_MODEL], parts=1)),
+        ("parts", 1),
+        ("send", _MODEL),
+        ("send", _MODEL),
+        ("send", _MODEL),
+        ("settle", 3 * actual),
+    ]
+    assert (scope.ledger_reservations, scope.spent_micros, scope.open_micros) == (1, 3 * actual, 0)
+
+
+def test_a_draw_past_what_the_answer_has_left_is_refused_unsent():
+    """A call whose bound passes what the answer reserved is refused as a ledger refusal is,
+    with no ledger write, and the answer still settles once, to what its calls cost."""
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+    whole = answer_reserve_micros(PRICES[_MODEL], parts=1)
+
+    async def run():
+        first = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        with pytest.raises(ProblemError) as refused:
+            await scope.reserve(model=_MODEL, input_tokens=10_000_000, capped=True)
+        await scope.settle(first, input_tokens=10, output_tokens=10, calls=1)
+        await scope.close()
+        return refused.value
+
+    refused = asyncio.run(run())
+    assert (refused.code, refused.cause) == ("model_unavailable", "answer_reserve_spent")
+    assert scope.refusal is refused
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert events == [("reserve", whole), ("parts", 1), ("settle", each)]
+    assert scope.ledger_reservations == 1
+
+
+def test_a_closed_answer_charges_open_calls_in_full_and_refuses_later_ones():
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+
+    async def run():
+        hold = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        await scope.close()
+        await scope.close()
+        with pytest.raises(ProblemError) as late:
+            await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        return hold, late.value
+
+    hold, late = asyncio.run(run())
+    drawn = hold.reservation.amount_micros  # type: ignore[attr-defined]
+    assert [e for e in events if e[0] == "settle"] == [("settle", drawn)]
+    assert late.code == "model_unavailable"
