@@ -231,6 +231,40 @@ def test_legacy_store_deletion_updates_the_map_and_releases_the_page(presentatio
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_mapping_resumes_slot_withdrawal_after_deletion_was_recorded(
+    presentation, store, copies, monkeypatch
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    _map(presentation, store, copies)
+    slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert slot and ("component", slot) in _holders(store, _DERIVED)
+    LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
+
+    def interrupt(*args):
+        raise RuntimeError("interrupted before slot cleanup")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mapping._Mapper, "withdraw_share_slots", interrupt)
+        with pytest.raises(RuntimeError, match="before slot cleanup"):
+            _map(presentation, store, copies)
+    assert ("component", slot) in _holders(store, _DERIVED)
+    assert _map(presentation, store, copies).deferred == 0
+    assert ("component", slot) not in _holders(store, _DERIVED)
+    with presentation.transaction() as tx:
+        assert (
+            tx.fetch_one(
+                "SELECT released_at FROM presentation.component_withdrawal WHERE component_id = %s",
+                (slot,),
+            )["released_at"]
+            is not None
+        )
+    assert _map(presentation, store, copies).mapped == 0
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withdrawn(
     presentation, store, copies
 ):
