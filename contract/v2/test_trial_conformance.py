@@ -861,6 +861,41 @@ def test_a_stale_revision_is_refused_with_the_current_etag():
     assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
 
 
+def test_strict_snapshot_is_refused_before_the_mock_changes_a_page():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    collection = f"{base()}/{name}/v2/components"
+    headers = {"Authorization": "Bearer trial-signed-in-user"}
+    page = httpx.post(
+        collection, json={"kind": "page", "items": [made.structured["id"]]}, headers=headers
+    )
+    assert page.status_code == 201, page.text
+    path = f"{collection}/{page.json()['id']}"
+    before = httpx.get(path)
+    patch_headers = {
+        **headers,
+        "If-Match": before.headers["etag"],
+        "Content-Type": "application/merge-patch+json",
+    }
+    refused = httpx.patch(
+        path,
+        json={"title": "Strict snapshot", "fix": True, "require_snapshot": True},
+        headers=patch_headers,
+    )
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["code"] == "request_invalid"
+    assert refused.json()["pointer"] == "/require_snapshot"
+    after = httpx.get(path)
+    assert after.content == before.content
+    assert after.headers["etag"] == before.headers["etag"]
+
+    revised = httpx.patch(path, json={"title": "Updated", "fix": True}, headers=patch_headers)
+    assert revised.status_code == 200, revised.text
+    assert revised.json()["title"] == "Updated"
+    assert {"fix", "require_snapshot"}.isdisjoint(httpx.get(path).json())
+    assert not schema_errors(revised.json(), "Component")
+
+
 def test_the_two_503s_of_journey_i_are_served():
     name = world("J")
     for code in ("capacity_exhausted", "model_unavailable"):

@@ -111,6 +111,8 @@ class Edit(BaseModel):
     drawn_on: str | None = None
     fallback: dict[str, object] | None = None
     versions: tuple[str, ...] = ()
+    # Saved page roots can outlive their current availability for retention.
+    snapshot_versions: tuple[str, ...] | None = None
     cite: str | None = None
     counts: tuple[Count, ...] = ()
     items: tuple[PageItem, ...] = ()
@@ -814,7 +816,8 @@ def _index_versions(
     tx: Transaction, intent: _Intent, *, revision: int, drawn: str | None, initial: bool
 ) -> None:
     edit = intent.edit
-    indexed = {(version, "snapshot") for version in edit.versions}
+    snapshots = edit.versions if edit.snapshot_versions is None else edit.snapshot_versions
+    indexed = {(version, "snapshot") for version in snapshots}
     if edit.source_version is not None:
         indexed.add((edit.source_version, "source"))
     if drawn is not None:
@@ -898,6 +901,22 @@ def _close_batch(
     return [_close_intent(presentation, datasets, intent) for intent in intents]
 
 
+def _page_roots(presentation: DatasetStore, intent: _Intent) -> tuple[str, ...] | None:
+    edit = intent.edit
+    if not edit.versions or any((edit.source_dataset, edit.source_version, edit.drawn_on)):
+        return None
+    if edit.operation != "move":
+        return edit.versions if edit.editing_state.get("kind") == "page" else None
+    # Guest moves preserve the revision and older intents did not store its kind.
+    with presentation.transaction() as tx:
+        page = tx.fetch_one(
+            "SELECT 1 FROM presentation.v2_component_revision "
+            "WHERE component_id = %s AND revision = %s AND editing_state->>'kind' = 'page'",
+            (intent.component_id, intent.revision),
+        )
+    return edit.versions if page is not None else None
+
+
 def _close_intent(
     presentation: DatasetStore, datasets: DatasetStore, intent: _Intent
 ) -> component_retention.Settlement:
@@ -913,6 +932,7 @@ def _close_intent(
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
+        page_roots=_page_roots(presentation, intent) if committed else None,
     )
     if result.withdrawal is not None:
         withdraw_component(

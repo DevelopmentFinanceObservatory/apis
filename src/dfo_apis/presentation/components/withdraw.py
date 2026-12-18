@@ -174,6 +174,21 @@ def withdraw_drawn_on(
             if row["kind"] != "page":
                 components.setdefault(cast(str, row["id"]), set()).add(cast(str, row["version_id"]))
         page_parents = pages_referencing(tx, sorted({*direct_pages, *components}))
+        page_draws = (
+            tx.fetch_all(
+                """
+            SELECT c.id, c.state_seq, array_agg(v.version_id ORDER BY v.version_id) AS roots
+            FROM presentation.v2_component c
+            JOIN presentation.v2_component_version v ON v.comp_id = c.id
+                AND v.revision = c.current_revision AND v.role = 'snapshot'
+            WHERE c.id = ANY(%s) AND c.kind = 'page' AND c.withdrawn_at IS NULL
+            GROUP BY c.id, c.state_seq ORDER BY c.id
+            """,
+                (sorted(direct_pages),),
+            )
+            if direct_pages
+            else []
+        )
 
     failed = []
     for component_id, displayed_versions in sorted(components.items()):
@@ -195,6 +210,19 @@ def withdraw_drawn_on(
             failed.append(component_id)
             logger.exception("component takedown failed for %s", component_id)
 
+    for page in page_draws:
+        page_id = cast(str, page["id"])
+        try:
+            component_retention.reconcile_page_holds(
+                datasets,
+                component_id=page_id,
+                state_seq=cast(int, page["state_seq"]),
+                page_roots=cast(list[str], page["roots"]),
+            )
+        except Exception:
+            failed.append(page_id)
+            logger.exception("page hold reconciliation failed for %s", page_id)
+
     pages = set(direct_pages)
     for linked in page_parents.values():
         pages.update(linked)
@@ -202,5 +230,5 @@ def withdraw_drawn_on(
         versions=withdrawn_versions,
         components=tuple(sorted(components)),
         pages=tuple(sorted(pages)),
-        failed=tuple(failed),
+        failed=tuple(sorted(failed)),
     )

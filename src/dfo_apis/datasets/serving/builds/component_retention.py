@@ -140,11 +140,13 @@ def settle(
     intent_key: str,
     component_id: str,
     outcome: Literal["committed", "lost"],
+    page_roots: tuple[str, ...] | None = None,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
     A lost outcome creates a tombstone even if reserve has never run. A committed
     outcome checks for takedowns before updating the newest drawn state or citing.
+    A page keeps the inputs reachable from its surviving frame references.
     """
     total = None
     with store.transaction() as tx:
@@ -177,7 +179,9 @@ def settle(
             withdrawal = v2_versions.get_withdrawal(tx, withdrawal_id) if withdrawal_id else None
             result = Settlement(cast(SettlementState, row["state"]), withdrawal)
         else:
-            result, total = _finish_reservation(tx, component, row, outcome=outcome)
+            result, total = _finish_reservation(
+                tx, component, row, outcome=outcome, page_roots=page_roots
+            )
             tx.execute(
                 "UPDATE datasets.component_settlement SET state = %s, withdrawn_version = %s "
                 "WHERE intent_key = %s",
@@ -200,6 +204,30 @@ def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
         v2_versions.lock_versions(tx, [version for version, _ in holds])
+        _release_unneeded(tx, component_id, holds)
+
+
+def reconcile_page_holds(
+    store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
+) -> None:
+    """Release settled page inputs that only served a now-withdrawn frame."""
+    with store.transaction() as tx:
+        component = _lock_component(tx, component_id)
+        if component["withdrawn_at"] is not None or component["drawn_seq"] != state_seq:
+            return
+        kept = cast(list[str], component["drawn"])
+        if not kept or not page_roots:
+            return
+        holds = _hold_rows(tx, component_id)
+        v2_versions.lock_versions(tx, sorted({*kept, *(version for version, _ in holds)}))
+        withdrawals = v2_versions.withdrawals_of(tx, kept)
+        if not withdrawals:
+            return
+        drawn = _reachable_page_holds(tx, kept, page_roots, withdrawals)
+        tx.execute(
+            "UPDATE datasets.component_hold SET drawn = %s WHERE component_id = %s",
+            (drawn, component_id),
+        )
         _release_unneeded(tx, component_id, holds)
 
 
@@ -390,6 +418,7 @@ def _finish_reservation(
     row: Mapping[str, object],
     *,
     outcome: Literal["committed", "lost"],
+    page_roots: tuple[str, ...] | None,
 ) -> tuple[Settlement, int | None]:
     if outcome == "lost":
         recorded = cast(dict[str, dict[str, int]], row["counts"])
@@ -402,10 +431,11 @@ def _finish_reservation(
         return Settlement("refunded"), None
 
     versions = cast(list[str], row["versions"])
-    if withdrawals := v2_versions.withdrawals_of(tx, versions):
+    withdrawals = v2_versions.withdrawals_of(tx, versions)
+    cited = cast(list[str], row["cited_versions"])
+    if withdrawals and (page_roots is None or cited or row.get("live_dataset_id")):
         return Settlement("withdrawn", withdrawals[0]), None
 
-    cited = cast(list[str], row["cited_versions"])
     total = permanent_bytes.add(tx, v2_versions.cite(tx, cited)) if cited else None
     component_id = cast(str, row["component_id"])
     seq = cast(int, row["state_seq"])
@@ -413,6 +443,8 @@ def _finish_reservation(
         _mark_withdrawn(tx, component_id, state_seq=seq)
     elif component["withdrawn_at"] is None and seq > cast(int, component["drawn_seq"]):
         kept = cast(list[str], row["kept_versions"])
+        if withdrawals and page_roots is not None and kept:
+            kept = _reachable_page_holds(tx, kept, page_roots, withdrawals)
         for version in kept:
             v2_versions.insert_hold(
                 tx, version_id=version, holder_kind="component", holder_id=component_id
@@ -423,6 +455,15 @@ def _finish_reservation(
         )
         _update_live_subscription(tx, row, component_id)
     return Settlement("settled"), total
+
+
+def _reachable_page_holds(
+    tx: Transaction, kept: list[str], page_roots: Sequence[str], withdrawals: Sequence[Withdrawal]
+) -> list[str]:
+    withdrawn = {withdrawal.version_id for withdrawal in withdrawals}
+    surviving = sorted(set(kept).intersection(page_roots).difference(withdrawn))
+    reachable = set(v2_versions.input_closure(tx, surviving)) - withdrawn
+    return [version for version in kept if version in reachable]
 
 
 def _mark_withdrawn(tx: Transaction, component_id: str, *, state_seq: int) -> None:
