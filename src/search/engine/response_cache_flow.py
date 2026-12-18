@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.binding.binders.base import Binder
@@ -50,6 +50,7 @@ from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
     from_entry,
+    interpreted_key,
     is_bundle_storable,
     is_region_storable,
     is_storable,
@@ -62,6 +63,9 @@ from search.engine.response_cache_keys import (
     to_entry,
 )
 from search.engine.response_cache_memo import PartMemo
+
+if TYPE_CHECKING:
+    from search.engine.entry.interpreted import InterpretedRequest
 
 logger = logging.getLogger(__name__)
 
@@ -369,6 +373,43 @@ class CacheScope:
             return None
         usage = llm_usage if llm_usage is not None else dict(_NO_USAGE)
         return self._hit_layer2(value, query=None, llm_usage=usage)
+
+    async def lookup_interpreted(
+        self,
+        request: InterpretedRequest,
+        *,
+        reader: str,
+        sources_alone: bool,
+        query: str,
+        llm_usage: dict | None = None,
+    ) -> ResolveResponse | None:
+        """Look up layer 2 for a request the `reader` read from the raw_text `query`, by
+        what its fan-out reads (`interpreted_key`). A hit keeps the stored answer and
+        echoes this request's own `query`, the one place the answer quotes it whole; it
+        reports `llm_usage`, the tokens the read spent. The texts the key holds are each
+        part's measure and role query and the request's query text and unclaimed
+        stretches, so an answer whose model call read any other words of the query is not
+        stored. The first miss owns the layer-2 lease (`_acquire`)."""
+        if not self.active:
+            return None
+        assert self._scope is not None
+        self._keyed_texts = _held_texts(
+            (
+                *(text for part in request.parts for text in (part.variable_text, part.role_query)),
+                *((request.query_text,) if request.query_text else ()),
+                *request.unclaimed,
+            ),
+            [part.scope_intake for part in request.parts],
+        )
+        value, self._layer2_lease = await self._acquire(
+            interpreted_key(
+                request=request, scope=self._scope, reader=reader, sources_alone=sources_alone
+            )
+        )
+        if value is None:
+            return None
+        usage = llm_usage if llm_usage is not None else dict(_NO_USAGE)
+        return self._hit_layer2(value, query=query, llm_usage=usage)
 
     def _hit_layer2(
         self, value: bytes, *, query: str | None, llm_usage: dict[str, int] | None

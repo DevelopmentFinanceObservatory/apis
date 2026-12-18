@@ -1769,7 +1769,7 @@ def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_ent
     """A request of several parts whose text names sources alone and stays a resolution
     reads no text its layer-2 key lacks, so it stores its answer there, and a second
     wording of the same reading, keyed apart on layer 1 by its punctuation, is
-    served it."""
+    served it under its own echo."""
 
     async def _leg(variable, *, variable_index, **kwargs):
         recall = ("elected-closest-definite", "elected-named-definite")[variable_index]
@@ -1799,6 +1799,7 @@ def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_ent
 
     assert [response.kind for response in responses] == ["resolution", "resolution"]
     assert cache.stats().hits == 1
+    assert [response.query_echo.raw_query for response in responses] == list(queries)
 
 
 @pytest.mark.parametrize(

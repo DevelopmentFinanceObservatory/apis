@@ -26,6 +26,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     CatalogueAnswer,
     DeclinedAnswer,
+    ResolveResponse,
     Scope,
     ScopeSource,
     StudioRoute,
@@ -1125,30 +1126,31 @@ async def _answer(
     parts = [p for _, p in parts_with_indices]
     exclusions, scope_intakes = query_reads(inp, parts)
 
-    if scope is not None:
+    def hit_events(cached: ResolveResponse) -> AsyncGenerator[Event]:
+        assert scope is not None
+        return scope.hit_events(
+            cached,
+            start_ms=start_ms,
+            place_options=replayed_place_options(
+                stream=params.stream_option_coverage,
+                graph=graph,
+                sdmx=sdmx,
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                pool=place_options_pool,
+                coverage=params.coverage,
+                population_memo=population_memo,
+            ),
+        )
+
+    # A client's post keys layer 2 on what it posts. A reader's request keys it on what
+    # its fan-out reads, once it is read (`CacheScope.lookup_interpreted`).
+    if scope is not None and reader is None:
         cached = await scope.lookup_parsed_input(
-            inp,
-            stated_scopes=scope_intakes,
-            reader=params.read_by.reader if params.read_by is not None else None,
-            llm_usage=_read_usage(params),
+            inp, stated_scopes=scope_intakes, llm_usage=_read_usage(params)
         )
         if cached is not None:
-            async with aclosing(
-                scope.hit_events(
-                    cached,
-                    start_ms=start_ms,
-                    place_options=replayed_place_options(
-                        stream=params.stream_option_coverage,
-                        graph=graph,
-                        sdmx=sdmx,
-                        materialise_graph=materialise_graph,
-                        materialise_sdmx=materialise_sdmx,
-                        pool=place_options_pool,
-                        coverage=params.coverage,
-                        population_memo=population_memo,
-                    ),
-                )
-            ) as hit:
+            async with aclosing(hit_events(cached)) as hit:
                 async for ev in hit:
                     yield ev
             return
@@ -1165,6 +1167,19 @@ async def _answer(
         deadline=params.deadline,
     )
     parts, alone, request = read.parts, read.alone, read.request
+    if scope is not None and reader is not None:
+        cached = await scope.lookup_interpreted(
+            request,
+            reader=reader.reader,
+            sources_alone=alone is not None,
+            query=inp.raw_query or "",
+            llm_usage=_read_usage(params),
+        )
+        if cached is not None:
+            async with aclosing(hit_events(cached)) as hit:
+                async for ev in hit:
+                    yield ev
+            return
     request.timing.update(_read_timing(params))
     legs = request.parts
 

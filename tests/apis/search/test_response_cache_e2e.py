@@ -38,7 +38,7 @@ from dfo_data_tools.platform.generation.provider import (
 from search.engine import response_cache_flow
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.events import DoneEvent, ResponseEvent
-from search.engine.response_cache_keys import parsed_key
+from search.engine.response_cache_keys import interpreted_key
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import FakeAsk, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -692,10 +692,10 @@ def test_the_layer2_key_states_the_parts_each_place_scopes(monkeypatch, second, 
     keys: list[str] = []
 
     def recording_key(**kwargs):
-        keys.append(parsed_key(**kwargs))
+        keys.append(interpreted_key(**kwargs))
         return keys[-1]
 
-    monkeypatch.setattr(response_cache_flow, "parsed_key", recording_key)
+    monkeypatch.setattr(response_cache_flow, "interpreted_key", recording_key)
     query = "ODA to Senegal and Kenya and GDP of Uganda"
     for measures in (["ODA", "ODA", "GDP"], second):
         llm = _ReadingLLM({query: _repeated_measure_reading(measures)})

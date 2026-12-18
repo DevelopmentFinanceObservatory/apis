@@ -14,7 +14,10 @@ Entry encoding and storability checks also live here.
 
 from __future__ import annotations
 
+import dataclasses
+import enum
 import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -49,6 +52,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
     UNIT_CONVERSION_UNAVAILABLE,
 )
+from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
@@ -80,7 +84,7 @@ _UNSTORABLE_WARNING_CODES = frozenset(
 )
 
 if TYPE_CHECKING:
-    pass
+    from search.engine.entry.interpreted import InterpretedRequest
 
 
 def _resolved_options(options: ResolveOptions | None, *, max_candidates: int) -> dict[str, object]:
@@ -211,6 +215,75 @@ def parsed_key(
     if reader is not None:
         document["reader"] = reader
     return _digest("l2", document)
+
+
+def interpreted_key(
+    *, request: InterpretedRequest, scope: dict, reader: str, sources_alone: bool
+) -> str:
+    """Key a request a reader read from a raw_text query on what its fan-out reads, on
+    layer 2: its `InterpretedRequest`, every part's every field but `pointer` (each
+    part's stated scope as `stated_scope.intake_key_document` states it), with the
+    `reader` and whether the query names sources alone (`parser_parts.parsed_sources_alone`),
+    which turns a request whose parts find no measure into a catalogue answer. Two wordings
+    share an entry exactly when they read as the same request; the echo, the one place the
+    answer quotes the query whole, is the hit's own (`response_cache_flow`). The request's
+    step `timing` is not read."""
+    document: dict[str, object] = {
+        "scope": scope,
+        "reader": reader,
+        "sources_alone": sources_alone,
+        "request": {
+            "door": request.door,
+            "query_text": request.query_text,
+            "unclaimed": list(request.unclaimed),
+            "members_in_words": request.members_in_words,
+            "name_corrections": _plain(request.name_corrections),
+            "parts": [
+                {
+                    field.name: intake_key_document(part.scope_intake)
+                    if field.name == "scope_intake"
+                    else _plain(getattr(part, field.name))
+                    for field in dataclasses.fields(part)
+                    if field.name != "pointer"
+                }
+                for part in request.parts
+            ],
+        },
+    }
+    return _digest("l2", document)
+
+
+def _plain(value: object) -> object:
+    """`value` as JSON a key states: a model as its JSON dump, a dataclass as its fields,
+    a mapping with its keys as text, a set in a fixed order, a sequence as a list.
+
+    Raises:
+        TypeError: `value` is of a type a key cannot state, which a new field of the
+            interpreted request must be taught before it keys anything.
+    """
+    if value is None or isinstance(value, str | bool | int | float):
+        return value
+    if isinstance(value, enum.Enum):
+        return _plain(value.value)
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {
+            "__type__": type(value).__name__,
+            **{
+                field.name: _plain(getattr(value, field.name))
+                for field in dataclasses.fields(value)
+            },
+        }
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, set | frozenset):
+        return sorted(
+            (_plain(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True)
+        )
+    if isinstance(value, list | tuple):
+        return [_plain(item) for item in value]
+    raise TypeError(f"a cache key cannot state {type(value).__name__}")
 
 
 def part_memo_key(
