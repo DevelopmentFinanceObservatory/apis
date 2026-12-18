@@ -183,6 +183,7 @@ Every active gate has merged `v2` into `dev`, and the code is in production with
 10. Step 4's deletions: the destructive migrations, `graph_generation` (D6), and the v1 datasets group after a week of zero production calls.
 11. Step 5: the memo layer change, the consumers' switch, and the v1 resolve route after its zero-call week and the notice period for installed SDKs.
 12. Step 6: the principals and the admission classes, the consumers' switch, the Skills surface (D8), and the remaining v1 groups after their notice period and zero-call weeks.
+    - Include the current MCP service in the consumer switch. Verify [search through export](run/step-6/mcp.md) with the public API host absent and `DFO_V2_MOUNT_MCP` off.
 13. Step 7: the owner's go or no-go on the public host and the MCP adapter, and `DFO_V2_MOUNT_MCP` on at the go.
 
 ## 11. What this costs

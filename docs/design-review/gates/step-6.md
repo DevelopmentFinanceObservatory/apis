@@ -16,6 +16,10 @@ Consumers move behind their step 6 switches: `ai`'s `chart` and `describe` tools
 
 **Point of no return and back-out.** Rehearse the downgrade on an isolated copy before any durable changes. An account fence or operator withdrawal can prevent a downgrade even with component writes off. Once those records or owned components exist, freeze writes and keep readers and cleanup running during recovery. Follow the [release order](../run/step-6/implementation.md#release-order).
 
+## Existing MCP clients, 18 December 2026
+
+Before switching the existing MCP service to v2, pass the [MCP consumer check](../run/step-6/mcp.md). Use one conversation to fetch a version, rank it, draw and read back a chart, and export the result after the source has changed. Check that the input version stays fixed throughout. Keep the existing address and the private API connection. Step 7 covers the separate public host and the move of the MCP server into `apis`.
+
 ## Design, 17 December 2026
 
 The design is five documents in [`run/step-6/`](../run/step-6/), read against `apis` `f0e2219f3` (the Step 5 stack tip), `ai` `5b5c10f2`, website `ebae5255` and SDK `8db6518c`.
