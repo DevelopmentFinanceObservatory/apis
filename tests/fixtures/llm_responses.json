@@ -26628,5 +26628,36 @@
     ],
     "dates": [],
     "analysis": "none"
+  },
+  "_UniversalBindOutput@7105c7d81a38:053819f74fa7c5d5783d991194305dc894f4de22": {
+    "chosen_shape_index": 1,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "activitySource",
+        "kind": "value",
+        "value_dcids": [
+          "GrossDomesticProduction"
+        ],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": [
+      0
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      },
+      {
+        "index": 1,
+        "rating": 1.0
+      }
+    ]
   }
 }
