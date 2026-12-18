@@ -261,7 +261,7 @@ def choice_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult |
     )
     pointer = f"/input/entries/{index}/form"
     try:
-        interpretation = interpret_parts([form], pointer_prefixes=[pointer])
+        (read,) = interpret_parts([form], pointer_prefixes=[pointer]).parts
     except EngineInputError as exc:
         logger.warning(
             "placeholder entry %d restated as a stub: the parsed door refuses its form: %s",
@@ -286,8 +286,8 @@ def choice_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult |
     )
     region = with_entity_words(
         region,
-        interpretation.entity_words[0],
-        surfaces=interpretation.entity_surfaces[0],
+        dict(read.entity_words),
+        surfaces=dict(read.entity_surfaces),
     )
     if entry.reason == "unit_not_resolved":
         assert form.unit_text is not None, "the entry's validator requires the unit text"

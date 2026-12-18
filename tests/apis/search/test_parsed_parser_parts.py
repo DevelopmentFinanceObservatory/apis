@@ -150,8 +150,8 @@ def test_a_group_a_member_noun_names_lists_its_members(query, text, group) -> No
     )
     (part,) = _read(request, _Resolver({text: group}))
     assert part == request.parts[0]
-    interpreted = interpret_parts([part], pointer_prefixes=["/input/parts/0"], query=query)
-    assert text in interpreted.member_entities[0]
+    (interpreted,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"], query=query).parts
+    assert text in interpreted.member_entities
 
 
 @pytest.mark.parametrize(
@@ -226,11 +226,13 @@ def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stat
     """A client's role text always states its direction; a role the parser read is stated
     only where a direction word stands beside the place's words."""
     (posted,) = _request(query, part).parts
-    read = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], parser_query=query)
-    posted_by_client = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
-    roles = read.entity_roles[0]
+    (read,) = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=query
+    ).parts
+    (posted_by_client,) = interpret_parts([posted], pointer_prefixes=["/input/parts/0"]).parts
+    roles = read.entity_roles
     assert {name: occurrences[0].stated for name, occurrences in roles.items()} == stated
-    assert all(o.stated for os in posted_by_client.entity_roles[0].values() for o in os)
+    assert all(o.stated for os in posted_by_client.entity_roles.values() for o in os)
 
 
 @pytest.mark.parametrize(
@@ -253,12 +255,12 @@ def test_a_source_the_parser_read_drops_is_disclosed(
         "Kenya census 2019",
         {"variable_text": "population", "entities": [{"text": "Kenya"}], "qualifiers": qualifiers},
     ).parts
-    read = interpret_parts(
+    (read,) = interpret_parts(
         [part], pointer_prefixes=["/input/parts/0"], parser_query="Kenya census 2019"
-    )
-    posted = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert read.dropped_phrases == [dropped]
-    assert posted.dropped_phrases == [qualifiers]
+    ).parts
+    (posted,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
+    assert list(read.bind_phrases) == dropped
+    assert list(posted.bind_phrases) == qualifiers
 
 
 _GERMANY = Entity(dcid="country/DEU", name="Germany", kind="country", graph_types=("Country",))
@@ -399,6 +401,8 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
             "entities": [{"text": "Kenya", "role_text": "destination"}],
         },
     ).parts
-    read = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], parser_query=query)
-    (role,) = read.entity_roles[0]["Kenya"]
+    (read,) = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=query
+    ).parts
+    (role,) = read.entity_roles["Kenya"]
     assert role_contradicted(role, query=parsed_role_query(posted)) is contradicted

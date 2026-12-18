@@ -17,7 +17,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from search.engine.entry.parsed import PartsInterpretation, interpret_parts
+from search.engine.entry.interpreted import InterpretedPart
+from search.engine.entry.parsed import interpret_parts
+from search.engine.entry.parsed_fields import parsed_exclusions
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
@@ -89,15 +91,22 @@ _READS = {
 }
 
 
-def _interpret(case: str) -> PartsInterpretation:
+def _interpret(case: str) -> InterpretedPart:
     inp = ParsedInput.model_validate(_READS[case])
-    return interpret_parts(
+    (read,) = interpret_parts(
         inp.parts, pointer_prefixes=["/input/parts/0"], query=inp.raw_query or ""
-    )
+    ).parts
+    return read
 
 
-def _dropped_warnings(read: PartsInterpretation) -> list[str]:
-    return [w.message for w in read.warnings[0] if w.code == "query_qualifier_dropped"]
+def _blanked(case: str) -> str:
+    """The query of `case` with each admitted stretch blanked (`parsed_exclusions`)."""
+    inp = ParsedInput.model_validate(_READS[case])
+    return parsed_exclusions(inp.parts, query=inp.raw_query or "").text
+
+
+def _dropped_warnings(read: InterpretedPart) -> list[str]:
+    return [w.message for w in read.warnings if w.code == "query_qualifier_dropped"]
 
 
 @pytest.mark.parametrize(
@@ -143,11 +152,10 @@ def test_what_the_parse_leaves_out_is_a_stretch_its_part_discloses(
     part as the raw-text door's stretch, with the requirements that judge the answer on it.
     It neither reaches the bind as a phrase nor warns before the answer is judged."""
     read = _interpret(case)
-    assert read.query_text == text
-    (part,) = read.exclusions
-    assert [s.phrase for s in part.stretches] == [stretch]
-    assert tuple(code for r in part.requirements for code in r.rule.codes) == codes
-    assert read.dropped_phrases == [[]]
+    assert _blanked(case) == text
+    assert [s.phrase for s in read.exclusions.stretches] == [stretch]
+    assert tuple(code for r in read.exclusions.requirements for code in r.rule.codes) == codes
+    assert read.bind_phrases == ()
     assert _dropped_warnings(read) == []
 
 
@@ -155,10 +163,13 @@ def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:
     """ "official development assistance excluding debt relief" is DAC2a aid type 250's
     label, so the qualifier is the measure's words and leaves nothing out."""
     read = _interpret("exclusion-control-oda-debt-relief-label")
-    assert read.variable_texts == ["official development assistance excluding debt relief"]
-    assert read.exclusions[0].stretches == ()
-    assert read.dropped_phrases == [[]]
-    assert read.query_text == _READS["exclusion-control-oda-debt-relief-label"]["raw_query"]
+    assert read.variable_text == "official development assistance excluding debt relief"
+    assert read.exclusions.stretches == ()
+    assert read.bind_phrases == ()
+    assert (
+        _blanked("exclusion-control-oda-debt-relief-label")
+        == _READS["exclusion-control-oda-debt-relief-label"]["raw_query"]
+    )
 
 
 def test_an_excluded_organisation_leaves_its_source_out(
@@ -178,11 +189,11 @@ def test_an_excluded_organisation_leaves_its_source_out(
     ]
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
     read = _interpret("exclusion-oda-nigeria-not-world-bank")
-    scope = read.source_scopes[0]
+    scope = read.source_scope
     assert isinstance(scope, SourceScope)
     assert [(m.text, m.polarity) for m in scope.mentions] == [("World Bank", "exclude")]
-    assert read.exclusions[0].stretches == ()
-    (organisation,) = read.organisation_exclusions[0]
+    assert read.exclusions.stretches == ()
+    (organisation,) = read.organisation_exclusions
     assert organisation.stretch.phrase == "excluding the World Bank"
     assert _dropped_warnings(read) == []
 
@@ -190,12 +201,12 @@ def test_an_excluded_organisation_leaves_its_source_out(
 def test_with_no_query_a_negated_qualifier_warns_and_never_reaches_the_bind() -> None:
     """A client posting no query gives nothing to blank: the negated qualifier is reported
     as not applied and is not read as a term the measure must carry."""
-    read = interpret_parts(
+    (read,) = interpret_parts(
         [ParsedPart(variable_text="ODA", qualifiers=["excluding grants"])],
         pointer_prefixes=["/p"],
-    )
-    assert read.dropped_phrases == [[]]
-    assert read.exclusions[0].stretches == ()
+    ).parts
+    assert read.bind_phrases == ()
+    assert read.exclusions.stretches == ()
     assert _dropped_warnings(read) == [
         'The requested qualifier "excluding grants" was not applied.'
     ]

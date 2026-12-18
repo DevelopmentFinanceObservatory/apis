@@ -206,9 +206,9 @@ def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
     assert inputs["per_variable_unit_texts"] == [None]
 
     (part,) = ParsedInput.model_validate(body).parts
-    reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert not any(w.code == "query_qualifier_dropped" for w in reading.warnings[0])
-    restated = reading.restatements[0]
+    (reading,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
+    assert not any(w.code == "query_qualifier_dropped" for w in reading.warnings)
+    restated = reading.restatement
     assert restated is not None
     assert (restated.variable_text, restated.unit) == ("GDP per capita", part.unit)
 
@@ -230,10 +230,10 @@ def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
     the part drops it and warns that it was not applied."""
     assert unit_text(unit).text == read
     part = ParsedPart(variable_text="GDP", unit=unit)
-    reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert reading.variable_texts == [measure]
-    assert reading.unit_texts == [read]
-    warned = [w.message for w in reading.warnings[0] if w.code == "query_qualifier_dropped"]
+    (reading,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
+    assert reading.variable_text == measure
+    assert reading.unit_text == read
+    warned = [w.message for w in reading.warnings if w.code == "query_qualifier_dropped"]
     assert warned == [f'The requested qualifier "{member}" was not applied.' for member in dropped]
 
 
@@ -318,13 +318,13 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     """A date reaching back to the current year keeps the window, and a posted forecast is
     taken as given with its dates."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
-    )
-    request = reading.date_requests[0]
+    ).parts
+    request = reading.date_request
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window
-    assert list(reading.operations[0]) == operations
+    assert list(reading.operations) == operations
 
 
 @pytest.mark.parametrize(
@@ -333,12 +333,12 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
 def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, warned) -> None:
     """A client's part posting no time warns that its window defaulted. A part a reader
     read from a query asking for no years does not, as the raw-text door does not."""
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [ParsedPart(variable_text="aid")],
         pointer_prefixes=["/input/parts/0"],
         parser_query=parser_query,
-    )
-    codes = {warning.code for warning in reading.warnings[0]}
+    ).parts
+    codes = {warning.code for warning in reading.warnings}
     assert ("time_window_defaulted" in codes) is warned
 
 
@@ -360,10 +360,10 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
         variable_text="real GDP" if parser_query == "real GDP" else "GDP",
         unit=ParsedUnit(prices="constant"),
     )
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], parser_query=parser_query
-    )
-    assert (reading.variable_texts, reading.unit_texts) == ([measure], [unit])
-    (restatement,) = reading.restatements
+    ).parts
+    assert (reading.variable_text, reading.unit_text) == (measure, unit)
+    restatement = reading.restatement
     assert restatement is not None
     assert (restatement.variable_text, restatement.unit is None) == (measure, unit is None)

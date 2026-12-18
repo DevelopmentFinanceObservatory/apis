@@ -23,7 +23,6 @@ from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedInput,
     ParsedPart,
-    ParsedQuantity,
 )
 from dfo_apis.search.models.doors.response import (
     CatalogueAnswer,
@@ -41,7 +40,6 @@ from dfo_apis.search.reading.matches.entity_checks import (
     resolver_names,
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
-from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.matches.source_scan import (
     hit_references,
     named_references,
@@ -54,7 +52,6 @@ from dfo_apis.search.reading.matches.stated_scope import (
     without_scope_phrases,
 )
 from dfo_apis.search.reading.words.dates import (
-    DateRequest,
     dates_to_request,
     is_forecast_target,
 )
@@ -78,7 +75,6 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.plans.read_plan import current_year
-from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.deadline import (
     await_bounded,
     cancel_trailing_tasks,
@@ -117,16 +113,15 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_tex
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.dropped_phrases import (
-    NARROWING_WORDS,
-    binds_value_named,
-    dropped_phrase_fact,
     narrowing_words,
 )
 from search.engine.entry.exclusions import (
-    OrganisationExclusion,
-    exclusion_fact,
     exclusion_warning,
-    shown_specs,
+)
+from search.engine.entry.interpreted import (
+    InterpretedPart,
+    InterpretedRequest,
+    finished_region,
 )
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
@@ -170,22 +165,17 @@ from search.engine.fanout import (
     _FanOutResult,
     _resolve_entities_bounded,
     _run_variables_streaming,
-    answered_provenance,
-    restated_sources,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import (
-    RegionResult,
     any_degraded,
     read_as_catalogue,
-    with_departure_facts,
-    with_entity_words,
 )
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.state import PartExclusions, qualifier_dropped_warning
+from search.engine.region.state import qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
 
@@ -367,166 +357,6 @@ def _per_part_warnings(
     return per_part
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class PartsInterpretation:
-    """What a fan-out leg is handed for each posted part, in posted order.
-
-    A part's entities are their identities (`ParsedEntity.identity`), less the ones it
-    leaves out (`ParsedEntity.excluded`, `parsed_fields.without_excluded`). Its
-    `entity_surfaces` map each unpinned entity's identity to its text where the text names
-    it in other words (`entity_checks.part_entities`), the words its resolution reads beside
-    the name (`surface_resolution.resolve_names`). Its `entity_words` map every identity
-    that is not its row's text to that text (`entity_checks.part_entities`), the words bind masks
-    and its refusals quote (`RegionResult.entity_words`). Its `member_entities` and
-    `whole_entities` are the identities it posts `members` true and false for
-    (`entity_checks.part_entities`), which decide their reading over their words
-    (`phase_intake.place_sets`). Its `unit_texts` are its unit
-    text, or its posted unit written in the unit grammar (`parsed_fields.unit_text`), and a
-    unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
-    `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
-    dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
-    quantity. Its `operations` are its posted ones, then on a part read on the parser
-    contract the forecast a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
-    `dates`, then those its qualifiers read as, then the share of another part its quantity
-    asks for (`parsed_fields.sibling_share_operations`). Its `exclusions` are the stretches
-    of the query it discloses with the requirements judging its answers on them, and its
-    `organisation_exclusions` those leaving out an organisation by its bare name
-    (`parsed_fields.parsed_exclusions`). Its `measure_qualifiers` are the words narrowing
-    its measure (`dropped_phrases.narrowing_words`) that no posted qualifier states, less
-    the phrases stating its provider scope (`stated_scope.without_scope_phrases`).
-    `query_text` is the request's query with each admitted stretch blanked.
-    `members_in_words` is whether the parts were read from a query, whose asker lists a
-    side's members in words (`RegionResult.members_in_words`).
-    """
-
-    variable_texts: list[str]
-    entities: list[list[str]]
-    entity_surfaces: list[dict[str, str]]
-    entity_words: list[dict[str, str]]
-    dates: list[list[ExtractedDate]]
-    date_requests: list[DateRequest | None]
-    role_queries: list[str]
-    entity_roles: list[dict[str, list[DoorRole]]]
-    member_entities: list[frozenset[str]]
-    whole_entities: list[frozenset[str]]
-    unit_texts: list[str | None]
-    qualifiers: list[tuple[CodedQualifier, ...]]
-    dropped_phrases: list[list[str]]
-    quantities: list[ParsedQuantity | None]
-    operations: list[tuple[Operation, ...]]
-    open_axes: list[frozenset[RoleAxis]]
-    separate: list[bool]
-    source_scopes: list[SourceScope | SourceRefusal | None]
-    source_codes: list[PartCode | None]
-    warnings: list[list[Warning]]
-    restatements: list[ParsedPart | None]
-    exclusions: list[PartExclusions]
-    organisation_exclusions: list[tuple[OrganisationExclusion, ...]]
-    measure_qualifiers: list[tuple[str, ...]]
-    query_text: str = ""
-    members_in_words: bool = False
-
-    def interpreted(
-        self, region: RegionResult, position: int, *, max_candidates: int | None = None
-    ) -> RegionResult:
-        """`region`, the fan-out leg of part `position`, including the part's warnings after the region's warnings, the words of each entity (`with_entity_words`), and its
-        restatement including the part's source mentions with their resolved references, or
-        for a part naming none the dataset the leg's answer binds
-        (`fanout.restated_sources`). Each phrase the answer leaves unapplied
-        (`_unapplied_phrases`) adds a `query_qualifier_dropped` warning, with the departure
-        a dropped phrase asks for (`dropped_phrases.dropped_phrase_fact`), and so does each
-        stretch of `exclusions` the answer does not leave out, with its
-        `measure_not_applied` departure (`exclusions.exclusion_fact`), as on the raw-text
-        door. Each reading the part shows warns for an organisation a stretch left out as a
-        source that it still counts as a party (`exclusions.OrganisationExclusion`), which
-        the region records as asked (`RegionResult.asked_exclusions`): a definite part's
-        one, the first `max_candidates` of a candidates part's (`exclusions.shown_specs`),
-        the setting's when None."""
-        if max_candidates is None:
-            max_candidates = settings().max_candidates
-        restatement = self.restatements[position]
-        if restatement is not None:
-            restatement = restatement.model_copy(
-                update={
-                    "sources": restated_sources(
-                        self.source_scopes[position], answered_provenance(region)
-                    )
-                }
-            )
-        unmet = [
-            stretch
-            for stretch in self.exclusions[position].stretches
-            if not (region.specs and stretch.phrase in region.met_exclusions)
-        ]
-        unmet_warnings = [exclusion_warning(stretch.phrase) for stretch in unmet]
-        facts = {
-            warning_key(warning): exclusion_fact(stretch)
-            for warning, stretch in zip(unmet_warnings, unmet, strict=True)
-        }
-        unapplied = self._unapplied_phrases(region, position)
-        unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
-        for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
-            if (fact := dropped_phrase_fact(phrase)) is not None:
-                facts[warning_key(warning)] = fact
-        # A stretch the part already reports as not applied raises no organisation warning.
-        stated = [
-            exclusion
-            for exclusion in self.organisation_exclusions[position]
-            if exclusion.stretch not in unmet
-        ]
-        shown = shown_specs(region, max_candidates=max_candidates)
-        organisation_warnings = [
-            warning
-            for exclusion in stated
-            for warning in exclusion.warnings(shown, scope=region.source_scope)
-        ]
-        asked = tuple(
-            read for exclusion in stated if (read := exclusion.asked(region.source_scope))
-        )
-        return dataclasses.replace(
-            with_entity_words(
-                with_departure_facts(region, facts),
-                self.entity_words[position],
-                surfaces=self.entity_surfaces[position],
-            ),
-            warnings=(
-                *region.warnings,
-                *self.warnings[position],
-                *unapplied_warnings,
-                *unmet_warnings,
-                *organisation_warnings,
-            ),
-            asked_exclusions=asked or region.asked_exclusions,
-            restatement=restatement,
-            members_in_words=self.members_in_words or region.members_in_words,
-            parsed_form=restatement,
-        )
-
-    def _unapplied_phrases(self, region: RegionResult, position: int) -> list[str]:
-        """The phrases of part `position` its answer, `region`, leaves unapplied: each posted
-        qualifier and dropped phrase, and on an answer with Specs each of its
-        `measure_qualifiers`, that the region did not admit
-        (`RegionResult.admitted_qualifier_phrases`), compared stripped and case-folded. A
-        narrowing word is applied when every Spec binds a value or party it names
-        (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
-        Concessional."""
-        judged = [
-            *(qualifier.phrase for qualifier in self.qualifiers[position]),
-            *self.dropped_phrases[position],
-            *(self.measure_qualifiers[position] if region.specs else ()),
-        ]
-        return [
-            phrase
-            for phrase in judged
-            if normalize(phrase) not in region.admitted_qualifier_phrases
-            and not (
-                region.specs
-                and phrase.casefold() in NARROWING_WORDS
-                and all(binds_value_named(phrase, spec) for spec in region.specs)
-            )
-        ]
-
-
 def interpret_parts(
     posted: list[ParsedPart],
     *,
@@ -536,17 +366,21 @@ def interpret_parts(
     parser_query: str | None = None,
     unclaimed: Sequence[str] = (),
     scope_intakes: Sequence[ScopeIntake] | None = None,
-) -> PartsInterpretation:
+    pins: Sequence[Mapping[str, Resolution]] | None = None,
+    table_words: Sequence[str] | None = None,
+    door: EntryPath = "parsed",
+) -> InterpretedRequest:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
-    entries, so identical parts include the same inputs and warnings on either door.
+    entries, so identical parts include the same inputs and warnings on either door, one
+    `InterpretedPart` each, in posted order.
 
     Only absent time text gets `time_window_defaulted`. Unrecognised text gets the
     parser's warning. An open role word `_open_axes_for_part` refuses, an entity
     `part_entities` refuses, and a source mention `compile_part_sources` refuses, point
-    into its part's entry of `pointer_prefixes`. Each part's
-    `source_scopes` entry is its compiled sources against the request's catalogue:
+    into its part's entry of `pointer_prefixes`, which is the part's `pointer`. Each
+    part's `source_scope` is its compiled sources against the request's catalogue:
     `None` when it names none, a `SourceRefusal` when its words resolve to no source or
-    to several. Each part's `source_codes` entry is its variable code compiled against its
+    to several. Each part's `source_code` is its variable code compiled against its
     scope (`source_code.compile_part_code`): `None` when it names none, the statistical variables the code
     names, or a `SourceCodeRefusal`. A part's variable text leaves out the words of each
     source its scope resolved (`source_scope.without_source_words`) and of its code
@@ -558,7 +392,7 @@ def interpret_parts(
     part's negated qualifiers and excluded entities leave out of, read as the raw-text door
     reads its exclusions (`exclusions`, `parsed_fields.parsed_exclusions` when None): a part
     discloses each stretch qualifying it that its answer does not leave out
-    (`PartsInterpretation.interpreted`), its source scope leaves out the sources a stretch
+    (`interpreted.finished_region`), its source scope leaves out the sources a stretch
     names, and a negated qualifier a label of the query holds with the measure joins the
     measure's words. A request with no query reads none of them: a negated qualifier and an
     excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
@@ -573,7 +407,14 @@ def interpret_parts(
     (`parsed_fields.with_currency_qualifier`). A reader's wholly future year reads as a
     forecast, as the raw-text door reads it (`_time_for_part`). `scope_intakes`, each
     part's stated scope, takes the phrases stating a provider scope out of the words judged
-    as narrowing its measure (`PartsInterpretation.measure_qualifiers`).
+    as narrowing its measure (`InterpretedPart.measure_qualifiers`). `pins` are each part's
+    confirmed pins (`confirm_part_pins`), none when None. `table_words` are, parallel to
+    the parts, the query's words for the tables each covers when it names sources alone
+    (`parser_parts.parsed_sources_alone`). `door` is the door the parts were posted on.
+
+    A request of one part a reader read carries the query, each admitted stretch blanked,
+    and its unclaimed stretches (`InterpretedRequest.query_text`). Every part of a request
+    that posts a unit as `ParsedPart.unit` reads its unit best effort.
     """
     if parser_query is not None:
         # A reader's currency the query writes as a measure's qualifier is that qualifier,
@@ -687,46 +528,68 @@ def interpret_parts(
         )
         for measure, intake, reading in zip(measures, intakes, qualifier_readings, strict=True)
     ]
-    return PartsInterpretation(
-        variable_texts=measures,
-        entities=[[e.identity for e in (p.entities or [])] for p in parts],
-        entity_surfaces=[e.surfaces for e in entities],
-        entity_words=[e.words for e in entities],
-        dates=[dates for dates, _, _ in times],
-        date_requests=[dates_to_request(dates) for dates, _, _ in times],
-        role_queries=[rq for rq, _ in role_queries_and_warnings],
-        entity_roles=[_entity_roles_for_part(p, parser_query=parser_query) for p in parts],
-        member_entities=[e.member_entities for e in entities],
-        whole_entities=[e.whole_entities for e in entities],
-        unit_texts=[unit.text for unit in unit_readings],
-        qualifiers=[reading.coded for reading in qualifier_readings],
-        dropped_phrases=[
-            [*_unscoped(reading.dropped, intake), *unmatched, *unread]
-            for reading, unmatched, intake in zip(
-                qualifier_readings, unmatched_sources, intakes, strict=True
-            )
-        ],
-        quantities=[p.quantity for p in parts],
-        operations=[
-            (*p.operations, *forecasts, *reading.operations, *shares)
-            for p, (_, forecasts, _), reading, shares in zip(
-                parts, times, qualifier_readings, sibling_share_operations(parts), strict=True
-            )
-        ],
-        open_axes=open_axes,
-        separate=[p.separate for p in parts],
-        source_scopes=source_scopes,
-        source_codes=source_codes,
-        warnings=warnings,
-        restatements=[
-            _part_restatement(_with_read_forecast(p, forecast), variable_text=v)
-            for p, v, (_, forecast, _) in zip(posted, variable_texts, times, strict=True)
-        ],
-        exclusions=exclusions.per_part,
-        organisation_exclusions=exclusions.organisations,
-        measure_qualifiers=measure_qualifiers,
-        query_text=exclusions.text,
+    dropped_phrases = [
+        (*_unscoped(reading.dropped, intake), *unmatched, *unread)
+        for reading, unmatched, intake in zip(
+            qualifier_readings, unmatched_sources, intakes, strict=True
+        )
+    ]
+    operations = [
+        (*p.operations, *forecasts, *reading.operations, *shares)
+        for p, (_, forecasts, _), reading, shares in zip(
+            parts, times, qualifier_readings, sibling_share_operations(parts), strict=True
+        )
+    ]
+    restatements = [
+        _part_restatement(_with_read_forecast(p, forecast), variable_text=v)
+        for p, v, (_, forecast, _) in zip(posted, variable_texts, times, strict=True)
+    ]
+    part_pins = pins if pins is not None else [{} for _ in parts]
+    part_table_words = table_words if table_words is not None else [None] * len(parts)
+    unit_best_effort = any(p.unit is not None for p in parts)
+    interpreted = tuple(
+        InterpretedPart(
+            pointer=pointer_prefixes[i],
+            variable_text=measures[i],
+            source_code=source_codes[i],
+            quantity=p.quantity,
+            entities=tuple(e.identity for e in p.entities or ()),
+            entity_surfaces=entities[i].surfaces,
+            entity_words=entities[i].words,
+            entity_roles=_entity_roles_for_part(p, parser_query=parser_query),
+            member_entities=entities[i].member_entities,
+            whole_entities=entities[i].whole_entities,
+            role_query=role_queries_and_warnings[i][0],
+            open_axes=open_axes[i],
+            pins=part_pins[i],
+            dates=tuple(times[i][0]),
+            date_request=dates_to_request(times[i][0]),
+            unit_text=unit_readings[i].text,
+            unit_best_effort=unit_best_effort,
+            source_scope=source_scopes[i],
+            coded_qualifiers=qualifier_readings[i].coded,
+            bind_phrases=dropped_phrases[i],
+            measure_qualifiers=measure_qualifiers[i],
+            exclusions=exclusions.per_part[i],
+            organisation_exclusions=exclusions.organisations[i],
+            operations=operations[i],
+            scope_intake=intakes[i],
+            separate=p.separate,
+            warnings=tuple(warnings[i]),
+            restatement=restatements[i],
+            table_words=part_table_words[i],
+        )
+        for i, p in enumerate(parts)
+    )
+    one_read = parser_query is not None and len(parts) == 1
+    return InterpretedRequest(
+        parts=interpreted,
+        door=door,
+        query_text=(exclusions.text or None) if one_read else None,
+        unclaimed=tuple(unclaimed) if one_read else (),
         members_in_words=parser_query is not None,
+        name_corrections=(),
+        timing={},
     )
 
 
@@ -803,7 +666,7 @@ def _with_read_forecast(part: ParsedPart, forecast: tuple[Operation, ...]) -> Pa
 
 def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:
     """Rebuild a part from the inputs used by its resolution leg. Its source mentions are
-    the posted ones, the deprecated fields folded in; `PartsInterpretation.interpreted`
+    the posted ones, the deprecated fields folded in; `interpreted.finished_region`
     restates them with their resolved references once the leg has run.
 
     Use the stripped text sent to resolution. Return `None` when it is empty,
@@ -966,19 +829,6 @@ async def confirm_part_pins(
     ]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ConfirmedParts:
-    """Posted parts with their pins confirmed (`confirm_part_pins`) and their inputs read
-    (`interpret_parts`), the steps both parsed-entry doors run once per request ahead of
-    the fan-out. `timing` has how long each took, as ``confirm_pins`` and
-    ``interpret_parts``, and ``resolve_entities`` once `resolve_entities` has run; every
-    leg's timing starts from it (`fanout` ``base_timing``)."""
-
-    pins: list[dict[str, Resolution]]
-    interpretation: PartsInterpretation
-    timing: dict[str, int]
-
-
 async def confirm_and_interpret(
     parts: list[ParsedPart],
     *,
@@ -990,18 +840,24 @@ async def confirm_and_interpret(
     parser_query: str | None = None,
     unclaimed: Sequence[str] = (),
     scope_intakes: Sequence[ScopeIntake] | None = None,
-) -> ConfirmedParts:
-    """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
-    refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
-    text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
-    the query a reader read, `unclaimed` the stretches of it no field claims, and
-    `scope_intakes` each part's stated scope (`interpret_parts`)."""
+    table_words: Sequence[str] | None = None,
+    door: EntryPath = "parsed",
+) -> InterpretedRequest:
+    """`parts` with their pins confirmed (`confirm_part_pins`) and their inputs interpreted
+    (`interpret_parts`), the steps both parsed-entry doors run once per request ahead of
+    the fan-out, a refusal pointing into its part's entry of `pointer_prefixes`. `query` is
+    the request's text, `exclusions` what it leaves out, read from `parts` when None,
+    `parser_query` the query a reader read, `unclaimed` the stretches of it no field
+    claims, `scope_intakes` each part's stated scope, `table_words` the query's words for
+    each part's tables, and `door` the door the parts were posted on. The request's
+    `timing` has how long each step took, as ``confirm_pins`` and ``interpret_parts``;
+    every leg's timing starts from it (`fanout` ``base_timing``)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
     )
     interpret_t0 = now_ms()
-    interpretation = interpret_parts(
+    request = interpret_parts(
         parts,
         pointer_prefixes=pointer_prefixes,
         query=query,
@@ -1009,29 +865,34 @@ async def confirm_and_interpret(
         parser_query=parser_query,
         unclaimed=unclaimed,
         scope_intakes=scope_intakes,
+        pins=pins,
+        table_words=table_words,
+        door=door,
     )
-    timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
-    return ConfirmedParts(pins=pins, interpretation=interpretation, timing=timing)
+    request.timing.update(
+        {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
+    )
+    return request
 
 
 async def resolve_entities(
     parts: list[ParsedPart],
-    confirmed: ConfirmedParts,
+    request: InterpretedRequest,
     *,
     resolver: EntityResolver,
     deadline: float,
 ) -> list[dict[str, Resolution]]:
-    """`per_part_pre_resolved` over `confirmed`'s pins and entity surfaces, timed in
-    `confirmed.timing` as ``resolve_entities``."""
+    """`per_part_pre_resolved` over `request`'s pins and entity surfaces, timed in
+    `request.timing` as ``resolve_entities``."""
     t0 = now_ms()
     resolved = await per_part_pre_resolved(
         parts,
-        confirmed.pins,
-        surfaces=confirmed.interpretation.entity_surfaces,
+        [dict(part.pins) for part in request.parts],
+        surfaces=[dict(part.entity_surfaces) for part in request.parts],
         resolver=resolver,
         deadline=deadline,
     )
-    confirmed.timing["resolve_entities"] = now_ms() - t0
+    request.timing["resolve_entities"] = now_ms() - t0
     return resolved
 
 
@@ -1047,7 +908,7 @@ async def per_part_pre_resolved(
     entities' resolutions with its pins.
 
     Each map keys by identity (`ParsedEntity.identity`). An entity resolves through its
-    part's surface for it (`PartsInterpretation.entity_surfaces`,
+    part's surface for it (`InterpretedPart.entity_surfaces`,
     `surface_resolution.resolve_names`), so an identity two parts post under two surfaces
     resolves once per surface, each in its resolver call; every other request makes
     one.
@@ -1355,7 +1216,8 @@ async def _answer(
     # Confirm pins before fan-out, preserving original indices for refusal pointers.
     check_entity_count(parts, pointer="/input/parts")
     pointer_prefixes = [f"/input/parts/{i}" for i in original_indices]
-    confirmed = await confirm_and_interpret(
+    alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
+    request = await confirm_and_interpret(
         parts,
         graph=graph,
         resolver=resolver,
@@ -1365,43 +1227,39 @@ async def _answer(
         parser_query=parser_query,
         unclaimed=unclaimed,
         scope_intakes=scope_intakes,
+        table_words=alone.table_words if alone is not None else None,
+        door=door,
     )
-    pins, interpretation = confirmed.pins, confirmed.interpretation
-    alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
-    table_words = alone.table_words if alone is not None else None
-    confirmed.timing.update(_read_timing(params))
-    unit_best_effort = any(part.unit is not None for part in parts)
-    variable_texts = interpretation.variable_texts
-    all_dates = [d for dates in interpretation.dates for d in dates]
+    request = dataclasses.replace(request, name_corrections=name_corrections)
+    request.timing.update(_read_timing(params))
+    legs = request.parts
+    table_words = [leg.table_words or "" for leg in legs] if alone is not None else None
 
     entities_flat = list(
         dict.fromkeys(
-            words.get(identity, identity)
-            for identities, words in zip(
-                interpretation.entities, interpretation.entity_words, strict=True
-            )
-            for identity in identities
+            leg.entity_words.get(identity, identity) for leg in legs for identity in leg.entities
         )
     )
     echo = _echo(inp, params=params)
     yield InterpretationEvent(
-        variables=variable_texts,
+        variables=[leg.variable_text for leg in legs],
         entities=entities_flat,
-        dates=[date.restated() for date in all_dates],
-        expected_results=len(variable_texts),
+        dates=[date.restated() for leg in legs for date in leg.dates],
+        expected_results=len(legs),
     )
 
-    if len(variable_texts) == 1:
+    if len(legs) == 1:
+        (leg,) = legs
         out = _FanOutResult()
         async with aclosing(
             _run_variables_streaming(
-                variable_texts,
-                entities=interpretation.entities[0],
-                date_request=interpretation.date_requests[0],
-                query=interpretation.query_text if read_query else "",
-                query_text=(interpretation.query_text or None) if read_query else None,
-                unclaimed=unclaimed,
-                door=door,
+                [leg.variable_text],
+                entities=list(leg.entities),
+                date_request=leg.date_request,
+                query=request.query_text or "",
+                query_text=request.query_text,
+                unclaimed=request.unclaimed,
+                door=request.door,
                 pac=params.pac,
                 graph=graph,
                 resolver=resolver,
@@ -1414,10 +1272,10 @@ async def _answer(
                 rate_cache=rate_cache,
                 population_memo=population_memo,
                 place_options_pool=place_options_pool,
-                base_timing=confirmed.timing,
-                pre_resolved=pins[0] or None,
-                entity_surfaces=interpretation.entity_surfaces[0] or None,
-                entity_words=interpretation.entity_words[0] or None,
+                base_timing=request.timing,
+                pre_resolved=dict(leg.pins) or None,
+                entity_surfaces=dict(leg.entity_surfaces) or None,
+                entity_words=dict(leg.entity_words) or None,
                 deadline=params.deadline,
                 degrade_on_error=False,
                 use_semaphore=False,
@@ -1426,23 +1284,23 @@ async def _answer(
                 stream_slot_options=params.stream_option_coverage,
                 include_observations=params.include_observations,
                 stream_observations=params.stream_observations,
-                per_variable_role_queries=interpretation.role_queries,
-                per_variable_entity_roles=interpretation.entity_roles,
-                per_variable_member_entities=interpretation.member_entities,
-                per_variable_whole_entities=interpretation.whole_entities,
-                per_variable_unit_texts=interpretation.unit_texts,
-                unit_text_best_effort=unit_best_effort,
-                per_variable_source_scopes=interpretation.source_scopes,
-                per_variable_source_codes=interpretation.source_codes,
-                per_variable_qualifiers=interpretation.qualifiers,
-                per_variable_dropped_qualifier_phrases=interpretation.dropped_phrases,
-                per_variable_exclusions=interpretation.exclusions,
-                per_variable_operations=interpretation.operations,
-                per_variable_open_axes=interpretation.open_axes,
-                per_variable_separate=interpretation.separate,
-                per_variable_scope_intakes=scope_intakes,
+                per_variable_role_queries=[leg.role_query],
+                per_variable_entity_roles=[dict(leg.entity_roles)],
+                per_variable_member_entities=[leg.member_entities],
+                per_variable_whole_entities=[leg.whole_entities],
+                per_variable_unit_texts=[leg.unit_text],
+                unit_text_best_effort=leg.unit_best_effort,
+                per_variable_source_scopes=[leg.source_scope],
+                per_variable_source_codes=[leg.source_code],
+                per_variable_qualifiers=[leg.coded_qualifiers],
+                per_variable_dropped_qualifier_phrases=[list(leg.bind_phrases)],
+                per_variable_exclusions=[leg.exclusions],
+                per_variable_operations=[leg.operations],
+                per_variable_open_axes=[leg.open_axes],
+                per_variable_separate=[leg.separate],
+                per_variable_scope_intakes=[leg.scope_intake],
                 per_variable_table_words=table_words,
-                per_variable_quantities=interpretation.quantities,
+                per_variable_quantities=[leg.quantity],
                 coverage=params.coverage,
             )
         ) as events:
@@ -1455,7 +1313,7 @@ async def _answer(
                 _catalogue_answer_events(
                     inp,
                     parts,
-                    interpretation,
+                    request,
                     out,
                     query=parser_query or "",
                     resolver=resolver,
@@ -1469,9 +1327,9 @@ async def _answer(
             return
         for ev in out.withheld:
             yield ev
-        region = interpretation.interpreted(out.regions[0], 0, max_candidates=params.max_candidates)
-        if name_corrections:
-            region = dataclasses.replace(region, name_corrections=name_corrections)
+        region = finished_region(
+            out.regions[0], leg, request=request, max_candidates=params.max_candidates
+        )
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
         total_usage = sum_usage(_read_usage(params), region.llm_usage)
@@ -1530,17 +1388,17 @@ async def _answer(
     # Each leg receives its overrides. Unpinned names share one batch,
     # then each part's pins overlay the shared results.
     per_variable_pre_resolved = await resolve_entities(
-        parts, confirmed, resolver=resolver, deadline=params.deadline
+        parts, request, resolver=resolver, deadline=params.deadline
     )
 
     out = _FanOutResult()
     async with aclosing(
         _run_variables_streaming(
-            variable_texts,
+            [leg.variable_text for leg in legs],
             entities=[],
             date_request=None,
-            query=interpretation.query_text if read_query else "",
-            door=door,
+            query="",
+            door=request.door,
             pac=params.pac,
             graph=graph,
             resolver=resolver,
@@ -1553,7 +1411,7 @@ async def _answer(
             rate_cache=rate_cache,
             population_memo=population_memo,
             place_options_pool=place_options_pool,
-            base_timing=confirmed.timing,
+            base_timing=request.timing,
             pre_resolved=None,
             deadline=params.deadline,
             degrade_on_error=True,
@@ -1563,28 +1421,28 @@ async def _answer(
             stream_slot_options=params.stream_option_coverage,
             include_observations=params.include_observations,
             stream_observations=params.stream_observations,
-            per_variable_entities=interpretation.entities,
-            per_variable_date_requests=interpretation.date_requests,
-            per_variable_role_queries=interpretation.role_queries,
-            per_variable_entity_roles=interpretation.entity_roles,
-            per_variable_member_entities=interpretation.member_entities,
-            per_variable_whole_entities=interpretation.whole_entities,
-            per_variable_entity_surfaces=interpretation.entity_surfaces,
-            per_variable_entity_words=interpretation.entity_words,
-            per_variable_unit_texts=interpretation.unit_texts,
-            unit_text_best_effort=unit_best_effort,
-            per_variable_source_scopes=interpretation.source_scopes,
-            per_variable_source_codes=interpretation.source_codes,
-            per_variable_qualifiers=interpretation.qualifiers,
-            per_variable_dropped_qualifier_phrases=interpretation.dropped_phrases,
-            per_variable_exclusions=interpretation.exclusions,
+            per_variable_entities=[list(leg.entities) for leg in legs],
+            per_variable_date_requests=[leg.date_request for leg in legs],
+            per_variable_role_queries=[leg.role_query for leg in legs],
+            per_variable_entity_roles=[dict(leg.entity_roles) for leg in legs],
+            per_variable_member_entities=[leg.member_entities for leg in legs],
+            per_variable_whole_entities=[leg.whole_entities for leg in legs],
+            per_variable_entity_surfaces=[dict(leg.entity_surfaces) for leg in legs],
+            per_variable_entity_words=[dict(leg.entity_words) for leg in legs],
+            per_variable_unit_texts=[leg.unit_text for leg in legs],
+            unit_text_best_effort=legs[0].unit_best_effort,
+            per_variable_source_scopes=[leg.source_scope for leg in legs],
+            per_variable_source_codes=[leg.source_code for leg in legs],
+            per_variable_qualifiers=[leg.coded_qualifiers for leg in legs],
+            per_variable_dropped_qualifier_phrases=[list(leg.bind_phrases) for leg in legs],
+            per_variable_exclusions=[leg.exclusions for leg in legs],
             per_variable_pre_resolved=per_variable_pre_resolved,
-            per_variable_operations=interpretation.operations,
-            per_variable_open_axes=interpretation.open_axes,
-            per_variable_separate=interpretation.separate,
-            per_variable_scope_intakes=scope_intakes,
+            per_variable_operations=[leg.operations for leg in legs],
+            per_variable_open_axes=[leg.open_axes for leg in legs],
+            per_variable_separate=[leg.separate for leg in legs],
+            per_variable_scope_intakes=[leg.scope_intake for leg in legs],
             per_variable_table_words=table_words,
-            per_variable_quantities=interpretation.quantities,
+            per_variable_quantities=[leg.quantity for leg in legs],
             coverage=params.coverage,
         )
     ) as events:
@@ -1598,7 +1456,7 @@ async def _answer(
             _catalogue_answer_events(
                 inp,
                 parts,
-                interpretation,
+                request,
                 out,
                 query=parser_query or "",
                 resolver=resolver,
@@ -1614,11 +1472,8 @@ async def _answer(
         yield ev
 
     regions = [
-        dataclasses.replace(
-            interpretation.interpreted(region, i, max_candidates=params.max_candidates),
-            name_corrections=name_corrections or region.name_corrections,
-        )
-        for i, region in enumerate(out.regions)
+        finished_region(region, leg, request=request, max_candidates=params.max_candidates)
+        for region, leg in zip(out.regions, legs, strict=True)
     ]
 
     async with aclosing(
@@ -1707,7 +1562,7 @@ def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ..
 async def _catalogue_answer_events(
     inp: ParsedInput,
     parts: Sequence[ParsedPart],
-    interpretation: PartsInterpretation,
+    request: InterpretedRequest,
     out: _FanOutResult,
     *,
     query: str,
@@ -1733,7 +1588,7 @@ async def _catalogue_answer_events(
     usage = None
     for region in out.regions:
         usage = sum_usage(usage, region.llm_usage)
-    references = _scope_references(interpretation.source_scopes)
+    references = _scope_references([part.source_scope for part in request.parts])
     logger.info(
         "parsed: parser reading names sources only; answering catalogue (parts=%d, sources=%s)",
         len(parts),

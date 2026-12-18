@@ -2265,15 +2265,15 @@ def test_posted_source_words_that_name_no_source(source_catalogue: None, reader:
     answers unscoped and warns for them as a dropped phrase, as the raw-text door's scan
     reads them. A client's post refuses the part `source_not_resolved`."""
     part = _posted_sources({"text": "XYZ statistics", "polarity": "include"})
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [part],
         pointer_prefixes=["/input/parts/0"],
         parser_query="aid to Kenya from XYZ statistics" if reader else None,
-    )
-    (scope,) = reading.source_scopes
+    ).parts
+    scope = reading.source_scope
     if reader:
         assert scope is None
-        assert "XYZ statistics" in reading.dropped_phrases[0]
+        assert "XYZ statistics" in reading.bind_phrases
     else:
         assert isinstance(scope, SourceRefusal)
         assert scope.reason == "source_not_resolved"

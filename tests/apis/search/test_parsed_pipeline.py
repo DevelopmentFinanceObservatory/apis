@@ -1360,8 +1360,11 @@ class TestPinnedDcidC2:
             ),
         ]
         assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
-        interpretation = interpret_parts(parts, pointer_prefixes=["/p/0", "/p/1"])
-        assert interpretation.member_entities == [frozenset(), frozenset({"Africa"})]
+        request = interpret_parts(parts, pointer_prefixes=["/p/0", "/p/1"])
+        assert [part.member_entities for part in request.parts] == [
+            frozenset(),
+            frozenset({"Africa"}),
+        ]
 
     def test_unpinned_text_shared_across_parts_resolves_once(self):
         """Overlapping unpinned texts share one pre-resolution call before the legs run.

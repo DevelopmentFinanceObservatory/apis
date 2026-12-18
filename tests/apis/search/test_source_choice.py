@@ -85,8 +85,8 @@ from dfo_data_tools.platform.vocabulary.roles import role_wording
 from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
 from search.engine.entry import exclusions
+from search.engine.entry.interpreted import restated_sources
 from search.engine.entry.parsed import _dedupe_parts_with_indices
-from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.region import source_choice as source_choice_module

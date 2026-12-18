@@ -31,9 +31,6 @@ from dfo_apis.search.models.doors.request import (
     SourceMention,
     asked_open_axes,
 )
-from dfo_apis.search.models.terms.identity import (
-    IdentityBindingValue,
-)
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
     NoDataReason,
@@ -59,7 +56,6 @@ from dfo_apis.search.runtime.errors import (
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
@@ -69,6 +65,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
+from search.engine.entry.interpreted import answered_provenance, restated_sources
 from search.engine.events import Event, HeldEvents
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.pipeline import resolve_variable
@@ -403,40 +400,6 @@ def _placeholder_no_data(
         separate=separate,
         degraded=degraded,
     )
-
-
-def answered_provenance(region: RegionResult) -> str | None:
-    """The declared dataset a leg's answer binds: the one every Spec's identity binds as
-    its source, else the one a no-data run settled on (`RegionResult.settled_dataset`),
-    else none.
-
-    The one opt-in table electing a shape names is bound but was not asked for, so naming
-    it makes a reposted part read only that table. With no `specs`, use the region's
-    `settled_dataset` even if there is no flagged match.
-    """
-    if not region.specs:
-        return region.settled_dataset
-    bound: set[str | None] = set()
-    for spec in region.specs:
-        binding = (spec.definition.identity.facets or {}).get("provenance")
-        bound.add(binding.ref if isinstance(binding, IdentityBindingValue) else None)
-    if len(bound) == 1 and (source := bound.pop()) in get_index().datasets:
-        return source
-    return None
-
-
-def restated_sources(
-    scope: SourceScope | SourceRefusal | None,
-    answered: str | None,
-) -> list[SourceMention]:
-    """The source mentions a leg's restatement includes: those its part posted, each with
-    the reference it resolved to (`SourceScope.mentions`, `SourceRefusal.mentions`), else,
-    for a part that names no source, the dataset its answer binds (`answered`, from
-    `answered_provenance`) as one included mention, so posting the restatement mints the
-    same `spec_id`."""
-    if scope is not None:
-        return list(scope.mentions)
-    return [SourceMention(ref=answered)] if answered is not None else []
 
 
 def _bind_phrases(
@@ -794,7 +757,7 @@ class _LegOverrides:
     per_variable_separate: list[bool] | None
     per_variable_dropped_qualifier_phrases: list[list[str]] | None
     per_variable_exclusions: list[PartExclusions] | None
-    per_variable_scope_intakes: list[ScopeIntake] | None
+    per_variable_scope_intakes: list[ScopeIntake | None] | None
     door: EntryPath
     per_variable_table_words: Sequence[str] | None = None
     per_variable_quantities: Sequence[ParsedQuantity | None] | None = None
@@ -1168,7 +1131,7 @@ async def _run_variables_streaming(
     dropped_qualifier_phrases: list[str] | None = None,
     per_variable_dropped_qualifier_phrases: list[list[str]] | None = None,
     per_variable_exclusions: list[PartExclusions] | None = None,
-    per_variable_scope_intakes: list[ScopeIntake] | None = None,
+    per_variable_scope_intakes: list[ScopeIntake | None] | None = None,
     query_text: str | None = None,
     unclaimed: tuple[str, ...] = (),
     materialise_graph: GraphReader | None = None,
