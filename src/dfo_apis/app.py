@@ -486,6 +486,8 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             cors_headers=cors_headers,
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
             public_paths=v2_reads,
+            # Owner reads still need a visitor token while writes are frozen.
+            public_read_headers=("Authorization",) if "components" in groups else (),
             title="DFO APIs",
             version="1.0",
         )

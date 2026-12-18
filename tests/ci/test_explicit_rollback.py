@@ -53,11 +53,12 @@ def test_execution_override_is_explicit_and_ephemeral(store, module, rollback):
     )
 
 
-def test_second_datasets_verification_runs_after_the_switch_on_rollbacks_only():
+@pytest.mark.parametrize("refusal", ["", "JOB_DATASETS_MIGRATE", "JOB_PRESENTATION_MIGRATE"])
+def test_both_stores_are_rechecked_after_the_switch_only_on_rollback(refusal):
     workflow = yaml.safe_load((_WORKFLOWS / "deploy.yml").read_text())
     steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
     names = [step.get("name") for step in steps]
-    again = steps[names.index("Verify the datasets rollback again after the switch")]
+    again = steps[names.index("Verify both stores again after the rollback switch")]
     assert (
         again["if"]
         == "steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch'"
@@ -70,15 +71,21 @@ def test_second_datasets_verification_runs_after_the_switch_on_rollbacks_only():
     ):
         assert names.index(moved) < names.index(again["name"])
     script = again["run"]
-    for var in ("JOB_DATASETS_MIGRATE", "REGION", "PROJECT_ID"):
+    for var in ("JOB_DATASETS_MIGRATE", "JOB_PRESENTATION_MIGRATE", "REGION", "PROJECT_ID"):
         script = script.replace("${{ vars." + var + " }}", var)
     result = subprocess.run(
-        ["bash", "-c", 'gcloud() { echo "$@"; }\n' + script],
-        check=True,
+        ["bash", "-c", 'gcloud() { echo "$@"; [[ "$4" != "$REFUSE" ]]; }\n' + script],
+        env={"REFUSE": refusal},
+        check=False,
         capture_output=True,
         text=True,
     )
-    args = result.stdout.split()
-    assert args[:4] == ["run", "jobs", "execute", "JOB_DATASETS_MIGRATE"]
-    assert "--wait" in args
-    assert "--args=-m,dfo_apis.stores.database.migrate,verify-rollback" in args
+    assert result.returncode == (1 if refusal else 0)
+    expected = [("JOB_DATASETS_MIGRATE", "stores.database")]
+    if refusal != "JOB_DATASETS_MIGRATE":
+        expected.append(("JOB_PRESENTATION_MIGRATE", "presentation.store"))
+    for line, (job, module) in zip(result.stdout.splitlines(), expected, strict=True):
+        args = line.split()
+        assert args[:4] == ["run", "jobs", "execute", job]
+        assert "--wait" in args
+        assert f"--args=-m,dfo_apis.{module}.migrate,verify-rollback" in args

@@ -45,6 +45,7 @@ class PlatformCORSMiddleware(CORSMiddleware):
         app: ASGIApp,
         *,
         public_paths: Sequence[str] = (),
+        public_read_headers: Sequence[str] = (),
         allow_origins: Sequence[str] = (),
         allow_methods: Sequence[str] = ("GET",),
         allow_headers: Sequence[str] = (),
@@ -63,7 +64,13 @@ class PlatformCORSMiddleware(CORSMiddleware):
             compile_path(path)[0] for path in public_paths
         )
         # `CORSMiddleware` keeps its allowed request headers lowercased, the safelisted included.
-        self._public_request_headers = sorted({*self.allow_headers, _PUBLIC_REQUEST_HEADER})
+        self._public_request_headers = sorted(
+            {
+                *self.allow_headers,
+                _PUBLIC_REQUEST_HEADER,
+                *(name.lower() for name in public_read_headers),
+            }
+        )
         self._public_preflight_headers = {
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": ", ".join(_PUBLIC_METHODS),

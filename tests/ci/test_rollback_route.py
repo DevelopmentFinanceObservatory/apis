@@ -299,7 +299,7 @@ def test_only_a_floor_rollback_pauses_and_only_a_completed_one_leaves_schedules_
     stops before traffic moves resumes what it paused; only a completed one leaves them
     paused for the last step to name."""
     steps = {step.get("id"): step for step in _steps()}
-    steps["verify"] = _named("Verify the datasets rollback again after the switch")
+    steps["verify"] = _named("Verify both stores again after the rollback switch")
     steps["left"] = _named("Name the maintenance schedules left paused")
     kind_runs = _evaluate(
         _step("kind")["if"],

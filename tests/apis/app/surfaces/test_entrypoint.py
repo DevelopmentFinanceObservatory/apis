@@ -100,6 +100,16 @@ def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serv
         monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", enabled)
         client = TestClient(create_app())
         origin = {"Origin": "https://app.example.com"}
+        read = client.options(
+            "/v2/components?owner=me",
+            headers={
+                **origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+        assert read.status_code == 200
+        assert "authorization" in read.headers["access-control-allow-headers"].lower().split(", ")
         for method, headers in (
             ("POST", "content-type, authorization"),
             ("PATCH", "content-type, x-api-key, if-match"),

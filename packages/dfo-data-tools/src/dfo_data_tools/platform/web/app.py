@@ -1139,6 +1139,7 @@ def create_app(
     cors_headers: Sequence[str] = ("Content-Type", CLIENT_HEADER),
     cors_expose_headers: Sequence[str] = CORS_EXPOSE_HEADERS,
     public_paths: Sequence[str] = (),
+    public_read_headers: Sequence[str] = (),
     executor_max_workers: int | None = None,
     caller_settings: CallerSettings | None = None,
     title: str = "DFO APIs",
@@ -1213,6 +1214,7 @@ def create_app(
             "allow_origins": list(cors_origins),
             "allow_methods": list(cors_methods),
             "allow_headers": list(cors_headers),
+            "public_read_headers": list(public_read_headers),
             "expose_headers": list(cors_expose_headers),
             "public_paths": [
                 *(path for surface in surfaces for path in surface.public_paths),
