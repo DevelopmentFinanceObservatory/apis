@@ -85,6 +85,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     VariableBreadthUnreadError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from dfo_data_tools.platform.vocabulary.window import in_window, leading_year
 
 if TYPE_CHECKING:
     # Keep `CoverageIndex` annotation-only. Importing its module adds NumPy to the pure install.
@@ -472,27 +473,6 @@ def probe_collection_candidates(
     return tuple(members_by_index)
 
 
-def _leading_year(date: str | None) -> int | None:
-    """Returns the four-digit year that opens a graph date, or `None` when absent or unparseable."""
-    if date is None:
-        return None
-    try:
-        return int(date[:4])
-    except ValueError:
-        return None
-
-
-def _date_in_range(date: str, window: RequestedWindow) -> bool:
-    """Whether `date`'s year falls inside `window`'s year bounds. A date with no leading
-    year counts as inside, so an unparseable date never excludes its facet."""
-    year = _leading_year(date)
-    if year is None:
-        return True
-    return (window.start_year is None or year >= window.start_year) and (
-        window.end_year is None or year <= window.end_year
-    )
-
-
 def overlaps_window(candidate: Facet, *, window: RequestedWindow | None) -> bool:
     """Whether the candidate has a point in the window's range: one of its `dates` when it
     includes them all (`dates_complete`), else its span (`spans_window`), so a facet with a
@@ -502,7 +482,7 @@ def overlaps_window(candidate: Facet, *, window: RequestedWindow | None) -> bool
     if window is None or window.kind != "range":
         return True
     if candidate.dates and candidate.dates_complete:
-        return any(_date_in_range(date, window) for date in candidate.dates)
+        return any(in_window(date, window) for date in candidate.dates)
     return spans_window(candidate, window=window)
 
 
@@ -514,8 +494,8 @@ def spans_window(candidate: Facet, *, window: RequestedWindow | None) -> bool:
     `earliest_date` reaches the window when its `latest_date` reaches the window start."""
     if window is None or window.kind != "range":
         return True
-    earliest = _leading_year(candidate.earliest_date)
-    latest = _leading_year(candidate.latest_date)
+    earliest = leading_year(candidate.earliest_date)
+    latest = leading_year(candidate.latest_date)
     if window.start_year is not None and latest is not None and latest < window.start_year:
         return False
     return not (window.end_year is not None and earliest is not None and earliest > window.end_year)
@@ -535,9 +515,9 @@ def years_in_window(candidate: Facet, *, window: RequestedWindow | None) -> int:
     if window is None or window.kind != "range" or not spans_window(candidate, window=window):
         return 0
     starts = [
-        y for y in (_leading_year(candidate.earliest_date), window.start_year) if y is not None
+        y for y in (leading_year(candidate.earliest_date), window.start_year) if y is not None
     ]
-    ends = [y for y in (_leading_year(candidate.latest_date), window.end_year) if y is not None]
+    ends = [y for y in (leading_year(candidate.latest_date), window.end_year) if y is not None]
     if not starts and not ends:
         return 1
     start = max(starts) if starts else min(ends)
@@ -978,7 +958,7 @@ def continuation(
     if not served:
         return ()
     head = served[0]
-    ends = [y for f in served if (y := _leading_year(f.earliest_series_end)) is not None]
+    ends = [y for f in served if (y := leading_year(f.earliest_series_end)) is not None]
     if not ends:
         return ()
     continuing = continuing_candidates(
@@ -1015,7 +995,7 @@ def continues_series(
         facet_axis_value(candidate, "provenance") == provenance
         and candidate.unit in units
         and status_of(candidate.measurement_method, candidate.provenance_id) == "estimated"
-        and (after is None or (_leading_year(candidate.latest_date) or 0) > after)
+        and (after is None or (leading_year(candidate.latest_date) or 0) > after)
         and candidate.facet_id is not None
         and serves(candidate.facet_id)
     )

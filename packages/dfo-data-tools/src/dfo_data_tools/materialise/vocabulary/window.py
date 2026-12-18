@@ -1,9 +1,7 @@
 """Filters materialised rows by year and records the applied window.
 
 `dfo_data_tools.datacommons.sdmx` `/data` returns unwindowed rows, so `columnar` filters them
-before frame construction. This module mirrors `dfo_apis.search.models.terms.grammar.in_window`
-locally to keep `dfo_data_tools.materialise` independent of Search. Unparseable periods
-remain included.
+before frame construction. Unparseable periods remain included.
 """
 
 from __future__ import annotations
@@ -12,6 +10,8 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
+
+from dfo_data_tools.platform.vocabulary.window import leading_year as leading_year
 
 
 @dataclass(frozen=True)
@@ -130,15 +130,6 @@ class AppliedWindow:
             "end_year": self.end_year,
             "origin": self.origin,
         }
-
-
-def leading_year(time_period: str | None) -> int | None:
-    if time_period is None:
-        return None
-    try:
-        return int(time_period[:4])
-    except ValueError:
-        return None
 
 
 def latest_period(
