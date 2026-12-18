@@ -37,7 +37,7 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
 from dfo_apis.stores.specs.runtime import mint_version
-from dfo_apis.v2.callers import Tier, V2Caller, v2_caller
+from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
@@ -198,6 +198,11 @@ class DatasetsRuntime:
     def caller_of(self, request: Request) -> V2Caller:
         return v2_caller(request, principals=self.principals, caller=self.settings.caller)
 
+    def address_of(self, request: Request) -> V2Caller:
+        return address_caller(
+            request, self.settings.caller, grants=self.principals.parse(request).grants
+        )
+
     def ledger(self) -> SpendLedger:
         """The daily counts over this runtime's store."""
         return SpendLedger(store=self.store, settings=SpendSettings())
@@ -205,7 +210,12 @@ class DatasetsRuntime:
     @property
     def admission(self) -> Admission:
         """The admission of routes 5 and 8 over this runtime's callers, buckets and store."""
-        return Admission(caller_of=self.caller_of, buckets=self.buckets, ledger=self.ledger)
+        return Admission(
+            caller_of=self.caller_of,
+            address_of=self.address_of,
+            buckets=self.buckets,
+            ledger=self.ledger,
+        )
 
 
 class RuntimeNotStarted(Exception):

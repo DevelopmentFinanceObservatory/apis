@@ -412,10 +412,14 @@ def resolve_caller(request: Request, settings: CallerSettings, *, ipv6_prefix: i
         if named is not None and _CONVERSATION_KEY.fullmatch(named):
             return Caller(kind="conversation", key=named)
         raise CallerHeaderInvalid()
-    return Caller(kind="address", key=_own_address_key(request, settings, ipv6_prefix))
+    return Caller(
+        kind="address", key=resolve_address_key(request, settings, ipv6_prefix=ipv6_prefix)
+    )
 
 
-def _own_address_key(request: Request, settings: CallerSettings, ipv6_prefix: int = 64) -> str:
+def resolve_address_key(
+    request: Request, settings: CallerSettings, *, ipv6_prefix: int = 64
+) -> str:
     """The address key of the X-Forwarded-For entry `DFO_TRUSTED_PROXY_HOPS` places from the
     right.
 
@@ -564,7 +568,7 @@ def _caller_of(
             return named, "vouched"
         return None, "none"
     try:
-        return _own_address_key(request, settings), "address"
+        return resolve_address_key(request, settings), "address"
     except CallerUnresolved:
         return None, "none"
 

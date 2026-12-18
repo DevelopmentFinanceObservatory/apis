@@ -93,6 +93,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import schema_errors
+from tests.apis.v2.token_support import install_signer
 from tests.data_tools.release.support import release_with
 
 pytestmark = [
@@ -2259,3 +2260,44 @@ def _version(store: LiveDatasetStore, version_id: str) -> v2.Version:
         version = v2.get_version(tx, version_id)
     assert version is not None
     return version
+
+
+def test_an_anonymous_caller_is_refused_before_joining_a_signed_in_visitors_worker_build(
+    store, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)
+    rig = _rig(store, tmp_path)
+    _estimate(monkeypatch, rows=150_000)
+    queued = rig.post(headers={**headers(), "Prefer": "wait=0"})
+    assert queued.status_code == 202, queued.text
+
+    def unexpected_join(*args, **kwargs):
+        pytest.fail("the anonymous caller reached a job before its build limit was checked")
+
+    monkeypatch.setattr(LiveJobStore, "create_or_join", unexpected_join)
+    monkeypatch.setattr(LiveJobStore, "join_live", unexpected_join)
+    refused = rig.post(headers={"Prefer": "wait=0"})
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+    assert refused.headers["x-ratelimit-remaining"] == "9"
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+
+
+def test_counted_dataset_routes_report_the_unspent_address_window_on_a_bad_token(
+    store, tmp_path, v2_identity
+):
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    client = TestClient(build_v2_app([RouteGroup.DATASETS], datasets=rig.runtime))
+    invalid = {"Authorization": "Bearer invalid"}
+    for call, limit in (
+        (lambda: client.post("/v2/datasets", json={}, headers=invalid), "20"),
+        (lambda: rig.post(headers=invalid), "10"),
+    ):
+        refused = call()
+        assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+        assert [refused.headers[f"x-ratelimit-{s}"] for s in ("limit", "remaining", "reset")] == [
+            limit,
+            limit,
+            "0",
+        ]
+    assert _sql("SELECT count(*) FROM datasets.daily_count") == [(0,)]
