@@ -21,7 +21,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart, SourceMention
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
@@ -30,7 +30,7 @@ from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, wr
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_lost_read
-from dfo_apis.search.scope.sources import source_dictionary
+from dfo_apis.search.scope.sources import match_source_words, source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
@@ -282,3 +282,38 @@ def parsed_sources_alone(parts: Sequence[ParsedPart], *, query: str) -> SourcesA
         dropped_qualifiers=[phrase for part in parts for phrase in qualifier_phrases(part)],
         dated_or_operated=any(part.dates or part.time_text or part.operations for part in parts),
     )
+
+
+def with_sources_alone(parts: Sequence[ParsedPart], alone: SourcesAlone) -> list[ParsedPart]:
+    """`parts`, whose query names sources alone (`parsed_sources_alone`), with each included
+    mention whose words name several of `alone`'s references posted as one mention per
+    reference, as the raw-text door's scan reads them: "ONE conversion tables" names both
+    ONE Conversion Tables provenances, which a catalogue answer lists, where the words
+    alone would refuse `source_ambiguous`. A part with no such mention is returned as
+    posted."""
+    dictionary = source_dictionary(current_catalogue())
+    named = {reference.ref for reference in alone.references}
+    read: list[ParsedPart] = []
+    for part in parts:
+        mentions: list[SourceMention] = []
+        for mention in part.sources:
+            matches = (
+                match_source_words(dictionary, mention.text)
+                if mention.polarity == "include" and mention.ref is None and mention.text
+                else ()
+            )
+            if (
+                isinstance(matches, tuple)
+                and len(matches) > 1
+                and all(match.ref in named for match in matches)
+            ):
+                mentions.extend(
+                    SourceMention(text=mention.text, ref=match.ref, polarity="include")
+                    for match in matches
+                )
+            else:
+                mentions.append(mention)
+        read.append(
+            part if mentions == part.sources else part.model_copy(update={"sources": mentions})
+        )
+    return read

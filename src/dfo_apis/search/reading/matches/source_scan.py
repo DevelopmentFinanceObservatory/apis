@@ -74,6 +74,7 @@ from dfo_apis.search.models.doors.request import (
     SourceMention,
 )
 from dfo_apis.search.reading.matches.qualifier_match import read_by_vocabulary
+from dfo_apis.search.reading.words.function_words import DATA_WORDS
 from dfo_apis.search.scope.sources import (
     SourceCollection,
     SourceDictionary,
@@ -920,6 +921,20 @@ def scan_sources(
     )
 
 
+def covered_entities(
+    query: str, *, entity_spans: Sequence[str], hits: Sequence[SourceHit]
+) -> frozenset[str]:
+    """The `entity_spans` that occur in `query` and whose every occurrence shares characters
+    with one of `hits`: "Kenya" in "the Kenya Census data" is a word of the dataset's name.
+    An occurrence inside a longer entity span belongs to that span and does not count."""
+    occurrences = _entity_occurrences(entity_spans, _words(query))
+    return frozenset(
+        phrase
+        for phrase, spans in occurrences.items()
+        if spans and all(any(s < hit.end and hit.start < e for hit in hits) for s, e in spans)
+    )
+
+
 def hit_references(hit: SourceHit, *, dictionary: SourceDictionary) -> tuple[SourceReference, ...]:
     """The references the words of `hit` name: the one they resolve to
     (`match_source_words`), each member of the collection they name, or each of several
@@ -983,7 +998,8 @@ def sources_alone(
     hits that name a reference (`hit_references`), which the read gives as the words that
     only say where the numbers come from: no date or operation (`dated_or_operated`), and no
     entity (`entity_spans`), dropped qualifier (`dropped_qualifiers`) or measure
-    (`measures`) whose words the text writes outside every request phrase. A dropped
+    (`measures`) whose words the text writes outside every request phrase, a measure's
+    data words aside ("data" in "Kenya Census data", `_without_data_words`). A dropped
     qualifier the text does not write, which the reading copies verbatim, asks for more
     too; an entity named in words the text does not write, or a measure, as "population"
     read from "Kenya census", does not. A place outside the phrases
@@ -1022,13 +1038,20 @@ def sources_alone(
     if (
         any(not spans or outside(spans) for spans in written.values())
         or any(outside(spans) for spans in _entity_occurrences(entity_spans, words).values())
-        or any(outside(_occurrences(measure, words)) for measure in measures)
+        or any(outside(_occurrences(_without_data_words(m), words)) for m in measures)
     ):
         return None
     return SourcesAlone(
         references=references,
         table_words=_table_words(hits, query=query, measures=measures, dictionary=dictionary),
     )
+
+
+def _without_data_words(measure: str) -> str:
+    """`measure` without the words that ask only for a source's data (`DATA_WORDS`), which a
+    reader writes into the measure and leaves out of the source's words: "Kenya Census"
+    for "Kenya Census data"."""
+    return " ".join(word for word in measure.split() if word.casefold() not in DATA_WORDS)
 
 
 def _table_words(

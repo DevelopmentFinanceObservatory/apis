@@ -40,6 +40,7 @@ from dfo_apis.search.reading.matches.entity_checks import (
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.source_scan import (
     SourcesAlone,
+    covered_entities,
     hit_references,
     named_references,
     scan_sources,
@@ -141,6 +142,7 @@ from search.engine.entry.parser_parts import (
     parser_source_requests,
     read_parser_parts,
     read_parser_query,
+    with_sources_alone,
 )
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
@@ -163,6 +165,7 @@ from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import (
+    RegionResult,
     any_degraded,
     read_as_catalogue,
 )
@@ -1053,7 +1056,11 @@ async def read_request(
             exclusions, scope_intakes = query_reads(inp, parts)
 
     check_entity_count(parts, pointer="/input/parts")
+    scan_t0 = now_ms()
     alone = parsed_sources_alone(parts, query=reader.query) if reader is not None else None
+    scan_ms = now_ms() - scan_t0
+    if alone is not None:
+        parts = with_sources_alone(parts, alone)
     request = await confirm_and_interpret(
         parts,
         graph=graph,
@@ -1066,6 +1073,9 @@ async def read_request(
         table_words=alone.table_words if alone is not None else None,
         door="raw_text" if reader is not None else "parsed",
     )
+    if reader is not None:
+        # The sources-alone read scans the query for the sources it names.
+        request.timing["source_scan"] = scan_ms
     return ReadRequest(
         parts=parts,
         request=dataclasses.replace(request, name_corrections=name_corrections),
@@ -1391,6 +1401,17 @@ def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ..
     return _scope_references(scopes)
 
 
+def _recall_timing(timing: Mapping[str, int], regions: Sequence[RegionResult]) -> dict[str, int]:
+    """`timing`, the request's shared steps, with the longest time in `regions` for each
+    other step, since the legs run side by side."""
+    merged = dict(timing)
+    for region in regions:
+        for step, ms in region.timing_by_step.items():
+            if step not in timing:
+                merged[step] = max(ms, merged.get(step, 0))
+    return merged
+
+
 async def _catalogue_answer_events(
     inp: ParsedInput,
     parts: Sequence[ParsedPart],
@@ -1406,7 +1427,8 @@ async def _catalogue_answer_events(
     """The catalogue answer of a parser-read resolution whose text names sources alone
     and whose every part reads as a catalogue question (`region.result.read_as_catalogue`),
     once its recall in `out` ends: the sources its parts' mentions resolved to
-    (`compile_part_sources`), the place its entities confirm, its legs' usage and health.
+    (`compile_part_sources`), the place its entities confirm, its legs' usage, health and
+    step timings (`_recall_timing`).
 
     Buffered `step` events go out ahead of the answer, in order; the other buffered events
     describe measures absent from the answer and are dropped (`_FanOutResult.withheld`). The
@@ -1441,6 +1463,7 @@ async def _catalogue_answer_events(
             llm_usage=usage,
             timed_out=out.timed_out,
             degraded=any_degraded(out.regions),
+            timing=_recall_timing(request.timing, out.regions),
         )
     ) as events:
         async for ev in events:
@@ -1478,13 +1501,15 @@ async def _disposition_events(
     llm_usage: dict | None = None,
     timed_out: bool = False,
     degraded: bool = False,
+    timing: Mapping[str, int] | None = None,
 ) -> AsyncGenerator[Event]:
     """Answer a catalogue, out-of-scope or requires-analysis request as the raw-text door
     answers one after extraction, with no recall or bind.
 
     A catalogue answer a parser-read resolution falls back to after its recall
     (`_catalogue_answer_events`) passes the `sources` its parts named, which replace the
-    scan, the usage of its legs (`llm_usage`) and their health (`timed_out`, `degraded`).
+    scan, the usage of its legs (`llm_usage`), their health (`timed_out`, `degraded`) and
+    their step `timing`, which the answer's timing starts from.
 
     `scope.sources` are the sources its topics post (`_posted_references`), in whatever
     language the query writes them, followed by every other source `raw_query` names,
@@ -1496,17 +1521,23 @@ async def _disposition_events(
     response cache.
     `scope.place` is the one country the posted entities, the request's and its parts',
     other than excluded ones, confirm, with no place on a resolver failure or timeout, as
-    on the raw-text door."""
+    on the raw-text door. An entity whose every occurrence lies inside a source the scan
+    names is a word of that source's name and no place (`source_scan.covered_entities`):
+    "Kenya" in "the Kenya Census data"."""
     posted_entities = [
         *(inp.entities or ()),
         *(e for part in inp.parts for e in part.entities or ()),
     ]
     places = list(dict.fromkeys(e.text for e in posted_entities if not e.excluded))
     measures = [part.variable_text for part in inp.parts]
-    timing: dict[str, int] = _read_timing(params)
+    timing = {**(timing or {}), **_read_timing(params)}
     named: tuple[SourceReference, ...] = tuple(sources or ())
     if sources is None:
         named = _posted_references(inp.parts)
+    else:
+        # A resolution read as a catalogue names sources alone, so every place it posts is
+        # a word of a source's name (`source_scan.sources_alone`).
+        places = []
     if sources is None and inp.raw_query:
         scan_t0 = now_ms()
         try:
@@ -1537,6 +1568,8 @@ async def _disposition_events(
                 for reference in named_references(naming, dictionary=dictionary)
                 if reference.ref not in kept
             )
+            taken = covered_entities(inp.raw_query, entity_spans=places, hits=naming)
+            places = [place for place in places if place not in taken]
         timing["source_scan"] = now_ms() - scan_t0
     check_t0 = now_ms()
     try:
