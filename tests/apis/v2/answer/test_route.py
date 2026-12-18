@@ -18,7 +18,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from datetime import UTC, date, datetime, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -49,6 +49,7 @@ from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from search.engine import core
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
@@ -304,7 +305,7 @@ async def _drained() -> None:
 
 
 class _PinnedClock(datetime):
-    """The route's clock stopped at noon UTC on `PINNED_DATE`."""
+    """The request budget's clock stopped at noon UTC on `PINNED_DATE`."""
 
     @classmethod
     def now(cls, tz: tzinfo | None = None) -> datetime:
@@ -326,7 +327,7 @@ def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
         await _drained()
         return buffered, streamed
 
-    with patch.object(route, "datetime", _PinnedClock):
+    with patch.object(core, "datetime", _PinnedClock):
         return asyncio.run(run())
 
 
@@ -1267,7 +1268,14 @@ def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget
 
     def budget(*, kind: str) -> RequestBudget:
         now = time.monotonic()
-        built.append(RequestBudget(start_ms=int(now * 1000), soft=now + soft, hard=now + hard))
+        built.append(
+            RequestBudget(
+                start_ms=int(now * 1000),
+                soft=now + soft,
+                hard=now + hard,
+                day=datetime.now(UTC).date(),
+            )
+        )
         return built[-1]
 
     monkeypatch.setattr(route, "request_budget", budget)
@@ -1307,6 +1315,37 @@ def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(
     assert budgets == built
     assert len(built) == 1
     assert 0.3 <= took < 3.0, "the readings ran to the hard deadline, not the soft one"
+
+
+def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as_of(
+    monkeypatch,
+):
+    """The run, the readings of its ambiguous name and `as_of` read the day of the request's
+    one budget, so a question running across midnight UTC reads one day throughout."""
+    reads: list[None] = []
+
+    class Rolling(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            reads.append(None)
+            return datetime(2026, 12, 17, 23, 59, 59, tzinfo=UTC) + timedelta(seconds=len(reads))
+
+    monkeypatch.setattr(core, "datetime", Rolling)
+    congo = _offline("ent-congo-ambiguous")
+    assert congo is not None
+    days: list[date] = []
+
+    async def engine(request: ResolveRequest, **kwargs: Any) -> ResolveResponse:
+        days.append(kwargs["budget"].day)
+        return congo
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(
+            call(_app(_services(Definitions(), Ledger())), {"question": "aid to Congo"})
+        )
+    assert reply.status == 200
+    assert len(days) > 1
+    assert set(days) == {date.fromisoformat(reply.json()["as_of"])}
 
 
 def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
