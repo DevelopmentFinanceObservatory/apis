@@ -1,0 +1,780 @@
+"""The v2 Graph routes, over the composed Graph surface's release-bound readers."""
+
+from __future__ import annotations
+
+import asyncio
+import bisect
+import logging
+import re
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from datetime import date
+from functools import lru_cache
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Query, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from dfo_apis.datasets.doors.deps import DepsNotStarted
+from dfo_apis.graph.app import classify_runtime_exception
+from dfo_apis.graph.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_RESOLVE_TIMEOUT_SECONDS
+from dfo_apis.graph.doors.members import (
+    CodeItem,
+    MembersRelation,
+    catalogue_lists,
+    classify_members_exception,
+    code_roots,
+    membership_policy,
+    membership_roots,
+    read_members_page,
+)
+from dfo_apis.graph.doors.node import (
+    NodeNotHeld,
+    build_node_batch,
+    build_node_response,
+    classify_node_exception,
+)
+from dfo_apis.graph.doors.resolve import classify_resolve_exception, run_resolve
+from dfo_apis.graph.doors.schema import (
+    SchemaBuildExpired,
+    SchemaBuildPending,
+    SchemaReadFailed,
+    UnOriginNotServed,
+    classify_schema_exception,
+    frozen_node_view,
+    frozen_schema,
+    frozen_un_terms,
+)
+from dfo_apis.graph.doors.sources import (
+    classify_sources_exception,
+    frozen_source_catalogue,
+    read_source_documentation,
+)
+from dfo_apis.graph.doors.variables import (
+    bind_variables,
+    classify_variables_exception,
+    variable_page,
+    variables_of,
+)
+from dfo_apis.graph.nodes.node_models import (
+    DatasetNode,
+    NodeResponse,
+    NotHeldEntry,
+    OtherNode,
+    ProvenanceNode,
+    SourceNode,
+    StatVarNode,
+)
+from dfo_apis.graph.nodes.resolve_models import (
+    DEFAULT_RESOLVE_KINDS,
+    RESOLVE_TEXT_MAX_LENGTH,
+    GraphResolveRequest,
+)
+from dfo_apis.graph.nodes.source_models import SourceCatalogue, SourceCatalogueEntry
+from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
+from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
+from dfo_apis.graph.schema.node_view import NodeNotHeldError
+from dfo_apis.graph.schema.node_view_models import SchemaNodeView
+from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
+from dfo_apis.graph.wire import cursor, routing
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactStoreError
+from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore, Tier
+from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import SIGNED_URL_TTL
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.binding.release import served_origin_key
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.kinds import classify
+from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION, Projection
+from dfo_data_tools.indexes.entity_resolution.types import (
+    PLACE_KINDS,
+    Kind,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
+from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+
+logger = logging.getLogger(__name__)
+
+type NodeKind = Literal[
+    "place", "group", "organisation", "indicator", "source", "code", "class", "property", "other"
+]
+type Relation = Literal["includes", "child", "code", "variable", "dataset"]
+type PageSize = Annotated[int, Query(ge=1, le=500)]
+
+_PATH = "/v2/graph/node"
+_RELATIONS: dict[Relation, MembersRelation] = {
+    "includes": "members",
+    "child": "children",
+    "code": "codes",
+    "variable": "variables",
+    "dataset": "datasets",
+}
+_KINDS: dict[Kind, NodeKind] = {
+    "aggregate": "organisation",
+    "organisation": "organisation",
+    "group": "group",
+    "stat_var": "indicator",
+    "source": "source",
+    "dataset": "source",
+    "provenance": "source",
+    "code_system": "code",
+    "code": "code",
+}
+
+
+def _invalid(pointer: str, detail: str) -> ProblemError:
+    return ProblemError("request_invalid", pointer=f"/{pointer}", detail=detail)
+
+
+def _node_id(value: str, pointer: str) -> None:
+    if len(value) > routing.DCID_MAX_LENGTH or not re.fullmatch(routing.DcidConvertor.regex, value):
+        raise _invalid(pointer, f"Use a graph id of at most {routing.DCID_MAX_LENGTH} characters.")
+
+
+@contextmanager
+def _read(
+    cell: GraphDepsCell,
+    *,
+    classifier: Callable[[BaseException], ProblemSpec | None] = classify_node_exception,
+) -> Generator[GraphRuntime]:
+    """Bind the same served catalogue and release as v1 for the entire Graph request."""
+    try:
+        runtime = cell.get()
+        with runtime.request_scope():
+            yield runtime
+    except TimeoutError:
+        raise ProblemError("deadline_exceeded", detail="The graph read timed out.") from None
+    except Exception as exc:
+        spec = classifier(exc) or classify_runtime_exception(exc)
+        if spec is None:
+            raise
+        if spec.log is not None:
+            logger.warning("%s", spec.log, exc_info=spec.log_traceback)
+        code = {
+            "node_not_held": "not_found",
+            "timeout": "deadline_exceeded",
+        }.get(spec.code, spec.code)
+        pointer = {"/dcid": "/id", "/cursor": "/page_token"}.get(spec.pointer, spec.pointer)
+        delay = next(
+            (
+                int(value)
+                for name, value in (spec.headers or {}).items()
+                if name.lower() == "retry-after" and value.isascii() and value.isdigit()
+            ),
+            None,
+        )
+        raise ProblemError(
+            code,
+            detail=spec.detail,
+            retry_after=delay,
+            pointer=pointer,
+            cause=spec.cause.code if spec.cause else None,
+            headers=spec.headers,
+        ) from exc
+
+
+def _json(request: Request, body: dict[str, Any], *, cut: bool = False) -> Response:
+    cache = CacheClass.NO_STORE if cut else CacheClass.SHORT
+    return cached_response(request, bytes(JSONResponse(body).body), cache)
+
+
+def _origin(dcid: str, kind: NodeKind) -> OriginId:
+    catalogue = current_catalogue()
+    if is_un_dcid(dcid):
+        return "un_system"
+    if kind == "indicator" and (origin := catalogue.admit_candidate(dcid)) is not None:
+        return origin.id
+    row = catalogue.provenance(dcid)
+    if row is not None:
+        return row.data_commons.id
+    if kind == "source":
+        source = next((row for row in catalogue.provenance_rows() if row.source.ref == dcid), None)
+        if source is not None:
+            return source.data_commons.id
+    if dcid.startswith("dc/base/"):
+        return "base"
+    if (
+        kind in {"code", "group"}
+        or dcid.startswith("dc/dfo/")
+        or (kind == "organisation" and dcid in get_index().parties)
+    ):
+        return "dfo"
+    return "base"
+
+
+def _kind(kind: Kind | None, types: list[str] | None = None) -> NodeKind:
+    if kind in PLACE_KINDS:
+        return "place"
+    if kind in _KINDS:
+        return _KINDS[kind]
+    if types:
+        if "Class" in types:
+            return "class"
+        if "Property" in types:
+            return "property"
+    return "other"
+
+
+def _summary(
+    dcid: str, kind: NodeKind, label: str | None, *, origin: OriginId | None = None
+) -> dict[str, Any]:
+    return {
+        "id": dcid,
+        "kind": kind,
+        "label": label or dcid,
+        "origin": origin or _origin(dcid, kind),
+    }
+
+
+@lru_cache(maxsize=1)
+def _source_entries(build: str) -> dict[str, SourceCatalogueEntry]:
+    """Merge each publisher's listed datasets across the origins serving it."""
+    catalogue = SourceCatalogue.model_validate_json(frozen_source_catalogue(build).identity)
+    entries: dict[str, SourceCatalogueEntry] = {}
+    for entry in catalogue.sources:
+        previous = entries.get(entry.source.ref)
+        if previous is None:
+            entries[entry.source.ref] = entry
+            continue
+        datasets = {dataset.ref: dataset for dataset in previous.datasets}
+        for dataset in entry.datasets:
+            held = datasets.get(dataset.ref)
+            if held is None:
+                datasets[dataset.ref] = dataset
+                continue
+            provenances = {row.ref: row for row in dataset.provenances}
+            provenances.update({row.ref: row for row in held.provenances})
+            datasets[dataset.ref] = held.model_copy(
+                update={"provenances": list(provenances.values())}
+            )
+        entries[entry.source.ref] = previous.model_copy(
+            update={
+                "datasets": list(datasets.values()),
+                "exclusions": [*previous.exclusions, *entry.exclusions],
+            }
+        )
+    return entries
+
+
+def _summarize_node(node: NodeResponse) -> dict[str, Any]:
+    origin = None
+    if isinstance(node, SourceNode):
+        publisher = _source_entries(current_catalogue().build_id).get(node.ref)
+        if publisher is not None:
+            origin = publisher.data_commons.id
+        elif node.source.data_commons is not None:
+            origin = node.source.data_commons.id
+    elif isinstance(node, DatasetNode) and node.dataset.data_commons is not None:
+        origin = node.dataset.data_commons.id
+    elif isinstance(node, ProvenanceNode) and node.provenance.data_commons is not None:
+        origin = node.provenance.data_commons.id
+    return _summary(node.ref, _kind(node.kind, node.types), node.label, origin=origin)
+
+
+def _walk_build() -> str:
+    return f"{served_origin_key()}:{current_catalogue().build_id}"
+
+
+def _binding(path: str, mode: str, *, listing: str, order: str = "dcid") -> cursor.Binding:
+    return cursor.Binding(
+        node=path, relation=mode, projection=None, as_of=None, order=order, listing=listing
+    )
+
+
+def _position(token: str | None, binding: cursor.Binding) -> cursor.Position | None:
+    if token is None:
+        return None
+    try:
+        return cursor.decode(token, binding)
+    except cursor.CursorInvalid as exc:
+        raise _invalid("page_token", str(exc)) from exc
+
+
+def _page_body(items: list[dict[str, Any]], token: str | None) -> dict[str, Any]:
+    return {"items": items, **({"next_page_token": token} if token is not None else {})}
+
+
+def _summary_page(
+    items: list[dict[str, Any]], binding: cursor.Binding, token: str | None, limit: int
+) -> dict[str, Any]:
+    items.sort(key=lambda item: item["id"])
+    after = _position(token, binding)
+    start = bisect.bisect_right(items, after.dcid, key=lambda item: item["id"]) if after else 0
+    page = items[start : start + limit]
+    next_token = None
+    if start + limit < len(items):
+        last = page[-1]["id"]
+        next_token = cursor.encode(binding, cursor.Position(key=last, dcid=last))
+    return _page_body(page, next_token)
+
+
+async def _node_model(runtime: GraphRuntime, dcid: str) -> SchemaNodeView | None:
+    if runtime.deps.node_views is None:
+        return None
+    try:
+        frozen = await frozen_node_view(runtime.deps, dcid)
+    except (NodeNotHeldError, UnOriginNotServed):
+        return None
+    return SchemaNodeView.model_validate_json(frozen.identity)
+
+
+def _node_from_model(model: SchemaNodeView) -> OtherNode:
+    centre = model.centre
+    return OtherNode(
+        ref=centre.ref,
+        label=centre.label,
+        types=centre.types,
+        description=centre.description,
+        links={},
+        gaps=[] if centre.label is not None else ["label"],
+        built_from={},
+    )
+
+
+def _model_origin(body: dict[str, Any], model: SchemaNodeView | None) -> None:
+    if (
+        model is not None
+        and body["kind"] in {"class", "property", "other"}
+        and model.centre.declared_by is not None
+    ):
+        body["origin"] = model.centre.declared_by
+
+
+async def _batch(runtime: GraphRuntime, ids: list[str]) -> tuple[dict[str, Any], bool]:
+    response, cut = await build_node_batch(runtime, ids, with_availability=False)
+    items = []
+    views = runtime.deps.node_views
+    un_available = (
+        views is not None and views.un_reader is not None and current_catalogue().un_system_enabled
+    )
+    models: dict[str, SchemaNodeView | None] = {}
+    for node in response.nodes:
+        missing = isinstance(node, NotHeldEntry)
+        needs_model = (
+            un_available if missing else _kind(node.kind, node.types) in {"class", "property"}
+        )
+        if needs_model and node.ref not in models:
+            models[node.ref] = await _node_model(runtime, node.ref)
+        model = models.get(node.ref)
+        if isinstance(node, NotHeldEntry):
+            if model is None:
+                items.append({"id": node.ref, "status": "not_held"})
+                continue
+            node = _node_from_model(model)
+        item = _summarize_node(node)
+        _model_origin(item, model)
+        items.append(item)
+        cut |= model is not None and bool(model.capped)
+    return {"items": items}, cut
+
+
+async def _lookup(runtime: GraphRuntime, names: list[str]) -> dict[str, Any]:
+    body = GraphResolveRequest(texts=names, kinds=[*DEFAULT_RESOLVE_KINDS, "code"])
+    resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=False)
+    items = []
+    for name, result in zip(names, resolved.results, strict=True):
+        if result.status == "resolved" and result.entity is not None:
+            entity = result.entity
+            items.append(
+                {
+                    "name": name,
+                    "status": "found",
+                    "node": _summary(entity.ref, _kind(entity.kind), entity.label),
+                }
+            )
+        elif result.status == "ambiguous":
+            items.append(
+                {
+                    "name": name,
+                    "status": "ambiguous",
+                    "choices": [
+                        _summary(e.ref, _kind(e.kind), e.label) for e in result.candidates or []
+                    ],
+                }
+            )
+        else:
+            items.append({"name": name, "status": "not_held"})
+    return {"items": items}
+
+
+async def _model_terms(
+    runtime: GraphRuntime,
+) -> tuple[dict[str, SchemaTerm], bool, str]:
+    deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS - 0.1
+    deps = runtime.deps
+    schema = await frozen_schema(deps, code_index=get_index(), deadline=deadline)
+    terms = {
+        term.ref: term for term in SchemaTerms.model_validate_json(schema.terms.identity).terms
+    }
+    listing = f"{_walk_build()}:{schema.terms.etag_identity}"
+    if deps.un_terms is not None and current_catalogue().un_system_enabled:
+        try:
+            un = await frozen_un_terms(deps, deadline=deadline)
+        except (SchemaBuildPending, SchemaBuildExpired, SchemaReadFailed) as exc:
+            logger.warning("Graph UN terms unavailable: %s", type(exc).__name__)
+            return terms, True, f"{listing}:un-pending"
+        for term in SchemaTerms.model_validate_json(un.identity).terms:
+            terms.setdefault(term.ref, term)
+        listing = f"{listing}:{un.etag_identity}"
+    return terms, False, listing
+
+
+async def _browse(
+    runtime: GraphRuntime, kind: NodeKind, page_token: str | None, limit: int
+) -> tuple[dict[str, Any], bool]:
+    cut = False
+    listing = _walk_build()
+    match kind:
+        case "indicator":
+            variables = await variables_of(bind_variables(runtime.deps.coverage))
+            binding = _binding(_PATH, kind, listing=variables.digest)
+            rows, next_token = variable_page(
+                variables.rows, binding, _position(page_token, binding), limit
+            )
+            return _page_body([_summary(row.ref, kind, row.label) for row in rows], next_token), cut
+        case "source":
+            items = [
+                _summary(e.source.ref, kind, e.source.label, origin=e.data_commons.id)
+                | {"count": len(e.datasets)}
+                for e in _source_entries(current_catalogue().build_id).values()
+            ]
+        case "code" | "group" | "place":
+            if kind == "code":
+                roots = code_roots(get_index())
+            else:
+                roots = membership_roots(
+                    membership_policy(runtime.membership), "group" if kind == "group" else "region"
+                )
+            items = [_summary(root.ref, kind, root.label) | {"count": root.count} for root in roots]
+        case "class" | "property":
+            match_type = kind.capitalize()
+            terms, cut, listing = await _model_terms(runtime)
+            index = get_index()
+            items = [
+                _summary(ref, kind, term.label, origin=term.declared_by)
+                for ref, term in terms.items()
+                if match_type in term.types and not index.is_code_system(ref)
+            ]
+        case "organisation":
+            index = get_index()
+            items = [
+                _summary(row.dcid, kind, row.label)
+                for row in index.parties.values()
+                if _kind(
+                    classify(
+                        dcid=row.dcid,
+                        types=row.types,
+                        code_index=index,
+                        membership=runtime.membership,
+                    )
+                )
+                == kind
+            ]
+        case "other":
+            raise _invalid("kind", "This node kind has no browse listing.")
+    return _summary_page(items, _binding(_PATH, kind, listing=listing), page_token, limit), cut
+
+
+def _indicator_file(data: bytes, digest: str, store: ArtifactStore) -> str:
+    if isinstance(store, RenewingArtifactStore):
+        try:
+            held = store.renew(f"sha256:{digest}", size_bytes=len(data), within=SIGNED_URL_TTL)
+        except ArtifactNotFoundError:
+            held = store.renewing(within=SIGNED_URL_TTL).put(data, tier=Tier.working)
+    else:
+        held = store.put(data, tier=Tier.working)
+    return store.signed_location_url(
+        held.digest,
+        tier=held.tier,
+        bucket=held.bucket,
+        object_name=held.object_name,
+        ttl=SIGNED_URL_TTL,
+        response_type=TABLE_MEDIA_TYPE,
+        response_disposition='attachment; filename="indicators.parquet"',
+    )
+
+
+async def _download(
+    runtime: GraphRuntime, artifacts: Callable[[], ArtifactStore] | None
+) -> Response:
+    if artifacts is None:
+        raise ProblemError("service_unavailable", detail="The indicator file store is unavailable.")
+    try:
+        store = artifacts()
+        variables = await variables_of(bind_variables(runtime.deps.coverage))
+        url = await asyncio.to_thread(
+            _indicator_file, variables.table.identity, variables.digest, store
+        )
+    except (DepsNotStarted, ArtifactStoreError) as exc:
+        logger.warning("The indicator file could not be served.", exc_info=True)
+        raise ProblemError(
+            "service_unavailable", detail="The indicator file is unavailable."
+        ) from exc
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+def _role_years(index: CoverageIndex, variable: str, place: str) -> list[int]:
+    roles = index.role_names[variable]
+    entities = frozenset({place})
+    years: set[int] = set()
+    if roles.donor is not None:
+        years.update(
+            index.years_held(variables=[variable], bound={"donor": entities}, include=HELD_KINDS)
+        )
+    if roles.recipient is not None:
+        years.update(
+            index.years_held(
+                variables=[variable], bound={"recipient": entities}, include=HELD_KINDS
+            )
+        )
+    return sorted(years)
+
+
+async def _indicator_coverage(
+    runtime: GraphRuntime, node: StatVarNode, place: str | None
+) -> tuple[dict[str, Any] | None, bool]:
+    if place is None:
+        availability = node.stat_var.availability
+        return availability.model_dump(mode="json") if availability is not None else None, False
+    index = runtime.deps.coverage.snapshot().index
+    if node.ref in index.role_names:
+        years = await asyncio.to_thread(_role_years, index, node.ref, place)
+        return {"place": place, "years": years, "complete": True}, False
+    if any(
+        axis_for_role(role) in {"origin", "destination"} for role in node.stat_var.definition.roles
+    ):
+        return {"place": place, "years": [], "complete": False}, True
+    if runtime.read_observations is None:
+        raise ProblemError("service_unavailable", detail="Place coverage is unavailable.")
+    with recording_un_blocked_places() as unserved:
+        results = await run_dcp_read(
+            runtime.deps.dcp_executor,
+            runtime.read_observations,
+            [node.ref],
+            [place],
+            True,
+            deadline=time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS,
+        )
+    facets = results.get(node.ref, {}).get(place, ())
+    years = sorted(
+        {
+            int(observed[:4])
+            for facet in facets
+            for observed in facet.dates
+            if len(observed) >= 4 and observed[:4].isascii() and observed[:4].isdigit()
+        }
+    )
+    complete = (
+        place not in unserved.places()
+        and not unserved.failures()
+        and all(facet.dates_complete for facet in facets)
+    )
+    return {"place": place, "years": years, "complete": complete}, not complete
+
+
+def _classify_detail(exc: BaseException) -> ProblemSpec | None:
+    return (
+        classify_sources_exception(exc)
+        or classify_schema_exception(exc)
+        or classify_node_exception(exc)
+    )
+
+
+def _classify_browse(exc: BaseException) -> ProblemSpec | None:
+    return (
+        classify_resolve_exception(exc)
+        or classify_members_exception(exc)
+        or classify_schema_exception(exc)
+        or classify_variables_exception(exc)
+    )
+
+
+async def _place_members(
+    runtime: GraphRuntime, node_id: str, page_token: str | None, page_size: int
+) -> dict[str, Any]:
+    bound = bind_variables(runtime.deps.coverage)
+    table = await variables_of(bound)
+    binding = _binding(f"{_PATH}/members", f"variable:{node_id}", listing=table.digest)
+    after = _position(page_token, binding)
+    rows = await asyncio.to_thread(
+        table.at_place, node_id, catalogue=bound.catalogue, coverage=bound.coverage.index
+    )
+    page, token = variable_page(rows, binding, after, page_size)
+    # Presence is indexed only for the base scan and the covered provider and
+    # recipient roles. The index cannot rule out other indicators at any place.
+    return _page_body([{"id": r.ref, "label": r.label or r.ref} for r in page], token) | {
+        "gaps": list(dict.fromkeys((*table.gaps, "variables_not_indexed"))),
+    }
+
+
+def graph_router(
+    cell: GraphDepsCell, *, artifacts: Callable[[], ArtifactStore] | None = None
+) -> APIRouter:
+    """Routes 13 to 15. Parquet redirects need storage from the Datasets surface."""
+    router = APIRouter()
+
+    @router.get(_PATH)
+    async def get_nodes(
+        request: Request,
+        id: Annotated[list[str] | None, Query()] = None,
+        name: Annotated[list[str] | None, Query()] = None,
+        kind: NodeKind | None = None,
+        format: Literal["json", "parquet"] | None = None,
+        page_size: PageSize = 50,
+        page_token: str | None = None,
+    ) -> Response:
+        if sum(mode is not None for mode in (id, name, kind)) != 1:
+            raise _invalid("kind", "Choose one of id, name or kind.")
+        if format is not None and kind != "indicator":
+            raise _invalid("format", "format requires kind=indicator.")
+        if page_token is not None and (kind is None or format == "parquet"):
+            raise _invalid("page_token", "page_token requires a paged kind listing.")
+        if "page_size" in request.query_params and (kind is None or format == "parquet"):
+            raise _invalid("page_size", "page_size requires a paged kind listing.")
+        if id is not None:
+            if len(id) > 50:
+                raise _invalid("id", "Send at most 50 node ids.")
+            for dcid in id:
+                _node_id(dcid, "id")
+            with _read(cell, classifier=_classify_detail) as runtime:
+                async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
+                    body, cut = await _batch(runtime, id)
+                    return _json(request, body, cut=cut)
+        if name is not None:
+            if len(name) > 25 or any(
+                not 1 <= len(n.strip()) <= RESOLVE_TEXT_MAX_LENGTH for n in name
+            ):
+                raise _invalid("name", "Send up to 25 non-empty names of at most 200 characters.")
+            with _read(cell, classifier=_classify_browse) as runtime:
+                async with asyncio.timeout(GRAPH_RESOLVE_TIMEOUT_SECONDS):
+                    return _json(request, await _lookup(runtime, name))
+        assert kind is not None
+        with _read(cell, classifier=_classify_browse) as runtime:
+            if format == "parquet":
+                return await _download(runtime, artifacts)
+            async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
+                page, cut = await _browse(runtime, kind, page_token, page_size)
+                return _json(request, {"kind": kind, **page}, cut=cut)
+
+    @router.get(f"{_PATH}/detail")
+    async def get_detail(request: Request, id: str, place: str | None = None) -> Response:
+        _node_id(id, "id")
+        if place is not None:
+            _node_id(place, "place")
+        with _read(cell, classifier=_classify_detail) as runtime:
+            async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
+                model = None
+                try:
+                    node, cut = await build_node_response(
+                        runtime, id, None, with_availability=place is None
+                    )
+                except NodeNotHeld:
+                    if not current_catalogue().un_system_enabled:
+                        raise
+                    model = await _node_model(runtime, id)
+                    if model is None:
+                        raise
+                    node, cut = _node_from_model(model), False
+                body = _summarize_node(node)
+                if place is not None and not isinstance(node, StatVarNode):
+                    raise _invalid("place", "place applies to indicator coverage.")
+                if isinstance(node, StatVarNode):
+                    body["coverage"], coverage_cut = await _indicator_coverage(runtime, node, place)
+                    cut |= coverage_cut
+                elif isinstance(node, SourceNode):
+                    entry = _source_entries(current_catalogue().build_id).get(id)
+                    if entry is not None:
+                        body["documentation"] = entry.model_dump(mode="json")
+                elif isinstance(node, DatasetNode | ProvenanceNode):
+                    try:
+                        doc, doc_cut = await read_source_documentation(runtime.deps, id)
+                    except SourceDocumentNotFound:
+                        pass
+                    else:
+                        body["documentation"] = doc.model_dump(mode="json")
+                        cut |= doc_cut
+                elif body["kind"] in {"class", "property"}:
+                    model = model or await _node_model(runtime, id)
+                    if model is not None:
+                        body["neighbours"] = model.model_dump(mode="json")
+                        cut |= bool(model.capped)
+                _model_origin(body, model)
+                return _json(request, body, cut=cut)
+
+    @router.get(f"{_PATH}/members")
+    async def get_members(
+        request: Request,
+        id: str,
+        relation: Relation,
+        as_of: str | None = None,
+        projection: Projection | None = None,
+        page_size: PageSize = 50,
+        page_token: str | None = None,
+    ) -> Response:
+        _node_id(id, "id")
+        if relation != "includes":
+            if projection is not None:
+                raise _invalid("projection", "projection requires relation=includes.")
+            if as_of is not None:
+                raise _invalid("as_of", "as_of requires relation=includes.")
+        day = None
+        if as_of is not None:
+            try:
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of):
+                    raise ValueError()
+                day = date.fromisoformat(as_of)
+            except ValueError as exc:
+                raise _invalid("as_of", "Use an ISO date in YYYY-MM-DD form.") from exc
+        with _read(cell, classifier=_classify_browse) as runtime:
+            async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
+                v1_relation = _RELATIONS[relation]
+                if relation == "includes":
+                    policy = membership_policy(runtime.membership)
+                    if id in policy and policy.get(id).kind == "region":
+                        v1_relation = "countries"
+                    projection = projection or DEFAULT_PROJECTION
+                if (
+                    relation == "variable"
+                    and id
+                    not in catalogue_lists(current_catalogue().build_id).provenances_by_dataset
+                ):
+                    node, _ = await build_node_response(runtime, id, None, with_availability=False)
+                    if node.kind in PLACE_KINDS:
+                        return _json(
+                            request, await _place_members(runtime, id, page_token, page_size)
+                        )
+
+                page, cut = await read_members_page(
+                    runtime,
+                    id,
+                    v1_relation,
+                    projection=projection,
+                    as_of=day,
+                    page_token=page_token,
+                    page_size=page_size,
+                    listing_build=_walk_build(),
+                )
+                items = [
+                    {"id": item.ref, "label": item.label or item.ref}
+                    | (
+                        {"code": item.code, "parent": item.parent}
+                        if isinstance(item, CodeItem)
+                        else {}
+                    )
+                    for item in page.items
+                ]
+                body = _page_body(items, page.next_cursor)
+                if page.total is not None:
+                    body["count"] = page.total
+                if page.gaps:
+                    body["gaps"] = page.gaps
+                return _json(request, body, cut=cut)
+
+    return router
