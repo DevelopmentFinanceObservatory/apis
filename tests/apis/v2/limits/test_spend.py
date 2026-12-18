@@ -676,27 +676,66 @@ def test_an_answer_reserves_its_stages_once_and_settles_once_when_it_closes(monk
     assert (scope.ledger_reservations, scope.spent_micros, scope.open_micros) == (1, 3 * actual, 0)
 
 
-def test_a_draw_past_what_the_answer_has_left_is_refused_unsent():
-    """A call whose bound passes what the answer reserved is refused as a ledger refusal is,
-    with no ledger write, and the answer still settles once, to what its calls cost."""
+def test_a_draw_past_what_the_answer_has_left_reserves_the_shortfall_once(caplog):
+    """A call whose bound passes what the answer has left writes one more reservation, for the
+    shortfall alone, and `close` settles it with the answer's first."""
     events: list = []
     scope = _answer_scope(_Ledger(events))
     whole = answer_reserve_micros(PRICES[_MODEL], parts=1)
 
     async def run():
         first = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
-        with pytest.raises(ProblemError) as refused:
+        large = await scope.reserve(model=_MODEL, input_tokens=10_000_000, capped=True)
+        await scope.settle(first, input_tokens=10, output_tokens=10, calls=1)
+        await scope.settle(large, input_tokens=10, output_tokens=10, calls=1)
+        await scope.close()
+        return first, large
+
+    with caplog.at_level("WARNING"):
+        first, large = asyncio.run(run())
+    drawn = first.reservation.amount_micros + large.reservation.amount_micros  # type: ignore[attr-defined]
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert events == [
+        ("reserve", whole),
+        ("parts", 1),
+        ("reserve", drawn - whole),
+        ("settle", 2 * each),
+        ("settle", 0),
+    ]
+    assert scope.ledger_reservations == 2
+    assert [r.spend_topup_micros for r in caplog.records] == [drawn - whole]
+
+
+def test_a_shortfall_the_ledger_refuses_refuses_the_call_with_the_ledgers_refusal():
+    events: list = []
+    refusal = SpendExhausted(
+        share=Share.OTHER,
+        hourly=False,
+        window=Window(limit=1, used=1, reset_seconds=60),
+        in_flight=True,
+    )
+
+    class _OneOnly(_Ledger):
+        def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0):
+            if any(event[0] == "reserve" for event in self.events):
+                raise refusal
+            return super().reserve(caller, max_cost_micros, parts=parts)
+
+    scope = _answer_scope(_OneOnly(events))
+    whole = answer_reserve_micros(PRICES[_MODEL], parts=1)
+
+    async def run():
+        first = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        with pytest.raises(SpendExhausted) as refused:
             await scope.reserve(model=_MODEL, input_tokens=10_000_000, capped=True)
         await scope.settle(first, input_tokens=10, output_tokens=10, calls=1)
         await scope.close()
         return refused.value
 
-    refused = asyncio.run(run())
-    assert (refused.code, refused.cause) == ("model_unavailable", "answer_reserve_spent")
-    assert scope.refusal is refused
+    assert asyncio.run(run()) is refusal
+    assert scope.refusal is refusal
     each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
     assert events == [("reserve", whole), ("parts", 1), ("settle", each)]
-    assert scope.ledger_reservations == 1
 
 
 def test_a_closed_answer_charges_open_calls_in_full_and_refuses_later_ones():

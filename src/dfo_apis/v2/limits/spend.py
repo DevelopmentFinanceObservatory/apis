@@ -10,11 +10,12 @@ The answer makes one ledger reservation and one ledger settlement. The first cal
 reservation writes the answer's reservation: the most every stage of the answer can cost on
 that call's row (`prices.answer_reserve_micros`), or the call's own bound when that is larger.
 Every call then draws its bound from what the answer reserved, in memory, and its settlement
-gives back what it did not cost, so later calls draw it again. A call whose bound passes what
-the answer has left is refused `503 model_unavailable`, cause `answer_reserve_spent`, and is
-not sent, as a call the ledger refuses is not. When the answer's events end, on success,
+gives back what it did not cost, so later calls draw it again. The answer is admitted or
+refused whole at that first reservation, before any call is sent. A call whose bound passes
+what the answer has left writes one more ledger reservation for the shortfall, logged at
+warning, and is refused only when the ledger refuses that reservation. When the answer's events end, on success,
 failure and cancellation alike, the route closes the scope (`close`), which settles the
-reservation once, to what the calls cost. A call whose outcome is unknown is charged its full
+reservations once, to what the calls cost. A call whose outcome is unknown is charged its full
 draw. A reservation never settled is counted out by its slot (`ledger.RESERVATION_SLOT_S`).
 
 The answer's first reservation adds the parts not yet counted to the caller's daily `answer`
@@ -201,15 +202,15 @@ class RequestSpend:
         capped: bool,
     ) -> SpendHold:
         """Draw the most the calls can cost from the answer's reservation
-        (`SpendScope.reserve`), writing that reservation first when the answer has none
-        (module docstring). The first ledger reservation adds the parts not yet
-        counted to the caller's daily `answer` count in the same statement. A reservation made
-        while the request's admission is being written waits for its outcome.
+        (`SpendScope.reserve`), writing that reservation first when the answer has none, and a
+        reservation for the shortfall when the answer has too little left (module docstring).
+        The first ledger reservation adds the parts not yet counted to the caller's daily
+        `answer` count in the same statement. A reservation made while the request's admission
+        is being written waits for its outcome.
 
         Raises:
             ProblemError: `model_unavailable` when the price table has no row for `model`, its
-                row bills output per token and the client does not send a cap, the draw would
-                pass what the answer has left (cause `answer_reserve_spent`), or the answer has
+                row bills output per token and the client does not send a cap, or the answer has
                 closed.
             SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused this
                 reservation, or the admission it waited for.
@@ -238,19 +239,20 @@ class RequestSpend:
         if not self._reservations:
             whole = max(amount, answer_reserve_micros(price, parts=self._asked_parts))
             self._free_micros += (await self._write(whole, admitting=admitting)).amount_micros
-        if amount > self._free_micros:
-            logger.error(
-                "a %s call would pass its answer's reservation",
+        # Siblings may draw while a top-up is written, so each write covers what is short then.
+        while amount > self._free_micros:
+            short = amount - self._free_micros
+            logger.warning(
+                "a %s call passed what its answer reserved; reserving the shortfall",
                 model,
-                extra={"spend_reserved_micros": amount, "spend_left_micros": self._free_micros},
+                extra={
+                    "spend_reserved_micros": amount,
+                    "spend_left_micros": self._free_micros,
+                    "spend_topup_micros": short,
+                    "model": model,
+                },
             )
-            raise self._refused(
-                ProblemError(
-                    "model_unavailable",
-                    detail="this answer's model calls would pass what it reserved",
-                    cause="answer_reserve_spent",
-                )
-            )
+            self._free_micros += (await self._write(short, admitting=False)).amount_micros
         return self._draw(price, model, amount, calls=calls)
 
     def _draw(
