@@ -11,6 +11,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import date
 from typing import Annotated, Any, Literal
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -58,6 +59,7 @@ from dfo_apis.graph.nodes.node_models import (
 from dfo_apis.graph.nodes.resolve_models import (
     DEFAULT_RESOLVE_KINDS,
     RESOLVE_TEXT_MAX_LENGTH,
+    EntityRef,
     GraphResolveRequest,
 )
 from dfo_apis.graph.nodes.source_models import SourceCatalogue
@@ -75,7 +77,12 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION, Projection
-from dfo_data_tools.indexes.entity_resolution.types import PLACE_KINDS, Kind, entity_kind
+from dfo_data_tools.indexes.entity_resolution.types import (
+    PLACE_KINDS,
+    EntityKind,
+    Kind,
+    entity_kind,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid, scan_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
 from dfo_data_tools.platform.wire.problem import ProblemSpec
@@ -111,6 +118,17 @@ _KINDS: dict[Kind, NodeKind] = {
 
 def _invalid(pointer: str, detail: str) -> ProblemError:
     return ProblemError("request_invalid", pointer=f"/{pointer}", detail=detail)
+
+
+def _as_of(value: str | None) -> date | None:
+    if value is None:
+        return None
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError
+        return date.fromisoformat(value)
+    except ValueError:
+        raise _invalid("as_of", "Use an ISO date in YYYY-MM-DD form.") from None
 
 
 def _node_id(value: str, pointer: str) -> None:
@@ -251,43 +269,94 @@ def _summary_page(
     return _page_body(page, next_token)
 
 
-async def _batch(runtime: GraphRuntime, ids: list[str]) -> tuple[dict[str, Any], bool]:
+_LINK_RELATIONS = {value: key for key, value in _RELATIONS.items()} | {"countries": "includes"}
+
+
+def _typed_detail(node: NodeResponse, as_of: date | None = None) -> dict[str, Any]:
+    """Project the public node, replacing internal navigation with v2 links."""
+    detail = node.model_dump(mode="json")
+    links = {}
+    for key in node.links:
+        relation = _LINK_RELATIONS.get(key)
+        if relation is None:
+            continue
+        query = urlencode({"id": node.ref, "relation": relation})
+        if relation == "includes" and as_of is not None:
+            query += f"&as_of={as_of.isoformat()}"
+        links[key] = f"{_PATH}/members?{query}"
+    detail["links"] = links
+    if isinstance(node, SourceNode | DatasetNode | ProvenanceNode):
+        query = urlencode({"id": node.ref})
+        detail[node.kind]["documentation"] = f"{_PATH}/detail?{query}"
+    return detail
+
+
+async def _batch(
+    runtime: GraphRuntime, ids: list[str], *, typed: bool
+) -> tuple[dict[str, Any], bool]:
     response, cut = await build_node_batch(runtime, ids)
-    items = [
-        {"id": node.ref, "status": "not_held"}
-        if isinstance(node, NotHeldEntry)
-        else _summarize_node(node)
-        for node in response.nodes
-    ]
+    items = []
+    for node in response.nodes:
+        if isinstance(node, NotHeldEntry):
+            items.append({"id": node.ref, "status": "not_held"})
+            continue
+        item = _summarize_node(node)
+        if typed:
+            item["detail"] = _typed_detail(node)
+        items.append(item)
     return {"items": items}, cut
 
 
-async def _lookup(runtime: GraphRuntime, names: list[str]) -> dict[str, Any]:
-    body = GraphResolveRequest(texts=names, kinds=[*DEFAULT_RESOLVE_KINDS, "code"])
-    resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=False)
-    items = []
+async def _lookup(
+    runtime: GraphRuntime,
+    names: list[str],
+    *,
+    typed: bool,
+    kinds: list[EntityKind] | None,
+    code_system: str | None,
+    expand_members: bool,
+) -> dict[str, Any]:
+    def summary(entity: EntityRef) -> dict[str, Any]:
+        node = _summary(entity.ref, _kind(entity.kind), entity.label)
+        if typed:
+            node["entity_kind"] = entity.kind
+        return node
+
+    selected = list(DEFAULT_RESOLVE_KINDS) if typed else [*DEFAULT_RESOLVE_KINDS, "code"]
+    body = GraphResolveRequest(
+        texts=names,
+        kinds=kinds or selected,
+        code_system=code_system,
+        expand=["members"] if expand_members else [],
+    )
+    resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=typed)
+    items: list[dict[str, Any]] = []
     for name, result in zip(names, resolved.results, strict=True):
         if result.status == "resolved" and result.entity is not None:
-            entity = result.entity
-            items.append(
-                {
-                    "name": name,
-                    "status": "found",
-                    "node": _summary(entity.ref, _kind(entity.kind), entity.label),
-                }
-            )
+            items.append({"name": name, "status": "found", "node": summary(result.entity)})
         elif result.status == "ambiguous":
             items.append(
                 {
                     "name": name,
                     "status": "ambiguous",
-                    "choices": [
-                        _summary(e.ref, _kind(e.kind), e.label) for e in result.candidates or []
-                    ],
+                    "choices": [summary(e) for e in result.candidates or []],
                 }
             )
         else:
-            items.append({"name": name, "status": "not_held"})
+            miss: dict[str, Any] = {"name": name, "status": "not_held"}
+            if typed and result.entity is not None:
+                miss["node"] = summary(result.entity)
+            elif typed:
+                miss["near_matches"] = [
+                    {"id": e.ref, "label": e.label} for e in result.near_matches or []
+                ]
+            items.append(miss)
+        if typed:
+            resolution = result.model_dump(mode="json", by_alias=True)
+            if isinstance(result.members, str) and result.entity is not None:
+                query = urlencode({"id": result.entity.ref, "relation": "includes"})
+                resolution["members"] = f"{_PATH}/members?{query}"
+            items[-1]["resolution"] = resolution
     return {"items": items}
 
 
@@ -471,12 +540,23 @@ def graph_router(
         id: Annotated[list[str] | None, Query()] = None,
         name: Annotated[list[str] | None, Query()] = None,
         kind: NodeKind | None = None,
+        view: Literal["typed"] | None = None,
+        kinds: Annotated[list[EntityKind] | None, Query()] = None,
+        code_system: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        expand_members: bool = False,
         format: Literal["json", "parquet"] | None = None,
         page_size: PageSize = 50,
         page_token: str | None = None,
     ) -> Response:
         if sum(mode is not None for mode in (id, name, kind)) != 1:
             raise _invalid("kind", "Choose one of id, name or kind.")
+        if view is not None and kind is not None:
+            raise _invalid("view", "view=typed requires id or name.")
+        for option in ("kinds", "code_system", "expand_members"):
+            if option in request.query_params and (name is None or view != "typed"):
+                raise _invalid(option, f"{option} requires name and view=typed.")
+        if code_system is not None and "code" not in (kinds or []):
+            raise _invalid("code_system", "code_system requires kinds=code.")
         if format is not None and kind != "indicator":
             raise _invalid("format", "format requires kind=indicator.")
         if page_token is not None and (kind is None or format == "parquet"):
@@ -490,7 +570,7 @@ def graph_router(
                 _node_id(dcid, "id")
             with _read(cell) as runtime:
                 async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
-                    body, cut = await _batch(runtime, id)
+                    body, cut = await _batch(runtime, id, typed=view == "typed")
                     return _json(request, body, cut=cut)
         if name is not None:
             if len(name) > 25 or any(
@@ -499,7 +579,17 @@ def graph_router(
                 raise _invalid("name", "Send up to 25 non-empty names of at most 200 characters.")
             with _read(cell, classifier=_classify_browse) as runtime:
                 async with asyncio.timeout(GRAPH_RESOLVE_TIMEOUT_SECONDS):
-                    return _json(request, await _lookup(runtime, name))
+                    return _json(
+                        request,
+                        await _lookup(
+                            runtime,
+                            name,
+                            typed=view == "typed",
+                            kinds=kinds,
+                            code_system=code_system,
+                            expand_members=expand_members,
+                        ),
+                    )
         assert kind is not None
         with _read(cell, classifier=_classify_browse) as runtime:
             if format == "parquet":
@@ -513,17 +603,24 @@ def graph_router(
         request: Request,
         id: str,
         place: str | None = None,
-        view: Literal["model"] | None = None,
+        view: Literal["model", "typed"] | None = None,
+        as_of: str | None = None,
     ) -> Response:
         _node_id(id, "id")
         if place is not None:
             _node_id(place, "place")
             if view is not None:
                 raise _invalid("place", "place applies to indicator coverage and takes no view.")
+        if as_of is not None and view != "typed":
+            raise _invalid("as_of", "as_of requires view=typed.")
+        day = _as_of(as_of)
         with _read(cell, classifier=_classify_detail) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
-                node, cut = await build_node_response(runtime, id, None)
+                node, cut = await build_node_response(runtime, id, day)
                 body = _summarize_node(node)
+                if view == "typed":
+                    body["detail"] = _typed_detail(node, day)
+                    return _json(request, body, cut=cut)
                 if place is not None and not isinstance(node, StatVarNode):
                     raise _invalid("place", "place applies to indicator coverage.")
                 if view == "model" or body["kind"] in {"class", "property"}:
@@ -564,14 +661,7 @@ def graph_router(
                 raise _invalid("projection", "projection requires relation=includes.")
             if as_of is not None:
                 raise _invalid("as_of", "as_of requires relation=includes.")
-        day = None
-        if as_of is not None:
-            try:
-                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", as_of):
-                    raise ValueError()
-                day = date.fromisoformat(as_of)
-            except ValueError as exc:
-                raise _invalid("as_of", "Use an ISO date in YYYY-MM-DD form.") from exc
+        day = _as_of(as_of)
         with _read(cell, classifier=_classify_browse) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 v1_relation = _RELATIONS[relation]
