@@ -27,16 +27,16 @@ from dfo_apis.stores.specs.runtime import (
     public_identity_schema,
     registry_projection,
 )
+from dfo_data_tools.platform.vocabulary.roles import IDENTITY_ENTITY_ROLE_KEYS
 from dfo_data_tools.platform.wire.named import named_capped
 
 # `BaseIdentity` follows the identity core wire schema. `build_spec_identity`
 # hashes it and returns it verbatim, alongside the richer engine response models.
 
-# Mirror the identity core's role and facet-axis sets so unsupported names
+# Mirror the identity core's facet-axis set so unsupported names
 # fail Pydantic validation. Keep every known axis here. BaseIdentity's
 # validator distinguishes published axes from those requiring a newer schema version.
 _IDENTITY_FACET_AXES = frozenset(FACET_AXIS_SCHEMA_VERSION)
-_IDENTITY_ENTITY_ROLE_KEYS = frozenset({"observationAbout", "origin", "destination"})
 
 _MAX_KEY_CHARS = 32
 
@@ -660,7 +660,7 @@ class BaseIdentity(_IdentityVersion):
 
     @model_validator(mode="after")
     def _entity_roles_and_request_form(self) -> BaseIdentity:
-        unknown_roles = set(self.entities) - _IDENTITY_ENTITY_ROLE_KEYS
+        unknown_roles = set(self.entities) - IDENTITY_ENTITY_ROLE_KEYS
         if unknown_roles:
             raise ValueError(
                 f"unrecognised entity role key(s): {named_capped(sorted(unknown_roles), max_chars=_MAX_KEY_CHARS)}"

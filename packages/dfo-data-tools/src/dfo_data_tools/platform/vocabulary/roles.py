@@ -14,9 +14,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal
+from typing import Literal, get_args
 
 from dfo_spec_kit.registry import FLOW_ROLE_AXES
+
+# Identity keys are closed even though a graph can declare other role names.
+type SpecRole = Literal["observationAbout", "origin", "destination"]
+IDENTITY_ENTITY_ROLE_KEYS: frozenset[str] = frozenset(get_args(SpecRole.__value__))
 
 type RoleAxis = Literal["origin", "destination"]
 
