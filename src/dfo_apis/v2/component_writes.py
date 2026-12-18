@@ -617,6 +617,9 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
             "request_invalid", detail="A revision cannot change kind.", pointer="/kind"
         )
     state = {**current.editing_state, "kind": current.kind, "listed": current.listed}
+    if current.kind == "page":
+        # Only the immutable mapped revision may substitute the legacy slot archive.
+        state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     for key, value in patch.items():
         if key == "fix":
             continue
@@ -738,6 +741,21 @@ def _fix_items(
     )
 
 
+def _mapped_frames(presentation: DatasetStore, page_id: str) -> set[str]:
+    """The mapper keeps every saved share revision through the authority handoff."""
+    with presentation.transaction() as tx:
+        return {
+            str(row["version_id"])
+            for row in tx.fetch_all(
+                "SELECT DISTINCT v.version_id FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component_version v ON v.comp_id = m.comp_id "
+                "WHERE m.comp_id = %s AND m.kind = 'share' AND v.role = 'snapshot' "
+                "AND v.revision <= m.legacy_revision",
+                (page_id,),
+            )
+        }
+
+
 def _edit_batch(
     *,
     runtime: DatasetsRuntime,
@@ -782,14 +800,20 @@ def _edit_batch(
         items=refs or (),
     )
     if refs is not None and root.owner is not None and root.owner.kind != "guest":
-        # Preserve any already frozen frame on an ordinary text revision as well.
+        # Keep the mapped archive as well as this revision's frozen frames.
+        archived = _mapped_frames(presentation, component.id)
         with runtime.store.transaction() as tx:
+            archived.difference_update(
+                row.version_id for row in v2_versions.withdrawals_of(tx, sorted(archived))
+            )
             frozen_versions = {
                 _saved_version(tx, item.frame_spec_id, item.frame_content_version)
                 for item in refs
                 if item.frame_spec_id and item.frame_content_version
             }
-        root = root.model_copy(update={"versions": tuple(sorted({*versions, *frozen_versions}))})
+        root = root.model_copy(
+            update={"versions": tuple(sorted({*versions, *archived, *frozen_versions}))}
+        )
     # The page's foreign keys can refer to an item revision just inserted by this batch.
     return [*edits, root]
 

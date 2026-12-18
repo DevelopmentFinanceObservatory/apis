@@ -612,6 +612,47 @@ def test_mapped_withdrawal_closes_original_share_and_slot_reads(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_native_revisions_of_a_mapped_page_keep_their_own_items(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    _card_revision(presentation, 1, _DERIVED)
+    old_id = "oldOneAb"
+    _share(presentation, old_id, mode="live", kind="canvas")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    assert page is not None
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    client, _ = _writer_client(store, presentation, tmp_path)
+    path = f"/v2/components/{page}"
+    note = client.post(
+        "/v2/components", json={"kind": "note", "text": "Replacement"}, headers=headers
+    )
+    assert note.status_code == 201, note.text
+    replacement = note.json()["id"]
+    for change in ({"items": [replacement]}, {"title": "New title"}):
+        etag = client.get(path, headers={**headers, "Accept-Encoding": "identity"}).headers["etag"]
+        result = client.patch(
+            path,
+            json=change,
+            headers={
+                **headers,
+                "If-Match": etag,
+                "Content-Type": "application/merge-patch+json",
+            },
+        )
+        assert result.status_code == 200, result.text
+    assert ("component", page) in _holders(store, _DERIVED)
+    saved = client.get(path + "?revision=2&expand=items")
+    assert saved.status_code == 200, saved.text
+    (item,) = saved.json()["items"]
+    assert item["id"] == replacement
+    assert item["text"] == "Replacement"
+    assert client.get(path + "?revision=1").json()["items"] != [replacement]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_unpublished_v2_page_stays_private_on_legacy_reader(presentation, store, copies):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb")
