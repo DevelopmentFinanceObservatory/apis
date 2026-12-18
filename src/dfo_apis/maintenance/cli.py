@@ -120,7 +120,7 @@ writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
 
-`admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
+`admin migrate-pins [--dry-run] [--accept-shortfall OUTCOME]...` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
 the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
@@ -131,8 +131,15 @@ bucket. `/v2` answers the old pair with a `308` to the kept version. The kept `c
 the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
-on. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits 1
-when a map row of the pair names another version, a keep failed or a pin raised. `--dry-run` writes nothing and counts the same outcomes. A
+on. It writes one `datasets_pins_migrated` line with the count of each outcome and the pins
+found, completed and left, and exits 1 when a map row of the pair names another version, a keep
+failed or a pin raised. It also exits 1 while a pin is left with no v2 home: every skip other
+than `revoked`, `withdrawn` and `holder_gone`, a derived frame or rendering and an unmapped
+dataset among them, when it reads no live pin (`no_pins`), and when it finds a pin
+`dataset_unmapped` while the id map has no `spec_v1` row (`id_map_empty`). An
+`--accept-shortfall` naming one of those skip outcomes or refusals lets the run exit 0 with it,
+and the run writes one `datasets_maintenance_shortfall_accepted` `WARNING` line with what it
+covered. `--dry-run` writes nothing and counts the same outcomes. A
 rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
 after the run ends its `hold` row on the kept version too. While a live v1 reference names the
 old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
@@ -140,8 +147,8 @@ reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
-[--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]...` runs by hand, after `admin
-migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads
+[--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by
+hand, after `admin migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads
 `ai`'s conversation export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do
 not hash to `HEX`, its header's pair count differs from its lines, or it was generated more than
 24 hours ago. It then classes each pair of live pins, live references (card heads and live share
@@ -168,18 +175,20 @@ and the evidence, the accepted and unmatched lines `admin cited-frames-gate` wri
 `datasets_cited_frames_backfilled` line with the count of each class and each action. An action
 that raises is logged and reported as `error` while the run goes on. An `--accept` takes the
 gate's form and passes the same `v2_expired` pairs. It exits 1 when any final class fails the
-gate and no `--accept` passes it, any action raised, or an `--accept` passed no pair.
+gate and no `--accept` or `--accept-shortfall` passes it, any action raised, an `--accept`
+passed no pair, or a refusal of the gate's stands (`inventory_empty`, `id_map_empty`); an
+`--accept-shortfall` takes the gate's codes.
 `--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
 for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
-[--accept DATASET_ID@VERSION_ID=REASON]...` runs by hand after `admin backfill-cited-frames`,
+[--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after `admin backfill-cited-frames`,
 before the cutover (`dfo_apis.maintenance.cited_gate`). It writes nothing. It refuses the export
 as the backfill does, then classes every pair of live pins, live references and the export: only
 `kept` passes, a kept version with a live `hold` row of each holder its citers need, no
-withdrawal, and its Parquet, CSV and codebook in the pinned bucket; `derived_frame`, `revoked`,
-`dataset_unmapped` and `holder_gone` are excluded by rule, and so are `requested_only`,
+withdrawal, and its Parquet, CSV and codebook in the pinned bucket; `derived_frame`, `revoked`
+and `holder_gone` are excluded by rule, and so are `requested_only`,
 `never_served` and `aged_out` when only the export lists the pair, `aged_out` only when `BUCKET`
 has no frame of it either. Any other class fails, `imported`, `v2_version` and `kept_unheld`
 among them until the backfill keeps the pair, and `v2_expired`, a version of its own dataset past
@@ -192,6 +201,13 @@ records the owner's reason; no other class can be accepted. It writes one
 accepted, unmatched and failed totals. It exits 1 when an input cannot be read or an `--accept`
 names a pair twice, when any pair fails or could not be judged, or when an `--accept` matched no
 pair, since a stale list is an error, and 0 only with every pair passing, excluded or accepted.
+It refuses, with exit 1 after the summary line, an inventory with no pair (`inventory_empty`) and
+a pair classed `dataset_unmapped` while the id map has no `spec_v1` row (`id_map_empty`), unless
+an `--accept-shortfall` names the code. A pair a live citer names whose dataset has no
+`spec_v1` mapping and no identity version 2 registration fails as `dataset_unmapped` unless
+`--accept-shortfall dataset_unmapped` is given, and a pinned frame whose rows do not mint the
+old `cv_` fails as `rows_unproven`, which nothing accepts. The run writes one
+`datasets_maintenance_shortfall_accepted` `WARNING` line per accepted code.
 An `--accept` not of the form `DATASET_ID@VERSION_ID=REASON` exits 2 as argparse does. It reads
 the settings `backfill-cited-frames` reads.
 
@@ -991,6 +1007,7 @@ from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
+from dfo_apis.maintenance.cited_gate import SHORTFALLS as GATE_SHORTFALLS
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
 from dfo_apis.maintenance.descriptions import (
@@ -1005,6 +1022,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
+from dfo_apis.maintenance.pin_migration import SHORTFALLS as PIN_SHORTFALLS
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
@@ -1157,6 +1175,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "run once, when Presentation switches to v2 ids",
     )
     migrate_pins.add_argument("--dry-run", action="store_true")
+    migrate_pins.add_argument(
+        "--accept-shortfall",
+        action="append",
+        dest="accept_shortfalls",
+        choices=sorted(PIN_SHORTFALLS),
+        metavar="OUTCOME",
+        help="exit 0 with pins left under this skip outcome or refusal; the run names the count",
+    )
     migrate_pins.set_defaults(run=migrate_pins_command)
     cited_frames = admin_tasks.add_parser(
         "backfill-cited-frames",
@@ -1174,6 +1200,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=cited_accept_flag,
         metavar="DATASET_ID@VERSION_ID=REASON",
         help="leave one v2_expired pair out of the failures, as cited-frames-gate does",
+    )
+    cited_frames.add_argument(
+        "--accept-shortfall",
+        action="append",
+        dest="accept_shortfalls",
+        choices=sorted(GATE_SHORTFALLS),
+        metavar="CODE",
+        help="accept one refusal or the dataset_unmapped pairs, as cited-frames-gate does",
     )
     cited_frames.set_defaults(
         run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
@@ -1194,6 +1228,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="DATASET_ID@VERSION_ID=REASON",
         help="pass one v2_expired pair by name, recording the reason; an entry that matches "
         "no v2_expired pair fails the gate",
+    )
+    cited_gate.add_argument(
+        "--accept-shortfall",
+        action="append",
+        dest="accept_shortfalls",
+        choices=sorted(GATE_SHORTFALLS),
+        metavar="CODE",
+        help="accept one refusal (inventory_empty, id_map_empty) or every dataset_unmapped "
+        "pair; the run names what it accepted",
     )
     cited_gate.set_defaults(
         run=functools.partial(cited_frames_gate_command, references=reference_citers)
