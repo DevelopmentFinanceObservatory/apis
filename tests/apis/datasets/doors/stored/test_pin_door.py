@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.datasets.admission import door_executor
+from dfo_apis.datasets.admission import class_executor
 from dfo_apis.datasets.admission.allowance import (
     BUDGET_KEY,
     AllowanceKind,
@@ -1057,7 +1057,7 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
 def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(door_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
+    monkeypatch.setattr(class_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"pin-broken-pool-data")
     reader = FakeSnapshotReader(

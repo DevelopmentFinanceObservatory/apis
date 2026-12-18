@@ -62,7 +62,7 @@ reservation is skipped and logs `LEDGER_RELEASED_TWICE`. A waiter blocks outside
 lock until a grant wakes it, so no give-back waits on a timer to reach it.
 
 `caller_class` names the class of the request in context. Work admitted under a separate class binds that class (`admitting_as`). The work executor binds the class of each job it seats
-(`door_executor.DoorExecutor.run_seated`, which `run` calls), a background mint binds the
+(`class_executor.ClassExecutor.run_seated`, which `run` calls), a background mint binds the
 background class, and a verification the outside class. With none bound, a request is
 `studio` when its delivery identity's caller is a vouched `conversation:` caller
 (`dfo_data_tools.platform.wire.caller.CONVERSATION_KEY_PREFIX`), and `outside` otherwise. A vouched `ip:` or

@@ -30,7 +30,7 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 
 logger = logging.getLogger(__name__)
 
-# How often a request waiting for a permit (`DoorExecutor.run`'s `wait_seconds`) tries again.
+# How often a request waiting for a permit (`ClassExecutor.run`'s `wait_seconds`) tries again.
 _ADMISSION_POLL_SECONDS = 0.02
 
 
@@ -73,9 +73,9 @@ class ClassSeats:
 @dataclass(frozen=True)
 class Seat:
     """A job's semaphore permit and, where admission uses classes, its class seat
-    (`DoorExecutor.take_seat`)."""
+    (`ClassExecutor.take_seat`)."""
 
-    executor: DoorExecutor
+    executor: ClassExecutor
     caller: CallerClass
 
     def release(self) -> None:
@@ -89,7 +89,7 @@ class Seat:
 
 
 @dataclass(frozen=True)
-class DoorExecutor:
+class ClassExecutor:
     """An executor and same-sized admission semaphore.
 
     `name` is the surface-qualified executor name (`datasets-read`). It prefixes the
@@ -286,16 +286,16 @@ class _TimedJob[T]:
             self._timings.record("handoff", (time.perf_counter() - self._finished_at) * 1000)
 
 
-def build_door_executor(
+def build_class_executor(
     pool_size: int, name: str, *, surface: str = "datasets", seats: ClassSeats | None = None
-) -> DoorExecutor:
+) -> ClassExecutor:
     """Build an executor and same-sized bounded semaphore, seated by class with `seats`.
 
     Separate executors keep blocked datastore work from starving other
     surfaces. The bounded semaphore raises on double release.
     """
     door_name = f"{surface}-{name}"
-    return DoorExecutor(
+    return ClassExecutor(
         executor=ContextCarryingExecutor(max_workers=pool_size, thread_name_prefix=door_name),
         semaphore=HeadroomSemaphore(pool_size),
         pool_size=pool_size,
@@ -304,4 +304,4 @@ def build_door_executor(
     )
 
 
-__all__ = ["ClassSeats", "DoorExecutor", "Seat", "build_door_executor"]
+__all__ = ["ClassExecutor", "ClassSeats", "Seat", "build_class_executor"]

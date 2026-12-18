@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.admission.door_executor import build_door_executor
+from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool, offered_creates
 from dfo_apis.datasets.serving.reads.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
@@ -75,7 +75,7 @@ def release_registry(release: CatalogueRelease) -> FakeReleaseRegistry:
 @pytest.fixture
 def doors(release_registry: FakeReleaseRegistry) -> tuple[DoorContribution, ...]:
     """The doors whose routes refuse, as `presentation_surface` builds them."""
-    reads = build_door_executor(1, "test-frames-bare", surface="presentation")
+    reads = build_class_executor(1, "test-frames-bare", surface="presentation")
     return (
         build_components_door(release_registry=release_registry, bare_reads=reads),
         build_frames_door(bare_reads=reads),

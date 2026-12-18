@@ -62,7 +62,7 @@ from dfo_spec_kit.identity import IdentityError
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 
-from dfo_apis.datasets.admission.door_executor import DoorExecutor
+from dfo_apis.datasets.admission.class_executor import ClassExecutor
 
 # registers the `dfo_spec_id` convertor
 from dfo_apis.datasets.doors import routing  # noqa: F401
@@ -522,7 +522,7 @@ def request_definition_deps(deps: Deps) -> DefinitionDeps:
 
 
 async def run_retrieval[T](
-    executor: DoorExecutor,
+    executor: ClassExecutor,
     fn: Callable[..., T],
     /,
     *,
@@ -538,11 +538,11 @@ async def run_retrieval[T](
 ) -> T:
     """Run `fn(deps=deps, **kwargs)` on `executor` under `deps.deadline`, bound as the request
     deadline (`dfo_data_tools.platform.runtime.request_deadline`) so every graph and SDMX read inside takes it.
-    `wait_seconds` is `DoorExecutor.run`'s wait for a permit, `headroom` the permits that
+    `wait_seconds` is `ClassExecutor.run`'s wait for a permit, `headroom` the permits that
     must stay free after it takes one, and `keep_waiting` what ends the wait early. With
-    `timed_hop`, `timings` also records the hop's `queue` and `handoff` (`DoorExecutor.run`).
+    `timed_hop`, `timings` also records the hop's `queue` and `handoff` (`ClassExecutor.run`).
     `on_done` is called once, when the job ends or at once when it is never submitted
-    (`DoorExecutor.run`).
+    (`ClassExecutor.run`).
     The wait ends with the unwind margin after the deadline, however many hops the request
     made before, and answers timeout (504). The worker finishes after a client timeout."""
     deadline = deps.deadline

@@ -11,7 +11,7 @@ from typing import ClassVar
 
 import pytest
 
-from dfo_apis.datasets.admission.door_executor import DoorExecutor
+from dfo_apis.datasets.admission.class_executor import ClassExecutor
 from dfo_apis.datasets.doors import deps as deps_module
 from dfo_apis.datasets.doors.deps import Deps, DepsOverrides, open_deps
 from dfo_apis.datasets.runtime import generation as generation_module
@@ -415,18 +415,18 @@ def _run_through_shutdown(
     while the drain waits. Returns the live graph, the threads each drain ran on, and the
     event loop's thread."""
     drain_threads: list[int] = []
-    drain = DoorExecutor.drain
+    drain = ClassExecutor.drain
 
     async def _drive() -> int:
         loop = asyncio.get_running_loop()
 
-        def _recording_drain(executor: DoorExecutor, budget: ShutdownBudget) -> None:
+        def _recording_drain(executor: ClassExecutor, budget: ShutdownBudget) -> None:
             drain_threads.append(threading.get_ident())
             if release_when_draining:
                 loop.call_soon_threadsafe(job.release.set)
             drain(executor, budget)
 
-        monkeypatch.setattr(DoorExecutor, "drain", _recording_drain)
+        monkeypatch.setattr(ClassExecutor, "drain", _recording_drain)
         async with open_deps(
             settings=DatasetsBuildSettings.from_env(),
             overrides=_overrides(**_every_store_injected(), task_client=FakeTaskClient()),

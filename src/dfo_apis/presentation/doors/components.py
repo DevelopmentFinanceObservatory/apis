@@ -61,7 +61,7 @@ from dfo_apis.datasets.admission.allowance import (
     allowance_limits,
     spending,
 )
-from dfo_apis.datasets.admission.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
@@ -476,7 +476,7 @@ def build_components_door(
     caller: CallerSettings | None = None,
     principals: Principals | None = None,
     newest: NewestFrames | None = None,
-    bare_reads: DoorExecutor,
+    bare_reads: ClassExecutor,
     pool_size: int | None = None,
     budget: ShutdownBudget | None = None,
 ) -> DoorContribution:
@@ -504,8 +504,8 @@ def build_components_door(
     effective_pool_size = (
         pool_size if pool_size is not None else PRESENTATION_COMPONENTS_MAX_CONCURRENCY
     )
-    door_executor = build_door_executor(effective_pool_size, "components", surface="presentation")
-    executor = door_executor.executor
+    class_executor = build_class_executor(effective_pool_size, "components", surface="presentation")
+    executor = class_executor.executor
 
     deps = ComponentsDeps(
         frame_store=cast(FrameStore, frame_store),
@@ -583,7 +583,7 @@ def build_components_door(
             yield
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
-            await asyncio.to_thread(door_executor.drain, _budget)
+            await asyncio.to_thread(class_executor.drain, _budget)
             _close_live_clients_built_here()
 
     def _frame_ref_retention(frame_ref: object) -> dict[str, object] | None:
@@ -614,7 +614,7 @@ def build_components_door(
             return nullcontext()
         return spending(deps.card_allowance.ledger, spender, AllowanceKind.card, datetime.now(UTC))
 
-    async def _run[R](job: Callable[[], R], /, *, on: DoorExecutor = door_executor) -> R:
+    async def _run[R](job: Callable[[], R], /, *, on: ClassExecutor = class_executor) -> R:
         # A bare id's newest version offers the refill queue of any file whose move facts
         # are unread, which runs before the response.
         async with joining_creates(PhaseTimings()):

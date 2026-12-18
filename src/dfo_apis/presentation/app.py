@@ -31,7 +31,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from fastapi import FastAPI
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
-from dfo_apis.datasets.admission.door_executor import build_door_executor
+from dfo_apis.datasets.admission.class_executor import build_class_executor
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
@@ -143,7 +143,7 @@ def presentation_surface(
 
     doors: tuple[DoorContribution, ...] = ()
     if with_doors:
-        bare_reads = build_door_executor(
+        bare_reads = build_class_executor(
             PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
         )
         doors = (
