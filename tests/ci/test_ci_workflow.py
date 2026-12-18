@@ -35,6 +35,19 @@ def test_just_workflow_lint_runs_the_versions_ci_pins():
     assert f"uvx {zizmor} " in recipe
 
 
+def test_image_probe_reads_the_v2_graph_from_the_packaged_release():
+    probe = next(
+        step["run"]
+        for step in _JOBS["docker"]["steps"]
+        if step.get("name") == "Run the image read-only and confirm the Graph surface starts"
+    )
+    assert "--read-only" in probe
+    assert "-e DFO_V2_MOUNT_GRAPH=1" in probe
+    assert 'graph_probe="/v2/graph/node?kind=source&page_size=1"' in probe
+    assert "x-dfo-commit" in probe
+    assert "/api/graph/healthz" not in probe
+
+
 def test_ci_needs_every_job_but_the_record():
     """A job left out of `ci.needs` can fail without failing the required check."""
     assert sorted(_JOBS[_CI]["needs"]) == sorted(set(_JOBS) - {_CI, _RECORD})

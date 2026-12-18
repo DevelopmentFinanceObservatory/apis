@@ -44,7 +44,7 @@ import httpx
 import jsonschema
 import yaml
 from referencing import Registry, Resource
-from smoke import SmokeFailure, _psql
+from smoke import SmokeFailure, _psql, minimal_card_intent
 from upstream import load_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -287,10 +287,9 @@ def wait_for_redirect(client: httpx.Client, spec: str, version: str, fmt: str) -
         time.sleep(min(float(response.headers["retry-after"]), 2))
 
 
-def card_intent(client: httpx.Client, spec: str, version: str, stat_var: str) -> dict[str, Any]:
-    intents = call(client, "GET", "/api/presentation/release", expect=200)[1]["minimal_intents"]
+def card_intent(spec: str, version: str, stat_var: str) -> dict[str, Any]:
     return {
-        **intents["table"],
+        **minimal_card_intent("table"),
         "frame_ref": {"spec_id": spec, "content_version": version},
         "select": {"stat_var": f"dcid:{stat_var.removeprefix('dcid:')}"},
     }
@@ -304,7 +303,7 @@ def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> 
         "/api/presentation/components",
         expect=201,
         headers=FORWARDED,
-        body={"intent": card_intent(client, spec, version, stat_var)},
+        body={"intent": card_intent(spec, version, stat_var)},
     )
     call(
         client,

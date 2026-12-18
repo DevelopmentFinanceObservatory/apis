@@ -207,6 +207,18 @@ def test_every_path_answering_200_warms_with_the_deployers_id_token(serve, tmp_p
         assert headers["X-Serverless-Authorization"] == f"Bearer {_id_token(server.url)}"
 
 
+@pytest.mark.parametrize("served", [True, False])
+def test_v2_warm_probe_requires_the_service_document(serve, tmp_path: Path, served: bool):
+    server = serve(_ok() | {"/v2": [(200 if served else 404, {})]})
+
+    result, output = _run_warm(server, tmp_path, extra_env={"V2_WARM_PROBE": "true"})
+
+    assert result.returncode == 0, result.stderr
+    assert output == ("status=warm\n" if served else "status=error\n")
+    assert server.paths() == [_MINT_PATH, "/v2", *_WARM_PATHS[1:]]
+    assert "/api/skills" not in server.paths()
+
+
 @pytest.mark.parametrize(
     ("replies", "deadline", "status", "annotation"),
     [
