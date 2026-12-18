@@ -26628,5 +26628,90 @@
     ],
     "dates": [],
     "analysis": "none"
+  },
+  "Target@cfa546e7984d:f2548dff3c46dccd4f884b7256e2f09b3598be2a": {
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "GDP",
+        "code": null,
+        "unit": null,
+        "quantity": null,
+        "sources": [],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [],
+        "dates": []
+      }
+    ],
+    "entities": [
+      {
+        "text": "India",
+        "role": null,
+        "excluded": false
+      }
+    ],
+    "dates": [],
+    "analysis": "none"
+  },
+  "Target@cfa546e7984d:ea06645c14831f7246263b18108c18a40ffc5a0c": {
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "GDP",
+        "code": null,
+        "unit": null,
+        "quantity": null,
+        "sources": [],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [],
+        "dates": []
+      }
+    ],
+    "entities": [
+      {
+        "text": "Brazil",
+        "role": null,
+        "excluded": false
+      }
+    ],
+    "dates": [],
+    "analysis": "none"
+  },
+  "Target@cfa546e7984d:c69549818cef0c522e64537a3cf80526ed120a7d": {
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "female labor force participation rate",
+        "code": null,
+        "unit": null,
+        "quantity": {
+          "form": "rate",
+          "base": null,
+          "scale": null
+        },
+        "sources": [],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [],
+        "dates": []
+      }
+    ],
+    "entities": [
+      {
+        "text": "Bangladesh",
+        "role": null,
+        "excluded": false
+      }
+    ],
+    "dates": [],
+    "analysis": "none"
   }
 }
