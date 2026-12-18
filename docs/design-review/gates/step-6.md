@@ -24,7 +24,7 @@ The design is five documents in [`run/step-6/`](../run/step-6/), read against `a
 - [`component-writes.md`](../run/step-6/component-writes.md) gives one recoverable write for create, revise, cite and withdraw: an intent in Presentation, a reserve of counts and keeps in Datasets, a compare-and-set commit in Presentation, one settle in Datasets that checks withdrawals, then the answer. A lost edit, a crash on either side of the commit, a retry and a concurrent takedown each leave a stated end state. It builds the live-component pass that `07-migration.md` places in Step 4, which the code lacks, and extends takedown from derived versions to components and pages.
 - [`seams.md`](../run/step-6/seams.md) gives routes 13 to 15 over today's Graph doors, the principals as service accounts (`DATASETS_PRINCIPAL_SOURCE`, default `secret`), admission as one executor per work class (`DFO_ADMISSION`, default `modules`), the `StoredScope` move out of Search, v1 surface removal and the duplicate rules.
 - [`access.md`](../run/step-6/access.md) gives website-issued ES256 tokens verified in `api`, guests counted by subject and address, API keys relayed as their account's token, and `X-RateLimit-*` on every counted response.
-- [`pull-requests.md`](../run/step-6/pull-requests.md) lists the API, consumer and infrastructure changes. The first Step 6 pull request owns the `StoredScope` move. Step 6 adds Datasets migration `1020` and Presentation migrations `1000` to `1003`.
+- [`pull-requests.md`](../run/step-6/pull-requests.md) lists the API, consumer and infrastructure changes. The first Step 6 pull request owns the `StoredScope` move. Step 6 adds Datasets migrations `1020` and `1021` and Presentation migrations `1000` to `1004`.
 
 ### Owner decisions
 
