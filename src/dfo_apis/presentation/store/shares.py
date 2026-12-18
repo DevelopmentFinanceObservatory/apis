@@ -96,11 +96,12 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
-from dfo_apis.presentation.store.v2_components import guard_legacy_write
+from dfo_apis.presentation.store.v2_components import guard_legacy_write, hidden_legacy_share
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 
 __all__ = [
+    "MAX_SHARE_CARDS",
     "MAX_SHARE_PAYLOAD_BYTES",
     "MINT_ATTEMPTS",
     "Freshness",
@@ -153,6 +154,10 @@ _SAMPLE_SELECT = (
     "max(r.revision) FROM presentation.share_revision r WHERE r.share_id = s.id)) AS slots "
     "FROM presentation.share s"
 )
+
+MAX_SHARE_CARDS = 24
+"""The most cards one create or replace takes, and so the most slots a write adds."""
+
 
 MAX_SHARE_PAYLOAD_BYTES = 10 * 1024 * 1024
 """The largest `payload` a share stores, as compact UTF-8 JSON (10 MiB, the website's limit)."""
@@ -1308,7 +1313,7 @@ def _read(tx: Transaction, *, share_id: str, for_update: bool) -> ShareRecord:
         "WHERE id = %s AND deleted_at IS NULL" + (" FOR UPDATE" if for_update else ""),
         (share_id,),
     )
-    if share is None:
+    if share is None or hidden_legacy_share(tx, share_id):
         raise ShareNotFound(share_id)
     revision = tx.fetch_one(
         "SELECT revision, created_at FROM presentation.share_revision "

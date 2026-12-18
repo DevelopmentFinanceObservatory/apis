@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from typing import cast
 
 from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.datasets.serving.builds.share_holds import release_share_slots
 from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.shares import MAX_SHARE_CARDS
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 
 logger = logging.getLogger(__name__)
@@ -20,13 +22,25 @@ def release_withdrawal(
     """Deliver an unacknowledged release and mark it delivered."""
     with presentation.transaction() as tx:
         pending = tx.fetch_one(
-            "SELECT state_seq FROM presentation.component_withdrawal "
-            "WHERE component_id = %s AND released_at IS NULL",
+            "SELECT w.state_seq, ARRAY("
+            "SELECT old_id FROM presentation.v2_component_map WHERE comp_id = w.component_id "
+            "AND kind = 'share' ORDER BY old_id) AS shares, ARRAY("
+            "SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map parent "
+            "JOIN presentation.v2_component_map slot ON slot.kind = 'slot' AND slot.authority = 'v1' "
+            "AND starts_with(slot.old_id, parent.old_id || ':') "
+            "JOIN presentation.component_withdrawal child ON child.component_id = slot.comp_id "
+            "WHERE parent.comp_id = w.component_id AND parent.kind = 'share' "
+            "AND child.released_at IS NULL ORDER BY slot.comp_id) AS slots "
+            "FROM presentation.component_withdrawal w WHERE w.component_id = %s AND w.released_at IS NULL",
             (component_id,),
         )
     if pending is None:
         return False
 
+    for share_id in cast(list[str], pending["shares"]):
+        release_share_slots(datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS)
+    for slot in cast(list[str], pending["slots"]):
+        release_withdrawal(presentation=presentation, datasets=datasets, component_id=slot)
     component_retention.release_withdrawn(
         datasets, component_id=component_id, state_seq=cast(int, pending["state_seq"])
     )
@@ -50,6 +64,7 @@ def withdraw_component(
 ) -> bool:
     """Withdraw one component. A retry finishes a release that did not acknowledge."""
     with presentation.transaction() as tx:
+        v2_components.lock_legacy_components(tx, [component_id])
         component = v2_components.lock_components(tx, [component_id]).get(component_id)
         if component is None:
             return False

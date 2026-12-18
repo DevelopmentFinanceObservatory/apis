@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from dfo_apis.presentation.store.shares import MAX_SHARE_PAYLOAD_BYTES, ShareKind
+from dfo_apis.presentation.store.shares import MAX_SHARE_CARDS, MAX_SHARE_PAYLOAD_BYTES, ShareKind
 from dfo_data_tools.assembler.core.write_token import request_digest
 
 __all__ = [
@@ -25,10 +25,6 @@ __all__ = [
     "SearchAnswerBody",
     "SearchAnswerPart",
 ]
-
-
-MAX_SHARE_CARDS = 24
-"""The most cards one create or replace takes, and so the most slots a write adds."""
 
 
 MAX_LIVE_SHARE_DATA_CARDS = 20

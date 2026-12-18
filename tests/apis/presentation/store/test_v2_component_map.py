@@ -8,24 +8,34 @@ from urllib.parse import urlsplit
 
 import pg8000.legacy
 import pytest
+from fastapi.testclient import TestClient
 
-from dfo_apis.presentation.components import mapping
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.share_holds import slot_holder
+from dfo_apis.presentation.app import presentation_surface
+from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.withdraw import withdraw_component
-from dfo_apis.presentation.components.write import Edit, write_component
+from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
-from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
 from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import _DATASET, _DERIVED, _OTHER, _holders
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.test_component_write_routes_live import _writer_client
 from tests.apis.v2.test_components_routes import _client
+from tests.apis.v2.token_support import install_signer
 
 copies = dataset_fixtures.copies
 store = dataset_fixtures.store
@@ -101,6 +111,17 @@ def _share(
                 version if card_revision else None,
             ),
         )
+
+
+def _legacy_client(presentation):
+    surface = presentation_surface(
+        frame_store=FakeFrameStore(),
+        revision_store=FakeRevisionStore(),
+        share_store=LiveShareStore(store=presentation),
+        allowances=Allowances(limit=50),
+        caller_settings=CallerSettings(),
+    )
+    return TestClient(create_app([surface]))
 
 
 def _map(presentation, store, copies):
@@ -303,7 +324,7 @@ def test_live_slot_import_indexes_all_drawings_under_the_share_revision(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_mapping_resumes_slot_withdrawal_after_deletion_was_recorded(
+def test_recovery_releases_legacy_holds_after_deletion_was_recorded(
     presentation, store, copies, monkeypatch
 ):
     _card_revision(presentation, 1, _DERIVED)
@@ -311,18 +332,23 @@ def test_mapping_resumes_slot_withdrawal_after_deletion_was_recorded(
     _map(presentation, store, copies)
     slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
     assert slot and ("component", slot) in _holders(store, _DERIVED)
+    legacy_holder = slot_holder("oldOneAb", 1)
+    keeping.keep(store, copies, version_id=_DERIVED, holder=legacy_holder)
     LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
 
-    def interrupt(*args):
+    def interrupt(*args, **kwargs):
         raise RuntimeError("interrupted before slot cleanup")
 
     with monkeypatch.context() as patch:
-        patch.setattr(mapping._Mapper, "withdraw_share_slots", interrupt)
+        patch.setattr(withdraw, "release_share_slots", interrupt)
         with pytest.raises(RuntimeError, match="before slot cleanup"):
             _map(presentation, store, copies)
     assert ("component", slot) in _holders(store, _DERIVED)
-    assert _map(presentation, store, copies).deferred == 0
+    assert legacy_holder in _holders(store, _DERIVED)
+    assert _client(presentation).get(f"/v2/components/{slot}").status_code == 410
+    assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
     assert ("component", slot) not in _holders(store, _DERIVED)
+    assert legacy_holder not in _holders(store, _DERIVED)
     with presentation.transaction() as tx:
         assert (
             tx.fetch_one(
@@ -455,15 +481,95 @@ def test_admin_withdrawal_blocks_legacy_reader_rollback_after_release(
     with presentation.transaction() as tx:
         assert tx.fetch_one(
             """
-            SELECT m.authority, w.released_at IS NOT NULL AS released, s.deleted_at
+            SELECT m.authority, w.released_at IS NOT NULL AS released,
+                s.deleted_at IS NOT NULL AS deleted
             FROM presentation.v2_component_map m
             JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
             JOIN presentation.share s ON s.id = m.old_id
             WHERE m.old_id = 'oldOneAb'
             """
-        ) == {"authority": "v1", "released": True, "deleted_at": None}
+        ) == {"authority": "v1", "released": True, "deleted": True}
     assert ("component", page) not in _holders(store, _DERIVED)
     with pytest.raises(
         RollbackPreconditionError, match=r"1003_component_withdrawal\.sql refused: 1 row"
     ):
         _preflight_legacy_reader(presentation, image)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("admin", [False, True])
+def test_mapped_withdrawal_closes_original_share_and_slot_reads(
+    presentation, store, copies, tmp_path, monkeypatch, admin
+):
+    old_id = "oldOneAb"
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, old_id, mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    slot = mapping.mapped_component_id(presentation, f"{old_id}:1")
+    assert page is not None and slot is not None
+    legacy_holder = slot_holder(old_id, 1)
+    keeping.keep(store, copies, version_id=_DERIVED, holder=legacy_holder)
+    with _legacy_client(presentation) as v1:
+        v1_path = f"/api/presentation/shares/{old_id}"
+        assert v1.get(v1_path).status_code == 200
+        if admin:
+            assert withdraw_component(
+                presentation=presentation,
+                datasets=store,
+                component_id=page,
+                cause="admin:operator withdrawal",
+                by="operator",
+            )
+        else:
+            headers = install_signer(tmp_path, monkeypatch)(sub="account")
+            client, _ = _writer_client(store, presentation, tmp_path)
+            path = f"/v2/components/{page}"
+            etag = client.get(path, headers={**headers, "Accept-Encoding": "identity"}).headers[
+                "etag"
+            ]
+            deleted = client.delete(path, headers={**headers, "If-Match": etag})
+            assert deleted.status_code == 204, deleted.text
+            assert client.delete(path, headers={**headers, "If-Match": etag}).status_code == 204
+        for route in ("", "/slots/1", "/slots/1/data", "/history"):
+            assert v1.get(v1_path + route).status_code == 404, route
+    client = _client(presentation)
+    assert client.get(f"/v2/components/{slot}").status_code == 410
+    alias = client.get(f"/v2/components/{old_id}", follow_redirects=False)
+    assert (alias.status_code, alias.json()["code"]) == (410, "component_withdrawn")
+    holders = _holders(store, _DERIVED)
+    assert {legacy_holder, ("component", page), ("component", slot)}.isdisjoint(holders)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_unpublished_v2_page_stays_private_on_legacy_reader(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert page is not None
+    owner = Owner(kind="user", subject="account")
+    write_component(
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        edit=Edit(
+            actor_key="user:account",
+            dedup_key="unpublish",
+            component_id=page,
+            base_seq=1,
+            expected_owner=owner,
+            owner=owner,
+            editing_state={"kind": "page", "published": False},
+        ),
+    )
+    with pytest.raises(ShareNotFound):
+        LiveShareStore(store=presentation).read_share(share_id="oldOneAb")
+    client = _client(presentation)
+    alias = client.get("/v2/components/oldOneAb", follow_redirects=False)
+    assert (alias.status_code, alias.json()["code"]) == (410, "component_withdrawn")
+    assert client.get(f"/v2/components/{page}").status_code == 404
