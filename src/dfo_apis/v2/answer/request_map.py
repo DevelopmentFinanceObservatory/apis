@@ -12,9 +12,9 @@ question. A reader's structured dates and unit are stated in the part's words wh
 read the same (`_time_words`, `_text_and_unit`). A re-ask the v2 part cannot state raises
 `NotAskable`, so no pin is dropped.
 
-A phrase a part states both in its `text` and in `qualifiers`, `breakdowns` or
-`purpose_codes` is cut from the text, so the engine reads it once, from its member
-(`part_ask.member_text`).
+A part's `text` maps to `variable_text` as sent, so a re-ask body maps back to the
+`ParsedPart` it came from. The engine's query (`query_text`) writes each member phrase the
+text does not already write, so no phrase is stated in it twice.
 
 `skip_cache` maps through as given. Route 4 refuses it from a caller that is not first
 party (`403 forbidden`) before the mapper runs.
@@ -28,6 +28,7 @@ from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PARTS,
+    PARSED_MAX_RAW_QUERY_CHARS,
     Operation,
     ParsedDate,
     ParsedEntity,
@@ -38,11 +39,11 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
-from dfo_apis.v2.answer.part_ask import NotAskable, member_text
+from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_base, unwritten_phrases
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
-from search.engine.entry.parsed_fields import PURPOSE_PHRASE
 
 MAX_QUESTION_CHARS = 2000
 """The longest `question` a body may carry."""
@@ -51,7 +52,7 @@ PART_TEXT_SEPARATOR = "; "
 """What joins the part texts of a `parts` body into the answer's `question`."""
 
 PART_FIELDS: Mapping[str, str] = {
-    "variable_text": "text, less each member phrase it also writes (part_ask.member_text)",
+    "variable_text": "text",
     "entities": "entities: one row per v1 entity (ENTITY_FIELDS)",
     "time_text": "time",
     "unit_text": "unit",
@@ -88,8 +89,9 @@ ENTITY_FIELDS: Mapping[str, str] = {
 
 INPUT_FIELDS: Mapping[str, str] = {
     "raw_query": (
-        "set from the parts as a question writes them (_query_text), which the engine reads "
-        "its exclusions, sources and entity coverage from"
+        "set from the parts as a question writes them (query_text), which the engine reads "
+        "its exclusions, sources and entity coverage from; at most 2000 characters, refused "
+        "at /parts"
     ),
     "user_message": "context.user_message",
     "carried_entries": (
@@ -166,7 +168,14 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
             _carried(entry, index=i) for i, entry in enumerate(context["carried_entries"])
         ]
     parsed_parts = [_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)]
-    data = {"parts": parsed_parts, "raw_query": _query_text(parsed_parts), **context}
+    query = query_text(parts)
+    if len(query) > PARSED_MAX_RAW_QUERY_CHARS:
+        raise RequestInvalid(
+            f"the parts' texts and member phrases hold at most {PARSED_MAX_RAW_QUERY_CHARS} "
+            f"characters in total; these hold {len(query)}",
+            pointer="/parts",
+        )
+    data = {"parts": parsed_parts, "raw_query": query, **context}
     parsed = _validated(ParsedInput, data, pointer="/context")
     return ResolveRequest(input=parsed, response_options=options)
 
@@ -186,25 +195,35 @@ def question_text(parts: Sequence[Mapping[str, Any]]) -> str:
     return PART_TEXT_SEPARATOR.join(part["text"] for part in parts)
 
 
-def _query_text(parts: Sequence[ParsedPart]) -> str:
-    """The query the engine reads beside `parts`: each part's measure followed by its
-    qualifiers, breakdowns, purpose codes and left-out places, and the parts joined. The
-    engine finds a left-out phrase or place in the query (`parsed_exclusions`), so a query
-    without them would lose it, and a qualifier after its measure keeps a label the two
-    write together ("official development assistance excluding debt relief") whole. A part
-    with none of these members writes its text alone, as `question_text` does."""
+def query_text(parts: Sequence[Mapping[str, Any]]) -> str:
+    """The query the engine reads beside a `parts` body: each part's `text` followed by the
+    member phrases it does not already write (`part_ask.unwritten_phrases`), and the parts
+    joined. The engine finds a left-out phrase or place in the query (`parsed_exclusions`),
+    so a query without them would lose it, and a qualifier after its measure keeps a label
+    the two write together ("official development assistance excluding debt relief")
+    whole. A part with none of these members writes its text alone, as `question_text`
+    does."""
     return PART_TEXT_SEPARATOR.join(
-        " ".join(
-            [
-                part.variable_text,
-                *part.qualifiers,
-                *(f"by {breakdown}" for breakdown in part.breakdowns),
-                *(f"{PURPOSE_PHRASE} {code}" for code in part.purpose_codes),
-                *(f"except {entity.text}" for entity in part.entities or () if entity.excluded),
-            ]
-        )
-        for part in parts
+        " ".join([part["text"], *unwritten_phrases(part)]) for part in parts
     )
+
+
+def part_warnings(parts: Sequence[Mapping[str, Any]]) -> dict[int, tuple[dict[str, str], ...]]:
+    """The warnings of a `parts` body's parts that the engine does not state, by part
+    index, in the engine's wire form: `query_qualifier_dropped` naming a `quantity.base`
+    the part's `text` does not write (`part_ask.unwritten_base`), which the engine reads as
+    no base. The v1 parsed door reads such a base the same way and states nothing."""
+    return {
+        index: (
+            {
+                "code": QUERY_QUALIFIER_DROPPED,
+                "severity": "degraded",
+                "message": f'The requested qualifier "{base}" was not applied.',
+            },
+        )
+        for index, part in enumerate(parts)
+        if (base := unwritten_base(part)) is not None
+    }
 
 
 def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
@@ -255,9 +274,8 @@ pointer already names, a question's `query`."""
 
 
 def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
-    """The `ParsedPart` a v2 part states (`PART_FIELDS`). The members are validated as
-    sent, so a refusal points at the member the caller wrote, and then each phrase the text
-    also writes is cut from it (`part_ask.member_text`)."""
+    """The `ParsedPart` a v2 part states (`PART_FIELDS`), each member as sent, so a refusal
+    points at the member the caller wrote."""
     data: dict[str, Any] = {"variable_text": part["text"]}
     if part.get("separate"):
         data["separate"] = True
@@ -278,22 +296,7 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
     for member in ("quantity", "qualifiers", "breakdowns", "purpose_codes"):
         if (value := part.get(member)) is not None:
             data[member] = value
-    parsed = _validated(ParsedPart, data, pointer=pointer)
-    cut = member_text(
-        parsed.variable_text,
-        qualifiers=parsed.qualifiers,
-        breakdowns=parsed.breakdowns,
-        purpose_codes=parsed.purpose_codes,
-    )
-    stated = {
-        "variable_text": cut.text,
-        "qualifiers": list(cut.qualifiers),
-        "breakdowns": list(cut.breakdowns),
-        "purpose_codes": list(cut.purpose_codes),
-    }
-    if stated == {member: getattr(parsed, member) for member in stated}:
-        return parsed
-    return _validated(ParsedPart, data | stated, pointer=pointer)
+    return _validated(ParsedPart, data, pointer=pointer)
 
 
 def _parsed_entity(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -475,6 +478,8 @@ __all__ = [
     "NotAskable",
     "RequestInvalid",
     "ask_body",
+    "part_warnings",
+    "query_text",
     "question_text",
     "to_resolve_request",
 ]

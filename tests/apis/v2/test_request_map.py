@@ -1,6 +1,7 @@
 """Route 4 bodies to the engine's `ResolveRequest` and back, over the eval corpus's
 parsed-door cases and the re-asks the contract's recorded client scenarios hold."""
 
+import dataclasses
 import json
 import random
 from collections.abc import Iterator, Mapping
@@ -26,6 +27,7 @@ from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.v2 import contract
+from dfo_apis.v2.answer.projection import project
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
     INPUT_FIELDS,
@@ -34,6 +36,8 @@ from dfo_apis.v2.answer.request_map import (
     NotAskable,
     RequestInvalid,
     ask_body,
+    part_warnings,
+    query_text,
     to_resolve_request,
 )
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
@@ -41,6 +45,8 @@ from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import extracted_dates
 from search.eval.cases import load_cases
 from tests.apis.search.test_reader_closure import _misses, _read, _readings
+from tests.apis.v2.answer.conftest import CONTEXT as ANSWER_CONTEXT
+from tests.apis.v2.answer.test_projection import _definite_wire
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
 CORPUS_PARSED = [case for case in load_cases() if case.door == "parsed"]
@@ -243,13 +249,28 @@ _MEMBER_PARTS = [
         {"entities": [ParsedEntity(text="Africa"), ParsedEntity(text="Egypt", excluded=True)]},
         {"entities": [{"text": "Africa"}, {"text": "Egypt", "exclude": True}]},
     ),
+    (
+        {"variable_text": "bilateral aid", "qualifiers": ["bilateral"]},
+        {"text": "bilateral aid", "qualifiers": ["bilateral"]},
+    ),
+    (
+        {
+            "variable_text": "official development assistance excluding debt relief",
+            "qualifiers": ["excluding debt relief"],
+        },
+        {
+            "text": "official development assistance excluding debt relief",
+            "qualifiers": ["excluding debt relief"],
+        },
+    ),
 ]
 
 
 @pytest.mark.parametrize(("fields", "members"), _MEMBER_PARTS)
 def test_a_parser_member_round_trips_through_its_v2_member(fields, members) -> None:
     """Each of the parser's members a v2 part has a member for goes out as that member and
-    comes back unchanged."""
+    comes back as the same `ParsedPart`, `variable_text` included where it writes a member
+    phrase too."""
     parsed = ParsedInput(parts=[ParsedPart.model_validate({"variable_text": "aid"} | fields)])
     assert ask_body(parsed)["parts"] == [{"text": "aid"} | members]
     assert _round_trip(parsed).parts == parsed.parts
@@ -262,10 +283,15 @@ def test_a_parser_member_round_trips_through_its_v2_member(fields, members) -> N
         ("quantity", {"form": "share", "base": ""}),
         ("quantity", {"form": "share", "base": "G" * 121}),
         ("quantity", {"form": "per_head_base", "scale": 1}),
+        ("quantity", {"form": "per_person", "base": "GDP"}),
+        ("quantity", {"form": "share", "base": "GDP", "scale": 1000}),
         ("qualifiers", ["bilateral"] * 9),
         ("qualifiers", [""]),
         ("qualifiers", ["q" * 201]),
         ("qualifiers", ["in fragile\nstates"]),
+        ("qualifiers", ["in fragile\tstates"]),
+        ("qualifiers", ["in fragile\u2028states"]),
+        ("qualifiers", ["   "]),
         ("breakdowns", ["sex"] * 9),
         ("breakdowns", [""]),
         ("breakdowns", ["b" * 201]),
@@ -281,46 +307,115 @@ def test_a_member_outside_its_bounds_refuses_at_that_member(member: str, value: 
     assert raised.value.pointer.startswith(f"/parts/0/{member}")
 
 
+@pytest.mark.parametrize(("extra", "refused"), [(188, False), (189, True)])
+def test_a_parts_body_holds_at_most_2000_characters_of_query(extra: int, refused: bool) -> None:
+    """The engine's query writes each part's text and member phrases (`query_text`), and
+    holds at most 2,000 characters: 200 of text, 8 qualifiers of 200, and a breakdown."""
+    qualifiers = [chr(ord("b") + i) * 200 for i in range(8)]
+    part = {"text": "a" * 200, "qualifiers": qualifiers, "breakdowns": ["z" * extra]}
+    assert len(query_text([part])) == 1812 + extra
+    if not refused:
+        to_resolve_request({"parts": [part]})
+        return
+    with pytest.raises(RequestInvalid) as raised:
+        to_resolve_request({"parts": [part]})
+    assert raised.value.pointer == "/parts"
+
+
 @pytest.mark.parametrize(
-    ("part", "stated"),
+    ("part", "query"),
     [
-        ({"text": "aid in fragile states"}, {"variable_text": "aid in fragile states"}),
+        ({"text": "aid"}, "aid"),
+        ({"text": "aid", "qualifiers": ["in fragile states"]}, "aid in fragile states"),
+        ({"text": "aid", "breakdowns": ["sex"]}, "aid by sex"),
+        ({"text": "aid", "purpose_codes": ["15110"]}, "aid purpose code 15110"),
         (
-            {"text": "aid in fragile states", "qualifiers": ["in fragile states"]},
-            {"variable_text": "aid", "qualifiers": ["in fragile states"]},
+            {"text": "aid", "entities": [{"text": "Africa"}, {"text": "Egypt", "exclude": True}]},
+            "aid except Egypt",
         ),
+        ({"text": "aid", "quantity": {"form": "per_person"}}, "aid"),
         (
-            {"text": "Total aid, by sex", "qualifiers": ["total"], "breakdowns": ["sex"]},
-            {"variable_text": "aid", "qualifiers": ["total"], "breakdowns": ["sex"]},
+            {"text": "Bilateral aid", "qualifiers": ["bilateral", "in fragile states"]},
+            "Bilateral aid in fragile states",
         ),
-        (
-            {"text": "aid purpose code 15110", "purpose_codes": ["15110"]},
-            {"variable_text": "aid", "purpose_codes": ["15110"]},
-        ),
-        (
-            {"text": "aid", "qualifiers": ["in fragile states"]},
-            {"variable_text": "aid", "qualifiers": ["in fragile states"]},
-        ),
-        ({"text": "bilateral", "qualifiers": ["bilateral"]}, {"variable_text": "bilateral"}),
+        ({"text": "aid by sex", "breakdowns": ["sex"]}, "aid by sex"),
     ],
-    ids=["no_member", "qualifier", "qualifier_and_breakdown", "purpose_code", "apart", "alone"],
+    ids=[
+        "none",
+        "qualifier",
+        "breakdown",
+        "purpose_code",
+        "exclude",
+        "quantity",
+        "written",
+        "written_breakdown",
+    ],
 )
-def test_a_phrase_stated_in_text_and_member_is_read_once(part, stated) -> None:
-    """A member phrase the text also writes is cut from the text; one the text is made of
-    alone stays the measure and leaves its member."""
+def test_a_part_keeps_its_text_and_states_each_member_phrase_once_in_the_query(
+    part: dict[str, Any], query: str
+) -> None:
+    """`variable_text` is the text as sent, and the query adds each member phrase the text
+    does not write."""
     request = to_resolve_request({"parts": [part]})
     assert not isinstance(request, BaseRequest)
     assert isinstance(request.input, ParsedInput)
-    assert request.input.parts == [ParsedPart.model_validate(stated)]
+    assert request.input.parts[0].variable_text == part["text"]
+    assert request.input.raw_query == query
+
+
+def _interpreted(body: dict[str, Any]):
+    request = to_resolve_request(body)
+    assert not isinstance(request, BaseRequest)
+    assert isinstance(request.input, ParsedInput)
+    prefixes = [f"/input/parts/{i}" for i in range(len(request.input.parts))]
+    return interpret_parts(
+        request.input.parts, pointer_prefixes=prefixes, query=request.input.raw_query or ""
+    ).parts
+
+
+@pytest.mark.parametrize(
+    ("text", "warned"), [("debt as a share of exports", True), ("debt as a share of GDP", False)]
+)
+def test_a_base_the_text_does_not_write_warns_it_was_not_applied(text: str, warned: bool) -> None:
+    """The v2 answer warns on the part; the v1 parsed door reads the same part with no
+    such warning, so a v1 caller reads what it read before."""
+    parts = [{"text": text, "quantity": {"form": "share", "base": "GDP"}}]
+    _, response = _definite_wire()
+    context = dataclasses.replace(ANSWER_CONTEXT, part_warnings=part_warnings(parts))
+    (answered,) = project(response, context=context)["parts"]
+    dropped = [
+        w
+        for w in answered.get("warnings", ())
+        if w["code"] == "query_qualifier_dropped" and '"GDP"' in w.get("detail", "")
+    ]
+    assert bool(dropped) is warned
+    (v1_part,) = _interpreted({"parts": parts})
+    assert not any('"GDP"' in w.message for w in v1_part.warnings)
+
+
+def test_two_parts_that_leave_out_one_place_each_keep_their_exclusion() -> None:
+    excluded = {"text": "Egypt", "exclude": True}
+    parts = [
+        {"text": "health aid", "entities": [{"text": "Africa"}, excluded]},
+        {"text": "education aid", "entities": [{"text": "Africa"}, excluded]},
+    ]
+    first, second = _interpreted({"parts": parts})
+    assert first.exclusions == second.exclusions
+    assert first.exclusions.stretches
+
+
+def test_a_qualifier_naming_a_source_adds_no_source() -> None:
+    (part,) = _interpreted({"parts": [{"text": "debt", "qualifiers": ["IMF"]}]})
+    assert part.source_scope is None
 
 
 def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
     """Each part a reader read from the corpus, asked again through its v2 body, over the
     banks of `test_reader_closure` in about 5 seconds. The two requests differ only in where
     the dates and the unit sit: a point's end and the unit's leniency are the structured
-    fields' own. The phrases and the form the part posts apart reach the engine as the same
-    members."""
-    moved = {"variable_text", "restatement", "role_query", "dates", "unit_best_effort"}
+    fields' own, and the measure gains the words of a unit posted in members. The phrases
+    and the form the part posts apart reach the engine as the same members."""
+    moved = {"restatement", "role_query", "dates", "unit_best_effort"}
     worded = 0
     for reader, query, target in _readings():
         request = _read(reader, query, target)
@@ -341,7 +436,8 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
                 pointer_prefixes=["/input/parts/0"],
                 query=asked.input.raw_query or "",
             ).parts
-            assert _misses(posted, again) <= moved, query
+            unit_words = {"variable_text"} if part.restatement.unit is not None else set()
+            assert _misses(posted, again) <= moved | unit_words, query
             assert posted.date_request == again.date_request, query
             restated = part.restatement
             worded += bool(
@@ -605,7 +701,9 @@ def _schema_valid_bodies(count: int) -> Iterator[dict[str, Any]]:
                 row["text"] = f"{i}{row['text']}"[:128]
                 if "name" in row:
                     row["name"] = f"{i}{row['name']}"[:128]
-        if _ANSWER_REQUEST.is_valid(body):
+        # The query's 2,000-character total spans members (`query_text`), which the schema
+        # cannot bound, so the generator stays within it.
+        if _ANSWER_REQUEST.is_valid(body) and len(query_text(body.get("parts", ()))) <= 2000:
             made += 1
             yield body
 

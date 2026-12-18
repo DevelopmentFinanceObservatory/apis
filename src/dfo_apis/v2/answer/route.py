@@ -112,6 +112,7 @@ from dfo_apis.v2.answer.projection import (
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
+    part_warnings,
     question_text,
     to_resolve_request,
 )
@@ -229,7 +230,12 @@ async def answer_events(
         early = None
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
-        context = projection_context(release=release, as_of=as_of, question=question)
+        context = projection_context(
+            release=release,
+            as_of=as_of,
+            question=question,
+            part_warnings=part_warnings(body.get("parts", ())),
+        )
         read = _EarlyInterpretation(question=question)
         run = asyncio.ensure_future(
             _engine_answer(

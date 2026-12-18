@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 from urllib.parse import quote
@@ -87,20 +87,34 @@ class ProjectionContext:
     `release` is the release id (64 hex), `as_of` the UTC day a relative date was read
     against, and `question` the question of the request (the engine's echo when `None`).
     `described` is true for the answer that describes a stored dataset, whose scope
-    options are the ones the dataset has (`settled_by: held`).
+    options are the ones the dataset has (`settled_by: held`). `part_warnings` holds, by
+    part index, the warnings the v2 request states beside the engine's, in the engine's
+    wire form (`request_map.part_warnings`).
     """
 
     release: str
     as_of: date
     question: str | None = None
     described: bool = False
+    part_warnings: Mapping[int, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
 
 
 def projection_context(
-    *, release: str, as_of: date, question: str | None = None, described: bool = False
+    *,
+    release: str,
+    as_of: date,
+    question: str | None = None,
+    described: bool = False,
+    part_warnings: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
 ) -> ProjectionContext:
     """The context of an answer read on `release` at `as_of`."""
-    return ProjectionContext(release=release, as_of=as_of, question=question, described=described)
+    return ProjectionContext(
+        release=release,
+        as_of=as_of,
+        question=question,
+        described=described,
+        part_warnings=part_warnings or {},
+    )
 
 
 def project(response: ResolveResponse | Expanded, *, context: ProjectionContext) -> dict[str, Any]:
@@ -140,7 +154,7 @@ def _project(
         case "catalogue":
             answer.update(status="declined", parts=[], refusal=_catalogue(wire))
         case _:
-            _resolution(answer, wire, readings)
+            _resolution(answer, wire, readings, part_warnings=context.part_warnings)
     return answer
 
 
@@ -241,7 +255,11 @@ def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _resolution(
-    answer: dict[str, Any], wire: Mapping[str, Any], readings: Mapping[int, PartReadings]
+    answer: dict[str, Any],
+    wire: Mapping[str, Any],
+    readings: Mapping[int, PartReadings],
+    *,
+    part_warnings: Mapping[int, Sequence[Mapping[str, Any]]],
 ) -> None:
     parts_v1 = wire.get("parts") or []
     timed_out = bool((wire.get("diagnostics") or {}).get("timed_out"))
@@ -254,6 +272,7 @@ def _resolution(
             alone=alone,
             partial=timed_out,
             readings=readings.get(i),
+            added=part_warnings.get(i, ()),
         )
         for i, p in enumerate(parts_v1)
     ]
@@ -277,6 +296,7 @@ def _part(
     alone: bool,
     partial: bool,
     readings: PartReadings | None = None,
+    added: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     status = "candidates" if readings and readings.definite else p["status"]
     partial = partial or bool(readings and readings.partial)
@@ -360,7 +380,7 @@ def _part(
     _put(out, "alternatives", alternatives)
     if alternatives or truncated:
         out["alternatives_truncated"] = truncated
-    warnings = _warnings(p.get("warnings"), base_id)
+    warnings = _warnings([*(p.get("warnings") or ()), *added], base_id)
     if status == "definite":
         warnings += _member_warnings(res)
         warnings += _loose_match(res)
