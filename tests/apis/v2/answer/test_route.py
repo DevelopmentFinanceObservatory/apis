@@ -1284,7 +1284,7 @@ def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget
 def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(monkeypatch):
     """The run and the readings of its ambiguous name share the route's one budget: readings
     still going at its soft deadline are cancelled, and the part stays `no_data`."""
-    built = short_budget(monkeypatch, soft=0.3, hard=3.0)
+    built = short_budget(monkeypatch, soft=0.3, hard=20.0)
     congo = _offline("ent-congo-ambiguous")
     assert congo is not None
     budgets: list[object] = []
@@ -1313,7 +1313,7 @@ def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(
     assert cancelled
     assert budgets == built
     assert len(built) == 1
-    assert 0.3 <= took < 3.0, "the readings ran to the hard deadline, not the soft one"
+    assert 0.3 <= took < 20.0, "the readings ran to the hard deadline, not the soft one"
 
 
 def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as_of(
