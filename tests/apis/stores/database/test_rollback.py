@@ -433,7 +433,7 @@ CREATE TABLE presentation.v2_component (id TEXT);
 CREATE TABLE presentation.v2_component_map (comp_id TEXT, authority TEXT);
 CREATE TABLE presentation.component_write (state TEXT);
 CREATE TABLE presentation.component_subject (state TEXT);
-CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT);
+CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT, withdrawn_by TEXT, cause TEXT);
 INSERT INTO presentation.v2_component VALUES ('mapped');
 INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
 """
@@ -454,7 +454,11 @@ INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
         ("1002_v2_component_map.sql", "UPDATE presentation.v2_component_map SET authority='v2';"),
         (
             "1003_component_withdrawal.sql",
-            "INSERT INTO presentation.component_withdrawal VALUES ('mapped',NULL);",
+            "INSERT INTO presentation.component_withdrawal VALUES ('mapped',NULL,'v1','legacy_deleted');",
+        ),
+        (
+            "1003_component_withdrawal.sql",
+            "INSERT INTO presentation.component_withdrawal VALUES ('mapped','done','operator','admin');",
         ),
     ],
 )
@@ -462,6 +466,18 @@ def test_older_reader_requires_legacy_authority_and_completed_cleanup(tmp_path, 
     assert _rollback_across(tmp_path, name, _PRESENTATION, table=_PRESENTATION_TABLE) == []
     with pytest.raises(RollbackPreconditionError, match=name):
         _rollback_across(tmp_path, name, _PRESENTATION + change, table=_PRESENTATION_TABLE)
+
+
+def test_completed_legacy_deletion_is_visible_to_the_older_reader(tmp_path):
+    state = _PRESENTATION + (
+        "INSERT INTO presentation.component_withdrawal VALUES ('mapped','done','v1','legacy_deleted');"
+    )
+    assert (
+        _rollback_across(
+            tmp_path, "1003_component_withdrawal.sql", state, table=_PRESENTATION_TABLE
+        )
+        == []
+    )
 
 
 def test_presentation_approvals_use_the_presentation_ledger():

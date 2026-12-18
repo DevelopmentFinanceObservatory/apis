@@ -300,10 +300,15 @@ _ROLLBACK_SAFE = {
         "(SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id "
         "AND m.authority = 'v1') LIMIT 1",
     ),
-    # Complete withdrawal cleanup before removing the worker that retries it.
+    # Earlier readers already see a deletion or empty slot withdrawn by the v1 mapper.
+    # A v2 withdrawal is visible only to the new reader, even after its release completes.
     (_PRESENTATION_TABLE, "1003_component_withdrawal.sql"): RollbackApproval(
         "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
-        precondition="SELECT component_id FROM presentation.component_withdrawal WHERE released_at IS NULL LIMIT 1",
+        precondition=(
+            "SELECT component_id FROM presentation.component_withdrawal WHERE released_at IS NULL "
+            "OR NOT (withdrawn_by = 'v1' "
+            "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty')) LIMIT 1"
+        ),
     ),
 }
 
