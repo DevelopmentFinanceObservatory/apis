@@ -24,7 +24,6 @@ these published inputs do not affect the token.
 
 from __future__ import annotations
 
-import contextvars
 import hashlib
 import json
 from collections.abc import Mapping
@@ -36,9 +35,8 @@ from dfo_apis.datasets.wire.schema import build_schema_document
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration, IndexStamp
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.web.version import refusal_body_exemplars
 from dfo_data_tools.platform.wire.codes import CodeCatalogue
-from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemIssue
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 
 # Exclude the self-referential token and deployment build from the hash.
@@ -67,9 +65,6 @@ _EXEMPLAR_DECODE_CODE_SYSTEMS: list[str] = []
 _EXEMPLAR_SUMMABLE_AXES: list[str] = []
 _EXEMPLAR_GROUPBY_LEVEL_AXES: list[str] = []
 
-# Fix the trace id so refusal-body exemplars hash deterministically.
-_EXEMPLAR_TRACE_ID = "0" * 32
-
 
 def _pin_deployment_identity_fields(document: Mapping[str, object]) -> dict[str, object]:
     pinned = dict(document)
@@ -80,43 +75,6 @@ def _pin_deployment_identity_fields(document: Mapping[str, object]) -> dict[str,
     pinned["summable_axes"] = _EXEMPLAR_SUMMABLE_AXES
     pinned["groupby_level_axes"] = _EXEMPLAR_GROUPBY_LEVEL_AXES
     return pinned
-
-
-def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, object]]:
-    """Render one refusal body per code in sorted order. The first fills every optional
-    field so omitted fields affect the hash. Run in a fresh context with the fixed trace id
-    to keep the output deterministic.
-    """
-    set_trace_id(_EXEMPLAR_TRACE_ID)
-    envelope = Envelope(catalogue=catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION)
-    sorted_codes = sorted(catalogue)
-    exemplars: dict[str, dict[str, object]] = {}
-    for index, code in enumerate(sorted_codes):
-        if index == 0:
-            problem = envelope.details(
-                status=422,
-                code=code,
-                detail="exemplar detail",
-                pointer="/exemplar/pointer",
-                alternatives=[Alternative(ref="exemplar-ref", label="exemplar-label")],
-                truncated=True,
-                issues=[
-                    ProblemIssue(
-                        pointer="/exemplar/issue-pointer",
-                        member="exemplar-member",
-                        axis="exemplar-axis",
-                        alternatives=[Alternative(ref="issue-ref", label="issue-label")],
-                        truncated=False,
-                        code=code,
-                        detail="exemplar issue detail",
-                    )
-                ],
-                retryable=True,
-            )
-        else:
-            problem = envelope.details(status=422, code=code, retryable=False)
-        exemplars[code] = problem.to_json()
-    return exemplars
 
 
 def compute_datasets_capability_version(
@@ -144,8 +102,8 @@ def compute_datasets_capability_version(
 
     payload = {
         "capability_document": _pin_deployment_identity_fields(capability_document),
-        "refusal_body_exemplars": contextvars.copy_context().run(
-            _render_body_exemplars, code_catalogue
+        "refusal_body_exemplars": refusal_body_exemplars(
+            code_catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION, status=422
         ),
         "schema_document": {
             name: strip_schema_annotations(entry) for name, entry in schema_document.items()

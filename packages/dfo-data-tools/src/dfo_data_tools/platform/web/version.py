@@ -42,17 +42,29 @@ _EXEMPLAR_TRACE_ID = "0" * 32
 _EXEMPLAR_CAPABILITY_VERSION = "plat_exemplar_placeholder"
 
 
-def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, object]]:
+def refusal_body_exemplars(
+    catalogue: CodeCatalogue, *, capability_version: str, status: int
+) -> dict[str, dict[str, object]]:
+    """Render a stable example for each code without changing the caller's trace."""
+    return contextvars.copy_context().run(
+        _render_body_exemplars, catalogue, capability_version, status
+    )
+
+
+def _render_body_exemplars(
+    catalogue: CodeCatalogue, capability_version: str, status: int
+) -> dict[str, dict[str, object]]:
     """Render every catalogue code, populating all optional fields on the first sorted code.
 
     This adds their wire names to the hash. Other codes render bare."""
-    envelope = Envelope(catalogue=catalogue, capability_version=_EXEMPLAR_CAPABILITY_VERSION)
+    set_trace_id(_EXEMPLAR_TRACE_ID)
+    envelope = Envelope(catalogue=catalogue, capability_version=capability_version)
     sorted_codes = sorted(catalogue)
     exemplars: dict[str, dict[str, object]] = {}
     for index, code in enumerate(sorted_codes):
         if index == 0:
             problem = envelope.details(
-                status=400,
+                status=status,
                 code=code,
                 detail="exemplar detail",
                 pointer="/exemplar/pointer",
@@ -72,7 +84,7 @@ def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, obje
                 retryable=True,
             )
         else:
-            problem = envelope.details(status=400, code=code, retryable=False)
+            problem = envelope.details(status=status, code=code, retryable=False)
         exemplars[code] = problem.to_json()
     return exemplars
 
@@ -296,7 +308,7 @@ def _render_exemplars(catalogue: CodeCatalogue) -> dict[str, object]:
     refusal_logger.setLevel(logging.CRITICAL + 1)
     try:
         return {
-            "body_exemplars": _render_body_exemplars(catalogue),
+            "body_exemplars": _render_body_exemplars(catalogue, _EXEMPLAR_CAPABILITY_VERSION, 400),
             "response_header_exemplars": _render_response_exemplars(catalogue),
             "code_not_found_exemplar": _render_code_not_found_exemplar(catalogue),
             "default_classification_exemplars": _render_default_classification_exemplars(catalogue),
