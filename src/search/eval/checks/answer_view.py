@@ -1,7 +1,7 @@
 """The raw resolve response, read by member name.
 
-Each function reads one dotted path under ``node``, where ``at`` is ``node``'s schema path,
-and keeps the three outcomes of ``base.read_path``: the value, ``None`` when the body omits
+Every function reads one dotted path under ``node``, where ``at`` is ``node``'s schema path.
+It keeps the three outcomes of ``base.read_path``: the value, ``None`` when the body omits
 the member or a parent, and ``Unverifiable`` when the response schema declares no such path.
 Every direct ``read_path`` call a check makes with a literal path goes through these
 functions. ``read_path`` itself is called directly only for a path chosen at run time. Checks

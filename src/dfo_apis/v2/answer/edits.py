@@ -2,12 +2,12 @@
 
 A v2 edit is `{base, set, clear}` over the identity version 2 public definition of the base
 dataset (`public_of`), a spec1 base's import under the cutover taxonomy, which route 5 edits
-(`dfo_apis.v2.edits`). The engine states its edits in these forms, and each has one
+(`dfo_apis.v2.edits`). The engine states its edits in these forms, and every form has one
 translation here:
 
 - A target identity, in a source option's resubmit request or an alternative measure's
-  definition: `edit_between` writes the difference of the two public definitions as
-  `set` and `clear`, and `edit_to` gives that edit or the code and cause route 5 refuses it
+  definition. `edit_between` writes the difference of the two public definitions as
+  `set` and `clear`. `edit_to` gives that edit or the code and cause route 5 refuses it
   with (`EditRefused`).
 - A unit, as a price basis or a currency the answer converts to: `unit_edit` sets it, or
   gives the code and cause route 5 refuses it with.
@@ -22,7 +22,7 @@ translation here:
   refuses it.
 
 An edit that changes the measure or its family is a new question, and an edit that
-would remove the unit conversion has no `clear` path, so both translate to `None`. Each edit is
+would remove the unit conversion has no `clear` path, so both translate to `None`. Every edit is
 checked as route 5 checks it (`v2.edit_checks.checked_edit`, inside the `checking` scope
 routes 4 and 7 open), and one route 5 would refuse translates to `None` too, so every edit
 offered is one route 5 stores. An `options` edit is
@@ -87,7 +87,7 @@ class EditRefused:
 
 def public_or_refusal(identity_document: Mapping[str, Any]) -> dict[str, Any] | EditRefused:
     """The identity version 2 public definition an edit of the identity document applies to
-    (`v2.edits.public_base`), a spec1 document's import under the packaged cutover taxonomy,
+    (`v2.edits.public_base`). For a spec1 document it is the import under the packaged cutover taxonomy,
     or the refusal route 5 answers every edit of that base with (`scope_edit.public_v2`).
     That refusal is the importer's reason, such as `no_family`, for a document the importer
     declines, and `placement_error` for one the identity rules do not read. A version 2
@@ -136,8 +136,8 @@ def unit_edit(
 ) -> dict[str, Any] | EditRefused:
     """The edit of `base_id` that states `unit`, the definition's `unit` member (`currency`,
     `prices` and, at constant prices, `base_year`), on its public definition `base`, or why
-    route 5 refuses it, as `edit_to` gives it: `base` itself where it is the refusal of the
-    base, `request_invalid` with cause `no_change` where `base` states that unit, else the
+    route 5 refuses it. As `edit_to` gives it, it is `base` itself where it is the refusal of the
+    base. It is `request_invalid` with cause `no_change` where `base` states that unit, else the
     code and cause route 5 answers the edit with."""
     if isinstance(base, EditRefused):
         return base
@@ -238,8 +238,8 @@ def member_toggle_edits(
     base_id: str, base: Mapping[str, Any], role: str, ref: str
 ) -> dict[str, dict[str, Any]]:
     """`{"remove": ...}` where the public definition `base` binds the entity `ref` on the
-    public role `role`, the edit of `base_id` that binds the role to its members less `ref`,
-    and `{"add": ...}` otherwise, the edit that binds it to its members and `ref`, clearing
+    public role `role`, the edit of `base_id` that binds the role to its members less `ref`.
+    Otherwise it is `{"add": ...}`, the edit that binds it to its members and `ref`, clearing
     the role from `open_roles` where `base` leaves it open. `{}` where route 5 refuses the
     edit, as it refuses a role of no members or of more than its member cap. `ref` is read
     under its node alias, as the canonicaliser stores members."""
@@ -285,7 +285,7 @@ def option_edit(
 
 @contextmanager
 def option_checks() -> Generator[None]:
-    """Within it, `options_edit` reads the stored scope of each base once and compiles every
+    """Within it, `options_edit` reads the stored scope of every base once and compiles every
     option of that base from it."""
     token = _STORED_SCOPES.set({})
     try:
@@ -378,8 +378,8 @@ def _checked_edit(
     it on `base`: `request_invalid`, cause `no_change`, for an edit with neither, else route
     5's code and cause. Inside `edit_checks.checking`, as routes 4 and 7 run, the edit is
     checked as route 5 checks it (`edit_checks.checked_edit`), its slot codes and graph refs
-    included, and one whose check the graph does not answer is not offered
-    (`service_unavailable`; the scope logs the failure once). Inside `edit_checks.unchecked`
+    included. An edit whose check the graph does not answer is not offered
+    (`service_unavailable`, and the scope logs the failure once). Inside `edit_checks.unchecked`
     the edit is applied alone (`v2.edits.edited_definition`).
 
     Raises:

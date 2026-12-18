@@ -57,6 +57,9 @@ class Write:
     state_seq: int
     versions: tuple[str, ...]
     keep: bool
+    keep_existing: bool = False
+    moving: bool = False
+    move_excluded_versions: tuple[str, ...] = ()
     cite: str | None = None
     counts: tuple[Count, ...] = ()
     withdraw: bool = False
@@ -83,8 +86,9 @@ def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
     """Check that sources exist and are available without placing a hold."""
     with store.transaction() as tx:
         v2_versions.lock_retention(tx)
-        v2_versions.lock_input_versions(tx, versions)
-        _check_sources(tx, versions)
+        inputs = v2_versions.input_closure(tx, versions)
+        v2_versions.lock_input_versions(tx, inputs)
+        _check_sources(tx, inputs)
 
 
 def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
@@ -99,15 +103,17 @@ def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
         if component["withdrawn_at"] is not None:
             raise ComponentWithdrawn(write.component_id)
         if row is None:
-            versions = (
-                v2_versions.input_closure(tx, write.versions)
-                if write.keep
-                else list(write.versions)
-            )
-            kept = versions if write.keep else []
+            keep = write.keep or (write.keep_existing and bool(component["drawn"]))
+            if write.moving:
+                versions, kept = _move_versions(tx, write)
+            else:
+                versions = (
+                    v2_versions.input_closure(tx, write.versions) if keep else list(write.versions)
+                )
+                kept = versions if keep else []
+                v2_versions.lock_input_versions(tx, versions)
+                _check_sources(tx, versions)
             cited = v2_versions.input_closure(tx, [write.cite]) if write.cite is not None else []
-            v2_versions.lock_input_versions(tx, versions)
-            _check_sources(tx, versions)
             _insert_reservation(tx, write, versions=versions, kept=kept, cited=cited)
         elif row["state"] == "reserved":
             kept = cast(list[str], row["kept_versions"])
@@ -285,6 +291,30 @@ def _require_active_reservation(tx: Transaction, *, write: Write) -> None:
         raise ComponentWithdrawn(write.component_id)
     if row is None or row["state"] != "reserved":
         raise ReservationCancelled(write.intent_key)
+
+
+def _move_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]:
+    """Retain readable drawings and inputs when transferring an existing component."""
+    inputs = {root: set(v2_versions.input_closure(tx, [root])) for root in write.versions}
+    dependencies = sorted({version for closure in inputs.values() for version in closure})
+    v2_versions.lock_input_versions(tx, dependencies)
+    withdrawals = {row.version_id: row for row in v2_versions.withdrawals_of(tx, dependencies)}
+    # A withdrawn saved item is unavailable even if its own row has yet to
+    # be marked. The page can still retain the drawings of its other items.
+    surviving = [root for root, closure in inputs.items() if not withdrawals.keys() & closure]
+    versions = sorted({version for root in surviving for version in inputs[root]})
+    available = {
+        cast(str, row["id"])
+        for row in tx.fetch_all(
+            "SELECT id FROM datasets.v2_version WHERE id = ANY(%s) "
+            "AND (expires_at IS NULL OR expires_at > now())",
+            (versions,),
+        )
+    } - set(write.move_excluded_versions)
+    # A readable derived frame can outlast an input. Retain the versions we
+    # can still copy, while keeping its full ancestry in the settlement.
+    kept = {version for root in surviving if root in available for version in inputs[root]}
+    return versions, sorted(kept & available)
 
 
 def _check_sources(tx: Transaction, versions: Sequence[str]) -> None:

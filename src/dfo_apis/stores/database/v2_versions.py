@@ -1064,7 +1064,7 @@ _OLD_ID_LOCK_CLASS = 0x4446_4F49  # "DFOI" packed into an int4
 
 def lock_old_id(tx: Transaction, old_id: str) -> None:
     """Serialise this transaction with every other write of `old_id` to `datasets.id_map` or
-    `datasets.held_id` until it ends, so an old id is mapped or held, never both.
+    `datasets.held_id` until it ends, so an old id is in the map or in `datasets.held_id`, not both.
 
     A separate statement before the guarded write: under READ COMMITTED the next statement takes
     its snapshot after the lock, so it sees what a previous holder committed in either table."""

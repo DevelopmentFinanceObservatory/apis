@@ -100,7 +100,7 @@ def build_v2_app(
     the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
     is unset, since that lifespan runs before this app's (`mount_v2`). The group's startup raises
     `UnpricedModel` when the price table lacks the engine, Jev or decision model the Search
-    settings name, since route 4 cannot reserve their spend, and its shutdown releases the
+    settings name, since route 4 cannot reserve their spend. Its shutdown releases the
     process's spend ledger (`limits.spend.close_live_ledger`). Route 4 reads
     `search_answers`, built from the environment when omitted (`search.search_router`), and
     `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
@@ -112,7 +112,7 @@ def build_v2_app(
     `graph_artifacts` supplies the indicator export store. By default the Datasets
     surface supplies it when that surface mounts.
 
-    Routes 4 and 7 check each edit they offer by `edit_checks`. Omitted, they check by the
+    Routes 4 and 7 check every edit they offer by `edit_checks`. Omitted, they check by the
     checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.

@@ -74,9 +74,9 @@ posted one asking for the latest year reads the year its tables elect, as a comp
 (`scope.provider.elect_latest_window`).
 
 A described dataset (`entry.describe.DescribeEntry`) takes the identity entry's promote with
-none of a fresh search's choices: its stored definition is read as stored
+none of a fresh search's choices. Its stored definition is read as stored
 (`_described_entry`), with no words or origin, and its Spec is minted as that definition
-(`ResubmitIdentityPayload.minted_as`). Its scope sets each axis to the option the
+(`ResubmitIdentityPayload.minted_as`). Its scope sets every axis to the option the
 definition selects and compiles to the definition (`_described_scope`).
 
 A part whose answer stands on less than a later request may read
@@ -908,10 +908,10 @@ async def handle(
     )
 
     def _promote(index: int, entry: ResubmitIdentityEntry | DescribeEntry) -> _Promoted:
-        """`entry` promoted in one worker thread: a posted identity read as a fresh search
+        """`entry` promoted in one worker thread. The steps are a posted identity read as a fresh search
         would serve it and its scope compiled (`_served_entry`), both of which read coverage
-        and scan families, a described dataset as stored (`_described_entry`), then the part
-        memo's region for its payload or a fresh `resolve_spec_resubmit`."""
+        and scan families, or a described dataset as stored (`_described_entry`). Then it takes the part
+        memo's region for its payload or runs a fresh `resolve_spec_resubmit`."""
         started = now_ms()
         served = (
             _described_entry(entry, coverage=params.coverage)

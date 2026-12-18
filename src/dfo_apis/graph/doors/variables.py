@@ -146,6 +146,7 @@ from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.served_variables import (
     ORIGIN_GROUPS,
     OriginGroup,
@@ -283,7 +284,40 @@ class Variables:
     table: FrozenBody
     digest: str
     selections: OrderedDict[_Filters, _Selection] = field(default_factory=OrderedDict)
+    place_selections: OrderedDict[str, tuple[VariableRow, ...]] = field(default_factory=OrderedDict)
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def at_place(
+        self, place: str, *, catalogue: CatalogueSnapshot, coverage: CoverageIndex
+    ) -> tuple[VariableRow, ...]:
+        """Rows the bound build indexes at the place, reused across pages."""
+        with self.lock:
+            if (found := self.place_selections.get(place)) is not None:
+                self.place_selections.move_to_end(place)
+                return found
+
+        tables = catalogue.tables
+        indexed = set()
+        if catalogue.is_scan_place(place) and catalogue.scope is None:
+            mask = 1 << tables.scan_places.index(place)
+            held_units = catalogue.unit_hold.stat_vars if catalogue.unit_hold is not None else ()
+            indexed.update(
+                ref
+                for ref, variable in tables.base_variables.items()
+                if variable.places & mask and ref not in held_units
+            )
+        # The role index can hold more variables than the public listing admits.
+        ids = list(coverage.role_names)
+        entities = frozenset({place})
+        indexed.update(coverage.variables_with_rows(variables=ids, bound={"recipient": entities}))
+        indexed.update(coverage.variables_with_rows(variables=ids, bound={"donor": entities}))
+        rows = tuple(row for row in self.rows if row.ref in indexed)
+        with self.lock:
+            self.place_selections[place] = rows
+            self.place_selections.move_to_end(place)
+            while len(self.place_selections) > SELECTIONS_KEPT:
+                self.place_selections.popitem(last=False)
+        return rows
 
     def select(self, filters: _Filters) -> _Selection:
         """The rows `filters` keep and their gaps, kept for the next page of the same walk.

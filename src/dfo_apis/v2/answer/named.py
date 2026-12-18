@@ -26,5 +26,5 @@ def named_dataset(spec: Spec | Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 def dataset_ref(dataset_id: str) -> dict[str, str]:
-    """The `dataset` member that names `dataset_id`: `{id, href}`."""
+    """The `dataset` member that names `dataset_id`, as `{id, href}`."""
     return {"id": dataset_id, "href": f"{DATASETS_HREF}{dataset_id}"}

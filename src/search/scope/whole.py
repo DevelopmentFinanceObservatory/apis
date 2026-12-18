@@ -96,9 +96,9 @@ def derive_whole(
     """The scope of `part`'s whole on `request.axis`, stating the pair in
     `PartScope.derived`, or the refusal of it with the alternatives that derive. `held`
     are the options a stored `part` has (`build.PartTables.held`), which every compile of
-    the whole keeps on the axes it does not set, as the part's compile does. Each
+    the whole keeps on the axes it does not set, as the part's compile does. Every
     candidate whole (the declared whole and its alternatives) is derived in full to learn
-    whether it is offered, so a request runs up to three compiles per candidate (the whole's compile, and two that
+    whether it is offered. So a request runs up to three compiles per candidate (the whole's compile, and two that
     restate it as a client re-posts it) beside the original compile."""
     posted = scope_rules.AXIS_RULES if rules is None else rules
     rules = {**posted}
@@ -224,7 +224,7 @@ class _Derive:
         over the axes a fresh answer reads, with the part's stored options on the same axes. An
         entry on an axis the served identity provides no table for
         (a choice the trial compile states none on) is left out, whatever row
-        the compile writes for it, since the identity has its option (a provider side summed
+        the compile writes for it. The identity has its option (a provider side summed
         over its members reads no provider axis on DAC1). Refuses `whole_not_restated`
         if the recompiled result differs from the original whole."""
         entries = [e for e in self.part.entries if e.axis != axis and e.axis not in dropped]

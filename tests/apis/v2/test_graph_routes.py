@@ -1,29 +1,60 @@
 """Graph routes through the composed app, using the existing Graph readers and test release."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.graph.app import graph_surface
+from dfo_apis.graph.doors.schema import SchemaReadFailed, freeze
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphDepsNotSet
+from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
+from dfo_apis.v2 import graph as graph_routes
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.binding.release import served_origin_key
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.graph.conftest import FakeGraphNodeReader
+from tests.apis.graph.reads.test_node_card import (
+    DEFAULT_SCOPE_CHILD_TYPE,
+    DEFAULT_SCOPE_PARENT,
+    _ProfileGraph,
+)
 from tests.apis.graph.schema.test_node_view import ARCS, FakeGraph
-from tests.data_tools.indexes.origin_catalogue.support import GDP, WDI
+from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.data_tools.indexes.origin_catalogue.support import (
+    CRS,
+    CRS_VARIABLE,
+    EUROSTAT_GDP,
+    GDP,
+    UN_VARIABLE,
+    WDI,
+)
 from tests.search_catalogue.support import origin_snapshot
 
 _PATH = "/v2/graph/node"
-_KENYA = {"id": "country/KEN", "kind": "place", "label": "Kenya", "origin": "base"}
+_OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
+_UN_PROPERTY = "unCode"
+_UNADMITTED_DATASET = "dc/d/WorldBank_InternationalDebtStatistics"
+_EXCLUDED = "dc/base/WorldBank_IDS"
+_KENYA = {
+    "id": "country/KEN",
+    "kind": "place",
+    "label": "Kenya",
+    "origin": "base",
+    "description": "A country in East Africa.",
+}
 
 
 class _Graph(FakeGraphNodeReader):
@@ -33,6 +64,16 @@ class _Graph(FakeGraphNodeReader):
         if "upstream" in dcids:
             raise GraphReadError("fixture upstream failure", upstream_status=401)
         return super().node_arcs_many(dcids, properties=properties, **kwargs)
+
+
+class _ModelGraph(FakeGraph):
+    def _target(self, subject, prop, value):
+        target = super()._target(subject, prop, value)
+        if subject in {"crsPurpose", "country/KEN"}:
+            return replace(target, provenances=(CRS,))
+        if subject == _UN_PROPERTY:
+            return replace(target, provenances=("undata/p/WHO",))
+        return target
 
 
 class _Store:
@@ -63,15 +104,45 @@ def graph_client(
     serve_catalogue, tmp_path, _shared_resolvekit_pack
 ) -> Iterator[tuple[TestClient, GraphDepsCell, _Store]]:
     snapshot = origin_snapshot(tmp_path)
+    rows = dict(snapshot.tables.provenances)
+    rows[EUROSTAT_GDP] = replace(rows[EUROSTAT_GDP], source=rows[CRS].source)
+    snapshot = replace(
+        snapshot,
+        manifest=replace(snapshot.manifest, build_id="v2-graph-fixture"),
+        tables=replace(snapshot.tables, provenances=rows),
+    )
     source = snapshot.provenance(WDI)
     assert source is not None
     serve_catalogue(snapshot)
+    coverage = FakeCoverageService(
+        build_coverage_index(
+            [
+                (CRS_VARIABLE, "annual", "country/KEN", "country/USA", [2012, 2014]),
+                (CRS_VARIABLE, "annual", "country/FRA", "country/KEN", [2017]),
+            ],
+            role_names={CRS_VARIABLE: RoleNames("financingProvider", "financingRecipient")},
+            facet_metadata={"annual": FacetMetadata(provenance_id=CRS)},
+        )
+    )
     cell = GraphDepsCell()
     store = _Store()
     graph = _Graph(
         nodes={
-            "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)},
+            "country/KEN": {
+                "typeOf": ("Country",),
+                "name": ("Kenya",),
+                "description": (_KENYA["description"],),
+            },
             GDP: {"typeOf": ("StatisticalVariable",), "name": ("GDP",)},
+            CRS_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Official aid",)},
+            _OECD: {"typeOf": ("Source",), "name": ("OECD",)},
+            _UNADMITTED_DATASET: {
+                "typeOf": ("Dataset",),
+                "name": ("International Debt Statistics",),
+            },
+            _EXCLUDED: {"typeOf": ("Provenance",), "name": ("International Debt Statistics",)},
+            "crsPurpose": {"typeOf": ("Property",), "name": ("CRS purpose",)},
+            UN_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Child mortality",)},
             WDI: {"typeOf": ("Provenance",), "name": ("World Development Indicators",)},
             "Person": {
                 "typeOf": ("Class",),
@@ -80,12 +151,18 @@ def graph_client(
             },
             "Male": {"typeOf": ("Gender",), "name": ("Male",)},
             source.source.ref: {"typeOf": ("Source",), "name": (source.source.label,)},
-        }
+        },
+        subjects={
+            (_UNADMITTED_DATASET, "isPartOf"): SubjectPage(dcids=(_EXCLUDED,), truncated=False),
+        },
     )
 
     def observation_years(variables, places, needs_dates, *, deadline):
         assert served_origin_key()
         assert needs_dates and deadline is not None
+        if variables == [UN_VARIABLE] and places == ["country/KEN"]:
+            note_un_blocked_places(places)
+            return {}
         return (
             {
                 variables[0]: {
@@ -94,17 +171,36 @@ def graph_client(
                     ]
                 }
             }
-            if places == ["country/KEN"]
+            if variables == [GDP] and places == ["country/KEN"]
             else {}
         )
 
+    profile_graph = _ProfileGraph(
+        facets={
+            (GDP, "country/KEN"): [
+                Facet(2, "2001", "2005", facet_id="GDP", provenance_id=WDI, unit="CurrencyUSD")
+            ],
+        },
+        child_places={(DEFAULT_SCOPE_PARENT, DEFAULT_SCOPE_CHILD_TYPE): ["country/KEN"]},
+    )
     outer = create_app(
         [
             graph_surface(
                 graph=graph,
                 deps_cell=cell,
                 read_observations=observation_years,
-                view_graph=FakeGraph(ARCS),
+                coverage=coverage,
+                view_graph=_ModelGraph(
+                    (
+                        *ARCS,
+                        ("crsPurpose", "typeOf", "Property"),
+                        ("country/KEN", "typeOf", "Country"),
+                    )
+                ),
+                un_view_graph=_ModelGraph(((_UN_PROPERTY, "typeOf", "Property"),)),
+                un_graph=FakeGraph(()),
+                profile_graph=profile_graph,
+                availability=profile_graph.scope_availability(),
             )
         ]
     )
@@ -150,6 +246,7 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     policy = cell.get().membership
     assert policy is not None
     group = next(group for group in policy if group.kind == "group" and group.dated)
+    assert client.get(_PATH, params={"id": GDP}).status_code == 200
     response = client.get(_PATH, params={"view": "typed", "id": [group.ref, "missing", GDP, WDI]})
     assert response.status_code == 200, response.text
     assert "/api/" not in response.text
@@ -158,6 +255,9 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     assert found["detail"]["kind"] == "group"
     assert client.get(found["detail"]["links"]["members"]).json()["count"] > 1
     assert indicator["detail"]["stat_var"]["definition"]
+    availability = indicator["detail"]["stat_var"]["availability"]
+    assert availability["sources"][0]["source"]["documentation"].startswith(f"{_PATH}/detail?")
+    assert availability["default"]["source"]["documentation"].startswith(f"{_PATH}/detail?")
     detail = source["detail"]
     assert client.get(detail[detail["kind"]]["documentation"]).json()["documentation"]
     names = client.get(
@@ -333,3 +433,157 @@ def test_graph_parquet_is_signed_from_the_same_table_and_deduplicated(graph_clie
         refused = graph_without_datasets.get(_PATH, params=params)
         assert refused.status_code == 503
         assert refused.json()["code"] == "service_unavailable"
+
+
+def test_indicator_detail_uses_the_coverage_index_for_each_published_aid_role(graph_client) -> None:
+    client, _, _ = graph_client
+    for place, expected in {
+        "country/KEN": [2012, 2014, 2017],
+        "country/FRA": [2017],
+        "country/USA": [2012, 2014],
+        "country/GBR": [],
+    }.items():
+        result = client.get(f"{_PATH}/detail", params={"id": CRS_VARIABLE, "place": place})
+        assert result.status_code == 200, result.text
+        assert result.json()["coverage"] == {"place": place, "years": expected, "complete": True}
+
+
+def test_indicator_detail_does_not_cache_empty_coverage_after_a_un_refusal(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(f"{_PATH}/detail", params={"id": UN_VARIABLE, "place": "country/KEN"})
+    assert result.status_code == 200, result.text
+    assert result.json()["coverage"] == {
+        "place": "country/KEN",
+        "years": [],
+        "complete": False,
+    }
+    assert result.headers["cache-control"] == "no-store"
+
+
+def test_place_variable_members_report_that_the_coverage_listing_is_partial(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(f"{_PATH}/members", params={"id": "country/KEN", "relation": "variable"})
+    assert result.status_code == 200, result.text
+    assert {row["id"] for row in result.json()["items"]} >= {GDP, CRS_VARIABLE}
+    assert "count" not in result.json()
+    assert "variables_not_indexed" in result.json()["gaps"]
+
+
+def test_publisher_listing_and_detail_merge_the_same_cross_origin_datasets(graph_client) -> None:
+    client, _, _ = graph_client
+    for page_size in (1, 100):
+        token = None
+        found = []
+        while True:
+            params = {"kind": "source", "page_size": page_size}
+            if token is not None:
+                params["page_token"] = token
+            listing = client.get(_PATH, params=params).json()
+            found.extend(item for item in listing["items"] if item["id"] == _OECD)
+            token = listing.get("next_page_token")
+            if not token:
+                break
+        assert len(found) == 1
+        assert {entry["ref"] for entry in found[0]["catalogue"]["datasets"]} == {CRS, EUROSTAT_GDP}
+    detail = client.get(f"{_PATH}/detail", params={"id": _OECD}).json()
+    assert detail["documentation"] == found[0]["catalogue"]
+    assert detail["origin"] == found[0]["origin"] == "dfo"
+
+
+def test_graph_term_origin_matches_across_batch_and_detail_views(graph_client) -> None:
+    client, _, _ = graph_client
+    response = client.get(_PATH, params={"id": ["crsPurpose", _UN_PROPERTY]})
+    assert response.status_code == 200, response.text
+    for item, origin in zip(response.json()["items"], ("dfo", "un_system"), strict=True):
+        assert item["kind"] == "property"
+        assert item["origin"] == origin
+        for view in ({}, {"view": "typed"}, {"view": "model"}):
+            result = client.get(f"{_PATH}/detail", params={"id": item["id"], **view})
+            assert result.status_code == 200, result.text
+            assert result.json()["origin"] == origin
+    result = client.get(f"{_PATH}/detail", params={"id": "country/KEN", "view": "model"})
+    assert result.status_code == 200, result.text
+    assert result.json()["origin"] == "base"
+    assert result.json()["neighbours"]["centre"]["declared_by"] == "dfo"
+
+
+def test_graph_keeps_a_held_dataset_without_admitted_documentation(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(f"{_PATH}/detail", params={"id": _UNADMITTED_DATASET})
+    assert result.status_code == 200, result.text
+    assert result.json()["kind"] == "source"
+    assert "documentation" not in result.json()
+
+
+def test_graph_browse_keeps_mixer_terms_when_the_un_is_unavailable(
+    graph_client, monkeypatch
+) -> None:
+    client, _, _ = graph_client
+    type_of_dataset = SchemaTerm(
+        ref="Dataset", label="Dataset", types=["Class"], provenances=[], declared_by="base"
+    )
+    additional_un = SchemaTerm(
+        ref="undata/Collection",
+        label="Collection",
+        types=["Class"],
+        provenances=[],
+        declared_by="un_system",
+    )
+
+    async def mixer(*args, **kwargs):
+        terms = freeze(SchemaTerms(generation=None, terms=[type_of_dataset]))
+        return SimpleNamespace(terms=terms)
+
+    async def un_terms(*args, **kwargs):
+        return freeze(
+            SchemaTerms(
+                generation=None,
+                terms=[
+                    type_of_dataset.model_copy(update={"declared_by": "un_system"}),
+                    additional_un,
+                ],
+            )
+        )
+
+    monkeypatch.setattr(graph_routes, "frozen_schema", mixer)
+    monkeypatch.setattr(graph_routes, "frozen_un_terms", un_terms)
+    healthy = client.get(_PATH, params={"kind": "class"})
+    assert healthy.status_code == 200, healthy.text
+    assert {row["id"]: row["origin"] for row in healthy.json()["items"]} == {
+        "Dataset": "base",
+        "undata/Collection": "un_system",
+    }
+
+    async def unavailable(*args, **kwargs):
+        raise SchemaReadFailed(GraphReadError("UN temporarily unavailable", upstream_status=429))
+
+    monkeypatch.setattr(graph_routes, "frozen_un_terms", unavailable)
+    partial = client.get(_PATH, params={"kind": "class"})
+    assert partial.status_code == 200, partial.text
+    assert partial.headers["cache-control"] == "no-store"
+    assert partial.json()["items"] == [healthy.json()["items"][0]]
+
+
+def test_graph_reports_the_schema_readers_retry_after(graph_client, monkeypatch) -> None:
+    client, _, _ = graph_client
+
+    async def limited(*args, **kwargs):
+        error = GraphReadError("upstream limited", upstream_status=429)
+        error.retry_after = 17
+        raise SchemaReadFailed(error)
+
+    monkeypatch.setattr(graph_routes, "frozen_node_view", limited)
+    result = client.get(f"{_PATH}/detail", params={"id": "crsPurpose"})
+    assert result.status_code == 503, result.text
+    assert result.json()["code"] == "service_unavailable"
+    assert result.headers["retry-after"] == "17"
+    assert result.json()["retry_after"] == 17
+
+
+def test_graph_refuses_a_membership_date_for_a_node_without_membership(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(
+        f"{_PATH}/detail", params={"id": GDP, "as_of": "2022-01-01", "view": "typed"}
+    )
+    assert result.status_code == 400, result.text
+    assert result.json()["pointer"] == "/as_of"

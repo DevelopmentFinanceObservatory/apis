@@ -420,8 +420,8 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
     (`store_definition`), and only while identity version 2 is on. A row of another identity
     version, a version 2 row while identity version 2 is off, and a row that does not hash to
-    `dataset_id` promote nothing. Each registry write and the dataset row insert when absent,
-    so two concurrent promotions both succeed and write one row of each.
+    `dataset_id` promote nothing. Every registry write and the dataset row insert when absent,
+    so two concurrent promotions both succeed and write one row apiece.
 
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry has

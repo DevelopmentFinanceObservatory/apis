@@ -46,6 +46,7 @@ _DATASET = "spec_" + "5eed" * 8
 _VERSION = "cv_" + "5eed" * 8
 _REPLACEMENT = "cv_" + "0" * 32
 _UNPURGED = "cv_" + "1" * 32
+_COMPONENT = "seed"
 _PIN_SUBJECT = "spec_" + "2" * 32
 _PIN_CONTENT_VERSION = "cv_" + "2" * 32
 _PIN_DIGEST = "sha256:" + "5eed" * 16
@@ -154,7 +155,7 @@ def _seed_versions(tx: Transaction) -> None:
         observation=v2.Observation(activation=1, release_read_at=_T0, read_at=_T0),
         sources=_SOURCES,
     )
-    assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
+    assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id=_COMPONENT)
     assert v2.insert_withdrawal(tx, version_id=_REPLACEMENT, withdrawn_by="landing", reason="seed")
     assert v2.insert_withdrawal(tx, version_id=_UNPURGED, withdrawn_by="landing", reason="seed")
     v2.record_version_sources(tx, _VERSION, _SOURCES)
@@ -200,6 +201,20 @@ def _seed_versions(tx: Transaction) -> None:
         "INSERT INTO datasets.daily_count (caller_key, class, day, count) "
         "VALUES (%s, 'answer', %s, 1)",
         ("landing", _T0.date()),
+    )
+
+
+def _seed_component_settlement(tx: Transaction) -> None:
+    """Record a settled component drawing to exercise the schema on rollback."""
+    tx.execute(
+        "INSERT INTO datasets.component_hold (component_id, drawn_seq, drawn) VALUES (%s, 1, %s)",
+        (_COMPONENT, [_VERSION]),
+    )
+    tx.execute(
+        "INSERT INTO datasets.component_settlement "
+        "(intent_key, component_id, state, state_seq, versions, kept_versions, day) "
+        "VALUES ('landing', %s, 'settled', 1, %s, %s, %s)",
+        (_COMPONENT, [_VERSION], [_VERSION], _T0.date()),
     )
 
 
@@ -327,12 +342,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"removed {pins} pinned map row(s), wrote {purges} purge row(s)")
         return 0
 
-    base_tables = set(args.base_tables.read_text().split())
+    base_tables = set(args.base_tables.read_text(encoding="utf-8").split())
     if not base_tables:
         print(f"ERROR: {args.base_tables} lists no table", file=sys.stderr)
         return 1
     with store.transaction() as tx:
         _seed_versions(tx)
+        _seed_component_settlement(tx)
         _seed_user_pin(tx)
     if jobs is not None:
         _seed_jobs(store, jobs)

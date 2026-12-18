@@ -84,3 +84,31 @@ def test_rule_definitions(rule: Rule):
     for location in locations:
         module, symbol = location.split(":")
         assert symbol in _definitions(module), location
+
+
+@pytest.mark.parametrize(
+    ("rule_name", "symbol"),
+    [
+        ("five-tuple type", "FiveTuple"),
+        ("absent readings", "absent_readings"),
+        ("representation validators", "strong_etag"),
+    ],
+)
+def test_named_rule_implementations(rule_name: str, symbol: str):
+    """Catch new local implementations even when the inventory was left unchanged."""
+    rule = next(rule for rule in _RULES if rule.name == rule_name)
+    expected = {
+        location
+        for location in (rule.owner, *rule.copies)
+        if location.split(":")[1].lstrip("_") == symbol
+    }
+    found = set()
+    for root in (_ROOT / "src", _ROOT / "packages/dfo-data-tools/src"):
+        for path in root.rglob("*.py"):
+            if symbol.encode() not in path.read_bytes():
+                continue
+            module = ".".join(path.relative_to(root).with_suffix("").parts)
+            for name in _definitions(module):
+                if name.lstrip("_") == symbol:
+                    found.add(f"{module}:{name}")
+    assert found == expected

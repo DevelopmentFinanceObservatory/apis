@@ -774,7 +774,7 @@ def _freeze_usage(
 
 async def _frozen_usage(deps: GraphDeps) -> FrozenJSON:
     """The usage body of the bound code index and the served coverage build, from
-    `deps.dataset_usage`. Refresh the generation first, as `_frozen_schema` does, so
+    `deps.dataset_usage`. Refresh the generation first, as `frozen_schema` does, so
     the cache's stamp is fresh after an idle gap. A miss reads the Provenance nodes, builds and
     encodes the body on the cache's executor, and concurrent misses share that one build. A
     request waits until `GRAPH_NODE_TIMEOUT_SECONDS` from its start.

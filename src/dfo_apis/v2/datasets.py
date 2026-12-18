@@ -21,7 +21,7 @@
   once it is dispatched, with `Preference-Applied: wait=0`. A failed job answers its problem.
   Before any of that past the dataset id and the caller, it admits the request as `build`
   (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of its
-  daily count, or answering `429` with `Retry-After`, and every response from there on has the
+  daily count, or answering `429` with `Retry-After`. Every response from there on has the
   per-minute window's `X-RateLimit-*` headers.
 - Route 9, `GET /v2/datasets/{id}/versions`, lists versions newest first in the `short` class,
   an empty page for a dataset known only by its definition row:

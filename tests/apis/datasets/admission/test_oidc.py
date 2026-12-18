@@ -51,6 +51,24 @@ def mint(monkeypatch):
     return sign, requests
 
 
+def test_worker_allows_slow_certificate_fetch_before_claiming_a_task(mint, monkeypatch):
+    from google.auth.exceptions import TransportError
+
+    sign, requests = mint
+    fetch = google_requests.Request.__call__
+
+    def delayed(request, url, *, method, timeout):
+        if timeout < 3:
+            raise TransportError("certificate response took three seconds")
+        return fetch(request, url, method=method, timeout=timeout)
+
+    monkeypatch.setattr(google_requests.Request, "__call__", delayed)
+    verifier = LiveOidcVerifier()
+    verifier.verify(sign(), audience=_AUD, expected_email=_EMAIL)
+    assert len(requests) == 1
+    assert 3 <= requests[0][2] <= 10
+
+
 def test_verified_email_is_cached_by_token_and_audience(mint):
     sign, requests = mint
     token = sign()

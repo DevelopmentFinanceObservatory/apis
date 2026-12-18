@@ -4,14 +4,14 @@
 An option id is one declared option of a scope rule (`dfo_apis.search.scope.vocabulary`),
 such as `provider:inclusive`, `measure_basis:gross` or `sector:120+130`.
 `options_definition` compiles the base's stored scope with those options switched on
-(`stored_scope.StoredScope.compile`): every axis the options do not
+(`stored_scope.StoredScope.compile`). Every axis the options do not
 name keeps the option the base has unless that option conflicts with a switched one, and
-then moves as a default does, and the identity the scope compiles to is the edited dataset.
+then moves as a default does. The identity the scope compiles to is the edited dataset.
 It reads the code index and coverage of the bound release and calls no model.
 
 The result is an identity version 2 public definition at either identity version of the
 base. A spec1 base compiles as spec1 and its result is imported under the cutover taxonomy
-(`import_v1.import_publishable`), the import route 5's import form runs, so a spec1 base and
+(`import_v1.import_publishable`), the import route 5's import form runs. So a spec1 base and
 its identity version 2 import edit to one dataset.
 """
 
@@ -79,8 +79,8 @@ def options_definition(
     Raises:
         ProblemError: `422 requested_option_unavailable` at `/options/<i>` for an option on
             an axis the base has no choice on, one the axis does not offer, or one that
-            cannot serve, its `cause` the option's reason on the release, such as
-            `provider_not_offered` or `option_not_covered`, and at `/options` with the cause
+            cannot serve. Its `cause` is the option's reason on the release, such as
+            `provider_not_offered` or `option_not_covered`. The same code comes at `/options` with the cause
             `option_not_applicable` for options whose bindings the base's identity cannot
             take together. `422 conflicting_requested_options` for two options that
             conflict, its `cause` the conflict. As `public_v2` raises for the result.

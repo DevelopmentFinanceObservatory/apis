@@ -10,7 +10,7 @@ post as `write`, and route 8 every version request as `build`
 
 A daily count the store cannot write is skipped and the request is served, since a read is
 answered without a row. Over a limit the request is refused: `429 rate_limited` for the
-minute, `429 allowance_exhausted` for the day, each with the `X-RateLimit-*` headers of the
+minute, `429 allowance_exhausted` for the day, with the `X-RateLimit-*` headers of the
 window that refused it. An admitted request's per-minute window is recorded on the request
 (`problems.record_rate_headers`), so every response from there on, a problem included, has
 its headers.
@@ -18,7 +18,7 @@ its headers.
 `Admission.screen` refuses a caller before a route takes anything for it: `401
 unauthenticated` for a principal that fails its check, and `429 rate_limited` for an empty
 bucket, taking no token. Route 4 screens first, then takes its capacity, then admits, so a
-capacity refusal takes no token and still never hides a 401 or a 429.
+capacity refusal takes nothing and leaves a 401 or a 429 visible.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ class Admitted:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Admission:
-    """An admission: the caller of a request (`caller_of`), each caller's per-minute buckets in
+    """An admission: the caller of a request (`caller_of`), every caller's per-minute buckets in
     this instance, and the daily counts in the ledger `ledger` returns."""
 
     caller_of: Callable[[Request], V2Caller]

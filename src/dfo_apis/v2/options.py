@@ -4,34 +4,33 @@ constraint slot of a stored dataset.
 The route serves one list, picked by `role`:
 
 - `provider`, `recipient` and `place` list the entities on that role axis
-  (`stores.specs.definition.ROLES`) with data, the options the version 1 options door lists
-  for the dataset's identity (`search.engine.app.role_options`): for a bound role the bound
-  entity's peers, and for an open role every entity on the axis, each with its coverage over
-  the dataset's window and no parent. A flow-axis option counts only the facets the
-  dataset's unit and method bindings admit, the facets its edit reads. Each item has the
-  edit that binds the role to it alone, `add` on an entity the role does not bind and
-  `remove` on one it binds, and the page has `clear`, the edit that leaves the role
-  unstated, each a route 5 edit and absent where route 5 refuses it or the item's coverage
-  is unknown. These roles read the
-  stored identity (`described.described_identity`) and run the options door's coverage
-  once, with no describe.
+  (`stores.specs.definition.ROLES`) with data. They are the options the version 1 options
+  door lists for the dataset's identity (`search.engine.app.role_options`). For a bound role
+  they are the bound entity's peers. For an open role they are every entity on the axis,
+  with its coverage over the dataset's window and no parent. A flow-axis option counts only
+  the facets the dataset's unit and method bindings admit, the facets its edit reads. Every
+  item has the edit that binds the role to it alone: `add` on an entity the role does not
+  bind and `remove` on one it binds. The page has `clear`, the edit that leaves the role
+  unstated. Every one is a route 5 edit, absent where route 5 refuses it or the item's
+  coverage is unknown. These roles read the stored identity (`described.described_identity`)
+  and run the options door's coverage once, with no describe.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
   method.
 - `currency` lists the currencies the part's unit conversion converts to
-  (`ResolvedSpec.unit_conversion`), and `base_year` with `currency` the base years a
-  constant-price request in that currency converts at, each with the route 5 edit that states
+  (`ResolvedSpec.unit_conversion`). `base_year` with `currency` lists the base years a
+  constant-price request in that currency converts at, with the route 5 edit that states
   it as the definition's `unit` and `active` true on the unit in force (`unit_in_force`).
-- Any other value is the property id of one of the dataset's constraint slots, and lists that
+- Any other value is the property id of one of the dataset's constraint slots. It lists that
   slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
   the route 5 edit that binds the slot to the option's code (`set.slots`).
 
 Every role but an entity role lists from the dataset's described part (`described_part`,
 with option coverage), which they share.
 
-The dataset is looked up read-only (`known.known_definition`): an id the id map has answers
-`308` whatever its spelling, an `ops_` id included, a quarantined one `404 not_found`, and an
-id neither the registry nor a definition row an answer stored records `404 dataset_unknown`.
-A GET registers nothing.
+The dataset is looked up read-only (`known.known_definition`). An id the id map has answers
+`308` whatever its spelling, an `ops_` id included. A quarantined id answers `404 not_found`.
+An id that neither the registry nor a definition row an answer stored records answers
+`404 dataset_unknown`. A GET registers nothing.
 
 Every read is admitted as `read-heavy` before any work (`admission.Admission.admit`): one token
 from the caller's per-minute bucket and one more in its daily count, `429` past either. A page
@@ -39,20 +38,23 @@ in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in 
 class none, since the edge can serve it to every caller.
 
 A role outside the dataset's roles answers `400 request_invalid`, its detail listing the
-roles it takes, an entity role whose options the options door refuses answers that refusal's
-problem, except a bound place its peers scope cannot anchor on, which lists none, and so does `currency` with any role but `base_year`, `base_year` without it,
-or a currency the part does not convert to. A page has at most `page_size` items, and
-`page_token` names the next page of the same dataset, role and currency, and a token issued
-for another answers `400 request_invalid` at `/page_token`, compared with the dataset once
-its id is resolved, so a token appended to an id that moved still answers `308`. A page is in the `short` cache
-class with an `ETag` and `partial` false. A page is `partial`, and `no-store`, when a read
-behind the part or behind an entity role's options was cut, which marks every page of the
-listing, or when the graph did not answer an edit check of the page, whose items then carry
-no edit (`edit_checks.CheckScope`).
+roles it takes. An entity role whose options the options door refuses answers that refusal's
+problem. A bound place its peers scope cannot anchor on is the exception, and lists none. So
+does `currency` with any role but `base_year`, `base_year` without `currency`, or a currency
+the part does not convert to.
+
+A page has at most `page_size` items. `page_token` names the next page of the same dataset,
+role and currency. A token issued for another answers `400 request_invalid` at `/page_token`.
+The token is compared with the dataset once its id is resolved, so a token appended to an id
+that moved answers `308`. A page is in the `short` cache class with an `ETag` and `partial`
+false. A page is `partial`, and `no-store`, when a read behind the part or behind an entity
+role's options was cut, which marks every page of the listing. It is also `partial` and
+`no-store` when the graph did not answer an edit check of the page, whose items then have no
+edit (`edit_checks.CheckScope`).
 
 A role's options are listed whole, their coverage, membership and order fixed by the reads
-behind the listing (`RoleListing`), and only the page's items are checked and given their
-edits (`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
+behind the listing (`RoleListing`). Only the page's items are checked and given their edits
+(`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
 The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
 service_unavailable`.
@@ -137,8 +139,8 @@ def options_router(
     parts: DescribedParts = PARTS,
 ) -> APIRouter:
     """Route 7, reading Search's dependencies from `search`, stored definitions from the
-    dataset store `store` returns, and described parts through `parts`, each read admitted
-    by `admission`. Each edit a page offers is checked by the checks `checks` returns, the
+    dataset store `store` returns, and described parts through `parts`, with every read admitted
+    by `admission`. Every edit a page offers is checked by the checks `checks` returns, the
     checks route 5 stores by."""
     router = APIRouter()
 
@@ -212,10 +214,10 @@ def _no_clear() -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class RoleListing:
-    """The options one role lists on a dataset, before any edit is offered: `options`, every
-    option in page order, their membership and order fixed by the reads behind them, and
-    `cut`, whether one of those reads was cut. `decorate` turns a run of `options` into
-    their `OptionItem`s, each with the edits it offers, and `clear` gives the page's `clear`
+    """The options one role lists on a dataset, before any edit is offered. `options` is every
+    option in page order, their membership and order fixed by the reads behind them.
+    `cut` says whether one of those reads was cut. `decorate` turns a run of `options` into
+    their `OptionItem`s, with the edits it offers, and `clear` gives the page's `clear`
     member. Both offer edits, so they run inside `edit_checks.checking` (`_decorated`)."""
 
     options: Sequence[Any]
@@ -228,9 +230,9 @@ def _decorated(
     listing: RoleListing, shown: Sequence[Any], *, checks: edit_checks.EditChecks, subject: str
 ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
     """The items of the options `shown`, a page of `listing`, the page's `clear` member, and
-    whether the graph left an edit check of the page unanswered, each edit checked by
+    whether the graph left an edit check of the page unanswered, every edit checked by
     `checks` in one scope serving `subject`. An item checked after an unanswered check
-    carries no edit (`edit_checks.checking`)."""
+    has no edit (`edit_checks.checking`)."""
     with edit_checks.checking(checks, subject=subject) as scope:
         items = listing.decorate(shown)
         clear = listing.clear()
@@ -248,7 +250,7 @@ async def _role_listing(
 ) -> RoleListing:
     """The options `role` lists on the dataset `dataset_id`. An entity role reads the
     dataset's stored identity (`described_identity`) and runs the options door's coverage
-    once (`entity_listing`), and has the `clear` member (`_role_clear`); any other role reads
+    once (`entity_listing`). It has the `clear` member (`_role_clear`). Any other role reads
     the described part with option coverage, which every such role of the dataset shares
     (`role_listing`).
 
@@ -355,10 +357,10 @@ async def entity_listing(
 
     The options are those the version 1 options door lists for the dataset's identity
     (`role_options`) with coverage, less those whose coverage does not find data in the
-    dataset's window, and the listing is cut where the door's result was transient or
-    degraded. Each item has the edit of the dataset that picks it and the edit that adds it
+    dataset's window. The listing is cut where the door's result was transient or
+    degraded. Every item has the edit of the dataset that picks it and the edit that adds it
     to the role's members or removes it (`_entity_edit`). An option whose coverage is unknown
-    is listed with no edit, since it may hold no data. A place the door's peers scope cannot
+    is listed with no edit, since it may have no data. A place the door's peers scope cannot
     anchor on (`UNANCHORED_PEERS`) lists none, as a cut listing, since the role is one the
     dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
     only for the refusal that lists the roles the dataset takes.
@@ -393,7 +395,7 @@ async def entity_listing(
 
     def decorate(shown: Sequence[SlotOption]) -> list[dict[str, Any]]:
         if base is not None:
-            # One `typeOf` read for the page: its options and every member the role binds.
+            # One `typeOf` read for the page, covering its options and every member the role binds.
             bound = base.get("roles", {}).get(role, [])
             _prime([*(o.value.ref.ref for o in shown if o.value.ref is not None), *bound])
         return [
@@ -419,7 +421,7 @@ def _prime(dcids: list[str]) -> None:
     checks = edit_checks.current()
     if checks is None:
         return
-    # The scope records the failure; the edits it leaves unchecked are not offered.
+    # The scope records the failure, and the edits it leaves unchecked are not offered.
     with contextlib.suppress(ProblemError):
         checks.prime(dcids, aliases=runtime.runtime_rules().aliases)
 
@@ -432,9 +434,9 @@ def _lists_roles(exc: EngineInputError) -> bool:
 
 def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
     """The problem for the options door's refusal `exc` of an entity role of a dataset whose
-    constraint slots are `slots`: `request_invalid` at `/role` listing the roles the dataset
+    constraint slots are `slots`. It is `request_invalid` at `/role` listing the roles the dataset
     takes for a role its variables do not declare (`option_target_invalid`, whose
-    alternatives are the declared role axes), and otherwise the refusal's code where the
+    alternatives are the declared role axes). Otherwise it is the refusal's code where the
     contract registers it, else `request_invalid`."""
     if _lists_roles(exc):
         entity_roles = [ROLES[a.ref] for a in exc.alternatives or () if a.ref in ROLES]
@@ -461,7 +463,7 @@ def role_items(
     base: Mapping[str, Any] | None,
     currency: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Every `OptionItem` `role` lists on `part` (`role_listing`), each with its edits.
+    """Every `OptionItem` `role` lists on `part` (`role_listing`), with its edits.
 
     Raises:
         ProblemError: as `role_listing` raises.
@@ -481,10 +483,10 @@ def role_listing(
     """The options `role`, any role but an entity role (`entity_listing`), lists on `part`,
     the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an `edit`. The listing is
-    never cut; the part's describe says whether its reads were.
+    whole. The part's describe says whether its reads were cut.
 
     A constraint-slot item counted with rows has the edit that binds the slot to its code
-    (`_slot_edit`), and one left uncounted has none, since it may hold no data. A facet item
+    (`_slot_edit`), and one left uncounted has none, since it may have no data. A facet item
     has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year`
     item of `currency` have the edits that state their unit (`currency_items`,
     `base_year_items`).
@@ -572,10 +574,10 @@ def currency_items(
     shown: Sequence[ConversionCurrency] | None = None,
 ) -> list[dict[str, Any]]:
     """One item per currency `conversion` converts to, in its order (by code), or per
-    currency of `shown`, a page of them: `id` the ISO 4217 code, `label` the noun, `roles`
+    currency of `shown`, a page of them. `id` is the ISO 4217 code, `label` the noun, `roles`
     the public roles whose one bound entity has it as national currency
-    (`role_currencies`), and `current` and `constant`, the price bases it converts at
-    (`_current`, `_constant`), each `active` where it is the currency and price basis of
+    (`role_currencies`). `current` and `constant` are the price bases it converts at
+    (`_current`, `_constant`). The item is `active` where it is the currency and price basis of
     `in_force` (`unit_in_force`). No conversion lists none."""
     if conversion is None:
         return []
@@ -629,8 +631,8 @@ def base_year_items(
     years: Sequence[int] | None = None,
 ) -> list[dict[str, Any]]:
     """One item per base year of `code` (`base_years`), or per year of `years`, a page of
-    them: `id` and `label` the year, the `edit` that states constant prices in `code` at that
-    base year, and `active`, true on the base year of `in_force` (`unit_in_force`) where it
+    them. `id` and `label` are the year, and `edit` is the edit that states constant prices in `code` at that
+    base year. `active` is true on the base year of `in_force` (`unit_in_force`) where it
     states constant prices in `code`.
 
     Raises:
@@ -673,9 +675,9 @@ def _constant(
     base_id: str,
     base: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """The constant-price offer of `currency`: the years it shows, its base years, the base
+    """The constant-price offer of `currency`: the years it shows, its base years, and the base
     year a request that names none completes to (`default_base_year` within them, as route
-    4's unit alternatives state it), and the edit that states it at that base year. `None`
+    4's unit alternatives state it). It also has the edit that states it at that base year. `None`
     when no closed run of years (`_years`) or no base year converts."""
     low, high = currency.base_year_min, currency.base_year_max
     coverage = _years(currency.constant_years)
@@ -727,8 +729,8 @@ def _entity_edit(
 ) -> dict[str, Any]:
     """`{"edit": ...}` for the edit of `base_id` that binds `role` to the entity `option`
     alone (`edits.option_edit`, which the answer's scope alternatives use), clearing the role
-    from `open_roles` when `base` leaves it open, with `add` or `remove`, the edit that adds
-    the entity to the role's members or removes it (`edits.member_toggle_edits`). Each is
+    from `open_roles` when `base` leaves it open. It also has `add` or `remove`, the edit that adds
+    the entity to the role's members or removes it (`edits.member_toggle_edits`). Both are
     absent where route 5 refuses it, and all are with no `base`. The edits read `base`, the
     identity version 2 definition route 5 edits."""
     ref = option.value.ref

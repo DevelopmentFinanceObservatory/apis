@@ -5,16 +5,16 @@ the same figure with every other choice of the base kept and one axis widened. T
 axis widens to the option that counts every stream the base counts, and a flow side (`donor`,
 `recipient`) to its published total or its members summed. The base is described as stored
 (`stored_scope.read_stored_scope`), its whole derived with the records and facts that scope
-is built over (`scope.whole.derive_whole`), and the identity the whole compiles to is the
+is built over (`scope.whole.derive_whole`). The identity the whole compiles to is the
 edited dataset, in its identity version 2 public form (`scope_edit.public_v2`). No model is
 called. `option` names an option the axis offers as its whole or in its place, and its
 absence the whole the axis declares.
 
-The response states the pair once, in its `whole` member: the axis, the kind (`option`,
-`published_total` or `sum_of_members`), the whole's option with its label, and `rebind`,
+The response states the pair once, in its `whole` member. It has the axis, the kind (`option`,
+`published_total` or `sum_of_members`), the whole's option with its label. `rebind` is
 the side option a provider whole takes beside it (DAC2a's total ODA to all recipients),
 absent where no side moves. A refused whole answers 422 with the code and cause the whole
-derivation gives, and as `alternatives` a ready edit for each option whose whole derives.
+derivation gives, and as `alternatives` a ready edit for every option whose whole derives.
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ def stored_whole(
 
 def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemError:
     """The 422 of `refusal`, the whole of `base_id` on `axis`: its code, its cause, and a
-    ready edit asking for each option whose whole derives."""
+    ready edit asking for every option whose whole derives."""
     alternatives = [
         {
             "relation": "edit",
@@ -190,7 +190,7 @@ def _member(
     records: dict[ScopeAxis, AxisRecord],
     facts: ScopeFacts,
 ) -> dict[str, Any]:
-    """The response's `whole` member for `derived`, each option labelled as the table of the
+    """The response's `whole` member for `derived`, with every option labelled as the table of the
     part's axis gives it."""
     member: dict[str, Any] = {
         "axis": derived.axis,

@@ -19,7 +19,7 @@ holder's live `hold` rows (`holder_holds`), the holders a stopped switch left tw
 (`holders_to_repair`), every holder with a live `hold` row (`share_holders`), and the datasets
 those rows keep versions of (`held_datasets`).
 
-A snapshot share of a v2 answer keeps each version its parts name through a `hold` row of kind
+A snapshot share of a v2 answer keeps every version its parts name through a `hold` row of kind
 `pin` whose holder id is `share:` and the share id (`answer_holder`). `answer_holds` reads those
 rows, for `reconcile-slot-holds` to end the ones whose share is gone.
 """
@@ -110,7 +110,7 @@ def answer_holder(share_id: str) -> Holder:
 
 
 def answer_holds(tx: Transaction, *, older_than: timedelta) -> list[tuple[str, str]]:
-    """The share id and version of each live `hold` row an `answer_holder` placed more than
+    """The share id and version of every live `hold` row an `answer_holder` placed more than
     `older_than` ago, in share id then version order."""
     rows = tx.fetch_all(
         "SELECT holder_id, version_id FROM datasets.hold "

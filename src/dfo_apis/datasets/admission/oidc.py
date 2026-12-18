@@ -15,6 +15,9 @@ from cachetools import TLRUCache
 _VERIFIED_MAX = 1_024
 _VERIFIED_SECONDS = 300
 _CERT_TIMEOUT_SECONDS = 2.0
+# A failed Cloud Tasks delivery waits 28 minutes for another attempt. Give the
+# worker more time to fetch certificates without delaying interactive callers.
+_WORKER_CERT_TIMEOUT_SECONDS = 10.0
 
 
 class OidcRejected(Exception):
@@ -76,6 +79,9 @@ class LiveOidcVerifier:
         Raises:
             OidcRejected: The token, audience, issuer, expiry or verified email is invalid.
         """
+        return self._verified_email(token, audience=audience, cert_timeout=_CERT_TIMEOUT_SECONDS)
+
+    def _verified_email(self, token: str, *, audience: str, cert_timeout: float) -> str:
         if not audience:
             raise OidcRejected(reason="no audience is configured")
         cache_key = (audience, hashlib.sha256(token.encode()).digest())
@@ -89,7 +95,7 @@ class LiveOidcVerifier:
         from google.oauth2 import id_token as google_id_token
         from jwt import PyJWTError
 
-        request = partial(google_requests.Request(), timeout=_CERT_TIMEOUT_SECONDS)
+        request = partial(google_requests.Request(), timeout=cert_timeout)
         try:
             claims = google_id_token.verify_oauth2_token(token, request, audience=audience)
         except (GoogleAuthError, PyJWTError, KeyError, TypeError, ValueError, RecursionError):
@@ -112,7 +118,10 @@ class LiveOidcVerifier:
 
     def verify(self, token: str, *, audience: str, expected_email: str) -> None:
         """Verify the claim and require the account configured for the worker route."""
-        if self.verified_email(token, audience=audience) != expected_email:
+        email = self._verified_email(
+            token, audience=audience, cert_timeout=_WORKER_CERT_TIMEOUT_SECONDS
+        )
+        if email != expected_email:
             raise OidcRejected(reason="token email is not the configured invoker")
 
 

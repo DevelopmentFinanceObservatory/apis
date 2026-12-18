@@ -121,6 +121,51 @@ def test_unknown_key_reloads_the_mount_once_per_minute(tmp_path):
     assert _verify(signer, claims(), kid="new").kid == "new"
 
 
+def test_known_key_refreshes_without_a_miss_and_respects_an_empty_set(tmp_path):
+    path = tmp_path / "keys.json"
+    first = ec.generate_private_key(ec.SECP256R1())
+    second = ec.generate_private_key(ec.SECP256R1())
+    jwks(path, first)
+    now = 0
+    keys = TokenKeys(str(path), clock=lambda: now)
+    settings = TokenSettings(issuer=ISSUER, keys_file=str(path))
+    assert _verify((first, keys, settings), claims()).kid == KID
+    jwks(path, second)
+    now = 60
+    with pytest.raises(ProblemError, match="unauthenticated"):
+        _verify((first, keys, settings), claims())
+    assert _verify((second, keys, settings), claims()).kid == KID
+    path.write_text('{"keys": []}', encoding="utf-8")
+    now = 120
+    assert keys.get(KID) is None
+
+
+def test_a_failed_miss_reload_cannot_discard_or_extend_a_fresh_key(tmp_path, caplog):
+    path = tmp_path / "keys.json"
+    jwks(path, ec.generate_private_key(ec.SECP256R1()))
+    now = 0
+    keys = TokenKeys(str(path), clock=lambda: now)
+    current = keys.get(KID)
+    assert current is not None
+    now = 20
+    path.write_text('{"keys": ["private test value"]}', encoding="utf-8")
+    assert keys.get("unknown") is None
+    assert keys.get(KID) is current
+    assert "visitor token key" in caplog.text
+    assert "private test value" not in caplog.text
+    now = 60
+    assert keys.get(KID) is None
+    jwks(path, ec.generate_private_key(ec.SECP256R1()))
+    now = 80
+    assert keys.get(KID) is not None
+
+
+def test_a_missing_configured_key_file_fails_closed_and_reports_the_error(tmp_path, caplog):
+    keys = TokenKeys(str(tmp_path / "missing.json"))
+    assert keys.get(KID) is None
+    assert "visitor token key" in caplog.text
+
+
 @pytest.mark.parametrize("issuer,key_file", [("", True), (ISSUER, False)])
 def test_an_empty_issuer_or_key_set_fails_closed(signer, issuer, key_file):
     key, keys, settings = signer

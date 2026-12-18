@@ -280,6 +280,22 @@ def test_an_old_settlement_cannot_release_new_draws_or_pending_attempts(store, c
     assert _holders(store, _INPUT) == set()
 
 
+@pytest.mark.parametrize("newest_first", [False, True])
+def test_refresh_preserves_existing_holds_across_replayed_settlements(store, copies, newest_first):
+    component_retention.reserve(store, copies, write=_WRITE)
+    assert _settle(store, _WRITE).state == "settled"
+    fallback = replace(_WRITE, intent_key="fallback", state_seq=2, keep=False, keep_existing=True)
+    refreshed = replace(fallback, intent_key="new-head", state_seq=3, versions=(_OTHER,))
+    for intent in (fallback, refreshed):
+        component_retention.reserve(store, copies, write=intent)
+        component_retention.reserve(store, copies, write=intent)
+    earlier, later = (refreshed, fallback) if newest_first else (fallback, refreshed)
+    for intent in (earlier, later, earlier, later):
+        assert _settle(store, intent).state == "settled"
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert _holders(store, _OTHER) == {("component", _WRITE.component_id)}
+
+
 def test_owner_withdrawal_ends_pending_holds_even_at_the_daily_limit(store, copies):
     edit = replace(_CITE, counts=(("account", "component", 1),))
     deletion = replace(

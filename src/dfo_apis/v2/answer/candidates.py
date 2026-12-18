@@ -1,10 +1,10 @@
 """Give every candidate of a part a dataset and a sentence no other candidate shares.
 
-A reader chooses between candidates by their sentences, so each candidate needs a sentence
+A reader chooses between candidates by their sentences, so every candidate needs a sentence
 that no other candidate has. `distinct_sentences` collapses candidates that name one
 dataset, and re-renders candidates whose sentences are equal with the token that tells them
 apart qualified. The qualifier is the entity's kind for a name ("Georgia (country)") and
-the label of the differing value for a measure. Where that still leaves two equal
+the label of the differing value for a measure. Where that leaves two equal
 sentences, it appends the differing node's id, and last the dataset id, which is unique
 once equal ids are collapsed. It always returns a result.
 """
@@ -22,9 +22,9 @@ from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 
 @dataclass(frozen=True, slots=True)
 class Mark:
-    """One fact a reading's sentence can be told apart by: a token's `text` in the sentence
-    (empty when the sentence does not state it), the `node` it reads, and the `qualifier`
-    that names it for a reader."""
+    """One fact a reading's sentence can be told apart by. `text` is a token's text in the sentence
+    (empty when the sentence does not state it), `node` is the node it reads, and `qualifier`
+    names it for a reader."""
 
     text: str
     node: str
@@ -46,7 +46,7 @@ class Reading:
 
 @dataclass(frozen=True, slots=True)
 class PartReadings:
-    """The readings of one part's ambiguous names, each run as a separate question.
+    """The readings of one part's ambiguous names, run as separate questions.
 
     `definite` lists the readings that answered, in resolver order. `total` is the number of
     readings the names have, run or not, and `partial` is true when the deadline or a

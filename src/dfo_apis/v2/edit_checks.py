@@ -5,8 +5,8 @@ Route 5 checks every definition and edit it stores through them. Routes 4 and 7 
 edit they offer through `checked_edit` too (`answer.edits`), inside `checking`, so an
 offered edit is one route 5 stores. An edit producer called outside `checking` raises
 `ChecksNotOpen`; `unchecked` is the explicit scope that applies edits alone, for tests and
-tools that serve no request. Each check reads `typeOf` through one memoised read of the
-release's graph (`EditChecks.types`), so a page's checks read each node once, and
+tools that serve no request. Every check reads `typeOf` through one memoised read of the
+release's graph (`EditChecks.types`), so a page's checks read every node once, and
 `EditChecks.prime` reads a page's nodes in one batch before its edits are checked.
 """
 
@@ -65,7 +65,7 @@ class EditChecks:
 
 
 def edit_checks(*, code_index: CodeIndex, graph: TypeReader) -> EditChecks:
-    """The checks over `code_index` and `graph`, the bound release's, each node's `typeOf`
+    """The checks over `code_index` and `graph`, the bound release's, with every node's `typeOf`
     read once for the checks' lifetime."""
     read = graph_types(graph)
     held: dict[str, Sequence[str] | None] = {}
@@ -105,10 +105,10 @@ _CHECKS: ContextVar[tuple[EditChecks, CheckScope] | object | None] = ContextVar(
 
 @contextmanager
 def checking(checks: EditChecks, *, subject: str) -> Generator[CheckScope]:
-    """Within it, `current` is `checks`, which `answer.edits` checks each edit it offers by,
+    """Within it, `current` is `checks`, which `answer.edits` checks every edit it offers by,
     and the scope it yields records a failed `typeOf` read. A failed read stays failed for
-    the rest of the scope: each later read raises the same error at once, without asking the
-    graph again, and the first failure logs one warning naming `subject`, the request the
+    the rest of the scope. Every later read raises the same error at once, without asking the
+    graph again. The first failure logs one warning naming `subject`, the request the
     scope serves. The next scope asks again."""
     scope = CheckScope(subject=subject)
 
@@ -131,9 +131,9 @@ def checking(checks: EditChecks, *, subject: str) -> Generator[CheckScope]:
 
 @contextmanager
 def unchecked() -> Generator[None]:
-    """Within it, `current` is `None`: `answer.edits` applies each edit alone
+    """Within it, `current` is `None`: `answer.edits` applies every edit alone
     (`edits.edited_definition`), with no code index or graph check. For tests and tools that
-    serve no request; a served route opens `checking`."""
+    serve no request. A served route opens `checking`."""
     token = _CHECKS.set(_UNCHECKED)
     try:
         yield
@@ -165,9 +165,9 @@ def checked_edit(
     rules: IdentityRules,
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `edit` applied to the public definition `base` of
-    `base_id`, checked as route 5 checks it: the codes its `set.slots` binds
+    `base_id`, checked as route 5 checks it. The checks run in order: the codes its `set.slots` binds
     (`check_slot_codes`), the edit itself (`edits.edited_definition`), then the role members
-    and facet values its `set` binds (`check_graph_refs`), a facet value `base` binds already
+    and facet values its `set` binds (`check_graph_refs`). A facet value `base` binds already is
     accepted.
 
     Raises:
@@ -199,19 +199,19 @@ def check_graph_refs(
     kept: object = None,
 ) -> None:
     """Refuse the first role member or facet value of `roles` and `facets`, the bindings a
-    request states under `pointer` (`/definition` or `/set`), that is no graph node, and the
+    request states under `pointer` (`/definition` or `/set`), that is no graph node. Also refuse the
     first role member the role rule refuses (`role_kinds.check_role_kinds`, the rule the
     Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
     has no node for, such as a spoken name, is refused, and so is a node of a kind its flow
-    role does not take. A facet value, each of a `set` included, that the graph has no node
-    for, such as a frame's unit label `USD/constant/2024/donor`, is refused: no observation is
+    role does not take. A facet value, every one of a `set` included, that the graph has no node
+    for, such as a frame's unit label `USD/constant/2024/donor`, is refused. No observation is
     published under it, so the engine cannot describe the dataset. A provenance the code index
     declares (a dataset, a member of one or a composite, such as the DFO layer's
-    `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted, and so is a value the
+    `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted. So is a value the
     edit base already binds on that axis, among the facets `kept`. Refs are read under their
     node `aliases`, as the canonicaliser stores them, in one `typeOf` read of the bound
-    release's graph, which reads the members `check_role_kinds` asks for beside the refs
-    above: a party the code index lists on another axis than its role's is read, and a party
+    release's graph. That read also covers the members `check_role_kinds` asks for beside the refs
+    above. A party the code index lists on another axis than its role's is read, and a party
     listed on the role's axis or a group the membership policy knows is not.
 
     Raises:
@@ -287,7 +287,7 @@ def check_graph_refs(
 
 def check_slot_codes(checks: EditChecks, slots: object) -> None:
     """Refuse the first code an edit's `set.slots` binds to a constraint slot whose property
-    is a code system the bound release's code index has, where the index has no code of
+    is a code system the bound release's code index has. The refusal is where the index has no code of
     that system by that id. A slot of a property the index has no system for is left to
     the canonicaliser, which checks every slot against the definition's family.
 
@@ -353,7 +353,7 @@ def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
 
 
 def _facet_refs(binding: object) -> list[str]:
-    """The node refs of the public facet binding `binding`: its value, or each of its `set`.
+    """The node refs of the public facet binding `binding`: its value, or every one of its `set`.
     `null` and a national currency name no node."""
     if isinstance(binding, str):
         return [binding]

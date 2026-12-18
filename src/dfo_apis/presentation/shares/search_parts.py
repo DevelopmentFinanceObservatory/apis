@@ -1,21 +1,21 @@
 """The datasets of a v2 answer's search share, read from the dataset store, and the share's
 payload.
 
-A create naming `answer` (`models.SearchAnswerBody`) names each part's identity version 2
+A create naming `answer` (`models.SearchAnswerBody`) names every part's identity version 2
 dataset, its question and, for a snapshot, the `cv_` the caller drew the part from as `version`.
 `read_answer` checks the answer before any read: a snapshot part without `version` refuses 409
 `version_required` (`VersionRequired`), naming the version request
 (`POST /v2/datasets/{id}/versions`), and so does every `frame_unavailable` refusal of a version
-here. It then reads, in one transaction, each distinct dataset's
+here. It then reads, in one transaction, every distinct dataset's
 stored definition (`datasets.spec_registry`) and:
 
-- for a snapshot, each named version's `datasets.v2_version` row. A version that is not a
-  version of its part's dataset refuses 400 `request_invalid` at the part's `version`, and one
-  withdrawn refuses `frame_unavailable` with cause `revoked`, and one past its expiry or without a
-  CSV with cause `expired`, whose remedy is the same: a new version. Whether its objects are still stored is the keep's check
+- for a snapshot, every named version's `datasets.v2_version` row. A version that is not a
+  version of its part's dataset refuses 400 `request_invalid` at the part's `version`. One
+  withdrawn refuses `frame_unavailable` with cause `revoked`. One past its expiry or without a
+  CSV refuses it with cause `expired`, whose remedy is the same: a new version. Whether its objects remain stored is the keep's check
   (`keeping.keep`), which refuses `expired` when one has gone. A newer version published since
   changes nothing.
-- for a live share, the version a part names, checked as a snapshot's is, else each dataset's
+- for a live share, the version a part names, checked as a snapshot's is. Otherwise it is every dataset's
   latest version, through its head, as route 6 reads it, or none when the dataset has no
   servable one. A named version that is withdrawn, expired or without a CSV gives way to the
   latest.
@@ -33,8 +33,8 @@ calls no model.
   part has `content_version` and `artifact_digest` null and no `version`, and opens at the
   dataset's latest version.
 - `parts`, the same parts in the v1 snapshot form a reader that knows only v1 shares opens: the
-  dataset id as `spec_id`, the version as `content_version` and `version`, its CSV digest as
-  `artifact_digest`, and the member query the legacy engine reads (`DefinitionPlan.query`) as
+  dataset id as `spec_id`, the version as `content_version` and `version`, and its CSV digest as
+  `artifact_digest`. The member query the legacy engine reads (`DefinitionPlan.query`) is
   `identity`. The v1 version, observations and files doors serve a v2 version by these
   (`dfo_apis.datasets.serving.builds.stored_v2`). A live share's `parts` name the version its
   part named, else the version current at creation, which the share does not keep, so they open
@@ -100,9 +100,9 @@ class PartVersion:
 
 @dataclass(frozen=True)
 class AnswerRead:
-    """What a share of an answer stores. `definitions` is each dataset's route 6 `definition`,
-    `queries` its legacy member query (`DefinitionPlan.query`), `None` when it has none, and
-    `versions` the version of each part by part index: the version a snapshot part names, the
+    """What a share of an answer stores. `definitions` is every dataset's route 6 `definition`.
+    `queries` is its legacy member query (`DefinitionPlan.query`), `None` when it has none.
+    `versions` is the version of every part by part index: the version a snapshot part names, the
     latest of a live part's dataset, absent for a live part whose dataset has none."""
 
     definitions: Mapping[str, Mapping[str, Any]]
@@ -145,7 +145,7 @@ def _servable(
         )
     csv = version.files.get("csv")
     if csv is None:
-        # A share cannot open a version without its CSV; the remedy is an expired one's.
+        # A share cannot open a version without its CSV. The remedy is an expired one's.
         return None, FrameUnavailable(
             reason="expired",
             detail=f"{ref} has no CSV; request a new version with "

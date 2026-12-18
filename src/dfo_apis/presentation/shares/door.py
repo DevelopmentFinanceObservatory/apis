@@ -29,15 +29,15 @@ dataset, question, version}]}`, in place of `payload`. After the caller and writ
 checks the answer and reads its datasets from the database (`search_parts.read_answer`): a
 snapshot part without `version` refuses 409 `version_required`, and the rest of that module's
 refusals follow. Those spend no unit. It builds nothing and calls no model. It then spends the
-share unit and, for a snapshot (`latest` false), keeps the version each part names, under
+share unit. For a snapshot (`latest` false), it keeps the version every part names, under
 `DFO_V2_KEEPING` and through the frame store the slot pass pins with (`SharesDeps.slot_pins`), for
-the holder `answer_holder` names for the share's minted id, spending as a pinned copy does. That
-holder is of kind `pin`, not `share`: a `share` holder names a live slot (`share_id:slot`), which
-the slot pass and `reconcile-slot-holds` settle and would log as broken for any other id, while a
+the holder `answer_holder` names for the share's minted id. It spends as a pinned copy does. That
+holder is of kind `pin`, not `share`. A `share` holder names a live slot (`share_id:slot`), which
+the slot pass and `reconcile-slot-holds` settle and would log as broken for any other id. A
 snapshot's keep lasts as a pin's does. A
-snapshot on a door that keeps no v2 version refuses `frame_unavailable` with cause `unknown`. A
+snapshot on a door without v2 version keeping refuses `frame_unavailable` with cause `unknown`. A
 keep or write that fails gives the unit back and releases the keeps made, the one whose pin
-raised included. A `DELETE` releases the share's keeps once the share is down, and
+raised included. A `DELETE` releases the share's keeps once the share is down.
 `datasets-maintenance reconcile-slot-holds` ends any `share:` holder's keeps whose share does not
 exist or was taken down, so a release that failed is not left for good. A live share keeps
 nothing. The payload is `search_parts.answer_payload`'s. `title` defaults to the query.
@@ -67,8 +67,8 @@ under the same URLs, with the share's token. Each slot keeps the frame it serves
 newest-data check, else its card's frame). The door pins those frames, then writes the
 share's next revision with them and the snapshot mode. A snapshot answers as it is, and a share
 replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live. A live share of
-a v2 answer refuses 409 `share_not_convertible`, since its parts keep no version: a snapshot of
-the answer is a new create naming each part's version.
+a v2 answer refuses 409 `share_not_convertible`, since its parts name no version. A snapshot of
+the answer is a new create naming every part's version.
 
 The create, replace and snapshot conversion pin as the pin door does for a caller without the
 pin grant: each new pinned copy, a card's frame or a derived frame's root, spends one unit of the
@@ -871,8 +871,8 @@ def _created_share(
 
 def _release_answer_keeps(versions: Iterable[str], holder: Holder, *, deps: SharesDeps) -> None:
     """End `holder`'s `hold` rows on `versions`, for a create that did not commit or a share
-    taken down. Releasing a version the holder does not hold changes nothing. A release that
-    fails is logged, and `reconcile-slot-holds` ends the hold once its share is gone."""
+    taken down. Releasing a version the holder has not kept changes nothing. A release that
+    fails is logged, and `reconcile-slot-holds` ends the keep once its share is gone."""
     if deps.dataset_store is None:
         return
     for version_id in versions:
@@ -894,7 +894,7 @@ def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
 
 
 def _answer_keeps(share: ShareRecord) -> list[str]:
-    """The versions a snapshot of a v2 answer keeps: each part's `version`."""
+    """The versions a snapshot of a v2 answer keeps, every part's `version`."""
     parts = _answer_parts(share) or []
     versions = (part.get("version") for part in parts)
     return list(dict.fromkeys(v for v in versions if isinstance(v, str)))
@@ -909,7 +909,7 @@ def _answer_share(
     deps: SharesDeps,
     create: Callable[[str | None, object], ShareRecord],
 ) -> ShareRecord:
-    """Keep the version each part of `answer` names for a snapshot, and store the share through
+    """Keep the version every part of `answer` names for a snapshot, and store the share through
     `create`, given the share id the door minted or `None` and the payload, by the rules of the
     module docstring. `read` is `search_parts.read_answer`'s.
 
@@ -933,7 +933,7 @@ def _answer_share(
     for _ in range(MINT_ATTEMPTS):
         share_id = deps.share_store.mint_share_id()
         holder = answer_holder(share_id)
-        # Each version whose keep started, the one whose pin raised included.
+        # Every version whose keep started, the one whose pin raised included.
         kept: list[str] = []
         try:
             for version in versions:

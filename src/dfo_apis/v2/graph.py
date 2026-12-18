@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import date
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
@@ -29,9 +30,18 @@ from dfo_apis.graph.doors.members import (
     membership_roots,
     read_members_page,
 )
-from dfo_apis.graph.doors.node import build_node_batch, build_node_response, classify_node_exception
+from dfo_apis.graph.doors.node import (
+    NodeNotHeld,
+    build_node_batch,
+    build_node_response,
+    classify_node_exception,
+)
 from dfo_apis.graph.doors.resolve import classify_resolve_exception, run_resolve
 from dfo_apis.graph.doors.schema import (
+    SchemaBuildExpired,
+    SchemaBuildPending,
+    SchemaReadFailed,
+    UnOriginNotServed,
     classify_schema_exception,
     frozen_node_view,
     frozen_schema,
@@ -52,6 +62,7 @@ from dfo_apis.graph.nodes.node_models import (
     DatasetNode,
     NodeResponse,
     NotHeldEntry,
+    OtherNode,
     ProvenanceNode,
     SourceNode,
     StatVarNode,
@@ -62,29 +73,34 @@ from dfo_apis.graph.nodes.resolve_models import (
     EntityRef,
     GraphResolveRequest,
 )
-from dfo_apis.graph.nodes.source_models import SourceCatalogue
+from dfo_apis.graph.nodes.source_models import SourceCatalogue, SourceCatalogueEntry
 from dfo_apis.graph.nodes.variables_table import TABLE_MEDIA_TYPE
 from dfo_apis.graph.reads.deps import GraphDepsCell, GraphRuntime, run_dcp_read
+from dfo_apis.graph.schema.node_view import NodeNotHeldError
 from dfo_apis.graph.schema.node_view_models import SchemaNodeView
-from dfo_apis.graph.schema.schema_models import SchemaTerms
+from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
 from dfo_apis.graph.wire import cursor, routing
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactStoreError
 from dfo_apis.stores.artifacts.store import ArtifactStore, RenewingArtifactStore, Tier
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import SIGNED_URL_TTL
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.kinds import classify
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION, Projection
 from dfo_data_tools.indexes.entity_resolution.types import (
     PLACE_KINDS,
     EntityKind,
     Kind,
-    entity_kind,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid, scan_places
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
+from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 logger = logging.getLogger(__name__)
@@ -160,8 +176,21 @@ def _read(
             "timeout": "deadline_exceeded",
         }.get(spec.code, spec.code)
         pointer = {"/dcid": "/id", "/cursor": "/page_token"}.get(spec.pointer, spec.pointer)
+        delay = next(
+            (
+                int(value)
+                for name, value in (spec.headers or {}).items()
+                if name.lower() == "retry-after" and value.isascii() and value.isdigit()
+            ),
+            None,
+        )
         raise ProblemError(
-            code, detail=spec.detail, pointer=pointer, cause=spec.cause.code if spec.cause else None
+            code,
+            detail=spec.detail,
+            retry_after=delay,
+            pointer=pointer,
+            cause=spec.cause.code if spec.cause else None,
+            headers=spec.headers,
         ) from exc
 
 
@@ -218,10 +247,44 @@ def _summary(
     }
 
 
+@lru_cache(maxsize=1)
+def _source_entries(build: str) -> dict[str, SourceCatalogueEntry]:
+    """Merge each publisher's listed datasets across the origins serving it."""
+    catalogue = SourceCatalogue.model_validate_json(frozen_source_catalogue(build).identity)
+    entries: dict[str, SourceCatalogueEntry] = {}
+    for entry in catalogue.sources:
+        previous = entries.get(entry.source.ref)
+        if previous is None:
+            entries[entry.source.ref] = entry
+            continue
+        datasets = {dataset.ref: dataset for dataset in previous.datasets}
+        for dataset in entry.datasets:
+            held = datasets.get(dataset.ref)
+            if held is None:
+                datasets[dataset.ref] = dataset
+                continue
+            provenances = {row.ref: row for row in dataset.provenances}
+            provenances.update({row.ref: row for row in held.provenances})
+            datasets[dataset.ref] = held.model_copy(
+                update={"provenances": list(provenances.values())}
+            )
+        entries[entry.source.ref] = previous.model_copy(
+            update={
+                "datasets": list(datasets.values()),
+                "exclusions": [*previous.exclusions, *entry.exclusions],
+            }
+        )
+    return entries
+
+
 def _summarize_node(node: NodeResponse) -> dict[str, Any]:
     origin = None
-    if isinstance(node, SourceNode) and node.source.data_commons is not None:
-        origin = node.source.data_commons.id
+    if isinstance(node, SourceNode):
+        publisher = _source_entries(current_catalogue().build_id).get(node.ref)
+        if publisher is not None:
+            origin = publisher.data_commons.id
+        elif node.source.data_commons is not None:
+            origin = node.source.data_commons.id
     elif isinstance(node, DatasetNode) and node.dataset.data_commons is not None:
         origin = node.dataset.data_commons.id
     elif isinstance(node, ProvenanceNode) and node.provenance.data_commons is not None:
@@ -288,22 +351,76 @@ def _typed_detail(node: NodeResponse, as_of: date | None = None) -> dict[str, An
     if isinstance(node, SourceNode | DatasetNode | ProvenanceNode):
         query = urlencode({"id": node.ref})
         detail[node.kind]["documentation"] = f"{_PATH}/detail?{query}"
+    elif isinstance(node, StatVarNode) and node.stat_var.availability is not None:
+        availability = detail["stat_var"]["availability"]
+        for entry in [availability["default"], *availability["sources"]]:
+            if entry is not None and (source := entry["source"]) is not None:
+                query = urlencode({"id": source["ref"]})
+                source["documentation"] = f"{_PATH}/detail?{query}"
     return detail
+
+
+async def _node_model(runtime: GraphRuntime, dcid: str) -> SchemaNodeView | None:
+    if runtime.deps.node_views is None:
+        return None
+    try:
+        frozen = await frozen_node_view(runtime.deps, dcid)
+    except (NodeNotHeldError, UnOriginNotServed):
+        return None
+    return SchemaNodeView.model_validate_json(frozen.identity)
+
+
+def _node_from_model(model: SchemaNodeView) -> OtherNode:
+    centre = model.centre
+    return OtherNode(
+        ref=centre.ref,
+        label=centre.label,
+        types=centre.types,
+        description=centre.description,
+        links={},
+        gaps=[] if centre.label is not None else ["label"],
+        built_from={},
+    )
+
+
+def _model_origin(body: dict[str, Any], model: SchemaNodeView | None) -> None:
+    if (
+        model is not None
+        and body["kind"] in {"class", "property", "other"}
+        and model.centre.declared_by is not None
+    ):
+        body["origin"] = model.centre.declared_by
 
 
 async def _batch(
     runtime: GraphRuntime, ids: list[str], *, typed: bool
 ) -> tuple[dict[str, Any], bool]:
-    response, cut = await build_node_batch(runtime, ids)
+    response, cut = await build_node_batch(runtime, ids, with_availability=typed)
     items = []
+    views = runtime.deps.node_views
+    un_available = (
+        views is not None and views.un_reader is not None and current_catalogue().un_system_enabled
+    )
+    models: dict[str, SchemaNodeView | None] = {}
     for node in response.nodes:
+        missing = isinstance(node, NotHeldEntry)
+        needs_model = (
+            un_available if missing else _kind(node.kind, node.types) in {"class", "property"}
+        )
+        if needs_model and node.ref not in models:
+            models[node.ref] = await _node_model(runtime, node.ref)
+        model = models.get(node.ref)
         if isinstance(node, NotHeldEntry):
-            items.append({"id": node.ref, "status": "not_held"})
-            continue
+            if model is None:
+                items.append({"id": node.ref, "status": "not_held"})
+                continue
+            node = _node_from_model(model)
         item = _summarize_node(node)
+        _model_origin(item, model)
         if typed:
             item["detail"] = _typed_detail(node)
         items.append(item)
+        cut |= model is not None and bool(model.capped)
     return {"items": items}, cut
 
 
@@ -318,6 +435,8 @@ async def _lookup(
 ) -> dict[str, Any]:
     def summary(entity: EntityRef) -> dict[str, Any]:
         node = _summary(entity.ref, _kind(entity.kind), entity.label)
+        if description := descriptions.get(entity.ref):
+            node["description"] = description
         if typed:
             node["entity_kind"] = entity.kind
         return node
@@ -330,6 +449,32 @@ async def _lookup(
         expand=["members"] if expand_members else [],
     )
     resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=typed)
+    refs = list(
+        dict.fromkeys(
+            entity.ref
+            for result in resolved.results
+            for entity in (result.entity, *(result.candidates or ()))
+            if entity is not None
+        )
+    )
+    index = get_index()
+    descriptions = {
+        ref: code.definition for ref in refs if (code := index.code_by_dcid(ref)) is not None
+    }
+    remaining = [ref for ref in refs if ref not in descriptions]
+    if remaining:
+        arcs = await run_dcp_read(
+            runtime.deps.dcp_executor,
+            runtime.deps.graph.node_arcs_many,
+            remaining,
+            properties=("description",),
+            deadline=time.monotonic() + GRAPH_RESOLVE_TIMEOUT_SECONDS,
+        )
+        descriptions.update(
+            (ref, values[0])
+            for ref, node in arcs.items()
+            if node is not None and (values := node.get("description"))
+        )
     items: list[dict[str, Any]] = []
     for name, result in zip(names, resolved.results, strict=True):
         if result.status == "resolved" and result.entity is not None:
@@ -362,20 +507,31 @@ async def _lookup(
 
 async def _model_terms(
     runtime: GraphRuntime,
-) -> dict[str, tuple[set[str], str | None, OriginId | None]]:
-    deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS
+) -> tuple[dict[str, SchemaTerm], bool, str]:
+    deadline = time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS - 0.1
     deps = runtime.deps
     schema = await frozen_schema(deps, code_index=get_index(), deadline=deadline)
-    terms = list(SchemaTerms.model_validate_json(schema.terms.identity).terms)
+    terms = {
+        term.ref: term for term in SchemaTerms.model_validate_json(schema.terms.identity).terms
+    }
+    listing = f"{_walk_build()}:{schema.terms.etag_identity}"
     if deps.un_terms is not None and current_catalogue().un_system_enabled:
-        un = await frozen_un_terms(deps, deadline=deadline)
-        terms.extend(SchemaTerms.model_validate_json(un.identity).terms)
-    return {term.ref: (set(term.types), term.label, term.declared_by) for term in terms}
+        try:
+            un = await frozen_un_terms(deps, deadline=deadline)
+        except (SchemaBuildPending, SchemaBuildExpired, SchemaReadFailed) as exc:
+            logger.warning("Graph UN terms unavailable: %s", type(exc).__name__)
+            return terms, True, f"{listing}:un-pending"
+        for term in SchemaTerms.model_validate_json(un.identity).terms:
+            terms.setdefault(term.ref, term)
+        listing = f"{listing}:{un.etag_identity}"
+    return terms, False, listing
 
 
 async def _browse(
     runtime: GraphRuntime, kind: NodeKind, page_token: str | None, limit: int
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
+    cut = False
+    listing = _walk_build()
     match kind:
         case "indicator":
             variables = await variables_of(bind_variables(runtime.deps.coverage))
@@ -383,14 +539,12 @@ async def _browse(
             rows, next_token = variable_page(
                 variables.rows, binding, _position(page_token, binding), limit
             )
-            return _page_body([_summary(row.ref, kind, row.label) for row in rows], next_token)
+            return _page_body([_summary(row.ref, kind, row.label) for row in rows], next_token), cut
         case "source":
-            frozen = frozen_source_catalogue(current_catalogue().build_id)
-            catalogue = SourceCatalogue.model_validate_json(frozen.identity)
             items = [
                 _summary(e.source.ref, kind, e.source.label, origin=e.data_commons.id)
                 | {"count": len(e.datasets), "catalogue": e.model_dump(mode="json")}
-                for e in catalogue.sources
+                for e in _source_entries(current_catalogue().build_id).values()
             ]
         case "code" | "group" | "place":
             if kind == "code":
@@ -402,20 +556,31 @@ async def _browse(
             items = [_summary(root.ref, kind, root.label) | {"count": root.count} for root in roots]
         case "class" | "property":
             match_type = kind.capitalize()
+            terms, cut, listing = await _model_terms(runtime)
+            index = get_index()
             items = [
-                _summary(ref, kind, label, origin=origin)
-                for ref, (types, label, origin) in (await _model_terms(runtime)).items()
-                if match_type in types
+                _summary(ref, kind, term.label, origin=term.declared_by)
+                for ref, term in terms.items()
+                if match_type in term.types and not index.is_code_system(ref)
             ]
         case "organisation":
+            index = get_index()
             items = [
                 _summary(row.dcid, kind, row.label)
-                for row in get_index().parties.values()
-                if _kind(entity_kind(row.types)) == kind
+                for row in index.parties.values()
+                if _kind(
+                    classify(
+                        dcid=row.dcid,
+                        types=row.types,
+                        code_index=index,
+                        membership=runtime.membership,
+                    )
+                )
+                == kind
             ]
         case "other":
             raise _invalid("kind", "This node kind has no browse listing.")
-    return _summary_page(items, _binding(_PATH, kind, listing=_walk_build()), page_token, limit)
+    return _summary_page(items, _binding(_PATH, kind, listing=listing), page_token, limit), cut
 
 
 def _indicator_file(data: bytes, digest: str, store: ArtifactStore) -> str:
@@ -456,22 +621,48 @@ async def _download(
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
 
 
+def _role_years(index: CoverageIndex, variable: str, place: str) -> list[int]:
+    roles = index.role_names[variable]
+    entities = frozenset({place})
+    years: set[int] = set()
+    if roles.donor is not None:
+        years.update(
+            index.years_held(variables=[variable], bound={"donor": entities}, include=HELD_KINDS)
+        )
+    if roles.recipient is not None:
+        years.update(
+            index.years_held(
+                variables=[variable], bound={"recipient": entities}, include=HELD_KINDS
+            )
+        )
+    return sorted(years)
+
+
 async def _indicator_coverage(
     runtime: GraphRuntime, node: StatVarNode, place: str | None
 ) -> tuple[dict[str, Any] | None, bool]:
     if place is None:
         availability = node.stat_var.availability
         return availability.model_dump(mode="json") if availability is not None else None, False
+    index = runtime.deps.coverage.snapshot().index
+    if node.ref in index.role_names:
+        years = await asyncio.to_thread(_role_years, index, node.ref, place)
+        return {"place": place, "years": years, "complete": True}, False
+    if any(
+        axis_for_role(role) in {"origin", "destination"} for role in node.stat_var.definition.roles
+    ):
+        return {"place": place, "years": [], "complete": False}, True
     if runtime.read_observations is None:
         raise ProblemError("service_unavailable", detail="Place coverage is unavailable.")
-    results = await run_dcp_read(
-        runtime.deps.dcp_executor,
-        runtime.read_observations,
-        [node.ref],
-        [place],
-        True,
-        deadline=time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS,
-    )
+    with recording_un_blocked_places() as unserved:
+        results = await run_dcp_read(
+            runtime.deps.dcp_executor,
+            runtime.read_observations,
+            [node.ref],
+            [place],
+            True,
+            deadline=time.monotonic() + GRAPH_NODE_TIMEOUT_SECONDS,
+        )
     facets = results.get(node.ref, {}).get(place, ())
     years = sorted(
         {
@@ -481,7 +672,11 @@ async def _indicator_coverage(
             if len(observed) >= 4 and observed[:4].isascii() and observed[:4].isdigit()
         }
     )
-    complete = all(facet.dates_complete for facet in facets)
+    complete = (
+        place not in unserved.places()
+        and not unserved.failures()
+        and all(facet.dates_complete for facet in facets)
+    )
     return {"place": place, "years": years, "complete": complete}, not complete
 
 
@@ -499,32 +694,25 @@ def _classify_browse(exc: BaseException) -> ProblemSpec | None:
         or classify_members_exception(exc)
         or classify_schema_exception(exc)
         or classify_variables_exception(exc)
-    )
-
-
-def _place_variables(runtime: GraphRuntime, dcid: str, ids: list[str]) -> set[str]:
-    """Published coverage at a place: the catalogue's scan bitsets and release coverage rows."""
-    catalogue = current_catalogue()
-    coverage = runtime.deps.coverage.snapshot().index
-    place = frozenset({dcid})
-    return (
-        {ref for ref in ids if dcid in scan_places(catalogue, ref)}
-        | coverage.variables_with_rows(variables=ids, bound={"recipient": place})
-        | coverage.variables_with_rows(variables=ids, bound={"donor": place})
+        or classify_node_exception(exc)
     )
 
 
 async def _place_members(
     runtime: GraphRuntime, node_id: str, page_token: str | None, page_size: int
 ) -> dict[str, Any]:
-    table = await variables_of(bind_variables(runtime.deps.coverage))
-    binding = _binding("/v2/graph/node/members", f"variable:{node_id}", listing=table.digest)
+    bound = bind_variables(runtime.deps.coverage)
+    table = await variables_of(bound)
+    binding = _binding(f"{_PATH}/members", f"variable:{node_id}", listing=table.digest)
     after = _position(page_token, binding)
-    found = await asyncio.to_thread(_place_variables, runtime, node_id, [r.ref for r in table.rows])
-    rows = tuple(row for row in table.rows if row.ref in found)
+    rows = await asyncio.to_thread(
+        table.at_place, node_id, catalogue=bound.catalogue, coverage=bound.coverage.index
+    )
     page, token = variable_page(rows, binding, after, page_size)
+    # Presence is indexed only for the base scan and covered donor/recipient
+    # roles. The index cannot rule out other series at any place.
     return _page_body([{"id": r.ref, "label": r.label or r.ref} for r in page], token) | {
-        "count": len(rows),
+        "gaps": list(dict.fromkeys((*table.gaps, "variables_not_indexed"))),
     }
 
 
@@ -568,7 +756,7 @@ def graph_router(
                 raise _invalid("id", "Send at most 50 node ids.")
             for dcid in id:
                 _node_id(dcid, "id")
-            with _read(cell) as runtime:
+            with _read(cell, classifier=_classify_detail) as runtime:
                 async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                     body, cut = await _batch(runtime, id, typed=view == "typed")
                     return _json(request, body, cut=cut)
@@ -595,8 +783,8 @@ def graph_router(
             if format == "parquet":
                 return await _download(runtime, artifacts)
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
-                page = await _browse(runtime, kind, page_token, page_size)
-                return _json(request, {"kind": kind, **page})
+                page, cut = await _browse(runtime, kind, page_token, page_size)
+                return _json(request, {"kind": kind, **page}, cut=cut)
 
     @router.get(f"{_PATH}/detail")
     async def get_detail(
@@ -616,33 +804,49 @@ def graph_router(
         day = _as_of(as_of)
         with _read(cell, classifier=_classify_detail) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
-                node, cut = await build_node_response(runtime, id, day)
+                model = None
+                try:
+                    node, cut = await build_node_response(
+                        runtime, id, day, with_availability=place is None
+                    )
+                except NodeNotHeld:
+                    if view != "model" and not current_catalogue().un_system_enabled:
+                        raise
+                    model = await _node_model(runtime, id)
+                    if model is None:
+                        raise
+                    node, cut = _node_from_model(model), False
                 body = _summarize_node(node)
+                if view == "model" or body["kind"] in {"class", "property"}:
+                    model = model or await _node_model(runtime, id)
+                    _model_origin(body, model)
+                    cut |= model is not None and bool(model.capped)
                 if view == "typed":
+                    if day is not None and not (
+                        "members" in node.links or "countries" in node.links
+                    ):
+                        raise _invalid("as_of", "This node has no dated membership.")
                     body["detail"] = _typed_detail(node, day)
                     return _json(request, body, cut=cut)
                 if place is not None and not isinstance(node, StatVarNode):
                     raise _invalid("place", "place applies to indicator coverage.")
-                if view == "model" or body["kind"] in {"class", "property"}:
-                    frozen = await frozen_node_view(runtime.deps, id)
-                    model = SchemaNodeView.model_validate_json(frozen.identity)
+                if model is not None:
                     body["neighbours"] = model.model_dump(mode="json")
-                    if model.centre.declared_by is not None:
-                        body["origin"] = model.centre.declared_by
-                    cut |= bool(model.capped)
-                elif isinstance(node, StatVarNode):
+                if isinstance(node, StatVarNode):
                     body["coverage"], coverage_cut = await _indicator_coverage(runtime, node, place)
                     cut |= coverage_cut
                 elif isinstance(node, SourceNode):
-                    frozen = frozen_source_catalogue(current_catalogue().build_id)
-                    sources = SourceCatalogue.model_validate_json(frozen.identity).sources
-                    entry = next((entry for entry in sources if entry.source.ref == id), None)
+                    entry = _source_entries(current_catalogue().build_id).get(id)
                     if entry is not None:
                         body["documentation"] = entry.model_dump(mode="json")
                 elif isinstance(node, DatasetNode | ProvenanceNode):
-                    doc, doc_cut = await read_source_documentation(runtime.deps, id)
-                    body["documentation"] = doc.model_dump(mode="json")
-                    cut |= doc_cut
+                    try:
+                        doc, doc_cut = await read_source_documentation(runtime.deps, id)
+                    except SourceDocumentNotFound:
+                        pass
+                    else:
+                        body["documentation"] = doc.model_dump(mode="json")
+                        cut |= doc_cut
                 return _json(request, body, cut=cut)
 
     @router.get(f"{_PATH}/members")
@@ -675,7 +879,7 @@ def graph_router(
                     and id
                     not in catalogue_lists(current_catalogue().build_id).provenances_by_dataset
                 ):
-                    node, _ = await build_node_response(runtime, id, None)
+                    node, _ = await build_node_response(runtime, id, None, with_availability=False)
                     if node.kind in PLACE_KINDS:
                         return _json(
                             request, await _place_members(runtime, id, page_token, page_size)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import re
 import threading
 import time
@@ -53,36 +54,53 @@ class TokenSettings(BaseSettings):
 
 
 class TokenKeys:
-    """The pinned key set. An unknown key can trigger one reload per minute."""
+    """Refresh mounted keys at least once per active minute, even for known IDs.
+
+    An unknown ID can trigger an early refresh. A failed read cannot extend
+    the old keys' lifetime. A valid empty set revokes all keys immediately.
+    """
 
     def __init__(self, path: str, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._path = path
         self._clock = clock
         self._lock = threading.Lock()
-        self._keys = self._load()
-        self._reload_at = self._clock()
+        now = clock()
+        loaded = self._load()
+        self._keys = loaded or {}
+        self._expires = now + _KEY_RELOAD_SECONDS
+        self._reload_at = self._expires if loaded is None else now
 
     def get(self, kid: str) -> EllipticCurvePublicKey | None:
-        """Look up `kid` in the mounted set and reload once on a miss when due."""
+        """Return a current key, limiting reads of the mount to one per minute after startup."""
         with self._lock:
-            if kid not in self._keys and self._clock() >= self._reload_at:
-                self._reload_at = self._clock() + _KEY_RELOAD_SECONDS
-                self._keys = self._load()
-            return self._keys.get(kid)
+            now = self._clock()
+            if now >= self._reload_at and (now >= self._expires or kid not in self._keys):
+                self._reload_at = now + _KEY_RELOAD_SECONDS
+                loaded = self._load()
+                if loaded is not None:
+                    self._keys = loaded
+                    self._expires = self._reload_at
+            return self._keys.get(kid) if now < self._expires else None
 
-    def _load(self) -> dict[str, EllipticCurvePublicKey]:
+    def _load(self) -> dict[str, EllipticCurvePublicKey] | None:
         if not self._path:
             return {}
+        keys = self._read_keys()
+        if keys is None:
+            logging.getLogger(__name__).error("Could not load the mounted visitor token key set")
+        return keys
+
+    def _read_keys(self) -> dict[str, EllipticCurvePublicKey] | None:
         try:
             jwks = json.loads(Path(self._path).read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError):
-            return {}
+            return None
         if not isinstance(jwks, dict) or not isinstance(entries := jwks.get("keys"), list):
-            return {}
+            return None
         keys: dict[str, EllipticCurvePublicKey] = {}
         for entry in entries:
             if not isinstance(entry, dict):
-                return {}
+                return None
             kid = entry.get("kid")
             if (
                 not isinstance(kid, str)
@@ -94,13 +112,13 @@ class TokenKeys:
                 or entry.get("use", "sig") != "sig"
                 or "d" in entry
             ):
-                return {}
+                return None
             try:
                 key = jwt.PyJWK(entry, algorithm="ES256").key
             except (jwt.PyJWTError, ValueError, TypeError):
-                return {}
+                return None
             if not isinstance(key, EllipticCurvePublicKey):
-                return {}
+                return None
             keys[kid] = key
         return keys
 

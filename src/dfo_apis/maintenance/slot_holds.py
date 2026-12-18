@@ -29,10 +29,10 @@ frame store that pins is built at the first slot that has a version to pin, so a
 none, as every run does once the setting has been off for one, reads no Presentation settings
 and opens no graph client.
 
-Whatever the setting, it then ends the keeps of a snapshot share of a v2 answer
-(`share_holds.answer_holds`, holder `pin` / `share:<share id>`) placed more than
-`ANSWER_HOLD_GRACE` ago whose share does not exist or was taken down: a create that stored no
-share, or a delete whose release failed. The grace leaves a create still running its keeps
+Whatever the setting, it then reads the keeps of a snapshot share of a v2 answer
+(`share_holds.answer_holds`, holder `pin` / `share:<share id>`). It ends those placed more than
+`ANSWER_HOLD_GRACE` ago whose share does not exist or was taken down. Those come from a create that stored no
+share, or a delete whose release failed. The grace leaves a create that is running its keeps
 alone.
 
 It runs once before the setting goes on, once after a roll forward, and daily. It writes one
@@ -94,7 +94,7 @@ __all__ = [
     "run_reconcile_slot_holds",
 ]
 
-# How old a snapshot answer share's keep is before a run may end it: far past the share door's
+# How old a snapshot answer share's keep is before a run may end it. It is far past the share door's
 # request timeout, so the create that placed it has stored its share or given up.
 ANSWER_HOLD_GRACE = timedelta(hours=1)
 
@@ -125,7 +125,7 @@ class Reconciled(NamedTuple):
 def _release_orphaned_answer_keeps(
     store: DatasetStore, presentation: DatasetStore
 ) -> tuple[int, int]:
-    """End each answer share keep older than `ANSWER_HOLD_GRACE` whose share does not exist or
+    """End every answer share keep older than `ANSWER_HOLD_GRACE` whose share does not exist or
     was taken down, and return how many it ended and how many releases failed."""
     with store.transaction() as tx:
         holds = answer_holds(tx, older_than=ANSWER_HOLD_GRACE)

@@ -1881,8 +1881,8 @@ def _pair_kept(
     plan: PairPlan, coverage: CoverageIndex, left_out: LeftOutTotals
 ) -> KeptYears | None:
     """The cut a build makes of the population `plan`'s roles bind in its years, over the
-    facets its groups elect and the held-back cut its years opt in to (`party_totals.
-    sampled_cut`), read from coverage as a count reads it. None for a
+    facets its groups elect and the withheld-period cut its years opt in to (`party_totals.
+    sampled_cut`). It is read from coverage as a count reads it. None for a
     `latest` read, whose one period per group the coverage window does not state, or where the
     cut is not decided."""
     if plan.roles is None:
@@ -2286,8 +2286,8 @@ def _read_observations(
 
     With `party_totals`, both role-bearing reads leave the group totals of their open
     party roles out of the groups they read before they rank, sample or count them
-    (`party_totals.without_party_totals`), as a build of a definition that leaves party totals
-    out cuts its frame.
+    (`party_totals.without_party_totals`). A build of a definition that leaves party totals
+    out cuts its frame the same way.
     """
     if not sv_dcids or not obs_entities:
         return (

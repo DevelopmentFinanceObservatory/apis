@@ -88,12 +88,12 @@ class Entry(StrictModel):
 
     @property
     def read_from_text(self) -> bool:
-        """Whether the request's words stated the entry: its origin is text."""
+        """Whether the request's words stated the entry, so its origin is text."""
         return isinstance(self.origin, TextOrigin)
 
     @property
     def switched(self) -> bool:
-        """Whether the entry was switched on a scope choice: its origin is a choice."""
+        """Whether the entry was switched on a scope choice, so its origin is a choice."""
         return isinstance(self.origin, ChoiceOrigin)
 
 

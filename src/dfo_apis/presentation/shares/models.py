@@ -112,7 +112,7 @@ class SearchAnswerPart(BaseModel):
 
 
 class SearchAnswerBody(BaseModel):
-    """The v2 answer a search share stores: its query and its parts. The door reads each
+    """The v2 answer a search share stores, with its query and its parts. The door reads every
     dataset's definition and latest version and writes the share's payload from them."""
 
     model_config = ConfigDict(extra="forbid")

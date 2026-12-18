@@ -701,7 +701,7 @@ def test_resolve_entity_currencies_reads_many_entities_concurrently_within_a_bou
             for i, entity in enumerate(entities)
         },
     }
-    graph = _SlowReverseReads(delay=0.02, arcs=arcs)
+    graph = _SlowReverseReads(delay=0.05, arcs=arcs)
     started = time.monotonic()
     currencies = resolve_entity_currencies(graph, entities=entities)
     elapsed = time.monotonic() - started
@@ -711,8 +711,9 @@ def test_resolve_entity_currencies_reads_many_entities_concurrently_within_a_bou
     assert graph.calls["node_subjects"] == 150
     assert graph.calls["node_arcs_many"] == 1
     assert graph.max_in_flight == recipes_module.ENTITY_CURRENCY_READS_MAX
-    # Serially the reads take 3 s; ten rounds of 16 take about 0.2 s.
-    assert elapsed < 1.5
+    # Serially the reads take 7.5 s; ten rounds of 16 take about 0.5 s. A 4 s bound tells the
+    # two apart on a loaded runner.
+    assert elapsed < 4.0
 
 
 def test_resolve_entity_currencies_reads_under_the_callers_context() -> None:

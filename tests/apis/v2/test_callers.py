@@ -136,11 +136,14 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
     )
     assert caller.may("components") and not caller.may("listed")
 
+    stale_relay = _request({**token, "x-dfo-caller-principal": "wrong"})
+    with pytest.raises(ProblemError, match="unauthenticated"):
+        v2_caller(stale_relay, principals=_PRINCIPALS, caller=_SETTINGS)
+
     direct = _request(
         {
             **token,
             "x-forwarded-for": "203.0.113.9",
-            "x-dfo-caller-principal": "wrong",
             "x-dfo-end-caller": ADDRESS,
         }
     )

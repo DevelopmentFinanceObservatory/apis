@@ -174,7 +174,7 @@ class IndexFamily:
     and what an identity's named dataset or slot keys select
     (`dfo_data_tools.indexes.code_index.views.members.query_family`). A row no dataset publishes joins the one family
     whose properties include the row's. If there is no unique match, it joins a family
-    without a dataset. The identity taxonomy groups rows its own way
+    without a dataset. The identity taxonomy groups rows its way
     (`taxonomy_families_by_five_tuple`)."""
 
     five_tuple: FiveTuple
@@ -254,14 +254,14 @@ def taxonomy_families_by_five_tuple(
     *,
     declared: AbstractSet[str],
 ) -> dict[FiveTuple, tuple[IndexFamily, ...]]:
-    """Groups each five-tuple's rows into the families of the identity taxonomy, in the
-    serving order of each family's first dataset, the family of undeclared rows last.
+    """Groups every five-tuple's rows into the families of the identity taxonomy, in the
+    serving order of every family's first dataset, the family of undeclared rows last.
 
     The rows of the `declared` provenances split into families by property set, as in
-    `families_by_five_tuple`. The rows no declared provenance publishes, those of
+    `families_by_five_tuple`. The rows no declared provenance publishes form one family of the five-tuple whose properties are the
+    union over those rows. They are the rows of
     undeclared provenances (base Data Commons) and those with no provenance (UN System
-    Data Commons indicators), form one family of the five-tuple whose properties are the
-    union over those rows, so each such variable sits in one family. The code index
+    Data Commons indicators). So every such variable sits in one family. The code index
     groups its rows by `families_by_five_tuple`."""
     rows_by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for row in statvars:

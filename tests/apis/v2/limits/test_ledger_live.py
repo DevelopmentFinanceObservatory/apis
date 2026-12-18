@@ -400,3 +400,9 @@ def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_tran
     window = ledger.count(first, 1, now=_NOON)
     assert window.remaining == 0
     assert _count(store, first.key) == 999
+    # Both rows refuse this request. The address has no parts left.
+    with pytest.raises(CountExhausted) as both:
+        ledger.count(first, 2, now=_NOON)
+    assert both.value.window.remaining == 0
+    assert _count(store, first.key) == 999
+    assert _count(store, address) == 1_000
