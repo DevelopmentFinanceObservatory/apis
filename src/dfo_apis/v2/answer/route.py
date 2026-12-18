@@ -109,7 +109,7 @@ from dfo_apis.v2.answer.request_map import (
     to_resolve_request,
 )
 from dfo_apis.v2.caching import CacheClass
-from dfo_apis.v2.callers import V2Caller, v2_caller
+from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.edit_checks import EditChecks
@@ -802,9 +802,13 @@ class AnswerCallers:
     def caller_of(self, request: Request) -> V2Caller:
         return v2_caller(request, principals=self.principals, caller=self.caller)
 
-    def first_party(self, request: Request) -> bool:
-        """Whether `request` has the Datasets principal that grants `publish`, the one `ai`
-        sends."""
+    def address_of(self, request: Request) -> V2Caller:
+        return address_caller(request, self.caller, grants=self.principals.parse(request).grants)
+
+    def first_party(self, request: Request, caller: V2Caller) -> bool:
+        """Whether the visitor is first-party or the tokenless caller can publish."""
+        if caller.token:
+            return caller.tier is Tier.FIRST_PARTY
         return Grant.publish in self.principals.parse(request).grants
 
 
@@ -836,7 +840,12 @@ class AnswerServices:
     @property
     def admission(self) -> Admission:
         """The search group's admission over these callers, buckets and ledger."""
-        return Admission(caller_of=self.callers.caller_of, buckets=self.buckets, ledger=self.ledger)
+        return Admission(
+            caller_of=self.callers.caller_of,
+            address_of=self.callers.address_of,
+            buckets=self.buckets,
+            ledger=self.ledger,
+        )
 
 
 def _accepts_sse(request: Request) -> bool:
@@ -1104,7 +1113,7 @@ def answer_router(
             try:
                 checked = _check_schema(body)
                 await services.admission.count_daily_request(caller, metered)
-                if checked.get("skip_cache") and not services.callers.first_party(request):
+                if checked.get("skip_cache") and not services.callers.first_party(request, caller):
                     raise ProblemError(
                         "forbidden",
                         detail="skip_cache is open to first-party callers only.",

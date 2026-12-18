@@ -24,6 +24,7 @@ answers it, and so does a conversation whose `x-dfo-end-caller` is repeated or i
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ from dfo_data_tools.platform.wire.caller import (
     VERIFIED_VISITOR_LOG_FIELDS,
     CallerHeaderInvalid,
     CallerUnresolved,
+    resolve_address_key,
     resolve_caller,
 )
 
@@ -150,6 +152,11 @@ def _visitor_caller(
     if tier is Tier.ANONYMOUS:
         if relayed(request, caller=caller, grants=principals.parse(request).grants):
             address = visitor.adr
+        elif request.headers.getlist(CALLER_PRINCIPAL_HEADER):
+            logging.getLogger(__name__).error("Guest caller principal refused")
+            raise ProblemError(
+                "unauthenticated", detail="The x-dfo-caller-principal header is not valid."
+            )
         else:
             address = address_caller(request, caller).key
     return V2Caller(
@@ -171,12 +178,10 @@ def address_caller(
             if address := _named_address(request, header):
                 return V2Caller(Tier.ANONYMOUS, address)
     try:
-        resolved = resolve_caller(request, settings, ipv6_prefix=IPV6_PREFIX)
-    except (CallerHeaderInvalid, CallerUnresolved):
-        return V2Caller(Tier.ANONYMOUS, UNRESOLVED_CALLER)
-    return V2Caller(
-        Tier.ANONYMOUS, resolved.key if resolved.kind == "address" else UNRESOLVED_CALLER
-    )
+        key = resolve_address_key(request, settings, ipv6_prefix=IPV6_PREFIX)
+    except CallerUnresolved:
+        key = UNRESOLVED_CALLER
+    return V2Caller(Tier.ANONYMOUS, key)
 
 
 def _named_address(request: Request, header: str) -> str | None:

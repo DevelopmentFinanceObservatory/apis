@@ -5,8 +5,8 @@ the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's 
 tier's row for the UTC day and, for an anonymous caller, the anonymous row for the clock hour.
 One statement adds to every row only while every total stays within its ceiling, so concurrent
 reservations cannot overrun one. With `parts` the same statement adds an answer's parts to the
-caller's daily `answer` count, so the count and the reservation are written together or not at
-all. An answer's parts counted past those it delivers are taken back from the count of the day
+caller's daily `answer` rows, so the counts and reservation are written together or not at
+all. A guest has a subject row and shares its address row with other callers there. An answer's parts counted past those it delivers are taken back from the count of the day
 that counted them (`release_parts`). After the call `SpendLedger.settle` corrects the rows once, to the actual cost, in the
 day and hour the reservation names, so a call that spans midnight is corrected in the day it
 reserved. A correction charges at most the amount reserved, so a settlement never takes a row
@@ -261,9 +261,18 @@ UPDATE datasets.daily_count AS d
 """
 
 _RELEASE_SQL = """
-UPDATE datasets.daily_count
-   SET count = greatest(0, count - %s)
- WHERE caller_key = %s AND class = %s AND day = %s AND hour IS NULL
+WITH locked AS (
+    SELECT caller_key, class, day
+      FROM datasets.daily_count
+     WHERE caller_key = ANY(%s) AND class = %s AND day = %s AND hour IS NULL
+     ORDER BY caller_key
+       FOR UPDATE
+)
+UPDATE datasets.daily_count AS d
+   SET count = greatest(0, d.count - %s)
+  FROM locked
+ WHERE d.caller_key = locked.caller_key AND d.class = locked.class AND d.day = locked.day
+   AND d.hour IS NULL
 """
 
 
@@ -334,7 +343,7 @@ class SpendLedger:
                 )
             )
         if parts > 0:
-            adds.append(self._count_add(caller, parts, day))
+            adds.extend(self._count_adds(caller, parts, day))
         try:
             self._add(adds, f"reserving spend of {caller.key!r}")
         except _Refused as refused:
@@ -390,10 +399,10 @@ class SpendLedger:
             CountExhausted: the count would pass the tier's daily limit.
         """
         now = now or datetime.now(UTC)
-        add = self._count_add(caller, amount, utc_day(now), metered_class=metered_class)
-        if not self._write_count(add, now, deadline=deadline) or add.count_limit is None:
+        adds = self._count_adds(caller, amount, utc_day(now), metered_class=metered_class)
+        if not self._write_count(adds, now, deadline=deadline) or adds[0].count_limit is None:
             return None
-        return self._read_window(add, now)
+        return self._read_window(adds, now)
 
     def count_parts(
         self,
@@ -410,8 +419,9 @@ class SpendLedger:
             CountExhausted: the count would pass the tier's daily limit.
         """
         now = now or datetime.now(UTC)
-        add = self._count_add(caller, parts, utc_day(now))
-        return add.day if self._write_count(add, now, deadline=deadline) else None
+        day = utc_day(now)
+        adds = self._count_adds(caller, parts, day)
+        return day if self._write_count(adds, now, deadline=deadline) else None
 
     def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> bool:
         """Take `parts` back from the caller's daily `answer` count of `day`, the day that
@@ -419,48 +429,60 @@ class SpendLedger:
         counted, and returns False. Runs under the ledger's deadline (`CLEANUP_BOUND_S`)."""
         try:
             with self._transaction(f"releasing parts of {caller.key!r}", cleanup=True) as tx:
-                tx.execute(_RELEASE_SQL, (parts, caller.key, ANSWER_CLASS, day))
+                tx.execute(_RELEASE_SQL, (list(caller.count_keys), ANSWER_CLASS, day, parts))
         except _StoreFailed:
             return False
         return True
 
-    def _write_count(self, add: _Add, now: datetime, *, deadline: float | None) -> bool:
-        """Whether `add` was written, `False` when the store skipped it.
+    def _write_count(self, adds: Sequence[_Add], now: datetime, *, deadline: float | None) -> bool:
+        """Return `False` if the store skipped the additions.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
         """
-        doing = f"counting {add.metered_class} of {add.caller_key!r}"
+        first = adds[0]
+        doing = f"counting {first.metered_class} of {first.caller_key!r}"
         try:
-            self._add([add], doing, deadline=deadline)
+            self._add(adds, doing, deadline=deadline)
         except _Refused as refused:
             raise self._refusal(refused, now, share=None) from None
         except _StoreFailed:
             return False
         return True
 
-    def _count_add(
+    def _count_adds(
         self, caller: V2Caller, amount: int, day: date, *, metered_class: str = ANSWER_CLASS
-    ) -> _Add:
-        return _Add(
-            caller_key=caller.key,
-            metered_class=metered_class,
-            day=day,
-            count=amount,
-            count_limit=daily_limit(caller.tier, metered_class),
-        )
+    ) -> list[_Add]:
+        limit = daily_limit(caller.tier, metered_class)
+        return [
+            _Add(
+                caller_key=key,
+                metered_class=metered_class,
+                day=day,
+                count=amount,
+                count_limit=limit,
+            )
+            for key in caller.count_keys
+        ]
 
-    def _read_window(self, add: _Add, now: datetime) -> Window | None:
+    def _read_window(self, adds: Sequence[_Add], now: datetime) -> Window | None:
+        windows = []
+        reset = seconds_to_reset(now)
         try:
             with self._transaction("reading a daily count") as tx:
-                used = _read_row(tx, add)
+                for add in adds:
+                    used = _read_row(tx, add)
+                    if used is not None and add.count_limit is not None:
+                        windows.append(
+                            Window(
+                                limit=add.count_limit,
+                                used=_bigint(used, "count"),
+                                reset_seconds=reset,
+                            )
+                        )
         except _StoreFailed:
             return None
-        if used is None or add.count_limit is None:
-            return None
-        return Window(
-            limit=add.count_limit, used=_bigint(used, "count"), reset_seconds=seconds_to_reset(now)
-        )
+        return min(windows, key=lambda window: window.remaining, default=None)
 
     @contextmanager
     def _transaction(
@@ -527,9 +549,21 @@ class SpendLedger:
                 (str(row["caller_key"]), str(row["class"]), row["hour"])
                 for row in tx.fetch_all(sql, params)
             }
-            for add in _in_refusal_order(adds):
-                if add.row not in written:
-                    raise _Refused(add, _read_row(tx, add))
+            refused = [add for add in _in_refusal_order(adds) if add.row not in written]
+            if not refused:
+                return
+            first = refused[0]
+            if first.metered_class == SPEND_CLASS:
+                raise _Refused(first, _read_row(tx, first))
+            # A guest's subject and address share a limit. Report the tighter
+            # window even when neither row admitted the request.
+            counts = (
+                (add, _read_row(tx, add))
+                for add in refused
+                if add.metered_class == first.metered_class
+            )
+            tightest, used = max(counts, key=lambda pair: _bigint(pair[1] or {}, "count"))
+            raise _Refused(tightest, used)
 
     def _refusal(self, refused: _Refused, now: datetime, *, share: Share | None) -> ProblemError:
         """The problem of `refused`. A refusal by the total row reports the caller's `share`."""
