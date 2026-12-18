@@ -202,8 +202,9 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Only one of the two maintenance updates runs per deployment.
-    # Ten job update sites, fifteen job executions, two service updates, two reads of the apis
+    # Only one of the two maintenance updates runs per deployment. The migration jobs' updates
+    # and the compatibility check's executions run in deploy_compatibility.sh.
+    # Eight job update sites, twelve job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads each of the verify and held id check
     # executions: two of its status and one of its task.
     assert Counter(targets) == {
@@ -212,8 +213,8 @@ def test_every_name_comes_from_the_environment_variables():
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 4,
-                "JOB_PRESENTATION_MIGRATE": 3,
+                "JOB_DATASETS_MIGRATE": 2,
+                "JOB_PRESENTATION_MIGRATE": 1,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -229,14 +230,6 @@ def test_every_name_comes_from_the_environment_variables():
 @pytest.mark.parametrize(
     ("update", "execute"),
     [
-        (
-            "Point the datasets migration job at the new image",
-            "Run the datasets migration job",
-        ),
-        (
-            "Point the presentation migration job at the new image",
-            "Run the presentation migration job",
-        ),
         (
             "Point the origin catalogue candidate job at the new image",
             "Ensure a compatible origin catalogue is published",
@@ -595,15 +588,14 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-19:] == [
+    assert names[-16:] == [
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
-        "Refuse a floor rollback the store can no longer take",
+        "Check the store can still take the rollback target",
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
-        "Verify both stores again after the rollback switch",
         "Settle rows the previous image wrote",
         "Rewrite warnings in an old format",
         "Backfill warning counts",
@@ -613,8 +605,6 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Fail on a failed warning step",
         "Follow the latest revision after a failure",
         "Return the graph release and search catalogue jobs to the serving image",
-        "Resume the maintenance schedules a stopped floor rollback paused",
-        "Name the maintenance schedules left paused",
     ]
     for name in ("Warm the candidate revision", "Move traffic to the candidate revision"):
         assert _named(name)["env"]["REVISION"] == _REVISION
@@ -934,31 +924,24 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 40
-    floor = " && steps.kind.outputs.kind == 'floor'"
+    assert len(later) == 33
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
+    forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
             _RETURN_JOBS,
-            "Resume the maintenance schedules a stopped floor rollback paused",
-            "Name the maintenance schedules left paused",
         ):
             guard = "steps.decide.outputs.deploy == 'true'" + {
                 "Point the datasets maintenance job at the new image": (
                     " && inputs.environment != 'v2'"
                 ),
-                "Verify both stores again after the rollback switch": rollback,
-                "Report held ids recorded under another taxonomy": (
-                    " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
-                ),
-                "Check the serving image can roll back across the new migrations": (
-                    " && (github.event_name != 'workflow_dispatch' || !inputs.rollback)"
-                ),
-                "Refuse a floor rollback the store cannot take": floor,
-                "Refuse a floor rollback the store can no longer take": floor,
-                "Check the databases run": floor,
-                "Pause the maintenance schedules and wait for their executions": floor,
+                "Check the store can take the rollback target": rollback,
+                "Check the store can still take the rollback target": rollback,
+                "Check the serving image can run beside the new migrations": forward,
+                "Run the datasets migration job": forward,
+                "Report held ids recorded under another taxonomy": forward,
+                "Run the presentation migration job": forward,
             }.get(step.get("name"), "")
             assert step["if"] == guard, step
 
@@ -1220,23 +1203,3 @@ def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
         check=True,
     )
     assert {str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()} == required
-
-
-def test_the_serving_image_checks_the_new_migrations_before_either_migration_job_moves():
-    """The serving image is the rollback target, so it must approve every migration the pushed
-    image brings before the first migration job runs it."""
-    steps = _steps()
-    preflight = _named("Check the serving image can roll back across the new migrations")
-    first_move = _named("Point the datasets migration job at the new image")
-
-    assert steps.index(_step("pushed")) < steps.index(preflight) < steps.index(first_move)
-    assert preflight["if"] == (
-        "steps.decide.outputs.deploy == 'true'"
-        " && (github.event_name != 'workflow_dispatch' || !inputs.rollback)"
-    )
-    assert preflight["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_migration_preflight.sh"'
-    assert preflight["env"]["INCOMING"] == "${{ steps.image.outputs.image }}"
-    assert "continue-on-error" not in preflight
-    for caller in ("deploy-dev.yml", "deploy-prod.yml"):
-        inputs = _triggers(_workflow(caller))["workflow_dispatch"]["inputs"]
-        assert inputs["skip_migration_preflight"]["default"] is False

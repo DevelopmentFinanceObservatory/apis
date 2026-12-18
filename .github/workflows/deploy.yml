@@ -86,6 +86,16 @@ name: Deploy
 # makes traffic follow the latest revision once traffic has moved, and one
 # returns the graph release and search catalogue jobs to the serving image
 # when traffic has not moved (see those steps).
+#
+# One check decides every forward deploy and every rollback: the newer image's
+# `verify-compatible`, for both stores, against the other image's migration
+# manifest (.github/scripts/deploy_compatibility.sh). A forward deploy runs it
+# in the incoming image against the serving image's manifest before either
+# `migrate up`. A rollback runs it in the serving image against the target's
+# manifest, which git builds from the target commit, once before the build and
+# again right before the worker and traffic move, and runs no migration job of
+# the target. A refusal, or a check that could not run, stops the run unless
+# the dispatch's override_compatibility names the commit it deploys.
 
 on:
   workflow_call:
@@ -96,15 +106,21 @@ on:
         required: true
       rollback:
         description: >-
-          On a dispatch, check the store with the rollback preflight and
-          verify-rollback instead of migrating, and leave the maintenance
-          schedules paused once the maintenance job runs the target image
+          On a dispatch, deploy target_sha once the serving image's
+          verify-compatible approves it for both stores, and run no migration
         type: boolean
         default: false
       target_sha:
         description: >-
           On a rollback dispatch, the full commit to roll back to, an ancestor
           of the dispatched commit. Empty deploys the commit the run resolves.
+        type: string
+        default: ""
+      override_compatibility:
+        description: >-
+          On a dispatch, the full commit this run deploys, typed to proceed
+          when the compatibility check refuses or cannot run. Empty runs the
+          check strictly; any other value fails the run.
         type: string
         default: ""
 
@@ -276,20 +292,6 @@ jobs:
           [ -x "$scripts/deploy_decide.sh" ] || { echo "::error::$GITHUB_SHA has no deploy scripts."; exit 1; }
           echo "DEPLOY_SCRIPTS=$scripts" >> "$GITHUB_ENV"
 
-      # A rollback to the floor commit the dispatched commit's
-      # rollback_preflight.py names is a floor rollback, which the database
-      # check, the pause and the floor preflight below guard. A rollback to an
-      # older commit fails here. Any other rollback is ordinary, guarded by the
-      # target's own `verify-rollback`. See .github/scripts/rollback_kind.py.
-      - name: Decide the rollback kind
-        id: kind
-        if: steps.target.outputs.sha != '' && github.event_name == 'workflow_dispatch' && inputs.rollback
-        env:
-          TARGET: ${{ steps.target.outputs.sha }}
-          ROLLBACK: "true"
-          WORKFLOW_SHA: ${{ github.sha }}
-        run: python3 "$DEPLOY_SCRIPTS/rollback_kind.py"
-
       - id: auth
         if: steps.target.outputs.sha != ''
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -339,55 +341,8 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
-      # On a floor rollback, a stopped database fails the run here, named with
-      # its state and activation policy, before the build. See
-      # .github/scripts/deploy_database_state.sh.
-      - name: Check the databases run
-        id: database
-        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
-        env:
-          JOB: ${{ vars.JOB_DATASETS_MAINTENANCE }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-        run: '"$DEPLOY_SCRIPTS/deploy_database_state.sh"'
-
-      # A floor rollback first runs the floor preflight on the image the apis
-      # service serves, as an execution of the datasets migration job pointed
-      # at that image. It refuses once a v2 version has a `kept_at` or any
-      # hold, a migration after the floor's newest has applied, a v2 job is
-      # queued or running, or a pin command has run, naming each on a
-      # `datasets_rollback_refused` line, and it writes nothing. An image
-      # without the preflight fails with its own error. It runs before the
-      # pause, so a refusal leaves the schedules as they were. The step runs
-      # again right before the worker and traffic move. See
-      # .github/scripts/deploy_rollback_preflight.sh.
-      - name: Refuse a floor rollback the store cannot take
-        id: preflight
-        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
-        env:
-          SERVICE: ${{ vars.SERVICE_APIS }}
-          JOB: ${{ vars.JOB_DATASETS_MIGRATE }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-          FLOOR: ${{ steps.kind.outputs.floor }}
-        run: '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
-
-      # Once the first preflight passes, a floor rollback pauses every enabled
-      # schedule of the datasets maintenance job and waits until none of its
-      # executions runs, so no maintenance task runs across the migration step
-      # or the second preflight's snapshot. A run that stops before traffic
-      # moves resumes them; a completed floor rollback leaves them paused until
-      # the roll forward and the last step names them (deploy/README.md). See
-      # .github/scripts/deploy_quiesce.sh.
-      - name: Pause the maintenance schedules and wait for their executions
-        id: quiesce
-        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
-        env:
-          JOB: ${{ vars.JOB_DATASETS_MAINTENANCE }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-        run: '"$DEPLOY_SCRIPTS/deploy_quiesce.sh"'
-
+      # The registry login also serves the rollback check, which reads the
+      # serving image's build commit from its config.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.decide.outputs.deploy == 'true'
 
@@ -397,6 +352,29 @@ jobs:
           registry: ${{ vars.REGION }}-docker.pkg.dev
           username: oauth2accesstoken
           password: ${{ steps.auth.outputs.access_token }}
+
+      # A rollback first asks the serving image whether the target can run
+      # beside both stores, before the build and the catalogue steps, so a
+      # refusal costs no build. The serving image's `verify-compatible` runs as
+      # an execution of each migration job pointed at that image, against the
+      # target's manifest, which git builds from the target commit. A target
+      # equal to the serving image's build commit fails here: nothing would
+      # roll back. The step outputs the serving image, and the second check
+      # reuses it. See
+      # .github/scripts/deploy_compatibility.sh.
+      - name: Check the store can take the rollback target
+        id: rollback_check
+        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          MODE: rollback
+          TARGET: ${{ steps.target.outputs.sha }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ inputs.override_compatibility }}
+        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
       # The image every job below runs is the image this step just pushed.
       # Pointing a job at anything else exits 0 without touching the database.
@@ -445,58 +423,47 @@ jobs:
           echo "digests=$digests" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE%:*}@${digests##* }" >> "$GITHUB_OUTPUT"
 
-      # The serving image is the rollback target, and its verify-rollback
-      # refuses any recorded migration it does not approve at that digest. This
-      # step runs the serving image's verify-forward over the pushed image's
-      # migration list for both stores and refuses before either migration job
-      # moves. See .github/scripts/deploy_migration_preflight.sh. A rollback
-      # skips it: the target image predates `migrate manifest`, and its own
-      # verify-rollback and, to the floor, the floor preflight guard the run.
-      - name: Check the serving image can roll back across the new migrations
-        if: steps.decide.outputs.deploy == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.rollback)
-        env:
-          INCOMING: ${{ steps.image.outputs.image }}
-          SERVICE: ${{ vars.SERVICE_APIS }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-          OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.skip_migration_preflight == 'true' }}
-        run: '"$DEPLOY_SCRIPTS/deploy_migration_preflight.sh"'
-
+      # Before either migration runs, the incoming image asks whether the
+      # serving image can run beside both stores once its migrations apply.
+      # Its `verify-compatible` runs as an execution of each migration job,
+      # which the step points at the incoming image with its `up` args,
+      # against the serving image's manifest, which git builds from the
+      # serving image's DFO_BUILD_COMMIT. The first deploy of v2 code over a
+      # pre-v2 serving image passes it as any other deploy does. A rollback
+      # skips it: its checks run in the serving image. See
+      # .github/scripts/deploy_compatibility.sh.
+      #
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves
       # them onto each new image. `dfo_apis.stores.database.migrate` and
       # `dfo_apis.presentation.store.migrate` (the jobs' entrypoints) apply only the
       # migrations not already recorded and exit 0 reporting nothing to do
       # when there are none, so running the job on every deploy is safe
-      # whether or not this image carries a new migration. Each job's update
-      # also sets its args to its migrate module, so the image and the
-      # module it runs move together.
-      - name: Point the datasets migration job at the new image
-        if: steps.decide.outputs.deploy == 'true'
-        run: |
-          set -euo pipefail
-          gcloud run jobs update "${{ vars.JOB_DATASETS_MIGRATE }}" \
-            --image="${{ steps.image.outputs.image }}" \
-            --args=-m,dfo_apis.stores.database.migrate,up \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --quiet
+      # whether or not this image carries a new migration.
+      - name: Check the serving image can run beside the new migrations
+        id: forward_check
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
+        env:
+          MODE: forward
+          TARGET: ${{ steps.target.outputs.sha }}
+          CHECKER: ${{ steps.image.outputs.image }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.override_compatibility || '' }}
+        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
       - name: Run the datasets migration job
         id: migrate_datasets
-        if: steps.decide.outputs.deploy == 'true'
-        env:
-          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
         run: |
           set -euo pipefail
-          flags=(--wait)
-          if [[ "$ROLLBACK" == true ]]; then
-            flags+=("--args=-m,dfo_apis.stores.database.migrate,verify-rollback")
-          fi
           gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
-            "${flags[@]}"
+            --wait
 
       # A `datasets.held_id` record is safe to serve whatever its import
       # digest: route 5 answers its reason. A record made under another
@@ -562,31 +529,14 @@ jobs:
           echo "::error::Held id check execution ${execution} failed with exit code ${code}: its datasets_held_digests_checked line names the error (deploy/README.md)."
           exit 1
 
-      - name: Point the presentation migration job at the new image
-        if: steps.decide.outputs.deploy == 'true'
-        run: |
-          set -euo pipefail
-          gcloud run jobs update "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
-            --image="${{ steps.image.outputs.image }}" \
-            --args=-m,dfo_apis.presentation.store.migrate,up \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --quiet
-
       - name: Run the presentation migration job
-        if: steps.decide.outputs.deploy == 'true'
-        env:
-          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
         run: |
           set -euo pipefail
-          flags=(--wait)
-          if [[ "$ROLLBACK" == true ]]; then
-            flags+=("--args=-m,dfo_apis.presentation.store.migrate,verify-rollback")
-          fi
           gcloud run jobs execute "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
-            "${flags[@]}"
+            --wait
 
       # The datasets maintenance job runs `datasets-maintenance` tasks (the
       # reconciliation sweep, aging terminal operations) on its own Scheduler,
@@ -961,6 +911,25 @@ jobs:
           echo "::error::The candidate revision answered a probe with an error, or could not be probed where the probe is required. Traffic stays on the previous revision. See the 'Warm the candidate revision' step."
           exit 1
 
+      # The serving image kept writing while the target built, so on a
+      # rollback the serving image's check runs again, against the store as it
+      # is now, right before the worker and traffic move, in the image the
+      # first check read.
+      - name: Check the store can still take the rollback target
+        id: rollback_check_again
+        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          MODE: rollback
+          TARGET: ${{ steps.target.outputs.sha }}
+          SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ inputs.override_compatibility }}
+        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
+
       # The async operations worker (the `infra` repository's google_cloud_run_v2_service
       # .datasets_worker) runs the same image as the apis service. It moves
       # onto the new one after the candidate revision passes its probe and
@@ -973,23 +942,6 @@ jobs:
       # Image-only update, with traffic following the new revision at once.
       # `infra` owns the service's own scaling/secrets/runtime-service-account
       # config via lifecycle.ignore_changes on the container image.
-      # The serving image kept writing while the floor built, so the floor
-      # preflight runs again on it, against the store as it is now, before
-      # the worker or traffic moves. A pass points the migration job back at
-      # the floor image for the check after the switch.
-      - name: Refuse a floor rollback the store can no longer take
-        id: preflight_again
-        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
-        env:
-          SERVICE: ${{ vars.SERVICE_APIS }}
-          JOB: ${{ vars.JOB_DATASETS_MIGRATE }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-          FLOOR: ${{ steps.kind.outputs.floor }}
-          SERVING_IMAGE: ${{ steps.preflight.outputs.serving }}
-          RESTORE_IMAGE: ${{ steps.image.outputs.image }}
-        run: '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
-
       - name: Point the datasets worker at the new image
         id: worker
         if: steps.decide.outputs.deploy == 'true'
@@ -1070,24 +1022,6 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
-
-      # The previous image can create work or change a component after the
-      # first verification. Recheck both stores once traffic and jobs have
-      # moved. A refusal needs operator attention even after the switch.
-      - name: Verify both stores again after the rollback switch
-        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
-        run: |
-          set -euo pipefail
-          gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait \
-            --args=-m,dfo_apis.stores.database.migrate,verify-rollback
-          gcloud run jobs execute "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait \
-            --args=-m,dfo_apis.presentation.store.migrate,verify-rollback
 
       # Until the apis service moved, the previous image could still write a
       # pin reference holding the raw shared secret, the shape migration 0026
@@ -1331,54 +1265,3 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
-
-      # A floor rollback that stops before traffic moves did not happen: the
-      # tip still serves, and on v2 the maintenance job still runs its image.
-      # This step resumes the schedules this run paused, also after a refusal,
-      # a failure or a cancellation. A run whose move step ran, or whose v2
-      # worker step ran, leaves them paused for the last step to name.
-      - name: Resume the maintenance schedules a stopped floor rollback paused
-        id: resume
-        if: >-
-          always() && steps.quiesce.outputs.paused != '' &&
-          steps.move.outcome == 'skipped' &&
-          (inputs.environment != 'v2' || steps.worker.outcome == 'skipped')
-        env:
-          PAUSED: ${{ steps.quiesce.outputs.paused }}
-        run: |
-          set -euo pipefail
-          resumed=0
-          for name in $PAUSED; do
-            gcloud scheduler jobs resume "$name" \
-              --location="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --quiet
-            resumed=$((resumed + 1))
-          done
-          [ "$resumed" -gt 0 ] || { echo "::error::resumed no schedule of '$PAUSED'."; exit 1; }
-          echo "The floor rollback stopped before traffic moved; resumed $resumed schedule(s): $PAUSED"
-
-      # Names the schedules a floor rollback paused and the resume step did
-      # not start again, with the command that resumes each. After a completed
-      # floor rollback they stay paused until the roll forward; on v2 the
-      # Terraform apply of infra/dfo-v2/apis, which sets each schedule's
-      # paused state, also resumes them, so no infra apply may run before then.
-      - name: Name the maintenance schedules left paused
-        if: always() && steps.quiesce.outputs.paused != '' && steps.resume.outcome != 'success'
-        env:
-          PAUSED: ${{ steps.quiesce.outputs.paused }}
-          MOVED: ${{ steps.move.outcome }}
-          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-        run: |
-          resume="gcloud scheduler jobs resume <name> --location=$REGION --project=$PROJECT_ID, for each"
-          if [[ "$MOVED" == success ]]; then
-            state="The floor rollback moved traffic. These maintenance schedules stay paused until the roll forward: $PAUSED. Resume them then with $resume."
-          else
-            state="The floor rollback did not finish, and these maintenance schedules are still paused: $PAUSED. Resume them with $resume once the maintenance job runs the serving image."
-          fi
-          if [[ "$DEPLOY_ENVIRONMENT" == v2 ]]; then
-            state="$state On v2 the Terraform apply of infra/dfo-v2/apis also resumes them, so apply no infra change before then."
-          fi
-          echo "::warning::$state See deploy/README.md."
