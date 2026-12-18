@@ -24,7 +24,9 @@ an event names before it sends the event (`dfo_apis.v2.naming`).
 
 A write given a deadline runs its statement under a `statement_timeout` of the time that
 deadline leaves, and is not started past it (`bound_statement`). Route 4 passes its answer's
-hard deadline; Search's writer passes none, so its writes run as they did before `/v2`.
+hard deadline. Search's writer (`DefinitionRows`) bounds its statements by no deadline, and
+ends its connection borrow by the bound request deadline (`request_deadline.bounded_deadline`),
+so a write inside an answer that has timed out gives up its wait for a connection with it.
 
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
 changes production behaviour, so it is off by default.
@@ -43,6 +45,7 @@ from typing import Any, cast
 
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 KIND = "definition"
 # Renewing a row at most daily keeps repeat answers from rewriting it on every request. A
@@ -275,7 +278,8 @@ def delete_expired_definition_rows(tx: Transaction, *, limit: int) -> int:
 
 class DefinitionRows:
     """Search's writer, one per app. It borrows the shared Datasets pool on its first write
-    and returns it on `aclose`."""
+    and returns it on `aclose`. Each transaction's connection borrow ends by the bound request
+    deadline, which the worker thread reads from the caller's context."""
 
     def __init__(self) -> None:
         self._store: LiveDatasetStore | None = None
@@ -289,7 +293,7 @@ class DefinitionRows:
             return self._store
 
     def _write(self, rows: Mapping[str, DefinitionRow]) -> None:
-        with self._borrowed().transaction() as tx:
+        with self._borrowed().transaction(deadline=bounded_deadline(None)) as tx:
             write_definition_rows(tx, rows)
 
     async def write(self, rows: Mapping[str, DefinitionRow]) -> None:
@@ -297,7 +301,7 @@ class DefinitionRows:
         await asyncio.to_thread(self._write, rows)
 
     def _confirm(self, dataset_ids: Collection[str]) -> set[str]:
-        with self._borrowed().transaction() as tx:
+        with self._borrowed().transaction(deadline=bounded_deadline(None)) as tx:
             return confirm_definitions(tx, dataset_ids)
 
     async def confirm(self, dataset_ids: Collection[str]) -> set[str]:

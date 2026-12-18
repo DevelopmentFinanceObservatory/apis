@@ -55,7 +55,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_apis.v2.work import blocking
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
 SAMPLE_PATH = "/internal/components/sample"
 
@@ -228,7 +228,7 @@ def _list(
     owner = _owner(caller) if mine else None
     if mine and owner is None:
         raise ProblemError("unauthenticated", detail="The owner listing needs a visitor token.")
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         rows = list_components(
             tx, owner=owner, limit=page_size + 1, after=_cursor(page_token, owner)
         )
@@ -276,7 +276,7 @@ def _get(
     legacy_view: bool = False,
     presentation_view: bool = False,
 ) -> Response:
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         if _OLD_ID.fullmatch(component_id):
             if not component_id.startswith("cmp_") and (
                 hidden := hidden_legacy_share(tx, component_id)
@@ -388,7 +388,7 @@ def _get(
                 for timeline in drawings.values()
                 for drawing in timeline
             }
-            with runtime.store.transaction() as tx:
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 historical_versions = equivalent_frame_versions(tx, sorted(frames))
         for position, (item, member_read) in enumerate(expanded, start=1):
             if member_read is None:
@@ -465,6 +465,10 @@ def _get(
 
 
 async def _run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
+    """Run `fn(**kwargs)` on a worker thread under the components timeout, bound as the request
+    deadline, so every store transaction it opens ends its connection borrow by that deadline
+    (`request_deadline.bounded_deadline`) and a timed-out read gives up its executor slot."""
+
     def read() -> Response:
         runtime = kwargs.get("runtime")
         scope = nullcontext() if runtime is None else runtime.request_scope()
@@ -557,7 +561,7 @@ def _sample(
     created_after: datetime | None,
     created_before: datetime | None,
 ) -> Response:
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         sampled = sample_components(
             tx,
             limit=limit,

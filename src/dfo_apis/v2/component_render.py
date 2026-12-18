@@ -60,6 +60,7 @@ from dfo_data_tools.assembler.pipeline.export_component import (
     export_component_data,
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
 
@@ -272,7 +273,7 @@ def attach_drawing(
     )
     version: Version | None = None
     if frame is not None:
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             mapping = pinned_version_under(tx, frame.spec_id, frame.content_version)
             recorded = get_version(tx, frame.content_version)
             equivalent = mapping.new_version if mapping is not None else frame.content_version
@@ -307,7 +308,7 @@ def attach_drawing(
             with _frame_reader(runtime):
                 body["payload"] = {"rows": legacy.rows(component, frame)}
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(
                 tx, dataset_id=source["dataset"], version_id=version_id, recorded=frozen
             )

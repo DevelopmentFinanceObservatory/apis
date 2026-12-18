@@ -207,11 +207,16 @@ class _Intent:
 
 
 def write_component(
-    *, presentation: DatasetStore, datasets: DatasetStore, copies: NamedCopies, edit: Edit
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    copies: NamedCopies,
+    edit: Edit,
+    deadline: float | None = None,
 ) -> WriteResult:
-    """Reserve, commit, and settle one component edit."""
+    """Reserve, commit, and settle one component edit, as `write_components` writes a batch."""
     (result,) = write_components(
-        presentation=presentation, datasets=datasets, copies=copies, edits=[edit]
+        presentation=presentation, datasets=datasets, copies=copies, edits=[edit], deadline=deadline
     )
     return result
 
@@ -223,11 +228,15 @@ def write_components(
     copies: NamedCopies,
     edits: Sequence[Edit],
     replay_key: str | None = None,
+    deadline: float | None = None,
 ) -> tuple[WriteResult, ...]:
     """Commit a batch such as a page fix in one Presentation transaction.
 
     A retry resumes the recorded edits, including the original versions and owner.
-    Supply the canonical request key when one request expands to multiple edits.
+    Supply the canonical request key when one request expands to multiple edits. The batch's
+    own Presentation transactions end their connection borrows by `deadline`, a
+    `time.monotonic` instant, when one is given. A batch cut there stays pending until its
+    lease lapses, and `recover_component_writes` settles it.
     """
     if not edits:
         return ()
@@ -235,11 +244,15 @@ def write_components(
     ids = [edit.component_id for edit in edits]
     if len(actors) != 1 or len(ids) != len(set(ids)) or (len(ids) > 1 and None in ids):
         raise ValueError("a batch has one actor and distinct existing components")
-    intents, replayed = _open_batch(presentation, edits, replay_key=replay_key)
+    intents, replayed = _open_batch(presentation, edits, replay_key=replay_key, deadline=deadline)
     if any(intent.state in {"lost", "abandoned"} for intent in intents):
-        _close_batch(presentation, datasets, intents)
-        intents, replayed = _open_batch(presentation, edits, replay_key=replay_key)
-    return _run_intents(presentation, datasets, copies, intents, replayed=replayed)
+        _close_batch(presentation, datasets, intents, deadline=deadline)
+        intents, replayed = _open_batch(
+            presentation, edits, replay_key=replay_key, deadline=deadline
+        )
+    return _run_intents(
+        presentation, datasets, copies, intents, replayed=replayed, deadline=deadline
+    )
 
 
 def _run_intents(
@@ -249,13 +262,14 @@ def _run_intents(
     intents: list[_Intent],
     *,
     replayed: bool,
+    deadline: float | None,
 ) -> tuple[WriteResult, ...]:
     if all(intent.state == "pending" for intent in intents):
         try:
             with _heartbeat(presentation, intents[0].batch_id):
                 for intent in sorted(intents, key=lambda row: row.component_id):
                     component_retention.reserve(datasets, copies, write=_retention_write(intent))
-            intents, committed_here = _commit_batch(presentation, intents[0].batch_id)
+            intents, committed_here = _commit_batch(presentation, intents[0].batch_id, deadline)
             replayed = replayed or not committed_here
         except (
             EditConflict,
@@ -269,8 +283,10 @@ def _run_intents(
             keeping.VersionExpired,
             keeping.VersionWithdrawn,
         ) as exc:
-            intents = _lose_batch(presentation, intents[0].batch_id, reason=_encode_failure(exc))
-            _close_batch(presentation, datasets, intents)
+            intents = _lose_batch(
+                presentation, intents[0].batch_id, reason=_encode_failure(exc), deadline=deadline
+            )
+            _close_batch(presentation, datasets, intents, deadline=deadline)
             if any(intent.state in {"lost", "abandoned", "refunded"} for intent in intents):
                 if isinstance(
                     exc, (IntentAbandoned, component_retention.ReservationCancelled)
@@ -279,7 +295,7 @@ def _run_intents(
                 raise
             replayed = True
 
-    results = _close_batch(presentation, datasets, intents)
+    results = _close_batch(presentation, datasets, intents, deadline=deadline)
     if any(result.state == "refunded" for result in results):
         raise IntentAbandoned(str(intents[0].batch_id))
     for result in results:
@@ -306,14 +322,16 @@ def replay_component_write(
     component_id: str | None = None,
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
+    deadline: float | None = None,
 ) -> tuple[WriteResult, ...] | None:
-    """Replay an accepted request before comparing its old edit validator."""
+    """Replay an accepted request before comparing its old edit validator, its Presentation
+    transactions under `deadline` as `write_components` runs them."""
     key = (
         _digest({"request": dedup_key})
         if batch
         else _digest([(component_id or "", operation, dedup_key)])
     )
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=deadline) as tx:
         prior = _prior_batch(tx, actor=actor_key, key=key)
         if not prior or any(row.state in {"lost", "abandoned", "refunded"} for row in prior):
             return None
@@ -324,7 +342,7 @@ def replay_component_write(
         _renew_pending_batch(tx, prior)
 
     replayed = any(row.state in {"committed", "settled", "withdrawn"} for row in prior)
-    return _run_intents(presentation, datasets, copies, prior, replayed=replayed)
+    return _run_intents(presentation, datasets, copies, prior, replayed=replayed, deadline=deadline)
 
 
 def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:
@@ -336,12 +354,16 @@ def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:
 
 
 def _open_batch(
-    presentation: DatasetStore, edits: Sequence[Edit], *, replay_key: str | None
+    presentation: DatasetStore,
+    edits: Sequence[Edit],
+    *,
+    replay_key: str | None,
+    deadline: float | None,
 ) -> tuple[list[_Intent], bool]:
     actor = edits[0].actor_key
     keys = sorted((edit.component_id or "", edit.operation, edit.dedup_key) for edit in edits)
     key = _digest({"request": replay_key}) if replay_key is not None else _digest(keys)
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=deadline) as tx:
         tx.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 84102031))",
             (_digest([actor, key]),),
@@ -487,8 +509,10 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
     )
 
 
-def _commit_batch(presentation: DatasetStore, batch_id: UUID) -> tuple[list[_Intent], bool]:
-    with presentation.transaction() as tx:
+def _commit_batch(
+    presentation: DatasetStore, batch_id: UUID, deadline: float | None = None
+) -> tuple[list[_Intent], bool]:
+    with presentation.transaction(deadline=deadline) as tx:
         intents = _batch(tx, batch_id)
         if any(intent.state in {"abandoned", "refunded"} for intent in intents):
             raise IntentAbandoned(str(batch_id))
@@ -880,8 +904,10 @@ def _recorded_refusal(failure: str | None) -> Exception | None:
     return None
 
 
-def _lose_batch(presentation: DatasetStore, batch_id: UUID, *, reason: str) -> list[_Intent]:
-    with presentation.transaction() as tx:
+def _lose_batch(
+    presentation: DatasetStore, batch_id: UUID, *, reason: str, deadline: float | None = None
+) -> list[_Intent]:
+    with presentation.transaction(deadline=deadline) as tx:
         intents = _batch(tx, batch_id)
         if intents and all(intent.state == "pending" for intent in intents):
             tx.execute(
@@ -893,13 +919,21 @@ def _lose_batch(presentation: DatasetStore, batch_id: UUID, *, reason: str) -> l
 
 
 def _close_batch(
-    presentation: DatasetStore, datasets: DatasetStore, intents: Sequence[_Intent]
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    intents: Sequence[_Intent],
+    *,
+    deadline: float | None,
 ) -> list[component_retention.Settlement]:
-    return [_close_intent(presentation, datasets, intent) for intent in intents]
+    return [_close_intent(presentation, datasets, intent, deadline=deadline) for intent in intents]
 
 
 def _close_intent(
-    presentation: DatasetStore, datasets: DatasetStore, intent: _Intent
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    intent: _Intent,
+    *,
+    deadline: float | None = None,
 ) -> component_retention.Settlement:
     if intent.state in {"settled", "refunded"}:
         return component_retention.Settlement(
@@ -926,7 +960,7 @@ def _close_intent(
         release_withdrawal(
             presentation=presentation, datasets=datasets, component_id=intent.component_id
         )
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=deadline) as tx:
         tx.execute(
             "UPDATE presentation.component_write SET state = %s WHERE intent_key = %s "
             "AND state IN ('committed', 'lost', 'abandoned')",
