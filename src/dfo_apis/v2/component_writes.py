@@ -352,13 +352,14 @@ def _plain(
     component_id: str,
     window: Window,
     legacy_frames: Callable[[], LegacyFrames | None],
+    revision: int | None = None,
 ) -> Response:
     return _get(
         store=store,
         request=_plain_request(request),
         caller=caller,
         component_id=component_id,
-        revision=None,
+        revision=revision,
         expand=False,
         format_="json",
         window=window,
@@ -852,7 +853,7 @@ def _revise(
     match = _if_match(request)
     key = _request_key([component_id, match, patch])
 
-    def plain() -> Response:
+    def plain(*, revision: int | None = None) -> Response:
         return _plain(
             request,
             store=presentation,
@@ -861,6 +862,7 @@ def _revise(
             component_id=component_id,
             window=window,
             legacy_frames=legacy_frames,
+            revision=revision,
         )
 
     try:
@@ -896,9 +898,13 @@ def _revise(
     except (EditConflict, LegacyOutOfDate):
         raise _conflict(component_id, plain().headers.get("etag")) from None
     response = plain()
-    # The page is the last result in a fix batch. Return its confirmed revision only.
-    if require_snapshot and json.loads(bytes(response.body))["revision"] != written[-1].revision:
-        raise _conflict(component_id, response.headers.get("etag"))
+    if require_snapshot:
+        # The page is the last result in a fix batch.
+        confirmed = written[-1]
+        if json.loads(bytes(response.body))["revision"] != confirmed.revision:
+            if confirmed.replayed:
+                raise _conflict(component_id, response.headers.get("etag"))
+            response = plain(revision=confirmed.revision)
     return _success(response, window=window, status=200)
 
 

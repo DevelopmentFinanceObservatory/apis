@@ -224,6 +224,7 @@ def test_strict_page_fix_rejects_live_items_and_stale_replays(
     selected = {**strict, "items": [owned_id]}
     fixed = _patch(client, path, selected, owner, etag=etag)
     assert fixed.status_code == 200 and fixed.json()["revision"] == 2, fixed.text
+    assert fixed.headers["etag"] == client.get(path).headers["etag"]
     with presentation.transaction() as tx:
         saved = tx.fetch_one(
             "SELECT editing_state FROM presentation.v2_component_revision "
@@ -238,6 +239,47 @@ def test_strict_page_fix_rejects_live_items_and_stale_replays(
     assert "since" in client.get(path + "?expand=items").json()["items"][0]["drawn_on"]
     replay = _patch(client, path, selected, owner, etag=etag)
     assert (replay.status_code, replay.headers["etag"]) == (412, updated.headers["etag"])
+
+
+def test_strict_page_fix_returns_its_revision_if_another_edit_commits_before_the_response(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.v2 import component_writes
+
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    assert rig.post().status_code == 201
+    source = {"kind": "source", "source": {"dataset": rig.dataset}}
+    card = client.post(_PATH, json=source, headers=owner)
+    other = client.post(_PATH, json=source, headers=mint(sub="other"))
+    assert card.status_code == other.status_code == 201
+    page = client.post(_PATH, json={"kind": "page", "items": [card.json()["id"]]}, headers=owner)
+    assert page.status_code == 201, page.text
+    path = page.headers["location"]
+    original = component_writes.write_components
+
+    def write_then_edit(**kwargs):
+        written = original(**kwargs)
+        if kwargs["replay_key"] is not None:
+            current = client.get(path, headers=owner)
+            assert current.json()["revision"] == 2, current.text
+            later = _patch(
+                client, path, {"items": [other.json()["id"]]}, owner, etag=current.headers["etag"]
+            )
+            assert later.status_code == 200 and later.json()["revision"] == 3, later.text
+        return written
+
+    monkeypatch.setattr(component_writes, "write_components", write_then_edit)
+    fixed = _patch(
+        client, path, {"fix": True, "require_snapshot": True}, owner, etag=page.headers["etag"]
+    )
+    frozen = client.get(path, params={"revision": 2}, headers=owner)
+    assert fixed.status_code == 200 and fixed.json()["revision"] == 2, fixed.text
+    assert fixed.json() == frozen.json()
+    assert fixed.headers["etag"] == frozen.headers["etag"]
+    current = client.get(path, params={"expand": "items"}, headers=owner).json()
+    assert current["revision"] == 3 and "since" in current["items"][0]["drawn_on"]
 
 
 def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
