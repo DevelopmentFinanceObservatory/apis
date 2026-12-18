@@ -231,7 +231,7 @@ async def answer_events(
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
-        read = _EarlyInterpretation(context, question=question)
+        read = _EarlyInterpretation(question=question)
         run = asyncio.ensure_future(
             _engine_answer(
                 request,
@@ -309,8 +309,7 @@ class _EarlyInterpretation:
     answer's parts state it. It also has the route of the Studio offer that preceded it, projected as
     the answer projects it. `interpretation` resolves on the first reading."""
 
-    def __init__(self, context: ProjectionContext, *, question: str) -> None:
-        self._context = context
+    def __init__(self, *, question: str) -> None:
         self._question = question
         self.interpretation: asyncio.Future[dict[str, Any]] = (
             asyncio.get_running_loop().create_future()
@@ -323,11 +322,9 @@ class _EarlyInterpretation:
             "parts": _interpretation_parts(reading.part_texts, self._question)
         }
         if offer is not None:
-            route = project_route(
-                {"mode": offer.mode, "probability": offer.probability}, self._context
+            interpretation["route"] = project_route(
+                {"mode": offer.mode, "probability": offer.probability}
             )
-            if route is not None:
-                interpretation["route"] = route
         self.interpretation.set_result(interpretation)
 
 

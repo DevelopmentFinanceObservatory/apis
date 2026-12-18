@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, cast
 
@@ -102,7 +102,6 @@ __all__ = [
     "UnitNotResolved",
     "UnitRequestUnsupported",
     "bind_unit_text",
-    "names_price_basis",
     "names_unit_request",
     "unit_text_naming",
     "with_unit_lexicon_version",
@@ -680,13 +679,37 @@ def names_price_basis(text: str) -> bool:
     return bool(classify(tokenise(normalise(text))).price_bases)
 
 
+def currencies_named(text: str) -> tuple[str, ...]:
+    """The ISO codes of the currencies the binder's lexicon reads in `text`, in order, as
+    "denominated in US dollars" gives ("USD",). An ambiguous name gives none."""
+    return classify(tokenise(normalise(text))).currencies
+
+
 def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the
     binder refuses (an unknown token, an ambiguous currency, a conflicting year or
-    basis). The raw-text door hands such a phrase on as the part's `unit_text`. Any
+    basis). `split_unit_phrases` hands such a phrase on as the part's unit text. Any
     other phrase stays a dropped phrase."""
     return isinstance(_parse(text, bound_roles=frozenset()), _Assembled)
+
+
+def split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:
+    """The unit text the dropped `phrases` bind as, and the phrases left over.
+
+    A phrase joins the unit text when it binds independently and the text so far plus the
+    phrase still binds (`names_unit_request`), so a second phrase that conflicts
+    with the first ("in euros", "in yen") stays dropped, and a bare year ("in 2020") never
+    becomes the base year of a currency another phrase names. Phrases are taken in query
+    order."""
+    claimed: list[str] = []
+    rest: list[str] = []
+    for phrase in phrases:
+        if names_unit_request(phrase) and names_unit_request(" ".join([*claimed, phrase])):
+            claimed.append(phrase)
+        else:
+            rest.append(phrase)
+    return (" ".join(claimed) or None), rest
 
 
 def with_unit_lexicon_version(spec: Spec, outcome: BoundUnitRequest) -> Spec:

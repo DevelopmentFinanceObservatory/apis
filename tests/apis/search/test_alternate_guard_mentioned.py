@@ -18,7 +18,6 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.scope.sources import SourceScope
 from search.engine.region.alternate_guard import (
     AlternateJudge,
@@ -32,7 +31,6 @@ from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -549,8 +547,6 @@ class _GdpBindLLM:
         self._evidence = evidence
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,

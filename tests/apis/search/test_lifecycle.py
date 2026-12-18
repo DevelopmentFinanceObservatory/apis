@@ -39,6 +39,7 @@ from tests.conftest import OfflineContractViolation
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -313,6 +314,22 @@ def test_lifespan_leaves_the_search_logger_to_propagate_to_root(root_logger: str
     search_log = logging.getLogger(root_logger)
     assert not search_log.handlers
     assert search_log.propagate is True
+
+
+@pytest.mark.parametrize(
+    ("url", "warnings"), [("", 1), ("https://parser.example", 0)], ids=["unset", "set"]
+)
+def test_startup_warns_once_when_the_fallback_reads_every_query(
+    monkeypatch, caplog, url: str, warnings: int
+):
+    monkeypatch.setattr(settings(), "parser_service_url", url)
+    with (
+        caplog.at_level(logging.WARNING),
+        TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+    ):
+        pass
+    said = [r for r in caplog.records if "SEARCH_PARSER_SERVICE_URL" in r.getMessage()]
+    assert [record.levelno for record in said] == [logging.WARNING] * warnings
 
 
 class TestLifespanWarm:

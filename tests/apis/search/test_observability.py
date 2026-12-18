@@ -37,7 +37,6 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -55,7 +54,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -495,8 +493,6 @@ class TestNearestRealProbeFailureIsContained:
             """Bind the sole constraint slot for the nearest-real probe."""
 
             async def generate_structured(self, *, prompt, system, schema):
-                if schema is QuantityOutput:
-                    return NO_QUANTITY
                 assert schema.__name__ == "_UniversalBindOutput"
                 return (
                     elected_reply(

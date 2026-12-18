@@ -61,7 +61,6 @@ from dfo_data_tools.indexes.code_index.views.members import index_covers_slot_ke
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from promptlab.expectations import case_stat_vars
 from search.engine.options import population as options_population_module
 from search.engine.region import promote_reread as promote_reread_module
 from search.engine.region.phase_rank_bind import _rank_key
@@ -73,7 +72,7 @@ from search.engine.region.promote_survivors import _phase_resolve_survivors
 from search.engine.region.promote_validate import _phase_validate
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
-from search.eval.cases import load_cases
+from search.eval.cases import CandidatesExpect, Case, load_cases
 from tests.apis.search.support._base_identity import destination_entity, make_base
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -932,9 +931,26 @@ def test_an_ids_member_is_graph_decided(sv, keys):
     assert family is None
 
 
+def _case_stat_vars(case: Case) -> set[str]:
+    """Every statistical variable `case` expects, across its legs and accepted statuses."""
+    scopes = list(case.expect.parts) if case.expect.parts is not None else [case.expect]
+    stat_vars: set[str] = set()
+    for scope in scopes:
+        for status in scope.accepted_statuses:
+            block = scope.for_status(status)
+            if block is None:
+                continue
+            forms = list(block.measure.forms) if block.measure is not None else []
+            if isinstance(block, CandidatesExpect):
+                forms.extend(block.family_forms.values())
+            for form in forms:
+                stat_vars.update(sv for sv in form.stat_vars or [] if isinstance(sv, str))
+    return stat_vars
+
+
 def test_every_ids_case_member_has_its_keys_recorded():
     members = {
-        sv for case in load_cases() if case.id.startswith("ids-") for sv in case_stat_vars(case)
+        sv for case in load_cases() if case.id.startswith("ids-") for sv in _case_stat_vars(case)
     }
     assert members == set(_IDS_CASE_MEMBER_KEYS), "record the keys of every IDS case member"
 

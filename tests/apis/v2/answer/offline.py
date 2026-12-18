@@ -2,7 +2,7 @@
 and the mock world their actions reach (`scripts/contract_examples.py`).
 
 Route 4 answers through the offline engine: the shared fixture graph, the recorded model bank
-(`FakeLLM`), no SDMX data and the member walk over the graph, on the pinned day. Routes 5 to 7
+(`QuestionLLM`), no SDMX data and the member walk over the graph, on the pinned day. Routes 5 to 7
 read and write one in-memory dataset store (`StoredDatasets`), so an edit an answer offers
 stores on route 5 and the stored dataset reads back on routes 6 and 7.
 
@@ -49,6 +49,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Ledger
+from tests.apis.v2.answer.recorded_questions import QuestionLLM
 from tests.apis.v2.options_support import StoredDatasets
 from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -56,7 +57,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.release.support import build_session_release
-from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
+from tests.fixtures import FakeGraph, PinnedDatetime
 
 _SKILLS = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False)
 """A built skills index that matches no skill."""
@@ -120,7 +121,7 @@ def offline_app() -> Iterator[FastAPI]:
             search_deps(
                 graph=graph,
                 resolver=None,  # type: ignore[arg-type]
-                llm=FakeLLM(),
+                llm=QuestionLLM(),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 documents=search_documents(),
                 generation=FakeGeneration(token="offline"),
@@ -145,7 +146,7 @@ def offline_app() -> Iterator[FastAPI]:
             # A clock a minute on at each read, so every bucket is full again for the next request.
             buckets=MinuteBuckets(clock=itertools.count(10**12, 60 * 10**9).__next__),
         )
-        # The day route 4 answers for, the engine's cache day and the extraction prompt's date.
+        # The day route 4 answers for, the engine's cache day and the reading prompt's year.
         for module in ("search.engine.core", "dfo_apis.search.runtime.durable_memo"):
             stack.enter_context(patch(f"{module}.datetime", PinnedDatetime))
         stack.enter_context(patch.object(phase_rank_bind, "decide", _decide))

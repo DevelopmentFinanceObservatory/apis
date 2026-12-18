@@ -20,7 +20,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from search.engine.app import create_app
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -30,6 +29,7 @@ from tests.apis.search.support._options_fixtures import (
     place_graph,
     place_materialise_graph,
 )
+from tests.apis.search.support._reading import READ_WITH_GEMINI, fallback_read, target
 from tests.apis.search.test_place_options_trailing import (
     fertility_kenya_materialise_with_population,
 )
@@ -93,9 +93,8 @@ def request_catalogue() -> Iterator[None]:
         yield
 
 
-async def _place_less_extract(query: str, *, llm: object) -> tuple[ExtractionResult, None]:
-    extraction = Extraction(kind="resolution", variables=["fertility rate"], entities=[], dates=[])
-    return ExtractionResult(extraction=extraction, qualifiers={}), None
+_place_less_read = fallback_read(target(measures=["fertility rate"]))
+_fertility_in_kenya = fallback_read(target(measures=["fertility rate"], entities=["Kenya"]))
 
 
 def _assert_every_read_saw_the_request_catalogue(reads: list[_Read]) -> None:
@@ -130,7 +129,7 @@ def test_a_place_less_search_reads_the_request_catalogue() -> None:
     reads: list[_Read] = []
     with (
         TestClient(_search_app(reads), raise_server_exceptions=True) as client,  # ty: ignore[invalid-argument-type]
-        patch("search.engine.entry.raw_text.extract", _place_less_extract),
+        patch(READ_WITH_GEMINI, _place_less_read),
     ):
         response = client.post(
             "/api/search/resolve",

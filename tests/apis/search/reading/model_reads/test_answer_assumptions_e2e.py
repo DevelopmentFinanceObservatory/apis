@@ -42,20 +42,14 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
 )
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-    ExtractedOperation,
-)
 from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._reading import entity, target
 from tests.apis.search.test_operations_e2e import (
     EMPTY_SDMX,
     QUERY,
     OpenFlowAndSectorBindLLM,
     ScriptedLLM,
-    extraction,
+    reading,
 )
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_NODES,
@@ -87,20 +81,18 @@ _ASSUMED_CLAUSE = " Assumed: official development assistance; every provider."
 _FIRST = "first"
 
 
-def _raw_text_answer(query: str, entity: ExtractedEntity) -> ResolveResponse:
-    """The raw-text answer to `query`, whose extraction names `entity` beside "aid flows"."""
+def _raw_text_answer(query: str, place: dict) -> ResolveResponse:
+    """The raw-text answer to `query`, whose reading names `place` beside "aid flows"."""
     return offline_resolve(
         ResolveRequest(input=RawTextInput(query=query), response_options=ResolveOptions()),
         graph=e2e_graph_for("aid flows"),
-        llm=OpenFlowAndSectorBindLLM(
-            Extraction(kind="resolution", variables=["aid flows"], entities=[entity])
-        ),
+        llm=OpenFlowAndSectorBindLLM(target(measures=["aid flows"], entities=[place])),
         sdmx=EMPTY_SDMX,
     )
 
 
 def _first_answer() -> DefinitePart:
-    response = _raw_text_answer("aid flows to Kenya", ExtractedEntity(text="Kenya"))
+    response = _raw_text_answer("aid flows to Kenya", entity("Kenya"))
     assert response.rendered_sentence is not None
     assert response.rendered_sentence.startswith(
         "Test grant equivalent flow to Kenya from all providers in 2020."
@@ -169,7 +161,7 @@ def _resubmit(
             response_options=ResolveOptions(),
         ),
         graph=graph or e2e_graph_for("aid flows"),
-        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        llm=OpenFlowAndSectorBindLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
     part = response.parts[0]
@@ -209,7 +201,7 @@ def test_a_misspelt_place_is_assumed_read_as_the_entity(
     """The extraction names Kenya. Typed words that list no name or alias of it lead the
     assumptions and the clause; an alias or a translation with no words of its own does
     not."""
-    response = _raw_text_answer(query, ExtractedEntity(text="Kenya", span=span))
+    response = _raw_text_answer(query, entity("Kenya"))
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
     assert part.assumptions == [*expected, _ASSUMED_ODA, *_ASSUMED_ROLES]
@@ -220,7 +212,7 @@ def test_a_misspelt_place_is_assumed_read_as_the_entity(
 
 def test_a_resubmit_echoing_a_name_correction_keeps_it():
     """A resubmit posts no typed words; the echoed correction holds while Kenya is bound."""
-    response = _raw_text_answer("aid flows to Kenyaa", ExtractedEntity(text="Kenya", span="Kenyaa"))
+    response = _raw_text_answer("aid flows to Kenyaa", entity("Kenya"))
     first = response.parts[0]
     assert isinstance(first, DefinitePart)
     part = _resubmit(first.spec.definition.identity, echo=first.assumptions)
@@ -263,11 +255,7 @@ def _merged_answer() -> ResolveResponse:
         ),
         graph=_graph_with_psi(_MERGED_DETECT),
         llm=_PsiFlowBindLLM(
-            Extraction(
-                kind="resolution",
-                variables=["aid flows", "psi flows"],
-                entities=[ExtractedEntity(text="Kenya")],
-            )
+            target(measures=["aid flows", "psi flows"], entities=[entity("Kenya")])
         ),
         sdmx=EMPTY_SDMX,
     )
@@ -325,7 +313,7 @@ def test_an_unchanged_repost_of_a_merged_part_keeps_its_default(reposted: int):
             response_options=ResolveOptions(),
         ),
         graph=_graph_with_psi(_MERGED_DETECT),
-        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        llm=OpenFlowAndSectorBindLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
     assert [part.assumptions for part in response.parts] == [[_ASSUMED_ODA], []][:reposted]
@@ -334,30 +322,25 @@ def test_an_unchanged_repost_of_a_merged_part_keeps_its_default(reposted: int):
 
 
 @pytest.mark.parametrize(
-    ("over", "expected"),
+    ("ranked", "expected"),
     [
         # The reply leaves the flow open, so the CRS binds ODA by its declared default.
         pytest.param(None, [_ASSUMED_ODA, *_ASSUMED_ROLES], id="no-operation"),
         # "top 5 donors" ranks over the providers, so the request asked every one of them.
-        pytest.param("origin", [_ASSUMED_ODA], id="rank-over-origin"),
-        # Kenya names the recipient, so a rank over it leaves the providers open.
-        pytest.param("destination", [_ASSUMED_ODA, *_ASSUMED_ROLES], id="rank-over-destination"),
-        # An operation over places asks no flow role (`asked_open_axes`).
-        pytest.param("place", [_ASSUMED_ODA, *_ASSUMED_ROLES], id="rank-over-place"),
+        pytest.param("top 5 donors", [_ASSUMED_ODA], id="rank-over-origin"),
+        # A rank over the recipients leaves the providers open.
+        pytest.param(
+            "top 5 recipients", [_ASSUMED_ODA, *_ASSUMED_ROLES], id="rank-over-destination"
+        ),
     ],
 )
-def test_a_role_an_operation_runs_over_is_asked(over: str | None, expected: list[Assumption]):
+def test_a_role_an_operation_runs_over_is_asked(ranked: str | None, expected: list[Assumption]):
     """A rank over a flow axis asks every member of it, so that role is no open-role
     assumption, in the part's list or in the sentence's clause."""
-    operations = (
-        []
-        if over is None
-        else [ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over=over)]
-    )
     response = offline_resolve(
-        make_request("top 5 donors for standard grants in Kenya"),
+        make_request(f"{ranked or 'all'} for standard grants in Kenya"),
         graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(extraction(operations=operations)),
+        llm=ScriptedLLM(reading(qualifiers=[ranked] if ranked else [])),
         sdmx=EMPTY_SDMX,
     )
     part = response.parts[0]
@@ -502,7 +485,7 @@ def test_a_folded_part_states_only_its_own_assumptions():
             response_options=ResolveOptions(),
         ),
         graph=_graph_with_ghana(),
-        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        llm=OpenFlowAndSectorBindLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
     assert [part.assumptions for part in response.parts] == [echo, []]
@@ -558,11 +541,7 @@ def _loan_identity() -> BaseIdentity:
     response = offline_resolve(
         make_request("loans to Kenya"),
         graph=_graph_with_loans(),
-        llm=ScriptedLLM(
-            Extraction(
-                kind="resolution", variables=["loans"], entities=[ExtractedEntity(text="Kenya")]
-            )
-        ),
+        llm=ScriptedLLM(target(measures=["loans"], entities=[entity("Kenya")])),
         sdmx=EMPTY_SDMX,
     )
     part = response.parts[0]
@@ -578,7 +557,7 @@ def _post(entry: ResubmitIdentityEntry | ResubmitCandidatesEntry):
             input=DatasetResubmitInput(entries=[entry]), response_options=ResolveOptions()
         ),
         graph=_graph_with_loans(),
-        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        llm=OpenFlowAndSectorBindLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
 

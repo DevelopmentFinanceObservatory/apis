@@ -15,8 +15,7 @@ from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT, ONLY_ALTERNATE_HAS_DATA
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.retrieval.materialise import standard_members
 from search.engine.conjoin import assemble_region
@@ -27,7 +26,7 @@ from tests.apis.search import test_zero_observation_election as reelection
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -62,8 +61,6 @@ class _BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=self._also_plausible), None
 

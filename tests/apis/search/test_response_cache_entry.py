@@ -162,7 +162,7 @@ def test_two_restores_from_one_entry_do_not_share_a_parts_object():
 
     restored_1.parts[0].warnings.append(Warning(code="probe", severity="warn", message="m"))
 
-    assert restored_2.parts[0].warnings == []
+    assert restored_2.parts[0].warnings == base.parts[0].warnings
 
 
 @pytest.mark.parametrize("kind", ["catalogue", "declined"])

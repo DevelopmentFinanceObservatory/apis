@@ -35,7 +35,6 @@ from dfo_apis.search.binding.source_code import (
     SeriesCodeMembers,
     SourceCodeRefusal,
     compile_part_code,
-    scan_source_codes,
     stands_for_code,
     without_code_words,
 )
@@ -63,6 +62,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    ParsedQuantity,
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityEntry,
@@ -77,13 +77,14 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import QualifierTie
-from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_denominator
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import (
+    NamedDenominator,
+    check_denominator,
+)
 from dfo_apis.search.retrieval.graph_reads import interpret
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -108,7 +109,6 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
-from search.engine.entry import raw_text as raw_text_entry
 from search.engine.region import phase_place_materialise, phase_rank_bind, pipeline
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
@@ -124,7 +124,8 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._reading import entity, target
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
@@ -467,26 +468,21 @@ def _minted_members(spec) -> set[str]:
 
 
 class _BindLLM:
-    """Elects shape 0 with `bindings`, standing in for the bind model, or asks with `ask`,
-    and reads `quantity` as the quantity the variable phrase names, none by default. It
-    records each bind prompt."""
+    """Elects shape 0 with `bindings`, standing in for the bind model, or asks with `ask`.
+    It records each bind prompt."""
 
     def __init__(
         self,
         ask: str | None = None,
         bindings: Sequence[SlotBindingDraft] = (),
-        quantity: QuantityOutput | None = None,
     ) -> None:
         self.ask = ask
         self.bindings = list(bindings)
-        self.quantity = quantity
         self.prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY if self.quantity is None else (self.quantity, None)
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
         return _UniversalBindOutput(
@@ -498,20 +494,17 @@ class _BindLLM:
 
 
 class _ExtractLLM(_BindLLM):
-    """Extracts the measure `variable` and the place `place` from a raw-text query, then
-    binds as `_BindLLM` does."""
+    """Reads the measure `variable`, with the publisher code `code` when given, and the place
+    `place` from a raw-text query, then binds as `_BindLLM` does."""
 
-    def __init__(self, variable: str, place: str) -> None:
+    def __init__(self, variable: str, place: str, *, code: str | None = None) -> None:
         super().__init__()
-        self.extraction = Extraction(
-            kind="resolution",
-            variables=[variable],
-            entities=[ExtractedEntity(text=place, span=place)],
-        )
+        part = {"measure": variable} if code is None else {"measure": variable, "code": code}
+        self.reading = Target.model_validate(target(measures=[part], entities=[entity(place)]))
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is Extraction:
-            return self.extraction, None
+        if schema is Target:
+            return self.reading, None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -613,9 +606,11 @@ def test_the_parsed_door_answers_a_code_from_its_statvars(
 def test_the_raw_text_door_refuses_a_code_shaped_token_the_index_does_not_hold(
     query, variable, place, code, monkeypatch
 ):
-    """A query writing a World Bank code the index does not hold refuses naming it, where
-    the rest of the phrase would otherwise answer without it. A held code still answers."""
-    answer = _answer(RawTextInput(query=query), monkeypatch, _ExtractLLM(variable, place))
+    """A query whose reader posts a World Bank code the index does not hold refuses naming
+    it, where the rest of the phrase would otherwise answer without it. A held code still
+    answers."""
+    llm = _ExtractLLM(variable, place, code=code or _DEGG)
+    answer = _answer(RawTextInput(query=query), monkeypatch, llm)
 
     if code is None:
         assert answer.status == "definite", answer
@@ -872,23 +867,8 @@ def _code_part(variable_text: str, source_code: str) -> ParsedPart:
     )
 
 
-@pytest.mark.parametrize(
-    ("part", "llm", "phrase"),
-    [
-        (_code_part(f"debt service {_DEGG}", _DEGG), None, "debt service"),
-        (
-            RawTextInput(query=f"{_DEGG} for Kenya, provisional estimates"),
-            _ExtractLLM(_DEGG, "Kenya"),
-            "GG debt service",
-        ),
-    ],
-    ids=["words-beside-the-code", "raw-text-unclaimed-words"],
-)
-def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(part, llm, phrase, monkeypatch):
-    """Words beside the code, or a raw-text query with words no extraction reader claims
-    (`ResolveState.unclaimed`), which Jev reads in the query, leave the bind a choice, so
-    the part asks Jev. A part whose variable text is only the code shows Jev its aggregate
-    StatVar's graph name in place of the code (`phase_rank_bind._bind_variable`)."""
+def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(monkeypatch):
+    """Words beside the code leave the bind a choice, so the part asks Jev."""
     # Jev reads no stated quantity, so no form refuses a shape before the bind, and
     # measures and elects the first shape.
     ask = FakeAsk(
@@ -899,14 +879,14 @@ def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(part, llm, phrase,
         }
     )
     _respond(
-        part,
+        _code_part(f"debt service {_DEGG}", _DEGG),
         monkeypatch,
-        llm,
+        None,
         binder=FallbackBinder(primary=JevBinder(ask=ask), fallback=GeminiBinder()),
     )
 
     (bind_state,) = [state for state, questions in ask.requests if "electq" in questions]
-    assert bind_state["variable_phrase"] == phrase
+    assert bind_state["variable_phrase"] == "debt service"
 
 
 def test_a_code_pinned_bind_drafts_as_jev_and_states_no_model_artefact(monkeypatch):
@@ -1471,67 +1451,6 @@ def test_a_code_both_members_of_a_dataset_hold_is_one_holder_under_the_dataset(m
     )
 
 
-_SCAN_INDEX = _index(
-    [
-        SourceCodeRow(provenance="dc/base/A", code=_DEGG, dcids=("sv/a",)),
-        SourceCodeRow(provenance="dc/base/W", code="LP", dcids=("sv/lp",)),
-    ]
-)
-
-
-@pytest.mark.parametrize(
-    ("query", "measures", "expected"),
-    [
-        ("debt service of Kenya", ["debt service"], [None]),
-        ("dt.tds.degg.cd for Kenya in 2020.", ["debt service"], [_DEGG]),
-        ("Kenya's debt service (DT.TDS.DEGG.CD).", ["debt service"], [_DEGG]),
-        ("the lp of Kenya, Lp included", ["population"], [None]),
-        ("LP for Kenya", ["LP"], ["LP"]),
-        (
-            "debt service DT.TDS.DEGG.CD and population",
-            ["debt service DT.TDS.DEGG.CD", "population"],
-            [_DEGG, None],
-        ),
-        ("DT.TDS.DEGG.CD by creditor, DT.TDS.DEGG.CD", [_DEGG], [_DEGG]),
-        ("NY.GDP.MKTP.KD for Brazil", ["GDP"], ["NY.GDP.MKTP.KD"]),
-        ("neonatal mortality, sh.dyn.nmrt.", ["neonatal mortality"], ["SH.DYN.NMRT"]),
-        (
-            "aid to the U.S. under SDG 3.3.1, e.g. OECD.DCD.FSD data from www.oecd.org",
-            ["aid"],
-            [None],
-        ),
-    ],
-    ids=[
-        "no-code",
-        "lower-case-prose",
-        "bracketed",
-        "short-word",
-        "short-capitals",
-        "two-measures",
-        "code-as-measure",
-        "unheld-code",
-        "unheld-lower-case",
-        "dotted-prose",
-    ],
-)
-def test_the_query_scan_fills_a_code(query, measures, expected):
-    """A token fills its measure's code when it writes a held code or has a series code's
-    shape; other dotted words fill none."""
-    assert scan_source_codes(query, measures=measures, index=_SCAN_INDEX) == expected
-
-
-def test_every_held_code_reads_as_a_code_to_an_index_without_it():
-    """Every code the fixture index holds has the shape the scan reads an unheld code by,
-    so the shape never misses a code a release could hold."""
-    codes = sorted({row.code for row in get_index().source_codes})
-    empty = _index([])
-
-    missed = [c for c in codes if scan_source_codes(c, measures=[c], index=empty) != [c]]
-
-    assert codes
-    assert missed == []
-
-
 @pytest.mark.parametrize(
     ("variable", "expected"),
     [
@@ -1614,9 +1533,6 @@ class _NoModel:
         self.calls += 1
         return AssertionError("a model call while restating a placeholder")
 
-    async def read_quantity(self, request, *, llm):
-        raise self._refuse()
-
     async def bind(self, request, *, llm):
         raise self._refuse()
 
@@ -1650,7 +1566,6 @@ def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypat
 
     # Each door reads the index for the code it compiles.
     monkeypatch.setattr(parsed_entry, "get_index", two_holders)
-    monkeypatch.setattr(raw_text_entry, "get_index", two_holders)
     if door == "parsed":
         answer = _answer(
             ParsedPart(
@@ -1663,7 +1578,9 @@ def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypat
         )
     else:
         answer = _answer(
-            RawTextInput(query=f"{_DEGG} for Kenya"), monkeypatch, _ExtractLLM(_DEGG, "Kenya")
+            RawTextInput(query=f"{_DEGG} for Kenya"),
+            monkeypatch,
+            _ExtractLLM(_DEGG, "Kenya", code=_DEGG),
         )
     assert answer.no_data.reason == "source_code_ambiguous"
     assert answer.no_data.options
@@ -2290,16 +2207,16 @@ def test_a_ratio_code_answers_the_base_its_words_name(open_roles, monkeypatch):
     """A question naming the PPG debt stock as the base of DT.CUR.USDL.ZS answers the share
     the roles elect: the share by creditor divides by the by-creditor stock, whose role
     total is the stock named (`quantity.check_denominator`)."""
-    base = "public and publicly guaranteed debt"
+    base = "PPG debt stock"
     part = ParsedPart(
         variable_text=f"US dollar share of {base}",
         entities=[ParsedEntity(text="Kenya")],
         source_code=_USDL,
         open_roles=open_roles,
+        quantity=ParsedQuantity(form="share", base=base),
     )
-    llm = _BindLLM(quantity=QuantityOutput(base_words=base, denominator_index=0))
 
-    answer = _answer(part, monkeypatch, llm)
+    answer = _answer(part, monkeypatch, _BindLLM())
 
     assert answer.status == "definite", answer
     assert _minted_members(answer.spec) == {_USD_SHARE_BY_CREDITOR if open_roles else _USD_SHARE}
@@ -2383,7 +2300,7 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
     denominator_not_available when no open role elects the aggregate share, which divides by
     the PPG stock: an aggregate never answers for a named by-creditor stock. With the
     creditor open the share by creditor answers it, and the PPG stock named answers the
-    aggregate, neither warning `denominator_unverified`. The quantity read lists the
+    aggregate, neither warning `denominator_unverified`. The quantity read matches the
     by-creditor stock whether another share on the menu divides by it or the ratio's one
     shape is the menu, which divides by each class's denominator, its base's first
     (`quantity.statvar_denominators`)."""
@@ -2406,17 +2323,18 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
             ),
         }
     }
-    base = "public and publicly guaranteed debt by creditor"
+    base = {_PPG_STOCK: "PPG debt stock", _PPG_STOCK_BY_CREDITOR: "PPG debt stock by creditor"}[
+        named
+    ]
     part = ParsedPart(
         variable_text=f"US dollar share of {base}",
         entities=[ParsedEntity(text="Kenya")],
         source_code=_USDL,
         open_roles=open_roles,
+        quantity=ParsedQuantity(form="share", base=base),
     )
-    listed = [_PPG_STOCK, _PPG_STOCK_BY_CREDITOR]
-    llm = _BindLLM(quantity=QuantityOutput(base_words=base, denominator_index=listed.index(named)))
 
-    answer = _answer(part, monkeypatch, llm, nodes=nodes)
+    answer = _answer(part, monkeypatch, _BindLLM(), nodes=nodes)
 
     if elected is None:
         assert answer.status == "no_data", answer

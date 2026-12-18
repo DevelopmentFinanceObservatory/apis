@@ -20,7 +20,6 @@ from dfo_apis.search.models.spec.coverage import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.region.pipeline import (
     resolve_variable,
@@ -40,7 +39,7 @@ from tests.apis.search.support._builders import shape_five_tuple
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     conversion_arcs,
@@ -84,8 +83,6 @@ class _FixedBindLLM:
     """Elects the sole candidate shape with no constraint bindings, unconditionally."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -96,8 +93,6 @@ class _CandidatesBindLLM:
     """Elects capped_shapes[0], flags capped_shapes[1] also_plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"

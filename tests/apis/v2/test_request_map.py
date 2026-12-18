@@ -11,14 +11,22 @@ import jsonschema
 import pytest
 
 from dfo_apis.search.models.doors.request import (
+    ParsedDate,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    ParsedQuantity,
+    ParsedUnit,
     RawTextInput,
     ResolveRequest,
 )
 from dfo_apis.search.models.spec.scope import ChoiceOrigin
+from dfo_apis.search.reading.matches.quantity import quantity_requirement
+from dfo_apis.search.reading.words.dates import dates_to_request
+from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.reading.words.word_runs import writes_words
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
@@ -31,7 +39,10 @@ from dfo_apis.v2.answer.request_map import (
     to_resolve_request,
 )
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from search.engine.entry.parsed import interpret_parts
+from search.engine.entry.parsed_fields import extracted_dates
 from search.eval.cases import load_cases
+from tests.apis.search.test_reader_closure import _misses, _read, _readings
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
 CORPUS_PARSED = [case for case in load_cases() if case.door == "parsed"]
@@ -171,12 +182,171 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
             ]
         ),
         ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=["partner"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["excluding loans"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["per capita"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["relative to GDP"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="relief", qualifiers=["debt"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="aid", breakdowns=["net flows"])]),
+        ParsedInput(parts=[ParsedPart(variable_text="a" * 190, qualifiers=["for the poorest"])]),
+        ParsedInput(
+            parts=[
+                ParsedPart(
+                    variable_text="aid",
+                    entities=[ParsedEntity(text="Nigeria", excluded=True)],
+                )
+            ]
+        ),
+        ParsedInput(
+            parts=[ParsedPart(variable_text="aid", dates=[ParsedDate(kind="range", end=2015)])]
+        ),
+        ParsedInput(
+            parts=[ParsedPart(variable_text="debt", quantity=ParsedQuantity(form="share"))]
+        ),
+        ParsedInput(
+            parts=[
+                ParsedPart(
+                    variable_text="debt as a share of exports",
+                    quantity=ParsedQuantity(form="share", base="GDP"),
+                )
+            ]
+        ),
     ],
-    ids=["unrecognised_role", "unrecognised_open_role"],
+    ids=[
+        "unrecognised_role",
+        "unrecognised_open_role",
+        "phrase_left_out",
+        "form_only_the_text_states",
+        "base_only_the_text_names",
+        "code_only_the_text_names",
+        "scope_only_the_text_states",
+        "text_too_long",
+        "excluded_place",
+        "open_start",
+        "form_unstated",
+        "base_unstated",
+    ],
 )
 def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
     with pytest.raises(NotAskable):
         ask_body(parsed)
+
+
+@pytest.mark.parametrize(
+    ("dates", "time"),
+    [
+        ([ParsedDate(kind="point", start=2015)], "2015"),
+        ([ParsedDate(kind="range", start=2015, end=2020)], "2015 to 2020"),
+        ([ParsedDate(kind="range", start=2015)], "since 2015"),
+        ([ParsedDate(kind="latest")], "latest"),
+        ([ParsedDate(kind="recent", years=5)], "last 5 years"),
+        ([ParsedDate(kind="point", start=2020), ParsedDate(kind="point", start=2000)], None),
+    ],
+)
+def test_a_reask_states_its_dates_in_the_time_words_that_read_the_same(dates, time) -> None:
+    (part,) = ask_body(ParsedInput(parts=[ParsedPart(variable_text="aid", dates=dates)]))["parts"]
+    read, warning = parse_time_text(part["time"], current_year=2026)
+    assert warning is None
+    posted = extracted_dates(dates, current_year=2026)
+    assert dates_to_request(read) == dates_to_request(posted)
+    assert time is None or part["time"] == time
+
+
+def test_a_reask_states_its_unit_and_form_in_words() -> None:
+    reask = ParsedPart(
+        variable_text="GDP per capita",
+        unit=ParsedUnit(currency="EUR", base_year=2015),
+        quantity=ParsedQuantity(form="per_person"),
+    )
+    (part,) = ask_body(ParsedInput(parts=[reask]))["parts"]
+    assert part == {"text": "GDP per capita", "unit": unit_text(reask.unit).text}
+    ppp = reask.model_copy(update={"unit": ParsedUnit(currency="PPP")})
+    assert ask_body(ParsedInput(parts=[ppp]))["parts"] == [{"text": "GDP per capita PPP"}]
+
+
+@pytest.mark.parametrize(
+    ("fields", "stated"),
+    [
+        ({"qualifiers": ["total"]}, {"text": "total aid"}),
+        ({"variable_text": "total aid", "qualifiers": ["total"]}, {"text": "total aid"}),
+        ({"breakdowns": ["sector"]}, {"text": "aid by sector"}),
+        ({"breakdowns": ["donor"]}, {"text": "aid", "open_roles": ["provider"]}),
+        (
+            {"qualifiers": ["by donor"], "open_roles": ["origin"]},
+            {"text": "aid", "open_roles": ["provider"]},
+        ),
+        ({"purpose_codes": ["151"]}, {"text": "aid purpose code 151"}),
+        (
+            {"qualifiers": ["top 5 donors"]},
+            {
+                "text": "aid",
+                "steps": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}],
+            },
+        ),
+        ({"quantity": ParsedQuantity(form="per_person")}, {"text": "aid per capita"}),
+        ({"quantity": ParsedQuantity(form="per_area")}, {"text": "aid per unit area"}),
+        (
+            {"quantity": ParsedQuantity(form="per_head_base", scale=1000)},
+            {"text": "aid per 1000 people"},
+        ),
+        (
+            {"quantity": ParsedQuantity(form="share", base="GDP")},
+            {"text": "aid as a share of GDP"},
+        ),
+        (
+            {"quantity": ParsedQuantity(form="rate", base="GDP")},
+            {"text": "aid to GDP ratio"},
+        ),
+    ],
+)
+def test_a_reask_states_what_acts_on_its_measure(fields, stated) -> None:
+    reask = ParsedPart.model_validate({"variable_text": "aid"} | fields)
+    assert ask_body(ParsedInput(parts=[reask]))["parts"] == [stated]
+
+
+def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
+    """Each part a reader read from the corpus, asked again through its v2 body, over the
+    banks of `test_reader_closure` in about 5 seconds. The two requests differ only in where
+    the part's own words sit: the phrases and the form that the part posts apart are in
+    its measure, and a point's end and the unit's leniency are the structured fields' own."""
+    moved = {
+        "variable_text",
+        "restatement",
+        "role_query",
+        "bind_phrases",
+        "coded_qualifiers",
+        "measure_qualifiers",
+        "quantity",
+        "dates",
+        "unit_best_effort",
+    }
+    worded = 0
+    for reader, query, target in _readings():
+        request = _read(reader, query, target)
+        for part in request.parts if request is not None else ():
+            assert part.restatement is not None
+            try:
+                body = ask_body(ParsedInput(parts=[part.restatement]))
+            except NotAskable:
+                continue
+            asked = to_resolve_request(body)
+            assert not isinstance(asked, BaseRequest)
+            assert isinstance(asked.input, ParsedInput)
+            (posted,) = interpret_parts(
+                [part.restatement], pointer_prefixes=["/input/parts/0"]
+            ).parts
+            (again,) = interpret_parts(
+                asked.input.parts,
+                pointer_prefixes=["/input/parts/0"],
+                query=asked.input.raw_query or "",
+            ).parts
+            assert _misses(posted, again) <= moved, query
+            assert posted.date_request == again.date_request, query
+            phrases = [*(q.phrase for q in posted.coded_qualifiers), *posted.bind_phrases]
+            assert all(writes_words(again.variable_text, phrase) for phrase in phrases), query
+            if posted.quantity is not None:
+                assert quantity_requirement([again.variable_text]).named, query
+            worded += bool(phrases)
+    assert worded > 100
 
 
 def test_a_question_maps_to_raw_text_with_routing_skip_cache_observations_and_skills() -> None:

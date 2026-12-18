@@ -21,7 +21,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence
@@ -38,7 +38,6 @@ from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
@@ -63,10 +62,7 @@ _IDS = "provenance/WorldBankInternationalDebtStatistics"
 
 class _BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0), None
 
 

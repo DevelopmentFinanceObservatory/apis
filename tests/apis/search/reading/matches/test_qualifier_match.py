@@ -20,13 +20,12 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
     VocabularyReading,
     match_qualifier_readings,
-    match_qualifier_ties,
     match_qualifiers,
     match_unsupported_qualifier_phrases,
     max_phrase_words,
     measure_values_named,
-    qualifier_occurrences,
     read_by_vocabulary,
+    read_qualifiers,
 )
 from dfo_data_tools.indexes.code_index.model.declared_words import (
     CODE_SYNONYMS,
@@ -395,13 +394,7 @@ def test_text_ranges_are_offsets_in_the_haystack_itself(needle, haystack, ranges
         ),
     ],
 )
-def test_occurrences_read_the_separators_the_scan_reads(query: str, dcid: str, reads_code: bool):
-    # The response cache keys on these records, so they follow the scan's separator rule.
-    records = qualifier_occurrences(query, _REAL_INDEX, get_measure_index())
-    found = any(
-        isinstance(rows := r.get("rows"), list) and ["crsPurpose", dcid] in rows for r in records
-    )
-    assert found is reads_code
+def test_the_scan_reads_a_label_across_its_own_separators(query: str, dcid: str, reads_code: bool):
     assert any(m.code_dcid == dcid for m in _matches(query)) is reads_code
 
 
@@ -1124,7 +1117,7 @@ def test_grant_equivalent_recognized_amount_not_against_the_real_index():
 
 
 # ---------------------------------------------------------------------------
-# match_qualifier_ties: the ambiguous counterpart to match_qualifiers' own
+# read_qualifiers' ties: the ambiguous counterpart to match_qualifiers' own
 # one-row projection -- slice 6 fix 1's cross-system tie surface.
 # ---------------------------------------------------------------------------
 
@@ -1137,7 +1130,7 @@ def test_budget_support_yields_one_tie_of_two_rows():
     # "budget support" is registered as the label on both
     # CRSCooperationModalityA and CRSPurposeCode510 -- match_qualifiers
     # refuses it outright (see test_qualifier_spans' own
-    # coverage); match_qualifier_ties surfaces it instead, with the rows a CRS shape
+    # coverage); read_qualifiers surfaces it as a tie instead, with the rows a CRS shape
     # declares.
     ties = _read("budget support").ties
     assert len(ties) == 1
@@ -1177,23 +1170,23 @@ def test_debt_relief_grants_yields_two_ties_four_rows_and_two_rows():
     }
 
 
-def test_match_qualifier_ties_excludes_a_measure_value_only_tie():
+def test_a_measure_value_span_is_never_a_tie():
     # A tie is recorded only when every row is a CodeRow -- a
     # MeasureValueRow-touching span stays refused by this function too
     # (_measure_query_matches, region/pipeline.py, owns a same-axis
     # measure conflict instead).
-    ties = match_qualifier_ties("grant equivalent", _REAL_INDEX, get_measure_index())
+    ties = read_qualifiers("grant equivalent", _REAL_INDEX, get_measure_index())[1]
     assert ties == ()
 
 
-def test_match_qualifier_ties_empty_when_nothing_is_ambiguous():
+def test_no_tie_when_nothing_is_ambiguous():
     assert _read("ODA standard grants for health").ties == ()
 
 
 def test_a_text_two_families_share_is_a_tie_in_every_system_together():
     """ "ODA" names the CRS flow type and the DAC1 aid type. Read in every code system at
     once, it names two rows and is a tie, not a match."""
-    assert match_qualifier_ties("ODA", _REAL_INDEX) != ()
+    assert read_qualifiers("ODA", _REAL_INDEX)[1] != ()
     assert [m.code_dcid for m in match_qualifiers("ODA", _REAL_INDEX)] == []
     assert match_qualifiers("amount", _REAL_INDEX, get_measure_index()) == ()
 

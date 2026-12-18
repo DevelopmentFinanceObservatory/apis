@@ -19,8 +19,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -50,7 +49,6 @@ from tests.apis.search.support._harness import (
     door_roles_for_test_query,
     sdmx_double,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -132,8 +130,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
@@ -142,8 +138,6 @@ class _CandidatesBindLLM:
     """Elects the first shape while returning the second as plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
 
@@ -683,8 +677,6 @@ class _BindLLMWithConstraint:
     _suggest_nearest_real's relaxation runs on."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         binding = SlotBindingDraft(
             axis="what",

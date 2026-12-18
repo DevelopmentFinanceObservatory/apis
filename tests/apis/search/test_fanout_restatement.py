@@ -1,7 +1,8 @@
 """Tests fan-out restatement of direction and absence reasons (#625).
 
 Directional legs echo each entity's role, and a name bound on both axes echoes one row per axis.
-Tests use offline resolutions or `_leg_restatement` directly.
+Tests use offline resolutions or a part `interpret_parts` reads, finished as the fan-out
+finishes it (`interpreted.finished_region`).
 """
 
 from __future__ import annotations
@@ -10,24 +11,28 @@ import pytest
 
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
+    ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.reading.model_reads.extract import (
-    _EXTRACTION_SYSTEM_PROMPT,
-    Extraction,
-    ExtractionResult,
-)
-from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS, DoorRole
+from dfo_apis.search.models.doors.response import DeclinedAnswer
+from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.core import _quick_no_data
+from search.engine.entry.interpreted import finished_region
+from search.engine.entry.parsed import interpret_parts
 from search.engine.envelope import now_ms
-from search.engine.fanout import _leg_restatement, _placeholder_no_data
+from search.engine.fanout import _unanswered_leg
+from search.engine.region.result import RegionResult
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.fixtures import FakeLLM, _load_json
-from tests.fixtures.keys import fixture_key
+from tests.apis.search.support._reading import (
+    ReadingLLM,
+    entity,
+    patch_reading,
+    target,
+)
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -38,29 +43,15 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
-
-
-def _llm_with_extraction(query: str, *, variables: list[str], entities: list[dict]) -> FakeLLM:
-    """Add one query extraction with explicit entity role and span fields."""
-    return FakeLLM(
-        responses={
-            **_load_json("llm_responses.json"),
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": variables,
-                "entities": entities,
-                "dates": [],
-            },
-        }
-    )
-
-
-# The corpus's own directional two-entity query, whose extraction is already
-# recorded, so no new fixture is minted: both ends are named, the provider on
-# the origin axis and Kenya on the destination one.
+# A directional two-entity query: both ends are named, the provider on the origin axis
+# and Kenya on the destination one.
 _TWO_ENDED_QUERY = "ODA commitments from the Asian Development Bank to Kenya"
+_TWO_ENDED = ReadingLLM(
+    target(
+        measures=["ODA commitments"],
+        entities=[entity("Asian Development Bank", "origin"), entity("Kenya", "destination")],
+    )
+)
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +62,7 @@ _TWO_ENDED_QUERY = "ODA commitments from the Asian Development Bank to Kenya"
 class TestDirectionalLegEchoesItsAxis:
     def test_raw_text_leg_echoes_a_recognised_role_text_per_entity(self):
         """The echoed role text maps back to the same axis on parsed input."""
-        part = offline_resolve(make_request(_TWO_ENDED_QUERY)).parts[0]
+        part = offline_resolve(make_request(_TWO_ENDED_QUERY), llm=_TWO_ENDED).parts[0]
 
         assert part.restatement is not None, (
             "a leg bound on directional axes must still echo its inputs"
@@ -85,7 +76,7 @@ class TestDirectionalLegEchoesItsAxis:
 
     def test_the_echo_round_trips_through_the_parsed_door(self):
         """Posting a restatement back reproduces the same axes and status."""
-        original = offline_resolve(make_request(_TWO_ENDED_QUERY)).parts[0]
+        original = offline_resolve(make_request(_TWO_ENDED_QUERY), llm=_TWO_ENDED).parts[0]
         assert original.restatement is not None
 
         reparsed = offline_resolve(
@@ -97,7 +88,8 @@ class TestDirectionalLegEchoesItsAxis:
     def test_an_unspecified_entity_still_echoes_bare(self):
         """A leg whose whole entity list carries no axis is undirected, so its
         echo names no role_text and stays restatable."""
-        part = offline_resolve(make_request("population and GDP in Brazil")).parts[0]
+        llm = ReadingLLM(target(measures=["population", "GDP"], entities=["Brazil"]))
+        part = offline_resolve(make_request("population and GDP in Brazil"), llm=llm).parts[0]
         assert part.restatement is not None
         assert [e.text for e in part.restatement.entities or []] == ["Brazil"]
         assert all(e.role_text is None for e in part.restatement.entities or [])
@@ -108,66 +100,40 @@ class TestDirectionalLegEchoesItsAxis:
 # ---------------------------------------------------------------------------
 
 
+def _restated(*entities: tuple[str, str]) -> tuple[RegionResult, ParsedPart | None]:
+    """A soft-deadline placeholder for a posted aid part naming `entities` as
+    (text, role_text) pairs, finished as the fan-out finishes it, and the part's
+    restatement."""
+    posted = ParsedPart(
+        variable_text="aid",
+        entities=[ParsedEntity(text=text, role_text=role) for text, role in entities],
+    )
+    request = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
+    (part,) = request.parts
+    region = finished_region(_unanswered_leg(part, 0, reason="timed_out"), part, request=request)
+    return region, part.restatement
+
+
 class TestOneAxisRule:
-    def test_a_name_on_both_axes_echoes_one_row_per_axis(self):
-        """A self-flow's two axes post back as two rows, as the parsed door reads them."""
-        restatement = _leg_restatement(
-            "aid",
-            entities=["Kenya"],
-            date_request=None,
-            unit_text=None,
-            entity_roles={
-                "Kenya": [
-                    DoorRole(axis="origin", span="from Kenya"),
-                    DoorRole(axis="destination", span="to Kenya"),
-                ]
-            },
-        )
+    @pytest.mark.parametrize(
+        "entities",
+        [
+            pytest.param((("Kenya", "from"), ("Kenya", "to")), id="one-name-on-both-axes"),
+            pytest.param((("Kenya", "from"),), id="one-name-on-one-axis"),
+            pytest.param((("France", "from"), ("Kenya", "to")), id="two-names-two-axes"),
+        ],
+    )
+    def test_each_posted_axis_echoes_its_own_row(self, entities):
+        """A self-flow's two axes post back as two rows, as the parsed door reads them,
+        and each name keeps the axis it was posted on."""
+        _, restatement = _restated(*entities)
         assert restatement is not None
-        assert [(e.text, e.role_text) for e in restatement.entities or ()] == [
-            ("Kenya", "from"),
-            ("Kenya", "to"),
-        ]
-
-    def test_a_name_on_one_axis_echoes_that_axis(self):
-        restatement = _leg_restatement(
-            "aid",
-            entities=["Kenya"],
-            date_request=None,
-            unit_text=None,
-            entity_roles={"Kenya": [DoorRole(axis="origin", span="from Kenya")]},
-        )
-        assert restatement == ParsedPart(
-            variable_text="aid", entities=[{"text": "Kenya", "role_text": "from"}]
-        )
-
-    def test_two_names_on_different_axes_each_echo_their_own(self):
-        restatement = _leg_restatement(
-            "aid",
-            entities=["France", "Kenya"],
-            date_request=None,
-            unit_text=None,
-            entity_roles={
-                "France": [DoorRole(axis="origin", span="France")],
-                "Kenya": [DoorRole(axis="destination", span="Kenya")],
-            },
-        )
-        assert restatement is not None
-        assert [(e.text, e.role_text) for e in restatement.entities or []] == [
-            ("France", "from"),
-            ("Kenya", "to"),
-        ]
+        assert [(e.text, e.role_text) for e in restatement.entities or ()] == list(entities)
 
     def test_a_placeholder_leg_echoes_the_axis_the_door_supplied(self):
         """A placeholder leg preserves the door's supplied axis."""
-        region = _placeholder_no_data(
-            "aid",
-            0,
-            reason="timed_out",
-            entities=["Kenya"],
-            role_query="aid to Kenya",
-            entity_roles={"Kenya": [DoorRole(axis="destination", span="Kenya")]},
-        )
+        region, restatement = _restated(("Kenya", "to"))
+        assert region.restatement == restatement
         assert region.restatement is not None
         assert [(e.text, e.role_text) for e in region.restatement.entities or []] == [
             ("Kenya", "to")
@@ -197,32 +163,21 @@ class TestRestatementIsNullPerCase:
         assert part.restatement is None
 
     def test_direction_unnameable_for_a_leg_resolved_without_a_door_axis(self):
-        """An unbound entity has no direction to echo."""
+        """An unbound entity has no direction to echo: the restatement posts the reading's
+        part, the entity with no role text."""
         query = "population in Nowherelandia"
-        llm = _llm_with_extraction(
-            query,
-            variables=["population"],
-            entities=[{"text": "Nowherelandia", "span": "Nowherelandia"}],
-        )
+        llm = ReadingLLM(target(measures=["population"], entities=["Nowherelandia"]))
         part = offline_resolve(make_request(query), llm=llm).parts[0]
-        assert part.restatement is None
+        assert part.restatement is not None
+        assert [(e.text, e.role_text) for e in part.restatement.entities or []] == [
+            ("Nowherelandia", None)
+        ]
 
     def test_inputs_exceed_caps_for_an_entity_over_the_parsed_doors_bound(self):
         """A 129-character entity exceeds the parsed door's 128-character cap."""
         long_entity = "N" * 129
         query = f"aid from {long_entity}"
-        llm = _llm_with_extraction(
-            query,
-            variables=["aid"],
-            entities=[
-                {
-                    "text": long_entity,
-                    "span": long_entity,
-                    "role": "source",
-                    "cue": "from",
-                }
-            ],
-        )
+        llm = ReadingLLM(target(measures=["aid"], entities=[entity(long_entity, "origin")]))
         part = offline_resolve(make_request(query), llm=llm).parts[0]
         assert part.restatement is None
 
@@ -231,19 +186,21 @@ class TestRestatementIsNullPerCase:
         part = offline_resolve(make_request("   ")).parts[0]
         assert part.restatement is None
 
-    def test_no_phrase_inputs_on_no_variables_extracted(self, monkeypatch):
-        """An empty extraction has no variable phrase to echo."""
+    def test_no_restatement_on_a_query_asking_no_statistic(self):
+        """The recorded reading of "asdf qwerty" asks no statistic, so the answer declines
+        it and has no part to restate."""
+        response = offline_resolve(make_request("asdf qwerty"))
+        assert isinstance(response, DeclinedAnswer)
+        assert response.reason == "out_of_scope"
 
-        async def _empty_extraction(query: str, *, llm):
-            return (
-                ExtractionResult(
-                    extraction=Extraction(kind="resolution", variables=[], entities=[], dates=[]),
-                    qualifiers={},
-                ),
-                None,
-            )
-
-        monkeypatch.setattr("search.engine.entry.raw_text.extract", _empty_extraction)
+    def test_no_phrase_inputs_on_a_reading_the_parsed_door_refuses(self, monkeypatch):
+        """A reading the parsed door refuses, here one whose entity text runs past the door's
+        128-character cap, answers as a query naming no measure, with no variable phrase to
+        echo."""
+        patch_reading(
+            monkeypatch,
+            target(measures=["aid"], entities=[entity("European Union " * 10, "origin")]),
+        )
         part = offline_resolve(make_request("asdf qwerty")).parts[0]
         assert part.restatement is None
 

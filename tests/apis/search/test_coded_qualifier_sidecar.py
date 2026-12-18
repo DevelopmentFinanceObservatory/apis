@@ -1,5 +1,5 @@
-"""Tests how coded qualifier sidecars affect admission, binding, warnings, and cache keys.
-Producer tests compare the real extraction sidecar with appended query text.
+"""Tests how coded qualifier sidecars affect admission, binding, warnings, and recall text.
+The acceptance test compares a sidecar with the same phrase appended to the variable.
 """
 
 from __future__ import annotations
@@ -22,12 +22,6 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     match_qualifiers,
     recall_text,
 )
-from dfo_apis.search.reading.model_reads.extract import (
-    _EXTRACTION_SYSTEM_PROMPT,
-    Extraction,
-    ExtractionResult,
-    extract,
-)
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -43,14 +37,11 @@ from search.engine.region.phase_rank_bind import (
     _resolve_query_qualifiers,
 )
 from search.engine.region.state import ResolveState, shape_vocabulary
-from search.engine.response_cache_keys import layer2_key, scope_document
 from tests.apis.search.support._binders import as_bound
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._index_slots import crs_vocabulary, own_variable_spans, read_text
 from tests.apis.search.support._index_slots import query_qualifiers as read_query_qualifiers
 from tests.apis.search.support._requirements import depart_requirements
-from tests.fixtures import FakeLLM
-from tests.fixtures.keys import fixture_key
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -393,17 +384,11 @@ def test_qualifiers_empty_is_the_exact_baseline_behaviour():
 
 
 # ---------------------------------------------------------------------------
-# 5. The acceptance test: the sidecar a real extract() call populates
-# carries exactly what an appended string would have carried, proven by
-# running the SAME real producer output through the consumption machinery
-# twice -- once with the sidecar passed through, once with it discarded --
-# and comparing every downstream artefact a consumer reads.
+# 5. The acceptance test: a sidecar carries exactly what an appended string
+# would have carried, proven by running one coded phrase through the
+# consumption machinery twice -- once as the sidecar, once appended to the
+# variable -- and comparing every downstream artefact a consumer reads.
 # ---------------------------------------------------------------------------
-
-
-def _stub_extract_llm(query: str, payload: dict) -> FakeLLM:
-    """Serve a fixed extraction payload for one query."""
-    return FakeLLM(responses={fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query): payload})
 
 
 _EQUIVALENCE_SHAPE = _shape(
@@ -488,49 +473,18 @@ def _run_qualifier_pipeline(
 
 
 def test_bare_variable_plus_sidecar_reproduces_the_old_appended_strings_outcome(search_settings):
-    """The acceptance test for the sidecar-only production shape: the
-    bare-variable-plus-sidecar production shape reaches the IDENTICAL
+    """The bare-variable-plus-sidecar shape reaches the IDENTICAL
     admission/binding/warning/query-qualifier outcome an appended-string,
-    no-sidecar shape would, and `detect_query`
-    (`qualifier_match.recall_text`) is byte-identical to what the appended
-    string would be.
-
-    `_reattach_coded_qualifiers` never rewrites `Extraction.variables`, so
-    `result.extraction.variables[0]` is the bare measure text the model
-    produced -- this is what proves the sidecar, not a string rewrite,
-    carries the reattached codes. The appended-string shape is
-    reconstructed here by running the SAME consumption pipeline
-    (`_run_qualifier_pipeline`) against the composed `detect_query` text
-    with an EMPTY sidecar -- what a caller would see if `variable` itself
-    carried the codes and nothing populated `ResolveState.qualifiers`. The
-    sidecar shape runs the bare `variable` with the REAL sidecar the
-    producer built (not a hand-authored fixture). Both runs share the SAME
-    query and the SAME real extract() call.
+    no-sidecar shape would, and `detect_query` (`qualifier_match.recall_text`)
+    is byte-identical to the appended string. The appended-string shape runs
+    the SAME consumption pipeline (`_run_qualifier_pipeline`) against the
+    composed `detect_query` text with an EMPTY sidecar.
     """
     # The appended string holds "type of finance" beside the code 110, words no coverage
     # reader covers, so under the refuse mode its records differ from the sidecar's.
     search_settings(qualifier_coverage="log")
-    query = "Gross disbursements type of finance 110 type of flow 10 to Kenya"
-    llm = _stub_extract_llm(
-        query,
-        {
-            "kind": "resolution",
-            "variables": ["gross disbursements"],
-            "entities": [{"text": "Kenya", "span": "Kenya"}],
-            "dropped_qualifiers": ["type of finance 110 type of flow 10"],
-            "dates": [],
-        },
-    )
-    result, _usage = asyncio.run(extract(query, llm=llm))
-    assert isinstance(result, ExtractionResult)
-    variable = result.extraction.variables[0]
-    # `variable` is the bare measure text the model produced, never a
-    # phrase-appended string.
-    assert variable == "gross disbursements"
-    assert result.extraction.dropped_qualifiers == []
-
-    populated = result.qualifiers.get(variable, ())
-    assert populated, "the producer must have populated the sidecar for this query"
+    variable = "gross disbursements"
+    populated = (_coded("type of finance 110 type of flow 10"),)
     assert {m.code_dcid for coded in populated for m in coded.matches} == {
         "CRSTypeOfFinance110",
         "CRSTypeOfFlow10",
@@ -571,27 +525,8 @@ def test_bare_variable_plus_sidecar_reproduces_the_old_appended_strings_outcome(
 def test_recall_text_composes_two_dropped_qualifiers_with_disjoint_codes():
     """Two phrases, two different codes, neither phrase's text overlapping
     the other's or `variable`'s: both phrases are appended, in order."""
-    query = "Gross disbursements type of finance 110 to Kenya type of flow 10"
-    llm = _stub_extract_llm(
-        query,
-        {
-            "kind": "resolution",
-            "variables": ["gross disbursements"],
-            "entities": [{"text": "Kenya", "span": "Kenya"}],
-            "dropped_qualifiers": ["type of finance 110", "type of flow 10"],
-            "dates": [],
-        },
-    )
-    result, _usage = asyncio.run(extract(query, llm=llm))
-    variable = result.extraction.variables[0]
-    assert result.extraction.dropped_qualifiers == []
-
-    populated = result.qualifiers.get(variable, ())
-    # Both phrases survive into the sidecar bucket -- neither's code is a
-    # subset of the other's, so nothing here would be dropped even under a
-    # code-identity dedup; included for symmetry with the other two cases
-    # below.
-    assert len(populated) == 2
+    variable = "gross disbursements"
+    populated = tuple(_coded(phrase) for phrase in ["type of finance 110", "type of flow 10"])
     assert {m.code_dcid for coded in populated for m in coded.matches} == {
         "CRSTypeOfFinance110",
         "CRSTypeOfFlow10",
@@ -607,34 +542,11 @@ def test_recall_text_composes_two_dropped_qualifiers_with_overlapping_codes():
     phrase resolving to the identical CRSTypeOfFinance110 row). recall_text
     appends both, since its idempotence check is a literal text substring
     test, not a code-identity test -- the second phrase's text is not
-    contained in the first's. A code-identity dedupe at sidecar
-    construction time would drop the second phrase's text entirely; this
-    asserts it does not."""
-    query = "Gross disbursements type of finance 110 to Kenya type of finance code 110"
-    llm = _stub_extract_llm(
-        query,
-        {
-            "kind": "resolution",
-            "variables": ["gross disbursements"],
-            "entities": [{"text": "Kenya", "span": "Kenya"}],
-            "dropped_qualifiers": ["type of finance 110", "type of finance code 110"],
-            "dates": [],
-        },
+    contained in the first's."""
+    variable = "gross disbursements"
+    populated = tuple(
+        _coded(phrase) for phrase in ["type of finance 110", "type of finance code 110"]
     )
-    result, _usage = asyncio.run(extract(query, llm=llm))
-    variable = result.extraction.variables[0]
-    assert result.extraction.dropped_qualifiers == []
-
-    populated = result.qualifiers.get(variable, ())
-    # Both phrases survive into the bucket even though they resolve to the
-    # same code -- a code-identity dedupe at construction time would keep
-    # only the first and silently drop the second phrase's text.
-    assert len(populated) == 2
-    assert [coded.phrase for coded in populated] == [
-        "type of finance 110",
-        "type of finance code 110",
-    ]
-
     detect_query = recall_text(variable, populated)
     assert detect_query == "gross disbursements type of finance 110 type of finance code 110"
 
@@ -647,145 +559,7 @@ def test_recall_text_skips_a_dropped_qualifier_whose_text_is_a_substring_of_the_
     is not a substring of `variable` alone. A check against `variable`
     alone (rather than the growing composition) would append it a second
     time here."""
-    query = "Gross disbursements type of finance 110 to Kenya finance 110"
-    llm = _stub_extract_llm(
-        query,
-        {
-            "kind": "resolution",
-            "variables": ["gross disbursements"],
-            "entities": [{"text": "Kenya", "span": "Kenya"}],
-            "dropped_qualifiers": ["type of finance 110", "finance 110"],
-            "dates": [],
-        },
-    )
-    result, _usage = asyncio.run(extract(query, llm=llm))
-    variable = result.extraction.variables[0]
-    assert result.extraction.dropped_qualifiers == []
-
-    populated = result.qualifiers.get(variable, ())
-    # The sidecar bucket still carries both phrases -- the skip belongs to
-    # recall_text's own composition, not to sidecar construction.
-    assert len(populated) == 2
-
+    variable = "gross disbursements"
+    populated = tuple(_coded(phrase) for phrase in ["type of finance 110", "finance 110"])
     detect_query = recall_text(variable, populated)
     assert detect_query == "gross disbursements type of finance 110"
-
-
-# ---------------------------------------------------------------------------
-# 7. The layer-2 cache key: `recall_text` (section 6 above) is deliberately
-# order-SENSITIVE, since it composes exactly what retrieval receives, but
-# `response_cache_keys._variable_qualifiers_document` folds each
-# `CodedQualifier` tuple into the key sorted by content, not by the order
-# `extract._reattach_coded_qualifiers` happened to receive it in (already
-# known to vary across identical calls -- see `_coded_qualifier_sort_key`'s
-# own docstring). Two requests whose `recall_text` genuinely differs would
-# collide on one sorted key unless the key also carries `recall_text`
-# itself, verbatim, alongside the sorted set.
-# ---------------------------------------------------------------------------
-
-
-_KEY_SCOPE = scope_document(
-    schema_version=1,
-    options=None,
-    max_candidates=6,
-    seam_default=True,
-    qualifier_coverage="log",
-    stated_word_bar=0.5,
-    build_commit="commit-a",
-    binder="gemini",
-    model="model-a",
-    engine_model="model-a",
-    move_decision_model="decision-a",
-    seed=1,
-    today="2026-09-22",
-    graph_generation="unknown",
-    coverage_stamp="unknown",
-    conversion_catalogue=None,
-    origin_catalogue="build-a",
-    un_system_enabled=True,
-    definition_rows=False,
-)
-
-
-def _extraction_result(variable: str, qualifiers: tuple[CodedQualifier, ...]) -> ExtractionResult:
-    """A hand-built `ExtractionResult` mirroring what `extract()` returns:
-    `variable` verbatim in `Extraction.variables`, `qualifiers` keyed on that
-    same verbatim text -- `ExtractionResult.qualifiers`' own docstring."""
-    return ExtractionResult(
-        extraction=Extraction(
-            kind="resolution", variables=[variable], entities=[], dates=[], dropped_qualifiers=[]
-        ),
-        qualifiers={variable: qualifiers},
-    )
-
-
-def _key_for(result: ExtractionResult) -> str:
-    variable = result.extraction.variables[0]
-    return layer2_key(
-        variables=result.extraction.variables,
-        entities=result.extraction.entities,
-        dates=result.extraction.dates,
-        dropped_qualifiers=result.extraction.dropped_qualifiers,
-        variable_qualifiers=[result.qualifiers.get(variable, ())],
-        operations=[()],
-        sources=[()],
-        role_contradictions=[],
-        query_text_qualifier_matches=[],
-        query_text_qualifier_ties=[],
-        query_text_qualifier_readings=[],
-        query_text_qualifier_occurrences=[],
-        unsupported_qualifier_phrases=[],
-        declared_default_trigger_words=[],
-        declared_default_slots_named=[],
-        scope=_KEY_SCOPE,
-    )
-
-
-def test_layer2_key_changes_when_qualifier_order_changes_the_composed_recall_text():
-    """`forward` and `backward` carry the IDENTICAL set of `CodedQualifier`s
-    for `variable` -- only the tuple order differs, exactly the
-    nondeterminism `extract._reattach_coded_qualifiers` cannot promise is
-    stable across identical calls. `finance_substring`'s own phrase
-    ("finance 110") is a literal substring of what `finance`'s own phrase
-    ("type of finance 110") composes onto `variable`, the containment case
-    section 6 above already proves is order-sensitive: `recall_text`
-    composes genuinely different text for the two orders, so retrieval
-    itself would receive different input for the two. The two must not
-    share a layer-2 key, or one order's answer would be served to the
-    other's request."""
-    variable = "gross disbursements"
-    finance = _coded("type of finance 110")
-    finance_substring = _coded("finance 110")
-
-    forward = _extraction_result(variable, (finance, finance_substring))
-    backward = _extraction_result(variable, (finance_substring, finance))
-
-    recall_forward = recall_text(variable, forward.qualifiers[variable])
-    recall_backward = recall_text(variable, backward.qualifiers[variable])
-    assert recall_forward != recall_backward, (
-        "fixture no longer exercises the containment case this test needs -- "
-        "recall_text must compose different text for the two orders"
-    )
-
-    assert _key_for(forward) != _key_for(backward)
-
-
-def test_layer2_key_stays_stable_when_qualifier_order_does_not_change_the_composed_recall_text():
-    """The companion control: `variable` here already carries both phrases'
-    own text, so `recall_text` skips both qualifiers in either order and
-    returns `variable` unchanged regardless of which order `forward`/
-    `backward` carry them in. The two ExtractionResults must still share a
-    key -- extraction's own nondeterministic order must not fragment the
-    cache for a query whose composed recall text does not actually move."""
-    variable = "gross disbursements type of finance 110 type of flow 10"
-    finance = _coded("type of finance 110")
-    flow = _coded("type of flow 10")
-
-    forward = _extraction_result(variable, (finance, flow))
-    backward = _extraction_result(variable, (flow, finance))
-
-    recall_forward = recall_text(variable, forward.qualifiers[variable])
-    recall_backward = recall_text(variable, backward.qualifiers[variable])
-    assert recall_forward == recall_backward == variable
-
-    assert _key_for(forward) == _key_for(backward)

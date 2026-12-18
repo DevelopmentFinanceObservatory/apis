@@ -16,6 +16,7 @@ from search.engine.assemble import build_unsupported_part
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.spec_build import build_unsupported_definition
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
+from tests.apis.search.support._binders import REMITTANCES_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.search.support._search_app import search_app
@@ -30,14 +31,15 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-def _client(*, walk: bool = False) -> TestClient:
-    """A Search app over the shared fixture graph; with `walk`, a resubmit walks the mint's
-    member enumeration over its nodes."""
+def _client(*, walk: bool = False, llm: KeyedBindReplyLLM | None = None) -> TestClient:
+    """A Search app over the shared fixture graph, reading through `llm`, the recorded
+    fixtures by default; with `walk`, a resubmit walks the mint's member enumeration over
+    its nodes."""
     graph = FakeGraph()
     app = search_app(
         graph=graph,
         resolver=make_resolver(graph),
-        llm=FakeLLM(),
+        llm=llm or FakeLLM(),
         sdmx=FakeSdmxClient(),
         materialise_graph=member_walk_reader(graph) if walk else None,
     )
@@ -103,7 +105,9 @@ def test_definite_response_with_facet_options_validates_against_schema(response_
 
 
 def test_candidates_response_validates_against_schema(response_schema):
-    body = _resolve_raw_text(_client(), "remittances as percentage of GDP in Nigeria")
+    # The hand-built REMITTANCES_CANDIDATES bind reply, since the sampled one answers definite.
+    client = _client(llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES))
+    body = _resolve_raw_text(client, "remittances as percentage of GDP in Nigeria")
     assert body["status"] == "candidates"
     jsonschema.validate(instance=body, schema=response_schema)
 

@@ -659,13 +659,11 @@ def test_only_a_declined_answer_drops_its_place(pair, approved):
 def test_every_role_word_and_its_route_4_word_read_the_same_in_the_engine():
     """Route 4 states a role word as its axis's word or its debt party
     (`request_map._v2_role`), which the replay's mapping check accepts. The engine reads a
-    party from a role word only through `role_text._preceding_contradicts` and
-    `role_text.role_text_for`; both answer the same for every word of the lexicon and its
-    mapped word, under each preposition."""
+    party from a role word only through `role_text._preceding_contradicts`, which answers the
+    same for every word of the lexicon and its mapped word, under each preposition."""
     from dfo_apis.search.reading.words.role_text import (
         _preceding_contradicts,
         party_for_text,
-        role_text_for,
     )
     from dfo_apis.v2.answer.request_map import _ROLE_TEXT, _v2_role
     from dfo_data_tools.platform.vocabulary.roles import ROLE_TEXT_AXES, role_axis_for_text
@@ -678,7 +676,6 @@ def test_every_role_word_and_its_route_4_word_read_the_same_in_the_engine():
         axis = role_axis_for_text(word)
         assert axis is not None and role_axis_for_text(mapped) == axis
         parties = (party_for_text(word), party_for_text(mapped))
-        assert role_text_for(axis, party=parties[0]) == role_text_for(axis, party=parties[1]), word
         for preceding in ([], ["from"], ["to"], ["from", "to"]):
             assert _preceding_contradicts(
                 preceding, axis=axis, party=parties[0]
@@ -1746,7 +1743,7 @@ def _topped_bank(root: Path, monkeypatch: pytest.MonkeyPatch, *, live: str) -> d
 
     release = SimpleNamespace(manifest=SimpleNamespace(dc_serving_revision="rev-a"))
     monkeypatch.setattr("search.eval.bank_cli.staged_inputs", lambda _root: metadata["files"])
-    monkeypatch.setattr("search.eval.bank_cli.configure", lambda *_: None)
+    monkeypatch.setattr("search.eval.bank_cli.configure", lambda *_, **__: None)
     monkeypatch.setattr("search.eval.bank_cli.replay_inputs", lambda *_, **__: nullcontext())
     monkeypatch.setattr("search.eval.bank_model.stage_versions", lambda: metadata["stages"])
     monkeypatch.setattr(

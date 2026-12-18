@@ -45,7 +45,7 @@ from dfo_apis.search.models.terms.vocab import (
     PipelineStepName,
 )
 from dfo_apis.search.reading.frame import Frame
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
@@ -77,7 +77,7 @@ __all__ = [
 
 
 class InterpretationEvent(BaseModel):
-    """Extraction outcome; fires once, right after the extract step succeeds.
+    """The query's reading; fires once, right after the extract step succeeds.
 
     It carries the request's door-time reading. Each part's completed frame follows after
     its recall (`FrameEvent`)."""
@@ -219,13 +219,25 @@ class RouteEvent(BaseModel):
     Fires at most once, on a raw_text request that set `studio_routing`, after the extract
     step and before `interpretation`, and the run goes on to its answer, whose response
     carries the same route. A layer-1 cache hit on such an answer sends it before
-    `response`. An 'auto' route sends no event, since the response it ends with carries it."""
+    `response`. An 'auto' route does not send the event, since the response it ends with
+    has it.
+    `probability` is the router's probability when one exists. A route read by the parser
+    service or its fallback (`parsed.studio_route`) states none, and its frame omits the
+    field."""
 
     model_config = ConfigDict(frozen=True)
     kind: Literal["route"] = "route"
     target: Literal["studio"] = "studio"
     mode: Literal["offer"] = "offer"
-    probability: float = Field(ge=0.0, le=1.0)
+    probability: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "the router's probability that the question belongs in Studio, omitted when the "
+            "route states none, as a route read by the parser service does"
+        ),
+    )
     trace_id: str = Field(
         description="the request's trace id, the one its response states as diagnostics.trace_id"
     )
@@ -235,10 +247,10 @@ class RouteEvent(BaseModel):
         """The event announcing the offer `route` of the request traced as `trace_id`.
 
         Raises:
-            ValueError: `route` is not an offer, or has no probability.
+            ValueError: `route` is not an offer.
         """
-        if route.mode != "offer" or route.probability is None:
-            raise ValueError(f"not an offer with a probability: {route!r}")
+        if route.mode != "offer":
+            raise ValueError(f"not an offer: {route!r}")
         return cls(probability=route.probability, trace_id=trace_id)
 
 

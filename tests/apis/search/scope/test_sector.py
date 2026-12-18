@@ -29,6 +29,7 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
@@ -45,7 +46,6 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
@@ -58,7 +58,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.fixtures import FakeGraph
 
@@ -162,12 +162,10 @@ def _graph(variable: str) -> FakeGraph:
 
 
 class _ElectingLLM:
-    """Elects the first shape with no bindings of its own, reads no quantity and rates no
-    word, so every sector binding is the text's."""
+    """Elects the first shape with no bindings of its own and rates no word, so every sector
+    binding is the text's."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert issubclass(schema, _UniversalBindOutput), schema.__name__
@@ -367,6 +365,52 @@ def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, searc
         again = _resubmit(spec.definition.identity, scope.entries)
         assert again.spec_id == spec.spec_id
         assert _choice(again) == row.choice
+
+
+def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
+    """The answer to "aid to Kenya" posted with the purpose codes `codes`, where recall
+    reads `recalled`: the measure, then each code read, as it reads a coded qualifier's
+    phrase."""
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="aid",
+                        entities=[ParsedEntity(text="Kenya", role_text="to")],
+                        purpose_codes=codes,
+                    )
+                ]
+            )
+        ),
+        graph=_graph(recalled),
+        llm=_ElectingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(response, Resolution), response
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    return part
+
+
+@pytest.mark.parametrize("code", ["120", "122"], ids=["sector", "purpose"])
+def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code):
+    """A posted purpose code reads as the crsPurpose code with that number, binds as the
+    text's code, and leaves no qualifier unapplied."""
+    part = _purpose_part([code], recalled=f"aid {code}")
+
+    assert _purpose(part.spec) == ([f"CRSPurposeCode{code}"], "text_recognized")
+    assert not [w for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+
+
+def test_a_purpose_code_crs_does_not_hold_warns():
+    """A posted number crsPurpose holds no code for is reported as an unapplied qualifier,
+    "purpose code <number>"."""
+    part = _purpose_part(["99999"], recalled="aid")
+
+    assert [w.message for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED] == [
+        'The requested qualifier "purpose code 99999" was not applied.'
+    ]
 
 
 @pytest.mark.parametrize(

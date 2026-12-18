@@ -34,7 +34,7 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import SourceMention
+from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     bindable_codes,
@@ -45,11 +45,10 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
     declared_measures_named,
     governing_connectives,
-    match_qualifier_ties,
     match_qualifiers,
+    read_qualifiers,
 )
 from dfo_apis.search.reading.matches.quantity import DenominatorRead
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -70,7 +69,8 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.fanout import _FanOutResult, _run_variables_streaming
+from search.engine.entry.parsed import interpret_parts
+from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
@@ -116,7 +116,8 @@ from tests.apis.search.support._index_slots import (
     query_qualifiers,
     read_text,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
+from tests.apis.search.support._reading import reader_of
+from tests.apis.search.support._replies import NoCallLLM
 from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
@@ -762,7 +763,7 @@ def test_admit_qualifier_ties_keeps_a_tie_the_variable_and_the_query_text_both_c
 
 
 def test_admit_qualifier_ties_drops_when_no_shape_declares_either_property():
-    ties = match_qualifier_ties("budget support", _REAL_INDEX)
+    ties = read_qualifiers("budget support", _REAL_INDEX)[1]
     promoted, admitted_ties, _unheld = _admit_qualifier_ties(
         [_DEMOGRAPHIC_SHAPE], {shape_vocabulary(_DEMOGRAPHIC_SHAPE): ties}, holds=held_codes
     )
@@ -946,7 +947,7 @@ def _vet_state(
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,
@@ -1029,7 +1030,7 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
 
 def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
     # variable_matched_qualifier_phrases empty here mirrors a tie found only
-    # in a dropped_qualifier_phrase -- entry/raw_text.py already warns on
+    # in a dropped_qualifier_phrase -- the entry door already warns on
     # that phrase unconditionally, so `_phase_settle` must not warn a
     # second time.
     state = _vet_state(
@@ -1607,7 +1608,7 @@ def test_query_text_none_matches_nothing_the_same_as_before_this_fix():
 def test_query_text_ownership_set_credits_a_query_text_only_match():
     # The second return value -- the set QUERY_QUALIFIER_DROPPED restricts
     # itself to -- must carry a query_text-only match too: nothing else ever
-    # warns on query_text's own phrases the way entry/raw_text.py already
+    # warns on query_text's own phrases the way the entry door already
     # warns on dropped_qualifier_phrases.
     owned = query_qualifiers(
         "agricultural funding",
@@ -1619,7 +1620,8 @@ def test_query_text_ownership_set_credits_a_query_text_only_match():
 
 
 def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
-    """Multi-variable fan-out passes the default `None` to each leg."""
+    """A reader's request of two parts carries no query text, so every leg's bind reads
+    its own part alone."""
     seen_query_text: list[object] = []
 
     async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
@@ -1641,25 +1643,27 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
     async def _scenario() -> None:
         out = _FanOutResult()
         with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            async for _ev in _run_variables_streaming(
-                ["v0", "v1"],
-                entities=[],
-                date_request=None,
-                query="a raw query naming two variables",
-                pac=False,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=FakeLLM(responses={}),
-                binder=GeminiBinder(),
-                sdmx=sdmx,
-                base_timing={},
-                pre_resolved=None,
-                deadline=time.monotonic() + 3600,
-                degrade_on_error=True,
-                use_semaphore=False,
+            async for _ev in run_parts(
+                interpret_parts(
+                    [ParsedPart(variable_text="v0"), ParsedPart(variable_text="v1")],
+                    pointer_prefixes=["/input/parts/0", "/input/parts/1"],
+                    reader=reader_of("a raw query naming two variables"),
+                ),
+                deps=FanOutDeps(
+                    graph=graph,
+                    resolver=resolver,
+                    admission=admission,
+                    llm=FakeLLM(responses={}),
+                    binder=GeminiBinder(),
+                    sdmx=sdmx,
+                    coverage=empty_coverage_snapshot(),
+                ),
+                policy=RunPolicy(
+                    deadline=time.monotonic() + 3600,
+                    degrade_on_error=True,
+                    use_semaphore=False,
+                ),
                 out=out,
-                coverage=empty_coverage_snapshot(),
             ):
                 pass
 
@@ -2054,8 +2058,6 @@ class _NoBindingLLM:
     """Elect the shape with no bindings, so admitted values come from forcing."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         # The raw phrase appears only in the echoed variable line, not fixed context.
         fixed_context = prompt.split("FIXED CONTEXT")[1].split("CANDIDATE")[0]
@@ -2184,8 +2186,6 @@ class _PermissiveNoBindingLLM:
     """Elect the shape without bindings, accepting a prompt with tie alternatives."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, also_plausible=[]),
@@ -2215,8 +2215,6 @@ class _StandardGrantLLM:
     """Elect the shape and bind the finance type to the standard grant, row 110."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(
@@ -2622,8 +2620,6 @@ class _MenuChoosingLLM:
     education policy and administrative management, 11110, which the fixture row holds."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         menu = prompt.split('    phrase "school governance":\n')[1].split("\n\n")[0]
         assert "value_dcid=CRSPurposeCode11110 (" in menu

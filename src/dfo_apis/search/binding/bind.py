@@ -163,7 +163,7 @@ class _UniversalBindOutput(BaseModel):
     drafted: SkipJsonSchema[list[SlotBindingDraft] | None] = Field(default=None, exclude=True)
 
 
-# The header line of the bind prompt's DROPPED QUALIFIERS block. `promptlab.bindmenu` parses it.
+# The header line of the bind prompt's DROPPED QUALIFIERS block.
 DROPPED_QUALIFIERS_HEADER = (
     "DROPPED QUALIFIERS (the query asked for these but no earlier stage could "
     "apply them -- for the shape you choose, if one of these phrases asks for "
@@ -952,7 +952,6 @@ _OUR_ORIGIN = "our Data Commons"
 _UN_ORIGIN = "UN System Data Commons"
 
 # The availability line of a menu shape: whether it has data at the places the part names.
-# `promptlab.bindmenu` parses it by this label.
 AVAILABILITY_LABEL = "data at the named places"
 _AVAILABILITY_TEXT: dict[bool | None, str] = {True: "yes", False: "no", None: "unknown"}
 

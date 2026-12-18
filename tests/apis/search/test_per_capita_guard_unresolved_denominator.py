@@ -21,18 +21,20 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.models.doors.request import ParsedQuantity
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quantity_answer
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised
-from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.conjoin import assemble_region
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -67,14 +69,11 @@ def _gdp_arcs(*, denominator: dict | None) -> dict:
 class _ElectSingleShapeLLM:
     """Elects the sole candidate shape (index 0) with no constraint bindings
     and no also_plausible alternates -- the shape has no constraint slots, so
-    an empty bindings list is a complete, valid bind() output for it. The quantity
-    read finds no form and no denominator."""
+    an empty bindings list is a complete, valid bind() output for it."""
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return QuantityOutput(), None
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, also_plausible=[]),
@@ -213,15 +212,21 @@ class _ArcsSpyGraph(FakeGraph):
 
 
 class _MenuLLM(_ElectSingleShapeLLM):
-    """Elects index 0 and keeps each bind prompt in `prompts` and each quantity read
-    prompt in `quantity_prompts`."""
+    """Elects index 0 and keeps each bind prompt in `prompts`. It carries the quantity the
+    part posts too (`posted`), which `_resolve` posts to the engine; `quantity_reads` keeps
+    each list of denominators the engine reads that quantity over. It posts none, so the
+    part reads as a plain amount."""
 
     def __init__(self) -> None:
         self.prompts: list[str] = []
-        self.quantity_prompts: list[str] = []
+        self.quantity_reads: list[list[GraphRef]] = []
+
+    @property
+    def posted(self) -> ParsedQuantity | None:
+        return None
 
     async def generate_structured(self, *, prompt, system, schema):
-        (self.quantity_prompts if schema is QuantityOutput else self.prompts).append(prompt)
+        self.prompts.append(prompt)
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -240,7 +245,7 @@ def _resolve(
     unstated: Collection[str] = (),
 ):
     """Resolve `query` over `svs`, ranked in that order, with bind electing the first shape
-    on its menu, or as `llm` reads it, and every shape materialising with data unless its
+    on its menu, or as `llm` reads it, and the part's quantity as `llm` states it, and every shape materialising with data unless its
     members are in `without_data`. `roles` are the place's door roles. The binder rates
     each word of `unstated` not stated by the elected shape's series, and every other word
     stated."""
@@ -264,9 +269,17 @@ def _resolve(
 
     monkeypatch.setattr("search.engine.region.materialise_step.materialise", _materialise)
     llm = llm or _MenuLLM()
+
+    def _listed(posted, denominators, *, variable) -> QuantityOutput:
+        """The engine's own read of the posted quantity, keeping the denominators it read."""
+        llm.quantity_reads.append(list(denominators))
+        return posted_quantity_answer(posted, denominators, variable=variable)
+
+    monkeypatch.setattr("search.engine.region.phase_rank_bind.posted_quantity_answer", _listed)
     result = asyncio.run(
         resolve_variable(
             query,
+            posted_quantity=llm.posted,
             entities=[name],
             date_request=None,
             detect_query=query,
@@ -362,9 +375,8 @@ def test_a_request_naming_no_form_lists_the_denominators_for_the_quantity_read(m
     assert _ODA_GNI_SHARE in prompt
     assert _ODA_AMOUNT in prompt.replace(_ODA_GNI_SHARE, "")
     assert "DENOMINATORS" not in prompt
-    (quantity_prompt,) = llm.quantity_prompts
-    assert quantity_prompt.startswith("Variable phrase: ")
-    assert f"  0: Gross national income ({_GNI})\n  1: none of these" in quantity_prompt
+    (listed,) = llm.quantity_reads
+    assert [(ref.ref, ref.label) for ref in listed] == [(_GNI, "Gross national income")]
 
 
 class _DenominatorReadFailsGraph(_ArcsSpyGraph):
@@ -390,8 +402,8 @@ def test_a_failed_denominator_read_leaves_a_formless_request_answering(monkeypat
         graph_cls=_DenominatorReadFailsGraph,
     )
     assert result.status in ("definite", "candidates")
-    (prompt,) = llm.quantity_prompts
-    assert f"({_GNI})" not in prompt
+    (listed,) = llm.quantity_reads
+    assert _GNI not in [ref.ref for ref in listed]
 
 
 def test_a_failed_denominator_read_fails_a_request_naming_a_form(monkeypatch):
@@ -407,13 +419,9 @@ def test_a_failed_denominator_read_fails_a_request_naming_a_form(monkeypatch):
         )
 
 
-@pytest.mark.parametrize(
-    ("denominator", "stated_form"),
-    [("none of these", "rate"), ("none of these", None), (None, "rate")],
-    ids=["none-of-these-and-a-stated-form", "none-of-these", "stated-form"],
-)
+@pytest.mark.parametrize("stated_form", ["rate", None], ids=["stated-form", "base-only"])
 def test_a_failed_denominator_read_fails_a_request_the_model_reads_a_quantity_in(
-    denominator, stated_form, monkeypatch
+    stated_form, monkeypatch
 ):
     """ "debt to national income" names no form a phrase reads, so a failed read of the GNI
     denominator leaves the quantity read listing only "none of these". A stated form or a denominator
@@ -421,7 +429,6 @@ def test_a_failed_denominator_read_fails_a_request_the_model_reads_a_quantity_in
     where a `denominator_not_available` refusal would blame the series."""
     llm = _ReadingLLM(
         "External debt (% of GNI)",
-        denominator=denominator,
         base_words="national income",
         stated_form=stated_form,
     )
@@ -496,7 +503,6 @@ _DEBT_NODES = {
 _DEBT_MENU = [_DEBT_LEVEL, _DEBT_GNI, _DEBT_UN, _MILITARY_GDP]
 _CREDITOR_MENU = [*_DEBT_MENU, _SERVICE_PRIVATE, _SERVICE_OFFICIAL]
 _GDP_LINKED_MENU = [*_DEBT_MENU, _SERVICE_GDP_LINKED]
-_NONE_OF_THESE = "none of these"
 _OBS = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
 
 
@@ -504,44 +510,42 @@ _SHARE_OF_GNI = "External debt (% of GNI)"
 
 
 class _ReadingLLM(_MenuLLM):
-    """Elects the shape labelled `elect`, nominates the shapes labelled `also`, and names
-    the DENOMINATORS entry `denominator` (a label, or "none of these") on the phrase's
-    words `base_words`, with `stated_form` as the form it states and `unplaced` as the
-    phrases it places nowhere. With no `elect` it asks, naming the NOT ELECTABLE entry
+    """Elects the shape labelled `elect`, nominates the shapes labelled `also`, and posts
+    the quantity with `stated_form` as its form and the phrase's words `base_words` as its
+    base, with `unplaced` as the phrases it places nowhere. With no `elect` it asks, naming the NOT ELECTABLE entry
     labelled `nearest` as nearest, or none."""
 
     def __init__(
         self,
         elect: str | None,
         *,
-        denominator: str | int | None = None,
         base_words: str | None = None,
         stated_form: str | None = None,
         also: tuple[str, ...] = (),
         unplaced: tuple[str, ...] = (),
         nearest: str | None = None,
     ) -> None:
-        """`denominator` names a DENOMINATORS entry by label, or, as an int, the offset
-        past the list's last index (`1` is the first index outside it)."""
         super().__init__()
         self.elect = elect
-        self.denominator = denominator
         self.base_words = base_words
         self.stated_form = stated_form
         self.also = also
         self.unplaced = unplaced
         self.nearest = nearest
 
+    @property
+    def posted(self) -> ParsedQuantity | None:
+        """The quantity the part posts: its stated form, with the base on a rate or share.
+        A base with no stated form posts as a rate, the form "X to Y" reads as."""
+        form = self.stated_form or ("rate" if self.base_words is not None else None)
+        if form is None:
+            return None
+        base = self.base_words if form in ("rate", "share") else None
+        return ParsedQuantity(form=form, base=base)
+
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            self.quantity_prompts.append(prompt)
-            return QuantityOutput(
-                base_words=self.base_words,
-                denominator_index=self._denominator_index(prompt),
-                stated_form=self.stated_form,
-            ), None
         self.prompts.append(prompt)
         menu, _, refused = prompt.partition("NOT ELECTABLE")
         labels = re.findall(r"^Shape (\d+):\n  label: (.+)$", menu, flags=re.MULTILINE)
@@ -563,14 +567,6 @@ class _ReadingLLM(_MenuLLM):
             unplaced=list(self.unplaced),
         )
         return output, None
-
-    def _denominator_index(self, prompt: str) -> int | None:
-        entries = re.findall(r"^  (\d+): (.+?)(?: \(.+\))?$", prompt, flags=re.MULTILINE)
-        if self.denominator is None:
-            return None
-        if isinstance(self.denominator, int):
-            return len(entries) - 1 + self.denominator
-        return next(int(i) for i, entry in entries if entry == self.denominator)
 
 
 def _resolve_debt(
@@ -615,16 +611,16 @@ def _assert_refuses_unread(result, words: Sequence[str], members: Sequence[str])
 
 
 @pytest.mark.parametrize(
-    ("query", "unplaced", "unread"),
+    ("query", "unplaced", "unread", "asked"),
     [
-        ("debt to GDP ratio", (), ("GDP",)),
-        ("debt service as a share of exports", (), ("service", "exports")),
-        ("measles debt to GDP ratio", ("measles",), ("GDP",)),
+        ("debt to GDP ratio", (), (), _GDP),
+        ("debt service as a share of exports", (), ("service", "exports"), None),
+        ("measles debt to GDP ratio", ("measles",), (), _GDP),
     ],
     ids=["rate", "share", "rate-unplaced-word"],
 )
 def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
-    query, unplaced, unread, monkeypatch
+    query, unplaced, unread, asked, monkeypatch
 ):
     """A rate or a share the dollar level does not serve leaves the level off the menu as
     not electable. Bind declines the shapes left and names the level as nearest, so the part
@@ -632,7 +628,8 @@ def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
     (`phase_place_materialise._declined_refusal`). The flagged level's trace records the
     words bind leaves unplaced, and the words of the variable the binder rates the level
     not stating as ``uncovered``, which the refusal does not name, and each of them departs
-    once."""
+    once. The GDP a rate's text names after "to" is its base (`quantity.measure_text_base`),
+    which the refusal states as asked, and no uncovered word."""
     llm = _ReadingLLM(None, nearest="External debt (current US$)", unplaced=unplaced)
     result = _resolve_debt(query, llm, monkeypatch, unstated=[word.casefold() for word in unread])
 
@@ -654,7 +651,8 @@ def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
     ]
     assert result.nearest_real is None
     assert result.denominator is not None
-    assert result.denominator.asked is None and result.denominator.found is None
+    named = result.denominator.asked
+    assert (named.ref if named is not None else None, result.denominator.found) == (asked, None)
     assert "materialise" not in result.timing_by_step
 
 
@@ -686,13 +684,11 @@ def test_a_density_no_reading_serves_binds_over_an_empty_menu(
 
 
 def test_a_matching_denominator_answers(monkeypatch):
+    """A posted base of "gross national income" names the denominator of that label, so
+    the share of GNI answers with no unverified base."""
     result = _resolve_debt(
-        "debt as a share of national income",
-        _ReadingLLM(
-            "External debt (% of GNI)",
-            denominator="Gross national income",
-            base_words="national income",
-        ),
+        "debt as a share of gross national income",
+        _ReadingLLM("External debt (% of GNI)", base_words="gross national income"),
         monkeypatch,
     )
     assert result.status == "definite", result.no_data_reason
@@ -701,27 +697,25 @@ def test_a_matching_denominator_answers(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("base_words", "status", "reason"),
-    [
-        ("national income", "no_data", "variable_not_resolved"),
-        (None, "definite", None),
-        ("export earnings", "definite", None),
-    ],
+    ("base_words", "unverified"),
+    [("national income", True), (None, False), ("export earnings", False)],
     ids=["grounded", "no-words", "words-the-phrase-lacks"],
 )
-def test_a_denominator_index_outside_the_list_refuses_only_when_grounded(
-    base_words, status, reason, monkeypatch
+def test_a_base_no_listed_denominator_names_warns_only_when_grounded(
+    base_words, unverified, monkeypatch
 ):
-    """A `denominator_index` past "none of these" names no entry. Grounding decides
-    first: on words the phrase holds, the quantity read's output is malformed and the part
-    refuses `variable_not_resolved`, as an out-of-range shape index does; on no words, or
-    words the phrase lacks, the phrase names no base and the share of GNI answers."""
+    """A posted base no listed denominator's name matches reads as "none of these"
+    (`quantity.posted_quantity_answer`). Grounding decides: on words the phrase holds the
+    share of GNI answers warning that its base is unverified, and on no words, or words the
+    phrase lacks, the phrase names no base and it answers with no warning."""
     result = _resolve_debt(
         "debt as a share of national income",
-        _ReadingLLM("External debt (% of GNI)", denominator=1, base_words=base_words),
+        _ReadingLLM("External debt (% of GNI)", base_words=base_words),
         monkeypatch,
     )
-    assert (result.status, result.no_data_reason) == (status, reason)
+    assert (result.status, result.no_data_reason) == ("definite", None)
+    warned = any(w.code == "denominator_unverified" for w in result.warnings)
+    assert warned is unverified
 
 
 @pytest.mark.parametrize(
@@ -740,9 +734,7 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
     does for "debt to GDP ratio"."""
     result = _resolve_debt(
         query,
-        _ReadingLLM(
-            "External debt (% of GNI)", denominator="Gross domestic product", base_words=base_words
-        ),
+        _ReadingLLM("External debt (% of GNI)", base_words=base_words),
         monkeypatch,
     )
     assert (result.status, result.no_data_reason) == ("no_data", "denominator_not_available")
@@ -754,7 +746,7 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
 @pytest.mark.parametrize(
     ("query", "base_words", "menu", "elect", "asked"),
     [
-        ("debt as a share of GDP", "share of GDP", _DEBT_MENU, _SHARE_OF_GNI, _GDP),
+        ("debt as a share of GDP", "GDP", _DEBT_MENU, _SHARE_OF_GNI, _GDP),
         ("debt as a share of GDP", "share", _DEBT_MENU, _SHARE_OF_GNI, None),
         ("debt ratio", "ratio", _DEBT_MENU, _SHARE_OF_GNI, None),
         # A per-person phrase leaves the share of GNI not electable, so bind asks.
@@ -763,7 +755,7 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
         ("debt to GDP", "GDP", _GDP_LINKED_MENU, _SHARE_OF_GNI, _GDP),
         (
             "debt to GDP of private creditors",
-            "GDP of private creditors",
+            "GDP",
             _CREDITOR_MENU,
             _SHARE_OF_GNI,
             _GDP,
@@ -793,7 +785,7 @@ def test_a_quote_of_form_words_alone_names_no_base(
     "total government spending" leaves "total spending" beside the value "Government"."""
     result = _resolve_debt(
         query,
-        _ReadingLLM(elect, denominator="Gross domestic product", base_words=base_words),
+        _ReadingLLM(elect, base_words=base_words),
         monkeypatch,
         menu=menu,
     )
@@ -813,9 +805,7 @@ def test_a_mismatched_denominator_refuses_with_both_denominators(monkeypatch):
     }
     result = _resolve_debt(
         "debt to GDP ratio",
-        _ReadingLLM(
-            "External debt (% of GNI)", denominator="Gross domestic product", base_words="GDP"
-        ),
+        _ReadingLLM("External debt (% of GNI)", base_words="GDP"),
         monkeypatch,
         obs=obs,
     )
@@ -911,7 +901,6 @@ def test_ghana_debt_to_gdp_flags_the_share_of_gni_with_the_debt_stock_nearest(mo
     }
     llm = _ReadingLLM(
         "Outstanding external debt (% of GNI)",
-        denominator="Nominal gross domestic product",
         base_words="GDP",
     )
     result, _, _ = _resolve(
@@ -982,7 +971,6 @@ def test_none_of_these_leaves_a_shape_with_a_denominator_arc_unverified(
         "debt to exports ratio",
         _ReadingLLM(
             elect,
-            denominator=_NONE_OF_THESE,
             base_words=base_words,
             also=also,
             nearest="External debt (current US$)",
@@ -1018,7 +1006,7 @@ def test_a_provisional_per_capita_series_names_people_as_its_base(monkeypatch):
     }
     result = _resolve_debt(
         "debt to exports ratio",
-        _ReadingLLM("External debt per capita", denominator=_NONE_OF_THESE, base_words="exports"),
+        _ReadingLLM("External debt per capita", base_words="exports"),
         monkeypatch,
         menu=[*_DEBT_MENU, _DEBT_PER_CAPITA],
         obs={f"{_DEBT_PER_CAPITA}|country/GHA": [_OBS]},
@@ -1030,23 +1018,20 @@ def test_a_provisional_per_capita_series_names_people_as_its_base(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("denominator", "nodes"),
+    "nodes",
     [
-        ("Gross domestic product", _DEBT_NODES),
-        (_NONE_OF_THESE, _DEBT_NODES),
-        (_GDP, {**_DEBT_NODES, _GDP: _unnamed_sv_node(_GDP, "EconomicActivity", "amount")}),
+        _DEBT_NODES,
+        {**_DEBT_NODES, _GDP: _unnamed_sv_node(_GDP, "EconomicActivity", "amount")},
     ],
-    ids=["listed", "none-of-these", "listed-unnamed"],
+    ids=["listed", "listed-unnamed"],
 )
-def test_a_series_stating_its_base_only_in_its_name_answers_unverified(
-    denominator, nodes, monkeypatch
-):
+def test_a_series_stating_its_base_only_in_its_name_answers_unverified(nodes, monkeypatch):
     """The warning quotes the question's own words for the base, "GDP", whichever entry the
     read named, and so never the dcid a denominator the graph gives no name is listed
     under."""
     result = _resolve_debt(
         "debt to GDP ratio",
-        _ReadingLLM("External debt to GDP ratio", denominator=denominator, base_words="GDP"),
+        _ReadingLLM("External debt to GDP ratio", base_words="GDP"),
         monkeypatch,
         nodes=nodes,
     )
@@ -1056,15 +1041,14 @@ def test_a_series_stating_its_base_only_in_its_name_answers_unverified(
     assert _GDP not in warning.message
 
 
-def test_a_form_only_the_model_states_refuses_the_level_before_bind(monkeypatch):
-    """ "debt to GDP" names no form a phrase pattern reads. The quantity read states a rate
-    on GDP before admissibility, so the dollar level is not electable, the FRAME states
-    the form and the base as the model's, and the part refuses
+def test_a_form_only_the_part_posts_refuses_the_level_before_bind(monkeypatch):
+    """ "debt to GDP" names no form a phrase pattern reads. The part posts a rate on GDP,
+    read before admissibility, so the dollar level is not electable, the FRAME states the
+    form and the base as the caller's, and the part refuses
     `denominator_not_available` flagging the level bind names as nearest."""
     llm = _ReadingLLM(
         None,
         nearest="External debt (current US$)",
-        denominator="Gross domestic product",
         base_words="GDP",
         stated_form="rate",
     )
@@ -1073,7 +1057,7 @@ def test_a_form_only_the_model_states_refuses_the_level_before_bind(monkeypatch)
     (prompt,) = llm.prompts
     frame, _, rest = prompt.partition("CANDIDATE SHAPES")
     menu, _, refused = rest.partition("NOT ELECTABLE")
-    assert "  form: rate [model]\n  base: Gross domestic product [model]\n" in frame
+    assert "  form: rate [caller]\n  base: Gross domestic product [caller]\n" in frame
     assert "External debt (current US$)" not in menu
     assert "External debt (current US$) (fails the form the query asks for)" in refused
     assert (result.status, result.no_data_reason) == ("no_data", "denominator_not_available")
@@ -1084,10 +1068,11 @@ def test_a_form_only_the_model_states_refuses_the_level_before_bind(monkeypatch)
 @pytest.mark.parametrize(
     "query,elect,base_words,stated_form,status,traced,member",
     [
-        # "debt to GDP" names no form a phrase pattern reads; the model's rate joins
-        # beside its quote of the base. With no form joined the dollar level, which does
-        # not state GDP, refuses on it, its trace stating no form.
-        ("debt to GDP", "External debt (current US$)", "GDP", None, "no_data", None, _DEBT_LEVEL),
+        # "debt to GDP" names no form a phrase pattern reads; a posted rate joins beside
+        # its base. Posted with no quantity, the text names GDP as its base
+        # (`quantity.measure_text_base`) and no form, so the dollar level, which divides
+        # by no GDP, refuses on the base, its trace stating no form.
+        ("debt to GDP", "External debt (current US$)", None, None, "no_data", None, _DEBT_LEVEL),
         (
             "debt to GDP",
             "External debt to GDP ratio",
@@ -1124,37 +1109,12 @@ def test_a_stated_form_joins_only_when_no_phrase_names_one(
     (spec,) = result.specs if status == "definite" else result.flagged_match or ()
     assert _members(spec) == [member]
     assert spec.resolved.trace.stated_form == traced
-    if status == "no_data":
+    if status == "no_data" and base_words is None and stated_form is None:
+        assert result.no_data_reason == "denominator_not_available"
+        named = result.denominator.asked if result.denominator is not None else None
+        assert named is not None and named.ref == _GDP
+    elif status == "no_data":
         _assert_refuses_unread(result, ["GDP"], [member])
-
-
-class _QuantityReadFailsLLM(_ReadingLLM):
-    """Elects as `_ReadingLLM` does, and fails every quantity read as a transport error or
-    an output that fails validation does."""
-
-    async def generate_structured(self, *, prompt, system, schema):
-        if schema is StatedWordsOutput:
-            return NO_RATING
-        if schema is QuantityOutput:
-            raise LLMInfraError("LLM output failed schema validation")
-        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
-
-
-def test_a_failed_quantity_read_answers_as_a_phrase_naming_no_form(monkeypatch):
-    """ "debt to GDP" names no form a phrase reads. A failed quantity read leaves the part
-    answering on the elected level, as a read that states no form does
-    (`test_a_stated_form_joins_only_when_no_phrase_names_one[none-stated]`), where a stated
-    rate would refuse it before bind. The level does not state GDP, so it refuses on it
-    as `qualifier_not_bound`, its trace stating no form."""
-    result = _resolve_debt(
-        "debt to GDP",
-        _QuantityReadFailsLLM("External debt (current US$)", stated_form="rate"),
-        monkeypatch,
-        unstated=["gdp"],
-    )
-    _assert_refuses_unread(result, ["GDP"], [_DEBT_LEVEL])
-    (flagged,) = result.flagged_match or ()
-    assert flagged.resolved.trace.stated_form is None
 
 
 def test_an_alternate_dividing_by_another_base_is_not_offered(monkeypatch):
@@ -1166,7 +1126,6 @@ def test_an_alternate_dividing_by_another_base_is_not_offered(monkeypatch):
         "debt to GDP ratio",
         _ReadingLLM(
             "External debt (% of GDP)",
-            denominator="Gross domestic product",
             base_words="GDP",
             also=("External debt (% of GNI)",),
         ),
@@ -1191,7 +1150,6 @@ def test_an_elected_share_answers_nothing_when_the_alternate_that_serves_holds_n
         "debt to GDP ratio",
         _ReadingLLM(
             "External debt (% of GNI)",
-            denominator="Gross domestic product",
             base_words="GDP",
             also=("External debt (% of GDP)",),
         ),
@@ -1210,9 +1168,7 @@ def test_an_unverified_series_without_data_raises_no_unverified_warning(monkeypa
     serves nothing, so the no-data answer carries no `denominator_unverified`."""
     result = _resolve_debt(
         "debt to GDP ratio",
-        _ReadingLLM(
-            "External debt to GDP ratio", denominator="Gross domestic product", base_words="GDP"
-        ),
+        _ReadingLLM("External debt to GDP ratio", base_words="GDP"),
         monkeypatch,
         without_data=frozenset({_DEBT_UN}),
     )
@@ -1253,7 +1209,7 @@ def test_an_unverified_series_without_data_raises_no_unverified_warning(monkeypa
 )
 def test_the_quantity_read_reads_no_word_a_place_owns(base_words, stated_form, reason, monkeypatch):
     """dq-ids-008 with Ghana left in the variable phrase: Ghana's door role carries its own
-    span, so the quantity read reads the phrase without "Ghana", and its role's cue "to"
+    span, so a base quoted on "Ghana" names nothing of the phrase, and its role's cue "to"
     stays. A read naming "none of these" on "Ghana" names no base, and bind elects the
     debt level. Nor does one on "private creditors", on "private" or on "to private
     creditors": each leaves nothing or a function word outside the span of the phrase that
@@ -1270,7 +1226,6 @@ def test_the_quantity_read_reads_no_word_a_place_owns(base_words, stated_form, r
     llm = _ReadingLLM(
         "External debt (current US$)" if reason == "qualifier_not_bound" else None,
         nearest="External debt (current US$)",
-        denominator=None if base_words is None else _NONE_OF_THESE,
         base_words=base_words,
         stated_form=stated_form,
     )
@@ -1284,73 +1239,6 @@ def test_the_quantity_read_reads_no_word_a_place_owns(base_words, stated_form, r
         roles=[DoorRole(axis="destination", span="Ghana")],
         unstated=["service", "private", "creditors"],
     )
-    assert llm.quantity_prompts[0].splitlines()[0] == (
-        "Variable phrase: debt service to private creditors"
-    )
     assert (result.status, result.no_data_reason) == ("no_data", reason)
     if reason == "qualifier_not_bound":
         _assert_refuses_unread(result, ["service", "private creditors"], [_DEBT_LEVEL])
-
-
-_CHINA = ("China", "country/CHN")
-_USA = ("United States", "country/USA")
-_NETHERLANDS = ("Netherlands", "country/NLD")
-
-
-@pytest.mark.parametrize(
-    ("query", "place", "axis", "phrase"),
-    [
-        ("debt service to China", _CHINA, "destination", "debt service"),
-        ("debt service from China", _CHINA, "origin", "debt service"),
-        ("debt service to the United States", _USA, "destination", "debt service"),
-        ("debt service from the Netherlands", _NETHERLANDS, "origin", "debt service"),
-        (
-            "external debt relative to China's GDP",
-            _CHINA,
-            "destination",
-            "external debt relative to GDP",
-        ),
-        (
-            "debt service relative to China's exports",
-            _CHINA,
-            "destination",
-            "debt service relative to exports",
-        ),
-        (
-            "external debt relative to the United States' GDP",
-            _USA,
-            "destination",
-            "external debt relative to GDP",
-        ),
-    ],
-    ids=[
-        "to",
-        "from",
-        "to-the",
-        "from-the",
-        "possessive-gdp",
-        "possessive-exports",
-        "possessive-apostrophe",
-    ],
-)
-def test_the_quantity_read_reads_no_role_preposition_a_place_owns(
-    query, place, axis, phrase, monkeypatch
-):
-    """#47: the parsed door's variable "debt service to China" carries the creditor and
-    its preposition. The quantity read reads "debt service": a "to" left dangling reads
-    as a ratio to a missing base, as in "debt to GDP", and the live read stated a rate. An
-    article between them goes too: "debt service to the United States" reads as "debt
-    service". A place in the possessive owns the noun after it, so its preposition stays:
-    "relative to China's GDP" reads as "relative to GDP"."""
-    name, dcid = place
-    llm = _ReadingLLM("External debt (current US$)")
-    _resolve(
-        query,
-        nodes={**_DEBT_NODES, dcid: {"label": name, "type": "Country"}},
-        svs=_CREDITOR_MENU,
-        place=place,
-        monkeypatch=monkeypatch,
-        llm=llm,
-        roles=[DoorRole(axis=axis, span=name)],
-    )
-    assert llm.quantity_prompts[0].splitlines()[0] == f"Variable phrase: {phrase}"

@@ -31,11 +31,10 @@ class ReplayStore:
             case.hit = True
         return [case.rows[k] for k in keys if k in case.rows], 0
 
-    async def put(self, key: str, payload: bytes, **metadata: Any) -> None:
+    async def put(self, key: str, payload: bytes, **_: Any) -> None:
         case = self.case.get()
         case.rows[key] = payload
-        if metadata["kind"] == "answer":
-            case.answer = key
+        case.answer = key
 
     def stored(self) -> bool:
         return self.case.get().answer is not None
