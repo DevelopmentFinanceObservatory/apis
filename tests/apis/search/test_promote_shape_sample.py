@@ -222,14 +222,24 @@ def _coverage(identity: BaseIdentity):
     return FakeCoverageService(index).snapshot()
 
 
-def _promote(identity_document: dict, graph: FakeGraph, reader: FakeMintGraphReader):
+def _promote(
+    identity_document: dict,
+    graph: FakeGraph,
+    reader: FakeMintGraphReader,
+    *,
+    option_coverage: bool = False,
+):
     identity = BaseIdentity.model_validate(identity_document)
     region = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=_coverage(identity),
-        options=EngineOptions(materialise_graph=reader, deadline=time.monotonic() + 60),
+        options=EngineOptions(
+            materialise_graph=reader,
+            deadline=time.monotonic() + 60,
+            include_option_coverage=option_coverage,
+        ),
     )
     assert region.status == "definite", region.no_data_reason
     return region
@@ -244,16 +254,19 @@ def _sample_log(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
 
 
 def test_an_index_carried_shape_never_requests_the_family_sample(
-    graph: FakeGraph, caplog: pytest.LogCaptureFixture
+    graph: FakeGraph, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ):
-    """The headline's net component posts `dacTypeOfFinance`, which its members do not
-    declare, on a five-tuple the index carries: the promote answers without the reverse
-    read."""
+    """The headline's net component binds three slots and posts `dacTypeOfFinance`, which its
+    members do not declare, on a five-tuple the index carries: the promote answers without
+    the reverse read, and with its options counted asks for no other value of a bound slot."""
+    asked: list[object] = []
+    monkeypatch.setattr(promote_shape, "read_bound_options", lambda *args: asked.append(args) or {})
     caplog.set_level(logging.INFO, logger=promote_shape.__name__)
     reader = SampleReader(serve=False, arcs=walk_arcs(graph))
 
-    _promote(_HEADLINE_NET, graph, reader)
+    _promote(_HEADLINE_NET, graph, reader, option_coverage=True)
 
+    assert asked == []
     assert reader.subject_reads == []
     assert _sample_log(caplog) == []
 
