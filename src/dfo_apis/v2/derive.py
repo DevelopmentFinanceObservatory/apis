@@ -8,14 +8,16 @@ in this order:
    input is a dataset id, `spec_` or an old `ops_` id, or `{dataset, version}`, else `400
    request_invalid` at the input.
 2. Inputs. Each input's dataset resolves as route 6 resolves a dataset id
-   (`known.resolve_dataset`): an old id the id map has is replaced by its identity version 2
-   id, an `ops_` id the map does not have answers `404 not_found`, an unknown id `404
-   dataset_unknown` and a quarantined one `409 identity_quarantined`. The version of a fixed
+   (`datasets.served_definition`). An old id the id map has is replaced by its identity
+   version 2 id, an unknown id answers `404 dataset_unknown`, an `ops_` id the map does not have among
+   them, and a quarantined one `409 identity_quarantined`. The version of a fixed
    input must have a row of that dataset. An old `cv_` the pinned map maps under the input's
-   dataset (`pinned_map.pinned_version_under`) is replaced by the kept version and its dataset. Any other answers `404 dataset_unknown` at the
+   dataset (`pinned_map.pinned_version_under`) is replaced by the kept version and its
+   dataset. Any other answers `404 dataset_unknown` at the
    input's `version`. A dataset known only by the definition row an answer stored
-   (`known.Defined`) is promoted into the registry (`builds.promote_definition`) once every
-   check has passed, since the stored derive names it for good.
+   (`KnownDefinition.registered` false) is promoted into the registry
+   (`builds.promote_definition`) once every check has passed, since the stored derive names
+   it for good.
 3. Depth. A base dataset has depth 0 and a derived dataset one more than its deepest input.
    The walk reads each dataset of the tree once and stops below `derive_depth`, so a derive
    deeper than `derive_depth` answers `400 request_invalid` at the input that makes it so.
@@ -70,8 +72,8 @@ from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition
 from dfo_apis.v2.contract import input_bounds
-from dfo_apis.v2.datasets import stored_definition
-from dfo_apis.v2.known import DatasetMoved, Defined, Registered, resolve_dataset
+from dfo_apis.v2.datasets import served_definition, stored_definition
+from dfo_apis.v2.known import DatasetMoved, KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
@@ -90,47 +92,48 @@ class _Tree:
     resolution and stored definition, and the datasets known only by a definition row, which
     the store promotes."""
 
-    known: dict[str, Registered | Defined] = field(default_factory=dict)
+    known: dict[str, KnownDefinition] = field(default_factory=dict)
     definitions: dict[str, dict[str, Any] | None] = field(default_factory=dict)
-    defined: dict[str, Defined] = field(default_factory=dict)
+    defined: set[str] = field(default_factory=set)
     lines: dict[str, Lines] = field(default_factory=dict)
 
-    def resolve(self, tx: Transaction, dataset_id: str) -> Registered | Defined:
+    def resolve(self, tx: Transaction, dataset_id: str) -> KnownDefinition:
         """What `dataset_id` names, an old id the id map has resolved to the dataset it
         moved to."""
         if dataset_id not in self.known:
             try:
-                found = resolve_dataset(tx, dataset_id)
+                found = served_definition(tx, dataset_id)
             except DatasetMoved as moved:
-                found = resolve_dataset(tx, moved.new_id)
-            if isinstance(found, Defined):
-                self.defined[found.id] = found
+                found = served_definition(tx, moved.new_id)
+            if not found.registered:
+                self.defined.add(found.dataset.id)
             self.known[dataset_id] = found
         return self.known[dataset_id]
 
-    def definition(self, tx: Transaction, known: Registered | Defined) -> dict[str, Any] | None:
+    def definition(self, known: KnownDefinition) -> dict[str, Any] | None:
         """The canonical public definition of `known` (`datasets.stored_definition`)."""
-        if known.id not in self.definitions:
-            self.definitions[known.id] = stored_definition(tx, known)
-        return self.definitions[known.id]
+        dataset_id = known.dataset.id
+        if dataset_id not in self.definitions:
+            self.definitions[dataset_id] = stored_definition(known)
+        return self.definitions[dataset_id]
 
-    def lines_of(self, tx: Transaction, known: Registered | Defined) -> Lines:
+    def lines_of(self, tx: Transaction, known: KnownDefinition) -> Lines:
         """The lines of `known`'s frame: a base definition's (`lines.base_lines`), or the
         last step's of a derived one over its inputs' lines (`lines.output_lines`)."""
-        if known.id not in self.lines:
-            definition = self.definition(tx, known) or {}
+        if known.dataset.id not in self.lines:
+            definition = self.definition(known) or {}
             if "steps" in definition:
                 inputs = {
                     name: self.lines_of(tx, self.resolve(tx, _dataset_of(value)))
                     for name, value in definition["inputs"].items()
                 }
-                self.lines[known.id] = line_rules.output_lines(definition, inputs)
+                self.lines[known.dataset.id] = line_rules.output_lines(definition, inputs)
             else:
                 aliases = enabled_rules().aliases
-                self.lines[known.id] = line_rules.base_lines(
+                self.lines[known.dataset.id] = line_rules.base_lines(
                     definition, name=lambda word: column_name(word, aliases)
                 )
-        return self.lines[known.id]
+        return self.lines[known.dataset.id]
 
 
 def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:
@@ -239,27 +242,27 @@ def _resolved_input(tx: Transaction, value: object, *, pointer: str, tree: _Tree
     if isinstance(value, str):
         known = _known(tx, value, pointer=pointer, tree=tree)
         _check_depth(tx, known, pointer=pointer, tree=tree)
-        return known.id
+        return known.dataset.id
     assert isinstance(value, dict)
     known = _known(tx, value["dataset"], pointer=f"{pointer}/dataset", tree=tree)
     dataset_id, version_id = _fixed_version(
-        tx, dataset_id=known.id, version_id=value["version"], pointer=f"{pointer}/version"
+        tx, dataset_id=known.dataset.id, version_id=value["version"], pointer=f"{pointer}/version"
     )
-    if dataset_id != known.id:
+    if dataset_id != known.dataset.id:
         known = _known(tx, dataset_id, pointer=f"{pointer}/dataset", tree=tree)
     _check_depth(tx, known, pointer=pointer, tree=tree)
-    return {"dataset": known.id, "version": version_id}
+    return {"dataset": known.dataset.id, "version": version_id}
 
 
-def _known(tx: Transaction, dataset_id: str, *, pointer: str, tree: _Tree) -> Registered | Defined:
+def _known(tx: Transaction, dataset_id: str, *, pointer: str, tree: _Tree) -> KnownDefinition:
     """What `dataset_id` names, an old id the id map has resolved to the dataset it moved to.
 
     Raises:
-        ProblemError: `404 not_found` for an `ops_` id the map does not have, `404
-            dataset_unknown` for an unknown id, at `pointer`.
+        ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the map does
+            not have among them, at `pointer`.
     """
     if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
-        raise ProblemError("not_found", detail=f"No dataset {dataset_id}.", pointer=pointer)
+        raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
         return tree.resolve(tx, dataset_id)
     except ProblemError as problem:
@@ -296,25 +299,23 @@ def _fixed_version(
     )
 
 
-def _check_depth(
-    tx: Transaction, known: Registered | Defined, *, pointer: str, tree: _Tree
-) -> None:
+def _check_depth(tx: Transaction, known: KnownDefinition, *, pointer: str, tree: _Tree) -> None:
     """Refuse an input whose depth makes the derive deeper than `derive_depth`."""
     limit = input_bounds()["derive_depth"]
     if _depth(tx, known, tree=tree, budget=limit) >= limit:
         raise _invalid(
-            f"Derived inputs nest to a depth of at most {limit}, and {known.id} is derived "
-            f"{limit} deep or more.",
+            f"Derived inputs nest to a depth of at most {limit}, and {known.dataset.id} is "
+            f"derived {limit} deep or more.",
             pointer=pointer,
         )
 
 
-def _depth(tx: Transaction, known: Registered | Defined, *, tree: _Tree, budget: int) -> int:
+def _depth(tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int) -> int:
     """The depth of `known`, or `budget` when it is at least that deep. The walk reads no
     level below `budget`."""
     if budget == 0:
         return 0
-    definition = tree.definition(tx, known)
+    definition = tree.definition(known)
     if definition is None or "inputs" not in definition:
         return 0
     deepest = 0
@@ -585,8 +586,8 @@ def _listed(words: frozenset[str]) -> str:
 
 def _promote(runtime: DatasetsRuntime, tree: _Tree) -> None:
     """Register each dataset of the tree known only by a definition row."""
-    for defined in tree.defined.values():
-        promote_definition(runtime, defined)
+    for dataset_id in tree.defined:
+        promote_definition(runtime.store, dataset_id)
 
 
 def _invalid(detail: str, *, pointer: str) -> ProblemError:

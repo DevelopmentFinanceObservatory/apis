@@ -11,7 +11,9 @@ post as `write`, and route 8 every version request as `build`
 A daily count the store cannot write is skipped and the request is served, since a read is
 answered without a row. Over a limit the request is refused: `429 rate_limited` for the
 minute, `429 allowance_exhausted` for the day, each with the `X-RateLimit-*` headers of the
-window that refused it.
+window that refused it. An admitted request's per-minute window is recorded on the request
+(`problems.record_rate_headers`), so every response from there on, a problem included, has
+its headers.
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from starlette.requests import Request
 
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger, Window
-from dfo_apis.v2.limits.minute import MinuteBuckets
+from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
+from dfo_apis.v2.problems import record_rate_headers
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -56,7 +59,13 @@ class Admission:
             CountExhausted: the caller's daily count of `metered_class` is at its limit.
         """
         caller = self.caller_of(request)
-        window = self.buckets.take(caller, metered_class)
+        try:
+            window = self.buckets.take(caller, metered_class)
+        except RateLimited as refused:
+            record_rate_headers(request, refused.window.headers())
+            raise
+        # Every response from here on, a problem included, has the window's headers.
+        record_rate_headers(request, window.headers())
         if count_daily:
             await self.count_daily_request(caller, metered_class)
         return Admitted(caller=caller, window=window)

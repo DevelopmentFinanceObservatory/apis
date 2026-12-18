@@ -32,7 +32,8 @@ from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds, definitions
-from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
+from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
+from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
@@ -75,6 +76,16 @@ _FLOW = {
     },
     "window": {"kind": "all"},
 }
+_CONTRACT = Path(__file__).resolve().parents[3] / "contract"
+
+
+def _v1_vector(name: str) -> dict:
+    """The identity version 1 definition of the contract's identity vector `name`."""
+    return json.loads((_CONTRACT / "vectors" / "identity" / f"{name}.json").read_bytes())["input"]
+
+
+# A recorded identity version 1 definition of the fixture taxonomy's flow family.
+_V1_FLOW = _v1_vector("binding-states-exact")
 
 
 @pytest.fixture
@@ -249,9 +260,98 @@ def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", old_id) == [(0,)]
 
 
+def test_an_import_answers_the_id_the_importer_gives_the_definition(client: TestClient):
+    # The importer's id for each recorded version 1 definition, over the fixture taxonomy.
+    legacy = json.loads((_CONTRACT / "identity-v2" / "legacy.json").read_bytes())
+    dataset_id = legacy["binding-states-exact"]
+
+    first = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert first.status_code == 201, first.text
+    assert first.headers["location"] == f"/v2/datasets/{dataset_id}"
+    body = first.json()
+    assert not schema_errors("Dataset", body), schema_errors("Dataset", body)
+    assert body["id"] == dataset_id
+    assert body["definition"]["identity_version"] == 2
+    assert body["definition"]["family"] == "flow"
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
+
+    again = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert again.status_code == 200, again.text
+    assert again.json() == body
+
+
+@pytest.mark.parametrize(
+    ("definition", "code"),
+    [
+        (_v1_vector("shape-statvar-schema-single-member-sparse"), "no_family"),
+        (_v1_vector("shape-stat-var-pin-empty-slots"), "pinned_variable"),
+        # A public role named as a version 1 entity key.
+        ({**_V1_FLOW, "entities": {"recipient": ["country/KEN"]}}, "placement_error"),
+    ],
+    ids=["no-family", "pinned-variable", "placement-error"],
+)
+def test_an_import_the_importer_holds_answers_its_reason(client: TestClient, definition, code):
+    _problem(client.post("/v2/datasets", json={"import": definition}), 422, code)
+
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
+        (0,)
+    ]
+
+
+@pytest.mark.parametrize("digest", ["0" * 64, "f" * 64])
+def test_an_import_of_a_held_version_1_id_answers_its_recorded_reason(
+    client: TestClient, store: LiveDatasetStore, digest
+):
+    """A held record answers its reason whatever digest it states, and the import writes
+    nothing: the record stays as recorded and no dataset is stored."""
+    old_id = spec_id_from_value(_V1_FLOW)
+    with store.transaction() as tx:
+        v2.put_held_id(tx, old_id, v2.HeldId("merge_unverified", digest))
+
+    _problem(client.post("/v2/datasets", json={"import": _V1_FLOW}), 422, "merge_unverified")
+
+    assert _sql(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", old_id
+    ) == [("merge_unverified", digest)]
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
+        (0,)
+    ]
+
+
+def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
+    client: TestClient, store: LiveDatasetStore
+):
+    stored = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
+    assert stored.status_code == 201, stored.text
+    dataset_id = stored.json()["id"]
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx,
+            v2.IdMapping(
+                old_id=spec_id_from_value(_V1_FLOW),
+                new_id=dataset_id,
+                kind="spec_v1",
+                support="single",
+            ),
+        )
+
+    response = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert response.status_code == 200, response.text
+    assert response.json() == stored.json()
+    assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
+        (1,)
+    ]
+
+
 @pytest.mark.parametrize(
     ("body", "pointer"),
     [
+        ({"import": {**_V1_FLOW, "shape": 5}}, "/import/shape"),
         ({"definition": {**_V2_DEFINITION, "shape": 5}}, "/definition"),
         ({"definition": {**_V2_DEFINITION, "identity_version": 1}}, "/definition"),
         ({"id": "spec_" + "0" * 32, "definition": _V2_DEFINITION}, "/id"),
@@ -259,7 +359,15 @@ def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
         ({"definition": _V2_DEFINITION, "extra": 1}, "/extra"),
         ([_V2_DEFINITION], ""),
     ],
-    ids=["bad-shape", "version-1", "id-mismatch", "id-grammar", "extra-member", "not-object"],
+    ids=[
+        "import-bad-shape",
+        "bad-shape",
+        "version-1",
+        "id-mismatch",
+        "id-grammar",
+        "extra-member",
+        "not-object",
+    ],
 )
 def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
     client: TestClient, body, pointer
@@ -482,7 +590,7 @@ def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
     ("value", "status", "code", "pointer"),
     [
         ("spec_" + "e" * 32, 404, "dataset_unknown", "/derive/inputs/a"),
-        ("ops_" + "e" * 32, 404, "not_found", "/derive/inputs/a"),
+        ("ops_" + "e" * 32, 404, "dataset_unknown", "/derive/inputs/a"),
         (
             {"dataset": "BASE", "version": "cv_" + "e" * 32},
             404,
@@ -990,17 +1098,45 @@ def test_an_edit_of_a_mapped_old_base_edits_its_new_dataset(
 
 
 @pytest.mark.parametrize(
-    ("base", "status", "code"),
+    "edit",
+    [{"set": {"window": {"kind": "latest"}}}, {"clear": ["roles.provider"]}],
+    ids=["set", "clear"],
+)
+def test_a_set_or_clear_of_a_version_1_base_edits_its_import(
+    client: TestClient, store: LiveDatasetStore, edit: dict
+):
+    """A version 1 base takes `set` and `clear` on its import under the cutover taxonomy, so
+    it edits to the dataset the same edit of its import gives. A derived base still refuses."""
+    old_id = spec_id_from_value(_V1_FLOW)
+    _store_definition(store, old_id, _V1_FLOW)
+
+    by_v1 = client.post("/v2/datasets", json={"base": old_id, **edit})
+
+    assert by_v1.status_code == 201, by_v1.text
+    assert by_v1.json()["definition"]["identity_version"] == 2
+    imported = client.post("/v2/datasets", json={"import": _V1_FLOW})
+    assert imported.status_code == 201, imported.text
+    by_import = client.post("/v2/datasets", json={"base": imported.json()["id"], **edit})
+    assert by_import.status_code == 200, by_import.text
+    assert by_import.json() == by_v1.json()
+    derived = _derived(client, {"a": imported.json()["id"]})
+    refused = client.post("/v2/datasets", json={"base": derived, **edit})
+    assert _problem(refused, 400, "request_invalid")["pointer"] == "/base"
+
+
+@pytest.mark.parametrize(
+    ("base", "status", "code", "route_6_code"),
     [
-        ("spec_" + "c" * 32, 404, "dataset_unknown"),
-        ("ops_" + "c" * 32, 404, "not_found"),
-        ("stored-then-quarantined", 409, "identity_quarantined"),
-        ("cv_" + "c" * 32, 400, "request_invalid"),
+        ("spec_" + "c" * 32, 404, "dataset_unknown", "dataset_unknown"),
+        # Route 5 lists no `not_found`, so an unmapped old id is an unknown dataset there.
+        ("ops_" + "c" * 32, 404, "dataset_unknown", "not_found"),
+        ("stored-then-quarantined", 409, "identity_quarantined", "identity_quarantined"),
+        ("cv_" + "c" * 32, 400, "request_invalid", None),
     ],
     ids=["unknown", "unmapped-ops", "quarantined", "not-a-dataset-id"],
 )
 def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
-    client: TestClient, base: str, status: int, code: str
+    client: TestClient, base: str, status: int, code: str, route_6_code: str | None
 ):
     if base == "stored-then-quarantined":
         base = _stored(client, _V2_DEFINITION)
@@ -1015,8 +1151,9 @@ def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
     response = client.post("/v2/datasets", json={"base": base, "set": {"window": {"kind": "all"}}})
 
     _problem(response, status, code)
-    if status != 400:
-        assert client.get(f"/v2/datasets/{base}").json()["code"] == code
+    assert code in document()["paths"]["/v2/datasets"]["post"]["x-problem-codes"]
+    if route_6_code is not None:
+        assert client.get(f"/v2/datasets/{base}").json()["code"] == route_6_code
 
 
 @pytest.mark.parametrize("role", ["dc/sector-owner", "lead-agency"])
@@ -1133,6 +1270,22 @@ def test_a_connection_borrow_that_times_out_answers_503(
 
     problem = _problem(response, 503, "service_unavailable")
     assert response.headers["retry-after"] == str(problem["retry_after"])
+
+
+def test_an_import_is_admitted_as_a_write(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    classes: list[str] = []
+    admit = Admission.admit
+
+    async def spy(self, request, metered_class, **kwargs):
+        classes.append(metered_class)
+        return await admit(self, request, metered_class, **kwargs)
+
+    monkeypatch.setattr(Admission, "admit", spy)
+
+    response = client.post("/v2/datasets", json={"import": _V1_FLOW})
+
+    assert response.status_code == 201, response.text
+    assert classes == ["write"]
 
 
 def test_route_5_is_undeclared_with_identity_version_2_off(store: LiveDatasetStore, tmp_path):

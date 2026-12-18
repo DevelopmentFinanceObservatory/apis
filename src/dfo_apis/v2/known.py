@@ -1,21 +1,22 @@
-"""What a `/v2` dataset or version id names: the one resolver the datasets routes ask.
+"""What a `/v2` dataset or version id names: the lookups the datasets routes make.
 
-`resolve_dataset` answers a dataset id with `Registered`, a dataset `spec_registry` records,
-or `Defined`, a dataset an answer named whose unexpired identity version 2 definition row
-(`stores.database.definition_rows`) hashes to the id, and refuses any other id with
-`404 dataset_unknown`. A registered identity version 2 dataset is stored while its dataset row
-stands: the daily delete removes the row of a definition unused for 12 months and keeps the
-registry row, and the id then answers `404 dataset_unknown` until its definition is posted
-again or an answer names it. Route 6 serves both, route 9 lists a `Defined` dataset's versions as
-an empty page, and route 8 alone promotes a `Defined` dataset into the registry
-(`builds.promote_definition`). A deployment with identity version 2 off reads no row.
+`known_definition` is the one dataset lookup, and writes nothing. It reads, in order, the id
+map (`DatasetMoved`), the quarantine (`DefinitionQuarantined`), the registry, and last the
+definition row an answer stored (`stores.database.definition_rows`), served only when it hashes
+to the id. A route that needs a registry row promotes the definition row
+(`builds.stored_dataset`). `dataset_unknown` is the `404` for an id neither records.
+
+A registered identity version 2 dataset is stored while its dataset row stands
+(`dataset_stands`). The daily delete removes the row of a definition unused for 12 months and
+keeps the registry row, and the id then answers `404 dataset_unknown` until its definition is
+posted again or an answer names it.
 
 An old id the id map (`datasets.id_map`) has is moved. A dataset id the map has, an identity
 version 1 `spec_` or an `ops_`, answers `308` to the same path on its identity version 2
 dataset, with the query kept, for as long as the map has the row. Only publishable mappings
 are written to the map, so a row means moved. The lookup raises `DatasetMoved` for one even
 when the registry records it, since a version 1 id stays registered for the v1 routes. An
-identity version 2 id is never an old id, so its lookup reads no map row.
+identity version 2 id is never an old id, so `registered_dataset` reads no map row for one.
 
 A version is addressed by its row, since a cited version URL must keep answering
 (`resolve_version`). A row under the path's dataset id is served there, moved dataset or not.
@@ -36,17 +37,21 @@ an app.
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 from fastapi import FastAPI, Request, Response
 
+from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, pinned_map, v2_versions
-from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
+from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_projection
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.problems import ProblemError
@@ -56,23 +61,12 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
-class Registered:
+class KnownDataset:
     """A dataset whose definition `spec_registry` records, with that definition's identity
     version."""
 
     id: str
     identity_version: str
-
-
-@dataclass(frozen=True, slots=True)
-class Defined:
-    """A dataset the registry does not record, known by the unexpired identity version 2
-    definition row an answer stored: the row, and the canonical public definition it hashes to
-    `id`, computed in memory."""
-
-    id: str
-    row: DefinitionRow
-    canonical: bytes
 
 
 class DatasetMoved(Exception):
@@ -118,7 +112,7 @@ def check_moved(tx: Transaction, dataset_id: str) -> None:
         raise DatasetMoved(dataset_id, mapping.new_id)
 
 
-def registered_dataset(tx: Transaction, dataset_id: str) -> Registered | None:
+def registered_dataset(tx: Transaction, dataset_id: str) -> KnownDataset | None:
     """The registered dataset `dataset_id`, or `None` when `spec_registry` does not record it.
 
     Raises:
@@ -129,47 +123,95 @@ def registered_dataset(tx: Transaction, dataset_id: str) -> Registered | None:
         check_moved(tx, dataset_id)
     if identity_version is None:
         return None
-    return Registered(id=dataset_id, identity_version=identity_version)
+    return KnownDataset(id=dataset_id, identity_version=identity_version)
 
 
-def _defined(tx: Transaction, dataset_id: str) -> Defined | None:
-    """The `Defined` dataset of `dataset_id`'s definition row. `None` when the deployment has
-    identity version 2 off, when no unexpired row is stored, and for a row of another identity
-    version or one that does not hash to `dataset_id`."""
-    if mint_version() != 2:
-        return None
-    row = definition_rows.read_definition_row(tx, dataset_id)
-    if row is None or row.identity_version != 2:
-        return None
-    try:
-        _, canonical = prepare_definition(
-            row.definition, rules=enabled_rules(), supplied_id=dataset_id
-        )
-    except IdentityError as exc:
-        logger.warning("definition row of %s does not define it: %s", dataset_id, exc.category)
-        return None
-    return Defined(id=dataset_id, row=row, canonical=canonical)
+def dataset_stands(tx: Transaction, known: KnownDataset) -> bool:
+    """Whether the registered dataset `known` is stored. A version 1 dataset always is, an
+    identity version 2 one while its dataset row stands. The daily delete of unused definitions
+    removes the dataset row and keeps the registry row."""
+    return known.identity_version != "2" or v2_versions.get_dataset(tx, known.id) is not None
 
 
-def resolve_dataset(tx: Transaction, dataset_id: str) -> Registered | Defined:
-    """What `dataset_id` names: the registered dataset, or the dataset its definition row
-    defines.
+@dataclass(frozen=True, slots=True)
+class KnownDefinition:
+    """A dataset a read route serves: one the registry records, or one only a definition row
+    an answer stored has. `stored` is its definition, `None` for a registered dataset whose
+    definition this process does not read (identity version 2 while version 2 is off), and
+    `registered` whether the registry records it."""
+
+    dataset: KnownDataset
+    stored: StoredDefinition | None
+    registered: bool
+
+
+class DefinitionQuarantined(Exception):
+    """The definition of `dataset_id` is quarantined: two definitions hash to it."""
+
+    def __init__(self, dataset_id: str) -> None:
+        super().__init__(dataset_id)
+        self.dataset_id = dataset_id
+
+
+def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
+    """The dataset `dataset_id` as a read route serves it, read inside `tx`, in which it
+    writes nothing.
 
     Raises:
-        ProblemError: `dataset_unknown` when neither the registry nor a definition row has the
-            dataset, or the registry has it at identity version 2 with no dataset row and no
-            definition row has it.
-        DatasetMoved: the id map has `dataset_id`.
+        DatasetMoved: the id map has `dataset_id`, whatever its spelling.
+        DefinitionQuarantined: `dataset_id` is quarantined.
+        ProblemError: `dataset_unknown` when neither a stored registered dataset
+            (`dataset_stands`) nor a definition row that hashes to `dataset_id` records it.
     """
-    found = registered_dataset(tx, dataset_id)
-    if found is not None and (
-        found.identity_version != "2" or v2_versions.get_dataset(tx, dataset_id) is not None
-    ):
-        return found
-    defined = _defined(tx, dataset_id)
-    if defined is None:
+    check_moved(tx, dataset_id)
+    quarantined_ids, found = read_stored_definitions(tx, [dataset_id])
+    if quarantined_ids:
+        raise DefinitionQuarantined(dataset_id)
+    identity_version = v2_versions.registered_identity_version(tx, dataset_id)
+    if identity_version is not None:
+        known = KnownDataset(id=dataset_id, identity_version=identity_version)
+        if dataset_stands(tx, known):
+            return KnownDefinition(dataset=known, stored=found.get(dataset_id), registered=True)
+    stored = _row_definition(tx, dataset_id)
+    if stored is None:
         raise dataset_unknown(dataset_id)
-    return defined
+    known = KnownDataset(id=dataset_id, identity_version=stored.identity_version)
+    return KnownDefinition(dataset=known, stored=stored, registered=False)
+
+
+def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None:
+    """The definition row of `dataset_id` as the registry would store it, or `None` when no
+    row is stored, the row does not hash to `dataset_id`, or it states identity version 2
+    while version 2 is off, the rows promotion refuses (`builds.promote_definition`)."""
+    row = definition_rows.read_definition_row(tx, dataset_id)
+    if row is None:
+        return None
+    try:
+        if row.identity_version == SPEC1:
+            version, document = SPEC1, row.definition
+        elif row.identity_version == 2 and mint_version() == 2:
+            _, canonical = prepare_definition(
+                row.definition, rules=enabled_rules(), supplied_id=dataset_id
+            )
+            version, document = "2", json.loads(canonical)
+        else:
+            return None
+        recomputed = recompute_identity(document)
+        identity = registry_projection(json.loads(recomputed.identity_bytes), version)
+    except IdentityError as exc:
+        logger.warning("definition row of %s is not served: %s", dataset_id, exc.category)
+        return None
+    if recomputed.spec_id != dataset_id:
+        logger.warning("definition row of %s hashes to %s", dataset_id, recomputed.spec_id)
+        return None
+    return StoredDefinition(
+        spec_id=dataset_id,
+        schema_version=SCHEMA_VERSION,
+        identity=identity,
+        identity_bytes=recomputed.identity_bytes,
+        identity_digest=recomputed.identity_digest,
+        identity_version=version,
+    )
 
 
 def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Version:
@@ -266,14 +308,16 @@ def install_moved_handler(app: FastAPI) -> None:
 
 __all__ = [
     "DatasetMoved",
-    "Defined",
-    "Registered",
+    "DefinitionQuarantined",
+    "KnownDataset",
+    "KnownDefinition",
     "Relocated",
     "check_moved",
+    "dataset_stands",
     "dataset_unknown",
     "install_moved_handler",
+    "known_definition",
     "moved_derived_version",
     "registered_dataset",
-    "resolve_dataset",
     "resolve_version",
 ]

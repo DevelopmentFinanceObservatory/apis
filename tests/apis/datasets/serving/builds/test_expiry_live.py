@@ -31,7 +31,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2.known import Registered, resolve_dataset
+from dfo_apis.v2.known import KnownDataset, known_definition
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 from tests.apis.datasets.serving.builds.test_build_live import _claimed
@@ -666,14 +666,15 @@ def test_the_daily_delete_of_a_withdrawn_kept_version_leaves_its_withdrawal(
 def test_a_deleted_definition_answers_dataset_unknown(store):
     dataset_id = _define(store, 1)
     with store.transaction() as tx:
-        before = resolve_dataset(tx, dataset_id)
+        before = known_definition(tx, dataset_id)
 
     deleted = expiry.delete_unused_definitions(store)
 
-    assert before == Registered(id=dataset_id, identity_version="2")
+    assert before.dataset == KnownDataset(id=dataset_id, identity_version="2")
+    assert before.registered
     assert deleted == expiry.DefinitionsDeleted(definitions=1, versions=1, definition_rows=0)
     with pytest.raises(ProblemError) as raised, store.transaction() as tx:
-        resolve_dataset(tx, dataset_id)
+        known_definition(tx, dataset_id)
     assert raised.value.code == "dataset_unknown"
 
 
@@ -713,9 +714,11 @@ def test_an_answer_naming_an_aged_definition_keeps_it_another_year(store):
     assert deleted.definitions == 1
     assert set(_left()) == {named}
     with store.transaction() as tx:
-        assert resolve_dataset(tx, named) == Registered(id=named, identity_version="2")
+        kept = known_definition(tx, named)
+    assert kept.dataset == KnownDataset(id=named, identity_version="2")
+    assert kept.registered
     with pytest.raises(ProblemError) as raised, store.transaction() as tx:
-        resolve_dataset(tx, unnamed)
+        known_definition(tx, unnamed)
     assert raised.value.code == "dataset_unknown"
 
 

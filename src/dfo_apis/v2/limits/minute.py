@@ -13,7 +13,6 @@ caller the service cannot name by address shares the `unresolved` bucket.
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 from collections import OrderedDict
@@ -24,6 +23,8 @@ from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.problems import ProblemError
 
+_MINUTE_NS = 60 * 10**9
+_SECOND_NS = 10**9
 RATE_BUCKETS_MAX = 50_000
 """Buckets one instance keeps, evicting the least recently used beyond it. A bucket untouched
 for a minute is full again, the same as no bucket, so an eviction loses a count only when
@@ -51,17 +52,21 @@ class RateLimited(ProblemError):
 
 class MinuteBuckets:
     """Every caller's bucket of every metered class in this instance, at most `max_buckets`.
-    `clock` reads seconds on a monotonic clock."""
+    `clock` reads integer nanoseconds on a monotonic clock.
+
+    A bucket counts in nanoseconds scaled by its limit, so a refill interval of a minute over
+    the limit is exact and the boundary of a full bucket does not depend on the clock's
+    origin."""
 
     def __init__(
         self,
         *,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], int] = time.monotonic_ns,
         max_buckets: int = RATE_BUCKETS_MAX,
     ) -> None:
         self._clock = clock
         self.max_buckets = max_buckets
-        self._buckets: OrderedDict[tuple[str, str], float] = OrderedDict()
+        self._buckets: OrderedDict[tuple[str, str], int] = OrderedDict()
         self._lock = threading.Lock()
 
     def take(self, caller: V2Caller, metered_class: str) -> Window:
@@ -72,35 +77,44 @@ class MinuteBuckets:
             RateLimited: the bucket is empty.
         """
         limit = minute_limit(caller, metered_class)
-        interval = 60 / limit
+        window = _MINUTE_NS * limit
         key = (caller.key, metered_class)
         with self._lock:
-            now = self._clock()
-            # Each bucket is kept as the moment it is full again: `interval` seconds past it
-            # for each token taken, so it has a token while that moment is under a minute away.
+            now = self._clock() * limit
+            # Each bucket is kept as the moment it is full again, in nanoseconds times the
+            # limit: a minute's nanoseconds past it for each token taken, so a token costs a
+            # whole number of units and the bucket has a token while that moment is under a
+            # minute away.
             full_at = max(self._buckets.get(key, now), now)
-            after = full_at + interval
-            wait = after - now - 60
+            after = full_at + _MINUTE_NS
+            admitted = after - now <= window
+            if admitted:
+                full_at = after
             self._buckets[key] = full_at
             self._buckets.move_to_end(key)
             if len(self._buckets) > self.max_buckets:
                 self._buckets.popitem(last=False)
-            if wait > 0:
-                raise RateLimited(
-                    metered_class=metered_class,
-                    window=_window(limit, full_at - now, interval),
-                    retry_after=max(1, math.ceil(wait)),
-                )
-            self._buckets[key] = after
-            return _window(limit, after - now, interval)
+        remaining = (window - (full_at - now)) // _MINUTE_NS
+        counted = Window(
+            limit=limit,
+            used=limit - remaining,
+            reset_seconds=_whole_seconds(full_at - now, limit),
+        )
+        if admitted:
+            return counted
+        raise RateLimited(
+            metered_class=metered_class,
+            window=counted,
+            retry_after=_whole_seconds(after - now - window, limit),
+        )
 
     def __len__(self) -> int:
         return len(self._buckets)
 
 
-def _window(limit: int, debt: float, interval: float) -> Window:
-    """The window of a bucket `debt` seconds short of full, `interval` seconds a token."""
-    return Window(limit=limit, used=math.ceil(debt / interval), reset_seconds=math.ceil(debt))
+def _whole_seconds(scaled: int, limit: int) -> int:
+    """`scaled`, nanoseconds times `limit`, in whole seconds, rounded up."""
+    return -(-scaled // (limit * _SECOND_NS))
 
 
 __all__ = ["RATE_BUCKETS_MAX", "MinuteBuckets", "RateLimited", "minute_limit"]

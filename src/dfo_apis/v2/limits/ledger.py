@@ -108,12 +108,18 @@ def daily_limit(tier: Tier, metered_class: str) -> int | None:
     return document()["x-limits"][tier.value].get(metered_class, {}).get("day")
 
 
+RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
+"""The headers of a limit (`rate_limit_headers`), which the composed app's CORS layer exposes to
+browser scripts."""
+
+
 def rate_limit_headers(*, limit: int, remaining: int, reset_seconds: int) -> dict[str, str]:
     """The `X-RateLimit-*` headers of a limit, from a daily row or a per-minute bucket."""
+    limit_name, remaining_name, reset_name = RATE_LIMIT_HEADERS
     return {
-        "X-RateLimit-Limit": str(limit),
-        "X-RateLimit-Remaining": str(max(0, remaining)),
-        "X-RateLimit-Reset": str(reset_seconds),
+        limit_name: str(limit),
+        remaining_name: str(max(0, remaining)),
+        reset_name: str(reset_seconds),
     }
 
 
@@ -574,6 +580,7 @@ __all__ = [
     "ANSWER_CLASS",
     "BUILD_CLASS",
     "CLEANUP_BOUND_S",
+    "RATE_LIMIT_HEADERS",
     "READ_HEAVY_CLASS",
     "SPEND_CLASS",
     "TOTAL_KEY",

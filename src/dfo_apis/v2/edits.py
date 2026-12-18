@@ -21,6 +21,12 @@ The window and unit checks are the canonicaliser's (`v2.canonicalize`), which ev
 definition passes before it is stored: an upper-case ISO 4217 currency, prices `current` or
 `constant`, an integer `base_year` exactly when prices are `constant`, and a range window with
 a `from` or a `to` no later than it.
+
+`public_base` gives the definition an edit applies to: an identity version 2 definition as
+stored, and a spec1 one imported under the cutover taxonomy (`import_v1.import_publishable`),
+the import route 5's import form runs. `edited_definition` applies an edit to it and gives the
+id and bytes route 5 stores, the one path by which route 5 stores an edit and route 4 checks
+each edit it offers.
 """
 
 from __future__ import annotations
@@ -31,8 +37,12 @@ import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
+from dfo_spec_kit import identity
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
+from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.definition import engine_definition
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize
 from dfo_apis.stores.specs.v2 import _role_dcid as role_dcid
 from dfo_apis.v2.problems import ProblemError
@@ -81,6 +91,77 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
         if (member, name) == ("facets", "unit"):
             edited.pop("unit", None)
     return edited
+
+
+def public_base(document: Mapping[str, Any], *, rules: IdentityRules) -> dict[str, Any]:
+    """The identity version 2 public definition an edit of the engine identity `document`
+    applies to. A version 2 document, engine-shaped or public, is its canonical public
+    definition (`runtime.registry_bytes`). A spec1 document is imported under the cutover
+    taxonomy of `rules` (`import_v1.import_publishable`).
+
+    Raises:
+        ProblemError: `422` with the importer's reason as the code for a spec1 document the
+            import refuses.
+        IdentityError: `document` is no identity the rules read.
+    """
+    if document.get("identity_version") == 2:
+        return json.loads(runtime.registry_bytes(dict(document)))
+    projection = identity.build_projection(dict(document))
+    spec_id = identity.spec_id_from_value(projection)
+    reference = Reference(key=spec_id, spec_id=spec_id, definition=projection)
+    try:
+        canonical = import_publishable(reference, rules.baseline, dict(rules.aliases))
+    except Held as held:
+        raise ProblemError(str(held), detail=f"The importer holds {spec_id}: {held}.") from None
+    except IdentityError as exc:
+        raise ProblemError("placement_error", detail=str(exc)) from None
+    return json.loads(canonical)
+
+
+def edited_definition(
+    base: Mapping[str, Any], edit: Mapping[str, Any], *, base_id: str, rules: IdentityRules
+) -> tuple[str, bytes]:
+    """The id and canonical bytes of `base`, the public base definition of the dataset
+    `base_id`, with the edit's `set` and `clear` applied (`apply_edit`), stored as a new
+    definition is stored: the base's id and bytes when the edit changes nothing.
+
+    Raises:
+        ProblemError: as `apply_edit` raises, `422 edit_changes_shape` at `/set/shape` for a
+            set shape of another measure (`changes_shape`) and at `/base`, naming the
+            families, for a changed edit of a base stored without a family that the taxonomy
+            has families for, since an edit cannot set a family, and `400 request_invalid` at
+            `/set`, or at `/clear` for an edit with no `set`, for an edited definition the
+            canonicaliser refuses.
+    """
+    edited = apply_edit(base, edit)
+    changes = edit.get("set", {})
+    if "shape" in changes and changes_shape(base, changes["shape"], rules=rules):
+        raise ProblemError(
+            "edit_changes_shape",
+            detail=f"An edit keeps the measure of {base_id}. Post a definition to ask for "
+            "another measure.",
+            pointer="/set/shape",
+        )
+    try:
+        canonical = canonicalize(edited, rules=rules)
+    except IdentityError as exc:
+        pointer = "/set" if "set" in edit else "/clear"
+        raise _invalid(str(exc), pointer=pointer) from None
+    edited_id = identity.mint_spec_id(canonical)
+    if edited_id == base_id:
+        return base_id, canonical
+    if "family" not in edited:
+        document = engine_definition(json.loads(canonical))
+        if families := sorted(
+            family.id for family in rules.working.families_for(document["shape"])
+        ):
+            raise ProblemError(
+                "edit_changes_shape",
+                detail=f"{base_id} has no family, and an edit cannot set one. Post the edited "
+                f"definition with a family: {', '.join(families)}.",
+                pointer="/base",
+            )
+    return edited_id, canonical
 
 
 def changes_shape(base: Mapping[str, Any], shape: object, *, rules: IdentityRules) -> bool:
@@ -202,4 +283,4 @@ def _invalid(detail: str, *, pointer: str) -> ProblemError:
     return ProblemError("request_invalid", detail=detail, pointer=pointer)
 
 
-__all__ = ["SET_MEMBERS", "apply_edit", "changes_shape"]
+__all__ = ["SET_MEMBERS", "apply_edit", "changes_shape", "edited_definition", "public_base"]

@@ -377,8 +377,8 @@ def create_app() -> FastAPI:
         v2_reads: tuple[str, ...] = ()
         v2_headers: tuple[str, ...] = ()
         if groups := v2_route_groups():
+            from dfo_apis.v2.limits.ledger import RATE_LIMIT_HEADERS
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
-            from dfo_apis.v2.rates import RATE_LIMIT_HEADERS
 
             # The datasets and jobs groups read the Datasets surface's `Deps`, and route 8's
             # `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.

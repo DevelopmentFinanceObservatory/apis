@@ -17,10 +17,11 @@ website named them, so a Studio call spends the allowance a call to `/v2` throug
 spends. A conversation that names no end caller counts as an anonymous caller keyed by the
 conversation. The conversation stays the request's caller in its delivery log line.
 
-The caller key is what per-caller counts (queued jobs, open waits) count under: a first-party
-principal's label, else the resolved caller key, with an anonymous caller's IPv6 address
-keyed by its /56 (`IPV6_PREFIX`, the contract's `x-limits`), else `unresolved` for a caller
-the service cannot name by address, as v1's analysis share does.
+The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under:
+a first-party principal's label, else the resolved caller key, with an anonymous caller's IPv6
+address keyed by its /56 (`IPV6_PREFIX`, the contract's `x-limits`), else `unresolved` for a
+caller the service cannot name by address, as v1's analysis share does. A key an upstream names
+in `x-dfo-caller` is the upstream's digest, taken as named.
 
 A request whose `x-dfo-caller-principal` matches no configured `DFO_CALLER_PRINCIPAL` has
 a credential that fails its check, so it answers `401 unauthenticated`. A vouched request
