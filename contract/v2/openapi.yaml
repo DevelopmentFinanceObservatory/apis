@@ -2304,6 +2304,7 @@ components:
           type: array
           items: { type: string }
         next:
+          description: Requests that follow the answer. A POST /v2/datasets without a body is a derive the caller writes, with the dataset of any part that has both `dataset` and `steps` as its input.
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
         as_of:
