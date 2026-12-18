@@ -94,7 +94,7 @@ def account_router(
             )
         except SubjectInactive:
             raise ProblemError(
-                "forbidden", detail="The account or guest is no longer active."
+                "subject_inactive", detail="The account or guest is no longer active."
             ) from None
         except (EditConflict, IntentAbandoned, KeepUnfinished, ReservationCancelled):
             raise ProblemError("service_unavailable", detail="Retry the guest move.") from None

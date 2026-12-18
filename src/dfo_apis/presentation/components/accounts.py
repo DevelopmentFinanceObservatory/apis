@@ -10,12 +10,14 @@ from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import (
     Edit,
     EditConflict,
+    IntentAbandoned,
     cancel_subject_writes,
     write_component,
 )
 from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 
 _BATCH = 100
@@ -143,6 +145,7 @@ def _move_component(
     source: Owner,
     target: Owner,
 ) -> bool:
+    abandoned: IntentAbandoned | None = None
     for _ in range(_MOVE_RETRIES):
         with presentation.transaction() as tx:
             row = tx.fetch_one(
@@ -157,6 +160,9 @@ def _move_component(
                 (component_id,),
             )
         if row is None or v2_components.owner_of(row) != source:
+            if abandoned is not None:
+                # Whatever closed the intent, such as an account deletion, took the component.
+                raise abandoned
             return False
         seq = cast(int, row["state_seq"])
         edit = Edit(
@@ -174,22 +180,61 @@ def _move_component(
             versions=tuple(cast(list[str], row["snapshots"])),
         )
         try:
-            try:
-                result = write_component(
-                    presentation=presentation, datasets=datasets, copies=copies, edit=edit
-                )
-            except keeping.VersionExpired:
-                # The durable component still belongs to the guest even after its bytes expire.
-                # Preserve its revision and references under the same CAS and subject fences.
-                result = write_component(
-                    presentation=presentation,
-                    datasets=datasets,
-                    copies=copies,
-                    edit=edit.model_copy(
-                        update={"dedup_key": f"{edit.dedup_key}:expired", "unavailable_move": True}
-                    ),
-                )
-        except EditConflict:
+            return _transfer_component(
+                presentation=presentation, datasets=datasets, copies=copies, edit=edit
+            )
+        except IntentAbandoned as exc:
+            abandoned = exc
+        except (EditConflict, component_retention.ReservationCancelled):
             continue
-        return not result.replayed
     raise EditConflict(component_id)
+
+
+def _transfer_component(
+    *, presentation: DatasetStore, datasets: DatasetStore, copies: NamedCopies, edit: Edit
+) -> bool:
+    assert edit.component_id is not None
+    attempt = edit
+    drawn = edit.drawn_on or edit.source_version
+    retried_withdrawals: set[str] = set()
+    while True:
+        try:
+            result = write_component(
+                presentation=presentation, datasets=datasets, copies=copies, edit=attempt
+            )
+        except component_retention.ComponentWithdrawn:
+            return False
+        except keeping.VersionWithdrawn as exc:
+            with datasets.transaction() as tx:
+                drawn_withdrawals = v2_versions.withdrawals_of(
+                    tx, v2_versions.input_closure(tx, [drawn]) if drawn is not None else []
+                )
+            if not drawn_withdrawals:
+                # A saved page item was withdrawn during the copy. A fresh plan drops it.
+                if exc.version_id in retried_withdrawals:
+                    raise
+                retried_withdrawals.add(exc.version_id)
+                continue
+            withdrawal = drawn_withdrawals[0]
+            if not withdraw_component(
+                presentation=presentation,
+                datasets=datasets,
+                component_id=edit.component_id,
+                expected_state_seq=edit.base_seq,
+                cause=f"takedown:{withdrawal.version_id}",
+                by=withdrawal.withdrawn_by,
+            ):
+                raise EditConflict(edit.component_id) from exc
+            return False
+        except (keeping.VersionUnknown, keeping.VersionExpired) as exc:
+            if exc.version_id in attempt.move_excluded_versions:
+                raise
+            excluded = (*attempt.move_excluded_versions, exc.version_id)
+            attempt = edit.model_copy(
+                update={
+                    "dedup_key": f"{edit.dedup_key}:retain:{','.join(excluded)}",
+                    "move_excluded_versions": excluded,
+                }
+            )
+        else:
+            return not result.replayed

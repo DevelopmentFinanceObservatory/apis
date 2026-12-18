@@ -357,9 +357,7 @@ def test_a_rebuild_whose_recorded_period_is_gone_renders_as_a_fix_with_no_wait()
     assert (body["code"], body["action"], body["status"]) == ("version_replaced", "fix", 410)
     assert "retry_after" not in body
     assert "Retry-After" not in response.headers
-    assert body["next"] == [
-        {"tool": "get_data", "method": "POST", "href": "/v2/datasets/ds_1/versions", "body": {}}
-    ]
+    assert body["next"] == [{"method": "POST", "href": "/v2/datasets/ds_1/versions", "body": {}}]
 
 
 def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_is_gone():

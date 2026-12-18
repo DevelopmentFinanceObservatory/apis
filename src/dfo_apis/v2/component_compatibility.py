@@ -16,6 +16,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.versions import available_version
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import ReleaseMismatch
+from dfo_data_tools.assembler.core.ports import RevisionRecord
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import describe_revision
 
@@ -56,17 +57,21 @@ def _same_frame(datasets: DatasetStore, selected: ComponentRevision, stored_fram
     return True
 
 
-def legacy_card_projection(
-    tx: Transaction, datasets: DatasetStore, selected: ComponentRevision
-) -> dict[str, object] | None:
-    """Expose the original public card only while its mapped drawing is exact."""
+def read_legacy_card_record(tx: Transaction, selected: ComponentRevision) -> RevisionRecord | None:
+    """Fetch the immutable legacy card alongside the mapped component's visibility."""
     state = selected.editing_state
     card_id, revision = state.get("legacy_component_id"), state.get("legacy_revision")
     if not selected.public or not isinstance(card_id, str) or type(revision) is not int:
         return None
-    record = read_revision_under(tx, component_id=card_id, revision=revision)
-    if record is None:
-        return None
+    return read_revision_under(tx, component_id=card_id, revision=revision)
+
+
+def legacy_card_projection(
+    datasets: DatasetStore, selected: ComponentRevision, record: RevisionRecord
+) -> dict[str, object] | None:
+    """Expose the original public card only while its mapped drawing is exact."""
+    state = selected.editing_state
+    card_id, revision = record.component_id, record.revision
     stored = record.stored_intent
     frame = stored.get("frame_ref")
     envelope = record.resolved_payload

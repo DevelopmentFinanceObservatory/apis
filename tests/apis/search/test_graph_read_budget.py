@@ -18,6 +18,10 @@ from tests.apis.search.support._reading import HEALTH_ODA, script_readings
 from tests.apis.search.test_app import make_client
 from tests.fixtures import FakeGraph
 
+# Whole answers compare equal only when each has its related measures, and a read past its
+# deadline is dropped with no flag. A loaded runner can spend over the default second on it.
+_RELATED_DEADLINE_S = 30.0
+
 
 def _cut() -> GraphDeadlineExceededError:
     error = GraphDeadlineExceededError("graph cap elapsed")
@@ -87,9 +91,13 @@ def test_required_detection_cut_refuses_instead_of_claiming_no_data(stream, monk
         assert response.json()["code"] == "service_unavailable"
 
 
-def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_layers():
+def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_layers(
+    search_settings,
+):
     from dfo_apis.search.runtime.response_cache import ResponseCache
     from tests.apis.search.test_response_cache_e2e import _buffered
+
+    search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
 
     async def capped(result, graph, *, deadline):
         with fail_open_reads("withheld re-read", budget_s=3):

@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
 from functools import cache
@@ -20,10 +21,12 @@ from dfo_apis.datasets.serving.builds.component_retention import (
     ComponentWithdrawn,
     ReservationCancelled,
 )
+from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.components.write import (
     Edit,
     EditConflict,
     IntentAbandoned,
+    KeyReused,
     PageItem,
     replay_component_write,
     write_component,
@@ -34,6 +37,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     OwnerKind,
     component_revision,
     external_legacy_slots,
+    live_pages,
     page_items,
 )
 from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, Owner, SubjectInactive
@@ -69,6 +73,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
+_IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
 _CONFLICT_DETAIL = "The component changed since you read it. Read it again, then send the change."
 
 
@@ -103,10 +108,37 @@ def _validate(payload: object, schema: str) -> dict[str, Any]:
     return payload
 
 
+def _by_value(value: object) -> object:
+    """JSON numbers of one value in one form. An integral float becomes the integer it equals,
+    so `10.0` and `1e1` match `10`. Every other value stays exact."""
+    match value:
+        case float() if value.is_integer():
+            return int(value)
+        case dict():
+            return {key: _by_value(member) for key, member in value.items()}
+        case list():
+            return [_by_value(member) for member in value]
+    return value
+
+
 def _request_key(value: object) -> str:
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        json.dumps(_by_value(value), sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def _idempotency_key(request: Request) -> str:
+    values = request.headers.getlist("idempotency-key")
+    if len(values) != 1 or not _IDEMPOTENCY_KEY.fullmatch(values[0]):
+        raise ProblemError(
+            "request_invalid",
+            detail=(
+                "Send one Idempotency-Key header of 16 to 128 letters, digits, hyphens or "
+                "underscores. Use a new random value for each create, and repeat it when you "
+                "retry that create."
+            ),
+        )
+    return values[0]
 
 
 def _actor(caller: V2Caller) -> str:
@@ -221,6 +253,7 @@ def _candidate(
     key: str,
     current: ComponentRevision | None = None,
     items: tuple[PageItem, ...] = (),
+    preserve_legacy_hold: bool = False,
 ) -> Edit:
     identity = (current.owner_kind, current.owner) if current else _owner(caller)
     owner = _owner_model(identity)
@@ -257,6 +290,7 @@ def _candidate(
             pointer="/cite",
         )
     fallback = None
+    saved: tuple[str, ...] = ()
     source = body.get("source") or {}
     prior = (current.editing_state.get("source") or {}) if current is not None else {}
     if current is not None and (
@@ -267,12 +301,15 @@ def _candidate(
         )
     ):
         dataset, fixed, drawn = source.get("dataset"), source.get("version"), current.drawn_on
-        fallback = current.fallback if fixed is None else None
+        saved = (drawn,) if drawn is not None else ()
+        selection_changed = body.get("select") != current.editing_state.get("select")
+        if fixed is None and not selection_changed:
+            fallback = current.fallback
         if (
             drawn is not None
             and dataset is not None
             and (
-                body.get("select") != current.editing_state.get("select")
+                selection_changed
                 or (
                     "intent" in body.get("select", {})
                     and body.get("title") != current.editing_state.get("title")
@@ -286,7 +323,7 @@ def _candidate(
                 version,
                 kind=kind,
                 state=body,
-                stored_selection=body.get("select") == current.editing_state.get("select"),
+                stored_selection=not selection_changed,
             )["rows"]:
                 raise ProblemError(
                     "binding_invalid",
@@ -309,14 +346,16 @@ def _candidate(
         base_seq=current.state_seq if current else 0,
         expected_owner=owner if current else None,
         owner=owner,
-        address_key=caller.key if owner is None else None,
+        address_key=caller.key if owner is None and current is None else None,
         editing_state=body,
         listed=listed,
         source_dataset=dataset,
         source_version=fixed,
         drawn_on=drawn,
         fallback=fallback,
+        preserve_legacy_hold=preserve_legacy_hold,
         versions=(drawn,) if kept and drawn is not None else (),
+        saved_versions=saved,
         cite=fixed if cite_requested else None,
         counts=component_count_keys(caller, cite=cite_requested),
         items=items,
@@ -349,7 +388,17 @@ def _write_errors(runtime: DatasetsRuntime) -> Generator[None]:
             next_requests=[rebuild_request(dataset, exc.version_id)] if dataset else [],
         ) from None
     except SubjectInactive:
-        raise ProblemError("forbidden", detail="The component owner is no longer active.") from None
+        raise ProblemError(
+            "subject_inactive", detail="The component owner is no longer active."
+        ) from None
+    except KeyReused:
+        raise ProblemError(
+            "idempotency_key_reused",
+            detail=(
+                "This Idempotency-Key is bound to the other body you sent it with. Send a new "
+                "key to create another component."
+            ),
+        ) from None
     except (keeping.KeepUnfinished, IntentAbandoned, ReservationCancelled):
         raise ProblemError(
             "service_unavailable", detail="The component change did not finish. Retry it."
@@ -371,13 +420,14 @@ def _plain(
     component_id: str,
     window: Window,
     legacy_frames: Callable[[], LegacyFrames | None],
+    revision: int | None = None,
 ) -> Response:
     return _get(
         store=store,
         request=_plain_request(request),
         caller=caller,
         component_id=component_id,
-        revision=None,
+        revision=revision,
         expand=False,
         format_="json",
         window=window,
@@ -407,10 +457,13 @@ def _if_match(request: Request) -> str:
 
 
 def _conflict(component_id: str, current: str | None) -> ProblemError:
+    headers = {"Cache-Control": validator_cache_control(CacheClass.NO_STORE)}
+    if current is not None:
+        headers["ETag"] = current
     return ProblemError(
         "edit_conflict",
         detail=_CONFLICT_DETAIL,
-        headers={"ETag": current} if current else None,
+        headers=headers,
         current=current,
         next_requests=[{"method": "GET", "href": component_href(component_id)}],
     )
@@ -440,7 +493,10 @@ def _check_origin(request: Request, origins: frozenset[str]) -> None:
 
 
 def _creation_items(
-    presentation: DatasetStore, caller: V2Caller, payload: dict[str, Any]
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    caller: V2Caller,
+    payload: dict[str, Any],
 ) -> tuple[PageItem, ...]:
     """Freeze only the exact drawings the caller selected for this page."""
     snapshot = payload.get("snapshot")
@@ -451,6 +507,10 @@ def _creation_items(
         )
     if not ids:
         return ()
+    if payload["kind"] != "page":
+        raise ProblemError(
+            "request_invalid", detail="Only a page can contain items.", pointer="/items"
+        )
     with presentation.transaction() as tx:
         members = _visible_members(tx, caller, ids, component_id=None)
     if snapshot is None:
@@ -470,12 +530,19 @@ def _creation_items(
                 detail="The drawing changed. Read the card again.",
                 pointer=f"/snapshot/{index}",
             )
+        dataset, version = source["dataset"], member.drawn_on
+        old_dataset = member.editing_state.get("legacy_frame_spec_id")
+        old_version = member.editing_state.get("legacy_frame_content_version")
+        if isinstance(old_dataset, str) and isinstance(old_version, str):
+            with datasets.transaction() as tx:
+                if _saved_version(tx, old_dataset, old_version) == version:
+                    dataset, version = old_dataset, old_version
         items.append(
             PageItem(
                 id=member.id,
                 revision=member.revision,
-                frame_spec_id=source["dataset"],
-                frame_content_version=member.drawn_on,
+                frame_spec_id=dataset,
+                frame_content_version=version,
             )
         )
     return tuple(items)
@@ -494,11 +561,45 @@ def _create(
     if caller.token and not caller.may("components"):
         raise ProblemError("forbidden", detail="The components scope is required.")
     _listed(caller, payload)
+    key = _request_key({"key": _idempotency_key(request)})
+    for _ in range(2):
+        try:
+            return _create_or_replay(
+                request=request,
+                runtime=runtime,
+                presentation=presentation,
+                caller=caller,
+                payload=payload,
+                key=key,
+                window=window,
+                legacy_frames=legacy_frames,
+            )
+        except ProblemError as exc:
+            # The key's component was withdrawn before its body was read. That frees the key,
+            # so the second pass makes a new component, as a request sent later would.
+            if exc.code != "component_withdrawn":
+                raise
+    raise ProblemError(
+        "service_unavailable", detail="The component was withdrawn during the create. Retry it."
+    )
+
+
+def _create_or_replay(
+    *,
+    request: Request,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    caller: V2Caller,
+    payload: dict[str, Any],
+    key: str,
+    window: Window,
+    legacy_frames: Callable[[], LegacyFrames | None],
+) -> Response:
     body = {"published": True, **payload}
     for optional_flag in ("listed", "cite"):
         if body.get(optional_flag) is False:
             body.pop(optional_flag)
-    key = _request_key(body)
+    body_hash = _request_key(body)
     body.pop("snapshot", None)
     with _write_errors(runtime):
         previous = replay_component_write(
@@ -507,20 +608,20 @@ def _create(
             copies=_copies(runtime),
             actor_key=_actor(caller),
             dedup_key=key,
+            body_hash=body_hash,
+            owner=_owner_model(_owner(caller)),
         )
         if previous is None:
-            items = _creation_items(presentation, caller, payload)
+            items = _creation_items(presentation, runtime.store, caller, payload)
             args = _candidate(
                 runtime=runtime,
                 caller=caller,
                 body=body,
                 key=key,
                 items=items,
-            )
+            ).model_copy(update={"body_hash": body_hash})
             if "snapshot" in payload:
-                versions = {
-                    item.frame_content_version for item in items if item.frame_content_version
-                }
+                versions = {drawing["version"] for drawing in payload["snapshot"]}
                 args = args.model_copy(update={"versions": tuple(sorted(versions))})
             result = write_component(
                 presentation=presentation,
@@ -564,16 +665,21 @@ def _withdraw(
     match = _if_match(request)
     key = _request_key({"if_match": match})
 
-    def plain() -> Response:
-        return _plain(
-            request,
-            store=presentation,
-            runtime=runtime,
-            caller=caller,
-            component_id=component_id,
-            window=window,
-            legacy_frames=legacy_frames,
-        )
+    def validator() -> str | None:
+        try:
+            return _plain(
+                request,
+                store=presentation,
+                runtime=runtime,
+                caller=caller,
+                component_id=component_id,
+                window=window,
+                legacy_frames=legacy_frames,
+            ).headers.get("etag")
+        except ProblemError as exc:
+            if exc.current and exc.headers and exc.headers.get("ETag") == exc.current:
+                return exc.current
+            raise
 
     try:
         with _write_errors(runtime):
@@ -588,7 +694,7 @@ def _withdraw(
             )
             if previous is None:
                 _authorized_edit(component, caller)
-                etag = plain().headers.get("etag")
+                etag = validator()
                 if match != etag:
                     raise _conflict(component_id, etag)
                 owner = _owner_model(_owner(caller))
@@ -607,7 +713,7 @@ def _withdraw(
                     ),
                 )
     except (EditConflict, LegacyOutOfDate):
-        raise _conflict(component_id, plain().headers.get("etag")) from None
+        raise _conflict(component_id, validator()) from None
     return Response(
         status_code=204,
         headers={
@@ -628,7 +734,7 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
         # Only the immutable mapped revision may substitute the legacy slot archive.
         state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     for key, value in patch.items():
-        if key == "fix":
+        if key in {"fix", "require_snapshot"}:
             continue
         if value is None:
             state.pop(key, None)
@@ -639,7 +745,14 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
             state[key] = value
     if not state.get("published", True) and "listed" not in patch:
         state["listed"] = False
-    if any(state.get(key) != current.editing_state.get(key) for key in ("source", "select")):
+    prior_source = current.editing_state.get("source") or {}
+    same_draw = current.drawn_on is not None and state.get("source") == {
+        **prior_source,
+        "version": current.drawn_on,
+    }
+    if state.get("select") != current.editing_state.get("select") or (
+        state.get("source") != current.editing_state.get("source") and not same_draw
+    ):
         state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     return state
 
@@ -685,6 +798,36 @@ def _saved_items(tx: Transaction, page: ComponentRevision) -> tuple[PageItem, ..
         )
         for item in page_items(tx, page.id, page.revision)
     )
+
+
+def _edited_items(
+    tx: Transaction,
+    caller: V2Caller,
+    page_id: str,
+    refs: tuple[PageItem, ...],
+    requested: list[str],
+) -> tuple[PageItem, ...]:
+    """Keep distinct drawings of the same card in their saved order."""
+    saved: dict[str, deque[PageItem]] = defaultdict(deque)
+    for item in refs:
+        saved[item.id].append(item)
+    counts = Counter(requested)
+    new_ids = [item_id for item_id in counts if item_id not in saved]
+    for member in _visible_members(tx, caller, new_ids, component_id=page_id):
+        saved[member.id].append(PageItem(id=member.id))
+    for item_id, count in counts.items():
+        drawings = saved[item_id]
+        if len(drawings) != count and len(set(drawings)) > 1:
+            raise ProblemError(
+                "request_invalid",
+                detail="Keep all occurrences of a card with different saved drawings or remove them all.",
+                pointer="/items",
+            )
+    result: list[PageItem] = []
+    for item_id in requested:
+        drawings = saved[item_id]
+        result.append(drawings.popleft() if len(drawings) > 1 else drawings[0])
+    return tuple(result)
 
 
 def _fix_items(
@@ -774,14 +917,20 @@ def _edit_batch(
 ) -> list[Edit]:
     body = _merged(component, patch)
     fix = patch.get("fix") is True
+    require_snapshot = patch.get("require_snapshot") is True
     refs: tuple[PageItem, ...] | None = None
     if component.kind == "page":
         with presentation.transaction() as tx:
-            refs = (
-                _items(_visible_members(tx, caller, patch["items"], component_id=component.id))
-                if "items" in patch
-                else _saved_items(tx, component)
-            )
+            legacy_share = component.editing_state.get("legacy_share_id")
+            if (
+                require_snapshot
+                and isinstance(legacy_share, str)
+                and current_alias(tx, legacy_share) != component.id
+            ):
+                raise LegacyOutOfDate(legacy_share)
+            refs = _saved_items(tx, component)
+            if "items" in patch:
+                refs = _edited_items(tx, caller, component.id, refs, patch["items"])
     edits: list[Edit] = []
     versions: tuple[str, ...] = ()
     if fix and refs is not None:
@@ -792,12 +941,28 @@ def _edit_batch(
             refs=refs,
             key=key,
         )
+        if require_snapshot:
+            with presentation.transaction() as tx:
+                live = live_pages(tx, {component.id: [(item.id, item.revision) for item in refs]})
+            if live:
+                raise ProblemError(
+                    "request_invalid",
+                    detail="Every page item must have a fixed revision.",
+                    pointer="/require_snapshot",
+                )
     elif fix:
         if component.kind == "note":
             raise ProblemError(
                 "request_invalid", detail="A note has no frame to fix.", pointer="/fix"
             )
         _fixed_source(runtime, body, component)
+    preserve_legacy_hold = (
+        patch.keys() == {"listed"}
+        and component.owner is None
+        and any(
+            key in component.editing_state for key in ("legacy_component_id", "legacy_share_id")
+        )
+    )
     root = _candidate(
         runtime=runtime,
         caller=caller,
@@ -805,21 +970,27 @@ def _edit_batch(
         key=key,
         current=component,
         items=refs or (),
+        preserve_legacy_hold=preserve_legacy_hold,
     )
-    if refs is not None and root.owner is not None:
+    if refs is not None and (root.owner is not None or preserve_legacy_hold):
         # Keep the mapped archive and record guest frames for the move at sign-in.
         archived = _mapped_frames(presentation, component.id)
         with runtime.store.transaction() as tx:
-            archived.difference_update(
-                row.version_id for row in v2_versions.withdrawals_of(tx, sorted(archived))
-            )
             frozen_versions = {
                 _saved_version(tx, item.frame_spec_id, item.frame_content_version)
                 for item in refs
                 if item.frame_spec_id and item.frame_content_version
             }
+            saved = archived | frozen_versions
+            carried = v2_versions.saved_frames(tx, sorted(saved)).keepable
+        # Keep archived references in the index. The reservation refuses a frozen item's drawing
+        # that cannot be kept.
         root = root.model_copy(
-            update={"versions": tuple(sorted({*versions, *archived, *frozen_versions}))}
+            update={
+                "versions": tuple(sorted(carried.union(versions))),
+                "saved_versions": tuple(sorted(carried.union(versions))),
+                "snapshot_versions": tuple(sorted(saved.union(versions))),
+            }
         )
     # The page's foreign keys can refer to an item revision this batch inserted.
     return [*edits, root]
@@ -844,11 +1015,18 @@ def _revise(
         _authorized_edit(component, caller)
     elif component.withdrawn_at is not None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
+    batch = component.kind == "page" and patch.get("fix") is True
+    require_snapshot = patch.get("require_snapshot") is True
+    if require_snapshot and not batch:
+        raise ProblemError(
+            "request_invalid",
+            detail="Use require_snapshot with fix on a page.",
+            pointer="/require_snapshot",
+        )
     match = _if_match(request)
     key = _request_key([component_id, match, patch])
-    batch = component.kind == "page" and patch.get("fix") is True
 
-    def plain() -> Response:
+    def plain(*, revision: int | None = None) -> Response:
         return _plain(
             request,
             store=presentation,
@@ -857,11 +1035,12 @@ def _revise(
             component_id=component_id,
             window=window,
             legacy_frames=legacy_frames,
+            revision=revision,
         )
 
     try:
         with _write_errors(runtime):
-            previous = replay_component_write(
+            written = replay_component_write(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
@@ -870,7 +1049,7 @@ def _revise(
                 component_id=component_id,
                 batch=batch,
             )
-            if previous is None:
+            if written is None:
                 current = plain().headers.get("etag")
                 if match != current:
                     raise _conflict(component_id, current)
@@ -882,7 +1061,7 @@ def _revise(
                     patch=patch,
                     key=key,
                 )
-                write_components(
+                written = write_components(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
@@ -891,7 +1070,15 @@ def _revise(
                 )
     except (EditConflict, LegacyOutOfDate):
         raise _conflict(component_id, plain().headers.get("etag")) from None
-    return _success(plain(), window=window, status=200)
+    response = plain()
+    if require_snapshot:
+        # The page is the last result in a fix batch.
+        confirmed = written[-1]
+        if json.loads(bytes(response.body))["revision"] != confirmed.revision:
+            if confirmed.replayed:
+                raise _conflict(component_id, response.headers.get("etag"))
+            response = plain(revision=confirmed.revision)
+    return _success(response, window=window, status=200)
 
 
 def component_writes_router(

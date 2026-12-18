@@ -127,7 +127,6 @@ def data_href(dataset_id: str, version_id: str, file_format: str) -> str:
 def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
     """The ready request that rebuilds `version_id`."""
     return {
-        "tool": "get_data",
         "method": "POST",
         "href": f"/v2/datasets/{dataset_id}/versions?rebuild={version_id}",
         "body": {},
@@ -259,7 +258,6 @@ def withdrawal_problem(
         if replacement is None
         else [
             {
-                "tool": "get_data",
                 "method": "GET",
                 "href": version_href(replacement.dataset_id, replacement.version_id),
             }

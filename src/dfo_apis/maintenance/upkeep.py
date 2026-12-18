@@ -855,7 +855,8 @@ def _takedown_impact(
             (v2_versions.LINEAGE_PREFIX + outcome.version_id,),
         )
         versions = sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
-        legacy = pinned_map.legacy_content_versions(tx, versions)
+        # The gateway caches both v2 version URLs and their v1 aliases.
+        file_tags = sorted({*versions, *pinned_map.legacy_content_versions(tx, versions)})
 
     impact = TakedownImpact(tuple(versions))
     failed = False
@@ -877,17 +878,17 @@ def _takedown_impact(
 
     purged = 0
     if edge is None:
-        emit("dataset_file_purge_skipped", content_versions=legacy)
+        emit("dataset_file_purge_skipped", content_versions=file_tags)
     else:
         try:
-            purged = purge_dataset_files(legacy, config=edge)
+            purged = purge_dataset_files(file_tags, config=edge)
         except EdgePurgeFailed as exc:
             failed = True
             emit(
                 "dataset_file_purge_failed",
                 severity="ERROR",
                 error=str(exc),
-                content_versions=legacy,
+                content_versions=file_tags,
             )
     return impact, purged, failed or bool(impact.failed)
 

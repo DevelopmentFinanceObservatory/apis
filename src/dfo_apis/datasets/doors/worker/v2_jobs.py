@@ -311,7 +311,6 @@ def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Ma
         "cause": PERIOD_GONE_CAUSE,
         "next": [
             {
-                "tool": "get_data",
                 "method": "POST",
                 "href": f"/v2/datasets/{dataset_id}/versions",
                 "body": {},
@@ -854,7 +853,6 @@ def _fixed_version(
                 ),
                 "next": [
                     {
-                        "tool": "get_data",
                         "method": "GET",
                         "href": f"/v2/datasets/{dataset_id}/versions/{rebuilt}",
                     }

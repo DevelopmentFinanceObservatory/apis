@@ -280,6 +280,11 @@ def _cut_withheld_re_read(monkeypatch) -> list[str]:
     return fired
 
 
+# Whole answers compare equal only when each has its related measures, and a read past its
+# deadline is dropped with no flag. A loaded runner can spend over the default second on it.
+_RELATED_DEADLINE_S = 30.0
+
+
 def _buffered(cache: ResponseCache | None) -> tuple[dict, DoneEvent]:
     """The buffered answer to `_QUERY_A`, less what describes one run, and its `done`."""
     graph = FakeGraph()
@@ -301,10 +306,13 @@ def _buffered(cache: ResponseCache | None) -> tuple[dict, DoneEvent]:
     return document, done
 
 
-def test_a_first_answer_whose_read_its_budget_cut_is_served_whole_and_not_stored(monkeypatch):
+def test_a_first_answer_whose_read_its_budget_cut_is_served_whole_and_not_stored(
+    monkeypatch, search_settings
+):
     """A read cut by its own fail-open budget changes nothing the answer sends: the body, its
     warnings and the `done` flags (`degraded_leg` sets the buffered route's header) equal a
     run whose read answered. Neither layer stores it."""
+    search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
     clean, clean_done = _buffered(None)
     fired = _cut_withheld_re_read(monkeypatch)
     cache = ResponseCache()
@@ -337,9 +345,12 @@ class _FailingRelatedSubjects(FakeGraph):
     [(FakeGraph, 2), (_FailingRelatedSubjects, 0)],
     ids=["related-read", "related-read-failed"],
 )
-def test_a_first_answer_whose_related_read_failed_is_not_stored(graph_type, entries):
+def test_a_first_answer_whose_related_read_failed_is_not_stored(
+    graph_type, entries, search_settings
+):
     """A failed related-measures read leaves the answer without related measures and no
     warning, so it marks the part degraded and neither layer stores it."""
+    search_settings(related_measures_timeout_s=_RELATED_DEADLINE_S)
     cache = ResponseCache()
     response = _run(
         make_request("population of Kenya"),

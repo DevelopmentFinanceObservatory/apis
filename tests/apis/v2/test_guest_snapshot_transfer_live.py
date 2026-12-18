@@ -72,6 +72,8 @@ def test_guest_snapshot_keeps_its_own_saved_frame_on_account_move(
         presentation=presentation, datasets=store, copies=artifacts, guest=GUEST, user="account"
     ) == AccountMove(moved=2, cancelled=0)
     assert _counts(store) == before_move
+    late = client.post(_PATH, json={"kind": "note"}, headers=guest)
+    assert (late.status_code, late.json()["code"]) == (410, "subject_inactive")
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' "

@@ -544,7 +544,7 @@ def test_a_file_job_of_a_withdrawn_version_fails_before_it_reads(
     assert (objects.live_names(), copies.target.live_names()) == ([], [])
 
 
-_PARQUET_NEXT = {"tool": "get_data", "method": "GET"}
+_PARQUET_NEXT = {"method": "GET"}
 
 
 @pytest.mark.parametrize(

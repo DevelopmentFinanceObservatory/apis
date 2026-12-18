@@ -469,7 +469,13 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
         cors_headers = ("Content-Type", CLIENT_HEADER)
         if component_writes:
             cors_methods = (*cors_methods, "PATCH", "DELETE")
-            cors_headers = (*cors_headers, "Authorization", "X-API-Key", "If-Match")
+            cors_headers = (
+                *cors_headers,
+                "Authorization",
+                "X-API-Key",
+                "If-Match",
+                "Idempotency-Key",
+            )
             v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(

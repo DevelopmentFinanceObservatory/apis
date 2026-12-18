@@ -12,6 +12,7 @@ from dfo_apis.datasets.serving.builds.component_retention import ReservationCanc
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished
 from dfo_apis.presentation.components.accounts import AccountDeletion, AccountMove
 from dfo_apis.presentation.components.write import EditConflict, IntentAbandoned
+from dfo_apis.presentation.store.v2_components import SubjectInactive
 from dfo_apis.v2 import component_accounts as operations
 from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
@@ -49,8 +50,19 @@ def test_account_grant_precedes_body_parsing(verify_accounts, path):
         (_client(), {"x-dfo-service-token": "other.service.token"}),
     ):
         refused = client.post(path, content=b"bad", headers=headers)
-        assert refused.status_code == 403, refused.text
+        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden"), refused.text
         assert refused.headers["cache-control"] == "no-store"
+
+
+def test_a_move_between_inactive_subjects_is_refused_for_good(monkeypatch, verify_accounts):
+    monkeypatch.setattr(operations, "move_guest", Mock(side_effect=SubjectInactive("account")))
+    refused = _client().post(MOVE_GUEST, headers=_SITE, json=_MOVE)
+    problem = refused.json()
+    assert (refused.status_code, problem["code"], problem["action"]) == (
+        410,
+        "subject_inactive",
+        "stop",
+    )
 
 
 def test_rejects_mismatched_namespaces_and_cross_site_requests(verify_accounts):
