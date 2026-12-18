@@ -109,3 +109,65 @@ def test_schema_prints_the_case_file_schema(capsys):
     assert m.main(["schema"]) == 0
     schema = json.loads(capsys.readouterr().out)
     assert schema["items"] == {"$ref": "#/$defs/Case"}
+
+
+def test_check_fails_on_an_intent_whose_variants_differ(tmp_path: Path, all_checks, capsys):
+    (tmp_path / "standard.yaml").write_text(
+        "- id: expert\n  query: population of Kenya\n  why: w\n  intent: population-kenya\n"
+        "  expect: {definite: {measure: {stat_vars: [Count_Person]}}}\n"
+        "- id: novice\n  query: how many people in kenya\n  why: w\n  intent: population-kenya\n"
+        "  expect: {no_data: {reason: entity_ambiguous}}\n"
+    )
+    assert m.main(["check", "--corpus-dir", str(tmp_path)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "CORPUS CHECK FAILED (1 error(s)):",
+        "  - intent population-kenya: cases standard.yaml: expert, standard.yaml: novice expect "
+        "different answers; make them equal or set intent_delta on the variant that differs",
+    ]
+
+
+def test_check_fails_on_a_tag_outside_the_vocabulary(tmp_path: Path, all_checks, capsys):
+    (tmp_path / "standard.yaml").write_text(
+        "- id: tagged\n  query: q\n  why: w\n  tags: {domain: standard}\n  expect: {definite: {}}\n"
+    )
+    assert m.main(["check", "--corpus-dir", str(tmp_path)]) == 1
+    assert "  - standard.yaml: tagged: tags.domain: Extra inputs are not permitted" in (
+        capsys.readouterr().out.splitlines()
+    )
+
+
+GATE_WORKFLOW = """
+env:
+  EVAL_SHARDS: "4"
+jobs:
+  run:
+    timeout-minutes: 45
+"""
+
+
+def test_gate_time_warning_fits_the_measured_shard(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW)
+
+    assert m.gate_time_warning(4 * m.MEASURED_SHARD_CASES, workflow) is None
+
+
+def test_gate_time_warning_scales_with_the_shard_count(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW.replace('"4"', '"8"'))
+
+    assert m.gate_time_warning(8 * m.MEASURED_SHARD_CASES, workflow) is None
+
+
+def test_gate_time_warning_fires_past_half_the_timeout(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW)
+
+    warning = m.gate_time_warning(1200, workflow)
+
+    assert warning is not None
+    assert "1200 core cases" in warning and "45 min timeout" in warning
+
+
+def test_gate_time_warning_reads_the_real_workflow():
+    assert m.gate_time_warning(4 * m.MEASURED_SHARD_CASES) is None

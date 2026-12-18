@@ -1175,7 +1175,7 @@ _LONG_QUESTION = "GDP India " + "for each year " * 160
 def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """`std-02` is recorded and replays to a v1 body and route 4's answer, whose emit step
+    """A recorded question replays to a v1 body and route 4's answer, whose emit step
     writes the definition row of every part's dataset; `std-03`, never recorded, misses its
     model samples and is unreplayable without failing the run; a question past 2000
     characters is route 4's `400 request_invalid` beside v1's `422 query_too_long`."""
@@ -1185,7 +1185,8 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     from search.eval.runner import build_request
     from tests.fixtures import FakeLLM
 
-    cases = {c.id: c for c in load_cases() if c.id in {"std-02", "std-03"}}
+    (unrecorded,) = (c for c in load_cases() if c.id == "std-03")
+    recorded = {"input": {"kind": "raw_text", "query": "GDP India"}}
     fake = FakeLLM()
 
     async def sample(self, *, config, prompt):
@@ -1199,17 +1200,16 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     monkeypatch.setattr("search.engine.app.create_app", offline_app)
     recording = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):
-        asyncio.run(run_cases(recording, requests={"std-02": build_request(cases["std-02"])}))
+        asyncio.run(run_cases(recording, requests={"recorded": recorded}))
     recording.save()
 
     bank = CaseBank(recording.path)
-    requests = {case_id: build_request(case) for case_id, case in sorted(cases.items())}
-    requests["long"] = long
+    requests = {"recorded": recorded, "std-03": build_request(unrecorded), "long": long}
     pairs = asyncio.run(replay(bank, requests, observations=False))
 
-    replayed = pairs["std-02"]
+    replayed = pairs["recorded"]
     assert (replayed["status"], replayed["v2_status"]) == (200, 200)
-    assert replayed["v2"]["question"] == cases["std-02"].query
+    assert replayed["v2"]["question"] == recorded["input"]["query"]
     assert len(replayed["v2"]["parts"]) == len(replayed["v1"]["parts"])
     datasets = {part["dataset"]["id"] for part in replayed["v2"]["parts"] if "dataset" in part}
     assert datasets
@@ -1240,7 +1240,7 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     # The offline app cannot describe the stored dataset, so route 7 serves no page and every
     # slot row v1 holds differs.
     assert {
-        d["name"] for d in result["cases"]["std-02"]["differences"] if d["kind"] == "route_7"
+        d["name"] for d in result["cases"]["recorded"]["differences"] if d["kind"] == "route_7"
     } >= {"SlotOption.value"}
 
 
