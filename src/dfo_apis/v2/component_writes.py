@@ -44,7 +44,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
 from dfo_apis.v2.checks import json_body
-from dfo_apis.v2.component_render import LegacyFrames, version_rows
+from dfo_apis.v2.component_render import LegacyFrames, version_payload
 from dfo_apis.v2.components import _get, _missing, _owner, _owns, _run_read, component_href
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.known import dataset_unknown
@@ -162,8 +162,9 @@ def _source(
             drawn = head.dataset.latest_version
         version = available_version(tx, dataset_id=dataset, version_id=drawn)
     body["source"] = {"dataset": dataset} | ({"version": fixed} if fixed is not None else {})
-    if body["kind"] in {"line", "bar", "table", "key_number"} and not version_rows(
-        runtime, version, kind=body["kind"], select=body.get("select", {})
+    if (
+        body["kind"] in {"line", "bar", "table", "key_number"}
+        and not version_payload(runtime, version, kind=body["kind"], state=body)["rows"]
     ):
         raise ProblemError(
             "binding_invalid", detail="The component selection draws no values.", pointer="/select"
@@ -212,6 +213,10 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="The source or items do not belong to this component kind."
         )
+    if "select" in body and kind not in {"line", "bar", "key_number", "table"}:
+        raise ProblemError(
+            "request_invalid", detail="Only charts and tables take a selection.", pointer="/select"
+        )
     published = body.get("published", True)
     listed = body.pop("listed", False)
     if listed and not published:
@@ -249,11 +254,17 @@ def _candidate(
         if (
             drawn is not None
             and dataset is not None
-            and body.get("select") != current.editing_state.get("select")
+            and (
+                body.get("select") != current.editing_state.get("select")
+                or (
+                    "intent" in body.get("select", {})
+                    and body.get("title") != current.editing_state.get("title")
+                )
+            )
         ):
             with runtime.store.transaction() as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            if not version_rows(runtime, version, kind=kind, select=body.get("select", {})):
+            if not version_payload(runtime, version, kind=kind, state=body)["rows"]:
                 raise ProblemError(
                     "binding_invalid",
                     detail="The component selection draws no values.",
@@ -550,7 +561,8 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
         if value is None:
             state.pop(key, None)
         elif key == "select":
-            state[key] = {**state.get(key, {}), **value}
+            prior = state.get(key, {})
+            state[key] = value if "intent" in value or "intent" in prior else {**prior, **value}
         else:
             state[key] = value
     if not state.get("published", True) and "listed" not in patch:

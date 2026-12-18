@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import io
-import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
-from itertools import islice
 from typing import Any
 
 import pyarrow.parquet as pq
-from dfo_frame_grammar import STATUS_COLUMN, VALUE_COLUMN
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
+from dfo_apis.presentation.components.selection import (
+    SelectionRejected,
+    bounded_rows,
+    parquet_rows,
+    read_rows,
+)
+from dfo_apis.presentation.components.selection import encoded as encoded
 from dfo_apis.presentation.store.v2_component_reads import ComponentRevision, ReadPageItem
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.pinned_map import pinned_version_under
@@ -43,75 +48,28 @@ from dfo_data_tools.assembler.pipeline.export_component import (
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
-ROW_LIMIT = 2_000
-ROW_ENVELOPE_BYTES = 2 * 1024 * 1024
-CHART_SERIES_LIMIT = 24
-LINE_SELECT_LIMIT = 8
 _ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
-
-
-def encoded(body: object) -> bytes:
-    """Use one stable JSON representation for drawing and the edit validator."""
-    return json.dumps(
-        body, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=str
-    ).encode()
 
 
 def limited(detail: str) -> ProblemError:
     return ProblemError("select_limit_exceeded", detail=detail, pointer="/select")
 
 
-def bounded_rows(
-    rows: Iterable[dict[str, Any]], *, limit: int | None = None
-) -> list[dict[str, Any]]:
-    """Keep selected rows in source order and enforce the drawing budget."""
-    selected: list[dict[str, Any]] = []
-    size = 2
-    for row in rows if limit is None else islice(rows, limit):
-        if len(selected) == ROW_LIMIT:
-            raise limited(f"A component can draw at most {ROW_LIMIT} rows.")
-        size += len(encoded(row)) + 1
-        if size > ROW_ENVELOPE_BYTES:
-            raise limited("A component's rows must fit in 2 MiB.")
-        selected.append(row)
-    return selected
+def _selection_problem(exc: SelectionRejected) -> ProblemError:
+    code = "select_limit_exceeded" if exc.reason == "limit_exceeded" else "binding_invalid"
+    return ProblemError(code, detail=exc.detail, pointer=exc.pointer)
 
 
-def _as_rows(parquet: pq.ParquetFile) -> Iterable[dict[str, Any]]:
-    for batch in parquet.iter_batches(batch_size=256):
-        yield from batch.to_pylist()
-
-
-def _selected(
-    rows: Iterable[dict[str, Any]], *, kind: str, series: str | None
-) -> Iterable[dict[str, Any]]:
-    series_values: set[str] = set()
-    for row in rows:
-        if row.get(STATUS_COLUMN) is not None or row.get(VALUE_COLUMN) is None:
-            continue
-        if series is not None:
-            if series not in row:
-                raise ProblemError(
-                    "binding_invalid",
-                    detail="The series column is absent from the source frame.",
-                    pointer="/select/series",
-                )
-            series_values.add(str(row[series]))
-            limit = LINE_SELECT_LIMIT if kind == "line" else CHART_SERIES_LIMIT
-            if kind in {"line", "bar"} and len(series_values) > limit:
-                raise limited(f"The selected {kind} series can have at most {limit} values.")
-        yield row
-
-
-def version_rows(
-    runtime: DatasetsRuntime, version: Version, *, kind: str, select: Mapping[str, Any]
-) -> list[dict[str, Any]]:
-    """Read the selected observations without loading a whole Parquet file into memory."""
-    if kind not in _ROWS_KINDS:
-        return []
-    limit = select.get("limit", 1 if kind == "key_number" else None)
-    if limit is not None and (type(limit) is not int or not 1 <= limit <= ROW_LIMIT):
-        raise limited(f"Select at most {ROW_LIMIT} rows.")
+def version_payload(
+    runtime: DatasetsRuntime,
+    version: Version,
+    *,
+    kind: str,
+    state: Mapping[str, Any],
+    revision: ComponentRevision | None = None,
+) -> dict[str, Any]:
+    """Validate writes and render reads with the same bounded selector as live refresh."""
+    select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
     tier, name = file_location(version, "parquet")
@@ -121,10 +79,19 @@ def version_rows(
             if not acquired:
                 raise ProblemError("capacity_exhausted", detail="Component frame readers are busy.")
             with runtime.files.open(tier, name) as stream:
-                parquet = pq.ParquetFile(stream)
-                series = select.get("series")
-                rows = _selected(_as_rows(parquet), kind=kind, series=series)
-                return bounded_rows(rows, limit=limit)
+                if "intent" not in select:
+                    return {"rows": read_rows(stream, kind=kind, select=select)}
+                from dfo_apis.presentation.components.chart import chart_intent, draw_chart
+
+                chart = draw_chart(stream, version=version, kind=kind, intent=chart_intent(state))
+                result: dict[str, Any] = {"rows": chart.rows}
+                if revision is not None:
+                    result["chart"] = chart.at_revision(
+                        component_id=revision.id, revision=revision.revision
+                    ).public()
+                return result
+    except SelectionRejected as exc:
+        raise _selection_problem(exc) from None
     except ObjectMissing:
         raise ProblemError(
             "version_expired",
@@ -172,7 +139,10 @@ class LegacyFrames:
             raise ProblemError(
                 "version_expired", detail="The exact rows of this saved card are unavailable."
             ) from None
-        return bounded_rows(_as_rows(pq.ParquetFile(io.BytesIO(exported.data))))
+        try:
+            return bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(exported.data))))
+        except SelectionRejected as exc:
+            raise _selection_problem(exc) from None
 
 
 def _legacy_frame(component: ComponentRevision, saved: ReadPageItem | None) -> FrameRef | None:
@@ -239,10 +209,9 @@ def attach_drawing(
         with runtime.store.transaction() as tx:
             version = available_version(tx, dataset_id=source["dataset"], version_id=version_id)
         if component.kind in _ROWS_KINDS:
-            rows = version_rows(
-                runtime, version, kind=component.kind, select=body.get("select", {})
+            body["payload"] = version_payload(
+                runtime, version, kind=component.kind, state=body, revision=component
             )
-            body["payload"] = {"rows": rows}
     if saved is not None:
         body.pop("drawn_on", None)
         body.pop("history", None)

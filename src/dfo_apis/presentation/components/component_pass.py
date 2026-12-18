@@ -85,8 +85,13 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> None:
     tier, name = keeping.file_location(target, "parquet")
     selection = cast(dict[str, object], state.get("select") or {})
     with deps.reads[tier].open_reader(name) as stream:
-        rows = read_rows(stream, kind=kind, select=selection)
-    if not rows and kind in {"line", "bar", "key_number"}:
+        if "intent" in selection:
+            from dfo_apis.presentation.components.chart import chart_intent, draw_chart
+
+            rows = draw_chart(stream, version=target, kind=kind, intent=chart_intent(state)).rows
+        else:
+            rows = read_rows(stream, kind=kind, select=selection)
+    if not rows:
         raise SelectionRejected("value_unmatched", "The frame contains no selected observations.")
 
 

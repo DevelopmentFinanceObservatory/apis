@@ -76,6 +76,7 @@ import json
 import math
 import re
 import time
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -420,7 +421,20 @@ def datasets_router(
         version_id: str,
         request: Request,
         page_token: Annotated[str | None, Query()] = None,
+        view: Literal["presentation"] | None = None,
+        dimension: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     ) -> Response:
+        if view is None and (dimension is not None or q is not None):
+            raise ProblemError(
+                "request_invalid",
+                detail="Dimension filters require view=presentation.",
+                pointer="/view",
+            )
+        if view is not None and page_token is not None:
+            raise ProblemError(
+                "request_invalid", detail="The frame view is not paged.", pointer="/page_token"
+            )
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
@@ -428,6 +442,8 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
+        if view == "presentation":
+            body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=q)
         return cached_response(request, _dumps(body), CacheClass.STORED, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
@@ -603,6 +619,34 @@ def _file_pending(version: Version, file_format: str, retry_after: int) -> Probl
         cause="file_pending",
         retry_after=retry_after,
     )
+
+
+def _frame_view(
+    runtime: DatasetsRuntime, version: Version, *, dimension: str | None, query: str | None
+) -> Mapping[str, object]:
+    from dfo_apis.presentation.components.chart import frame_view
+    from dfo_apis.presentation.components.selection import SelectionRejected
+
+    if "parquet" not in version.files:
+        raise _cannot_make(version, "parquet")
+    tier, name = file_location(version, "parquet")
+    pages = (
+        runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
+    )
+    try:
+        with pages as admitted:
+            if not admitted:
+                raise ProblemError(
+                    "capacity_exhausted",
+                    detail="Every frame reader is busy.",
+                    retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
+                )
+            with runtime.files.open(tier, name) as stream:
+                return frame_view(stream, version=version, dimension=dimension, query=query)
+    except ObjectMissing:
+        raise _expired(version, what="frame") from None
+    except SelectionRejected as exc:
+        raise ProblemError("request_invalid", detail=exc.detail, pointer=exc.pointer) from None
 
 
 def _expired(version: Version, *, what: str) -> ProblemError:
