@@ -375,7 +375,7 @@ async def _generate_structured[SchemaT: BaseModel](
 def _sent_config(model: str, config: GenerateContentConfig) -> dict[str, Any]:
     """The `memo_key` arguments of a call's flight: the configuration it is sent with, with
     the output-token cap its request's spend scope sends (`SpendScope.output_cap`), and
-    whether it is metered. A request with no scope keys as unmetered; its call raises
+    whether it is metered. A request with no scope keys as unmetered. Its call raises
     `NoSpendScope` before it is sent."""
     try:
         scope = spend.active_scope()
@@ -614,7 +614,7 @@ class LLM:
         `NoSpendScope` unsent outside one. Under a metered scope the call first reserves its
         maximum cost, is sent with the reservation's output-token limit as its
         `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit
-        is set on a copy of `config` here; the memo key names the same limit
+        is set on a copy of `config` here. The memo key has the same limit
         (`_sent_config`). A call that fails or is cancelled before any request began to send
         its headers (`CallTiming.headers_sent`) was never sent and releases its reservation. A
         call that fails once sent keeps its reservation, and so does an answer the limit cut
@@ -650,7 +650,7 @@ class LLM:
         except BaseException as exc:
             if scope is not None and hold is not None and not timing.headers_sent:
                 # No request began to send its headers, so the call was never billed.
-                # Shielded, so a cancellation that ended the call still releases it.
+                # Shielded, so the release runs even when a cancellation ended the call.
                 await asyncio.shield(spend.release(scope, hold))
             if isinstance(exc, Exception):
                 raise LLMInfraError(f"Gemini API error: {exc}") from exc

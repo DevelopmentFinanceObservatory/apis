@@ -180,7 +180,7 @@ class ResolveRecord:
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
-    `stages` lists each stage a route marks after the pipeline (`mark`), in order, with the
+    `stages` lists every stage a route marks after the pipeline (`mark`), in order, with the
     milliseconds from `started`, the record's creation. `metrics_noted` says the request's
     metrics already have the line's fields (`note_metrics`).
     """
@@ -360,7 +360,7 @@ def _log_resolve(
     whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
     `degraded_leg` tells it from a real miss.
 
-    `stages` lists `{stage, ms}` for each stage the route marked after the pipeline
+    `stages` lists `{stage, ms}` for every stage the route marked after the pipeline
     (`ResolveRecord.mark`), in order, empty when it marks none.
 
     `query_hmac` is the HMAC-SHA-256 hex of `normalise_query(query).casefold()` for a raw_text
@@ -867,7 +867,7 @@ async def _resolve_pipeline_events(
     The response ``CacheScope`` is built after ``max_candidates`` and PAC are
     resolved. The raw-text and parsed branches use it, and the resubmit branch, a describe
     request's included, reads the part memo through a ``PartMemoScope``. Their outcomes are
-    request-local, while ``stats()`` reports cumulative cache counters. Each scope reads one
+    request-local, while ``stats()`` reports cumulative cache counters. Every scope reads one
     generation stamp at construction. Both key on the UTC day.
 
     Read ``shared_skills_index`` once. Every stage uses that request snapshot.
@@ -1197,8 +1197,8 @@ async def resolve_async(
     event is read (``definition_rows.definitions_first``), so before the response returns.
     ``on_interpretation`` is called once with the run's interpretation, sent before the
     fan-out, and the Studio offer (``RouteEvent``) that precedes it on a raw-text request, or
-    ``None``, so a caller can act on both while the run goes on. A run that sends no
-    interpretation, a layer-1 cache hit's included, skips it.
+    ``None``. A caller can act on both while the run goes on. A run with no
+    interpretation to send, a layer-1 cache hit's included, skips it.
 
     Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.

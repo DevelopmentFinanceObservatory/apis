@@ -1299,7 +1299,7 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
     order. The preview reads the variables `plan` serves from that union
     (`fetch._build_observations`). The facet filter, the places a scope-defaulted bulk read
     names, the request-form unit, the elected unit selections and the party-totals cut apply to
-    the whole merged identity, so the members must agree on each. The result is None where a member has no
+    the whole merged identity, so the members must agree on every one. The result is None where a member has no
     preview read, the members name different roles, or they disagree on any of those five."""
     reads = [region.preview_read for region in group]
     if any(read is None for read in reads):
@@ -1758,7 +1758,7 @@ def _run_together(
         return [None if task in running else task.result() for task in tasks]
 
     loop = asyncio.new_event_loop()
-    # A context-carrying pool, so each thread a read starts is held as the platform's are.
+    # A pool that passes context on, so every thread a read starts is tracked as the platform's are.
     loop.set_default_executor(ContextCarryingExecutor(thread_name_prefix="same-shape"))
     try:
         return loop.run_until_complete(every())

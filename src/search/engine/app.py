@@ -797,11 +797,11 @@ async def list_options(
     lazily when a user opens an editor.
 
     Composes engine.options.resolve.resolve_options_target (derive the
-    posted identity's own StatVar population, typed anchors and
+    posted identity's `StatVar` population, typed anchors and
     role-target validity, server-side, with no resubmit or materialise
-    pipeline) with engine.options.surface.compute_options (compute the
-    per-role option surface), then assembles the envelope here --
-    see those two modules' own docstrings for the full design, including
+    pipeline). Then it runs engine.options.surface.compute_options (compute the
+    per-role option surface) and assembles the envelope here.
+    See those two modules' docstrings for the full design, including
     the option_target_invalid (422) role check that runs inside
     resolution. Every EngineInputError either half raises propagates
     uncaught to classify_search_exception above, the same RFC 9457
@@ -809,11 +809,11 @@ async def list_options(
     handling here.
 
     resolve_options_target always runs, hit or miss on the response
-    cache below: it is what runs validate_edited_identity and the role/
-    anchor refusals, and none of those may be skipped just because an
+    cache below. It is what runs validate_edited_identity and the role/
+    anchor refusals, and none of those may be skipped only because an
     identical target was already answered once. Only build_options_
-    response's own compute -- the graph/SDMX work -- is what a cache hit
-    skips; see options.options_response_cache's own module docstring for
+    response's compute -- the graph/SDMX work -- is what a cache hit
+    skips. See options.options_response_cache's module docstring for
     the key and the warning-free-result caching rule.
     """
     start_ms = now_ms()
@@ -1632,7 +1632,7 @@ def search_surface(
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
     does not exist.
 
-    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope each
+    `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
 
     Arguments inject dependencies. The lifespan builds and releases missing dependencies.

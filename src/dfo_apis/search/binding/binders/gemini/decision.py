@@ -120,7 +120,7 @@ async def decide(
     The call runs under the request's spend scope (`spend.active_scope`), and raises
     `NoSpendScope` unsent outside one. Under a metered scope a call with time to be sent first
     reserves the most it can cost, priced from the request body's length, which bounds its
-    input tokens, and settles to the input tokens the reply bills. The API does not bill
+    input tokens. It settles to the input tokens the reply bills. The API does not bill
     output, so the call does not send an output-token cap. A call never sent releases its
     reservation, by any failure or by cancellation. One sent that fails, or whose reply states
     no input tokens, keeps it.
@@ -170,7 +170,7 @@ async def decide(
         raise DecisionFailure(type(exc).__name__, sent=sent) from exc
     finally:
         if scope is not None and hold is not None and not sent:
-            # Shielded, so a cancellation that ended the call still releases it.
+            # Shielded, so the release runs even when a cancellation ended the call.
             await asyncio.shield(spend.release(scope, hold))
     if scope is not None and hold is not None and input_tokens is not None:
         await scope.settle(hold, input_tokens=input_tokens, output_tokens=0, calls=1)
