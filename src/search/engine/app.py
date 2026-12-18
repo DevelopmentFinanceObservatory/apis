@@ -758,6 +758,9 @@ async def role_options(
     The one plan reaches both the cache key and the compute, so a definition that leaves
     party totals out never shares options with one that keeps them.
 
+    The caller refreshes the generation stamp first, which keys the memos read here:
+    `list_options` before its clock starts, and route 7 in `SearchDepsCell.bound`.
+
     Raises:
         EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
             the identity core's refusals at `/identity` first, and
@@ -783,8 +786,6 @@ async def _role_options(
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:
         raise EngineInfraError("materialise graph client not initialised")
-    # Refresh before the generation-keyed memo lookup.
-    await deps.generation.refresh_if_stale()
     # Share one coverage snapshot and one origin catalogue (the request's bound build, which
     # compute_options reads too) between response computation and the cache key.
     coverage_snapshot = get_coverage_service().snapshot()
@@ -864,6 +865,9 @@ async def list_options(
     skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
     """
+    # The generation stamp keys the memos `role_options` reads. `timing_ms.total` leaves the
+    # wait for it out.
+    await deps.generation.refresh_if_stale()
     start_ms = now_ms()
     computed = await role_options(body, deps)
     # Rebuild diagnostics per request so trace ID and timing describe this call.

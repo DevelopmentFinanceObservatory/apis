@@ -150,7 +150,10 @@ from search.engine.region.observations.entities import (
     open_role_axis,
     scope_axis_dcids,
 )
-from search.engine.region.observations.party_totals import minted_party_totals
+from search.engine.region.observations.party_totals import (
+    leaves_party_totals_out,
+    minted_party_totals,
+)
 from search.engine.region.option_coverage import (
     CountedSlotOptions,
     RoleServedFilter,
@@ -1013,9 +1016,12 @@ async def _count_minted_options(
     setup: _DefiniteSetup,
     scope: asyncio.Task[ReadScope],
 ) -> CountedSlotOptions:
-    """The answer's counted menus (`counted_slot_options`), counted once its scope is decided
-    under the party-totals cut of the definition it is minted as (`_minted_setup`)."""
-    served_filter = _minted_setup(setup, (await scope).answer).served_filter
+    """The answer's counted menus (`counted_slot_options`). Where the request's answers leave
+    party totals out (`leaves_party_totals_out`), the count waits for the scope and takes the
+    cut of the definition the answer is minted as (`_minted_setup`). Any other count runs
+    beside the scope decision."""
+    if leaves_party_totals_out():
+        setup = _minted_setup(setup, (await scope).answer)
     return await asyncio.to_thread(
         counted_slot_options,
         state.slot_options,
@@ -1024,7 +1030,7 @@ async def _count_minted_options(
         bindings=state.bindings,
         plan=state.elected_plan,
         member_facts=mat_result.member_facts or {},
-        served_filter=served_filter,
+        served_filter=setup.served_filter,
         facets_pinned=setup.counts_pinned,
         conversion=counted_conversion(
             state.elected_plan, setup.facet_bindings, catalogue=current_conversion_catalogue()
@@ -1687,7 +1693,8 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
 
     setup = _start_assemble_definite(state, mat_result)
     # The scope is decided from the answer's identity beside the coverage reads, so the
-    # preview read and the count can wait on it (`_gather_definite_coverage`).
+    # preview read can wait on it (`_gather_definite_coverage`), and so can the count
+    # (`_count_minted_options`).
     decision_task = asyncio.create_task(
         asyncio.to_thread(_decide_answer_scope, state, mat_result, slots, setup)
     )

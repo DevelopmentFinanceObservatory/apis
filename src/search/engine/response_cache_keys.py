@@ -44,6 +44,7 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.parts.warning_codes import (
     ALTERNATES_UNEVALUATED,
     AVAILABILITY_PROBE_FAILED,
+    DEGENERATE_BINDING_DETECTED,
     MEMBERS_ABSENT_FROM_GRAPH,
     MEMBERSHIP_UNVERIFIED,
     OBSERVATIONS_BULK_FETCH_FAILED,
@@ -132,6 +133,7 @@ def scope_document(
     bundle: bool = False,
     studio_routing: bool = False,
     party_totals_left_out: bool = False,
+    row_identities: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -164,6 +166,9 @@ def scope_document(
     leave party totals out of their previews
     (`observations.party_totals.leaves_party_totals_out`), as route 4's do. The member
     appears only when it is true, so a version 1 request keys as it did without it.
+    `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
+    so an entry stored without them never serves a process whose `/v2` routes read them. The
+    member appears only when it is true.
     """
     document = {
         "schema_version": schema_version,
@@ -188,6 +193,8 @@ def scope_document(
     } | ({"definition_rows": True} if definition_rows else {})
     if party_totals_left_out:
         document["party_totals_left_out"] = True
+    if row_identities:
+        document["row_identities"] = True
     return document
 
 
@@ -374,15 +381,16 @@ def part_memo_key(
 # ---------------------------------------------------------------------------
 
 
-def to_entry(response: ResolveResponse) -> tuple[bytes, int]:
+def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its retained byte length.
 
-    The bytes include `kind`, so `from_entry` restores the same kind, and every source
-    row's `identity` (`ROW_IDENTITY_CONTEXT`), so a restored row posts the identity it
-    minted. The store keeps these bytes. A parsed-dict size estimate would undercount
+    The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
+    they also include every source row's `identity` (`ROW_IDENTITY_CONTEXT`), which the `/v2`
+    projection of a restored row reads. The store keeps these bytes. A parsed-dict size estimate would undercount
     memory by 2.65 to 2.75 times on recorded responses.
     """
-    encoded = response.model_dump_json(context=ROW_IDENTITY_CONTEXT).encode("utf-8")
+    context = ROW_IDENTITY_CONTEXT if row_identities else None
+    encoded = response.model_dump_json(context=context).encode("utf-8")
     return encoded, len(encoded)
 
 
@@ -452,12 +460,12 @@ class _Bundle(BaseModel):
     done: _StoredDone
 
 
-def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
+def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple[bytes, int]:
     """Encode a finished SSE stream from its `response` event to its `done` event.
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
-    event serialises to the frame the first run sent, and keep every source row's
-    `identity` (`ROW_IDENTITY`), which that frame omits.
+    event serialises to the frame the first run sent. With `row_identities` they keep every
+    source row's `identity` (`ROW_IDENTITY`), which that frame omits.
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)
@@ -465,7 +473,9 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
         events=streamed,
         done=_StoredDone(warnings=done.warnings, late_departures=done.late_departures),
     )
-    context = {"surface": "sse", ROW_IDENTITY: True}
+    context: dict[str, object] = {"surface": "sse"}
+    if row_identities:
+        context[ROW_IDENTITY] = True
     encoded = bundle.model_dump_json(exclude_none=True, context=context).encode()
     return encoded, len(encoded)
 
@@ -522,6 +532,16 @@ def _has_unstorable_warning(
 
 def _is_unresolved_placeholder(part: Part) -> bool:
     return isinstance(part, NoDataPart) and part.no_data.reason == "variable_not_resolved"
+
+
+def names_refused_bind(response: ResolveResponse) -> bool:
+    """Whether the bind schema refused the model's reply for a part of `response`, which warns
+    `degenerate_binding_detected`."""
+    return response.kind == "resolution" and any(
+        warning.code == DEGENERATE_BINDING_DETECTED
+        for part in response.parts
+        for warning in part.warnings
+    )
 
 
 def is_bundle_storable(

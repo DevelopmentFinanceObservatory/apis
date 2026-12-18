@@ -798,9 +798,9 @@ def test_an_unstreamed_response_is_encoded_once_for_both_layers(monkeypatch):
     from one encoding of its response."""
     encoded: list[ResolveResponse] = []
 
-    def counting(response: ResolveResponse) -> tuple[bytes, int]:
+    def counting(response: ResolveResponse, **flags: bool) -> tuple[bytes, int]:
         encoded.append(response)
-        return to_entry(response)
+        return to_entry(response, **flags)
 
     monkeypatch.setattr(response_cache_flow, "to_entry", counting)
     base = _base_response()

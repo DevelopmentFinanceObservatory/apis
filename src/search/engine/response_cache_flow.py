@@ -28,7 +28,7 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.spec.spec_id import note_offers
+from dfo_apis.search.models.spec.spec_id import collects_offers, note_offers
 from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
 from dfo_apis.search.reading.words.role_text import (
@@ -63,6 +63,7 @@ from search.engine.response_cache_keys import (
     is_region_storable,
     is_storable,
     layer1_key,
+    names_refused_bind,
     parsed_key,
     part_memo_key,
     refresh_response,
@@ -98,13 +99,15 @@ class _Final:
     storable: bool
     timed_out: bool
     degraded_leg: bool
+    # Whether the bytes keep the source rows' identities (`ResponseCache.row_identities`).
+    row_identities: bool = False
 
     @cached_property
     def encoded(self) -> tuple[bytes, int]:
         """The entry's bytes and size, encoded once for both layers."""
         if isinstance(self.entry, tuple):
-            return to_bundle(self.entry)
-        return to_entry(self.entry)
+            return to_bundle(self.entry, row_identities=self.row_identities)
+        return to_entry(self.entry, row_identities=self.row_identities)
 
 
 # How long a durable memo check waits for a mixer poll when the last read is over one poll
@@ -262,6 +265,8 @@ class CacheScope:
         # Whether the request stores the definition rows its answer names before it takes the
         # next event (`definition_rows.definitions_first`), read once for the key and `observe`.
         self._rows_first = definition_rows_enabled()
+        # Read once, so the key and the stored bytes agree.
+        self._row_identities = cache is not None and cache.row_identities
         # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
         self._scope = (
@@ -288,6 +293,7 @@ class CacheScope:
                 bundle=trailing,
                 studio_routing=studio_routing,
                 party_totals_left_out=leaves_party_totals_out(),
+                row_identities=self._row_identities,
             )
             if self.active or durable is not None
             else None
@@ -589,6 +595,9 @@ class CacheScope:
             self._catalogue_drift = any(
                 w.code == "catalogue_index_drift" for w in event.response.diagnostics.warnings
             )
+            # Read from the answer, so one served from layer 2 is judged as the run that made it.
+            if names_refused_bind(event.response):
+                self.durable.sample_refused = True
         if self.durable is not None and isinstance(event, DoneEvent):
             self.note_health(timed_out=event.timed_out, degraded_leg=event.degraded_leg)
         if not self._bundle:
@@ -623,6 +632,7 @@ class CacheScope:
             storable=False,
             timed_out=self._timed_out or self._served_timed_out,
             degraded_leg=self._degraded_leg or self._served_degraded_leg,
+            row_identities=self._row_identities,
         )
         if not self.active:
             return final
@@ -672,7 +682,8 @@ class CacheScope:
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`). Publishing layer 1 also stores the answer in the
         durable memo, when the reader looked up is the one that read the query
-        (`note_reader`) and its reading was not refused (`MemoRequest.reading_refused`).
+        (`note_reader`) and no model sample it rests on was refused
+        (`MemoRequest.sample_refused`).
         Layer 2 abandons its lease when the answer used request text absent
         from the key (`_unkeyed_words`). Entry lifetime comes from the generation stamp
         captured before lookup.
@@ -688,7 +699,7 @@ class CacheScope:
             if (
                 self._read_by is not None
                 and self._read_by == self._layer1_reader
-                and not self.durable.reading_refused
+                and not self.durable.sample_refused
                 and final.storable
                 and not self._catalogue_drift
                 and not self._request_reads.cut
@@ -821,7 +832,8 @@ class CacheScope:
         layer stores a timed-out or degraded answer (`is_storable`).
 
         The offered ids of each replayed event (`offered_refs`) are noted for the run
-        (`spec_id.note_offers`) before it is sent, so a consumer that stores definition rows
+        (`spec_id.note_offers`) before it is sent, and read only while a run collects them
+        (`spec_id.collects_offers`), so a consumer that stores definition rows
         (`definition_rows.definitions_first`) confirms them as the leader's listing named
         them. Every offered id a cached answer carries is the leader's listing's own: neither
         cached door, raw text or parsed, takes a posted `OfferedRef`.
@@ -830,11 +842,14 @@ class CacheScope:
         if route_frame and route is not None and route.mode == "offer":
             yield RouteEvent.of(route, trace_id=response.diagnostics.trace_id)
         replayed = ResponseEvent(response=response)
-        note_offers(offered_refs(replayed))
+        collects = collects_offers()
+        if collects:
+            note_offers(offered_refs(replayed))
         yield replayed
         if self._replay is not None:
             for event in self._replay.trailing:
-                note_offers(offered_refs(event))
+                if collects:
+                    note_offers(offered_refs(event))
                 yield event
             if place_options is not None:
                 async with aclosing(

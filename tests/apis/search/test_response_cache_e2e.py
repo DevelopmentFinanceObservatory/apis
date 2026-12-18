@@ -48,6 +48,7 @@ from tests.apis.search.support._harness import (
     make_request,
     member_walk_reader,
     offline_events,
+    wire_parts,
 )
 from tests.apis.search.support._reading import ReadingLLM, target
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
@@ -162,7 +163,7 @@ def test_identical_requests_share_one_warm_cache():
     assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.status == "definite"
     assert r2.status == "definite"
-    assert r2.parts == r1.parts
+    assert wire_parts(r2) == wire_parts(r1)
 
 
 def test_differently_worded_single_variable_queries_keep_separate_results():
@@ -199,7 +200,7 @@ def test_buffered_include_observations_is_cached():
     r2 = _run(request, llm=llm, cache=cache)
     assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.status == "definite"
-    assert r2.parts == r1.parts
+    assert wire_parts(r2) == wire_parts(r1)
     assert set(r2.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
 
 
@@ -395,7 +396,7 @@ def test_identical_parsed_requests_hit_layer2(monkeypatch, layers):
     r2 = _run(request, llm=llm, cache=cache)
     assert r1.status == "definite"
     assert llm.calls == calls_after_first
-    assert r2.parts == r1.parts
+    assert wire_parts(r2) == wire_parts(r1)
     assert r2.query_echo == r1.query_echo
     assert r2.query_echo.entry_path == "parsed"
     assert set(r2.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer2"}
@@ -417,7 +418,7 @@ def test_reduced_cache_layers_skip_the_reading_keyed_layer2(monkeypatch, layers,
     assert len(built) == layer2_keys
     assert cache.stats().entries == 1 + layer2_keys
     assert "response_cache_layer1" in (r2.diagnostics.timing_ms.by_step or {})
-    assert r2.parts == r1.parts
+    assert wire_parts(r2) == wire_parts(r1)
 
 
 def test_a_cache_keeps_the_cache_layers_it_was_built_under(monkeypatch):
@@ -499,7 +500,7 @@ def test_a_streamed_hit_emits_the_answer_without_progress_events(request_input):
 
     assert {"step", "sentence"} <= set(fresh_kinds)
     assert hit_kinds == ["response", "done"]
-    assert hit.parts == fresh.parts
+    assert wire_parts(hit) == wire_parts(fresh)
     assert hit.sentence_plan == fresh.sentence_plan
     assert cache.stats().hits == 1
 
@@ -818,7 +819,7 @@ def test_same_query_under_the_same_token_still_hits():
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
     assert llm.calls == ["Target", "_UniversalBindOutput"]
-    assert r1.parts == r2.parts
+    assert wire_parts(r1) == wire_parts(r2)
 
 
 def test_advancing_the_token_between_requests_misses_both_layers():
@@ -910,4 +911,4 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     assert jev_requests == 1
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
-    assert second.parts == first.parts
+    assert wire_parts(second) == wire_parts(first)

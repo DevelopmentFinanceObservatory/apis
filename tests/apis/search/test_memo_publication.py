@@ -5,6 +5,7 @@ import pytest
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from tests.apis.search.support._harness import wire_parts
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader, _run, make_request
 
@@ -57,7 +58,7 @@ def test_warm_resolve_after_write_timeout_still_checks_for_purge(purged, monkeyp
             )
         assert len(store.attempts) == 2
     else:
-        assert second.parts == first.parts
+        assert wire_parts(second) == wire_parts(first)
         assert len(store.attempts) == 1
     assert store.probes > probes
     assert len(read) == (1 if purged else 0)

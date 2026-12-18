@@ -6,6 +6,7 @@ from functools import partial
 
 import pytest
 
+from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest
 from dfo_apis.search.runtime.errors import LLMOutputRefused
@@ -19,7 +20,7 @@ from dfo_data_tools.platform.generation.source import (
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
 from search.engine import core
 from search.engine.core import resolve_async
-from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
+from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader, wire_parts
 from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader, make_request
 from tests.apis.search.test_response_cache_e2e import _run as run_resolve
@@ -71,10 +72,19 @@ def test_cross_instance_memo() -> None:
     assert hit["memo_result"] == "hit"
     assert not other.queries
     assert second.query_echo.raw_query == query
-    assert second.parts == first.parts
+    assert wire_parts(second) == wire_parts(first)
     assert second.diagnostics.trace_id != first.diagnostics.trace_id
     assert second.diagnostics.llm_usage["input_tokens"] == 0
     assert "memo_lookup_ms" in hit
+
+
+class _RefusedBinder(PinnedReader):
+    """Reads every query as `PinnedReader` does, and gets bind replies the schema refuses."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if issubclass(schema, _UniversalBindOutput):
+            raise LLMOutputRefused("a binding that names no value")
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
 class _RefusedReader(PinnedReader):
@@ -93,20 +103,29 @@ class _RefusedReader(PinnedReader):
 
 
 @pytest.mark.parametrize(
-    "reading",
+    ("refusing", "warned"),
     [
-        None,
+        (_RefusedReader, False),
         # Past the door's 128-character cap on an entity's text.
-        target(measures=["aid"], entities=[entity("European Union " * 10, "origin")]),
+        (
+            partial(
+                _RefusedReader,
+                target(measures=["aid"], entities=[entity("European Union " * 10, "origin")]),
+            ),
+            False,
+        ),
+        (_RefusedBinder, True),
     ],
-    ids=["by_the_contract", "by_the_parsed_door"],
+    ids=["reading_by_the_contract", "reading_by_the_parsed_door", "bind_by_the_schema"],
 )
-def test_an_answer_on_a_refused_reading_stays_in_its_instance(reading) -> None:
-    """One sample the contract or the door refuses says nothing of the next, so a second
-    instance reads the query for itself. The instance that read it keeps its answer."""
+def test_an_answer_on_a_refused_sample_stays_in_its_instance(refusing, warned) -> None:
+    """One sample the contract, the door or the bind schema refuses says nothing of the next,
+    so a second instance asks the model for itself. The instance that asked keeps its answer."""
     rows, cache = Rows(), ResponseCache()
-    refused, _, reader = resolve(rows, llm=_RefusedReader(reading), cache=cache)
-    assert [part.no_data.reason for part in refused.parts] == ["variable_not_resolved"]
+    refused, _, reader = resolve(rows, llm=refusing(), cache=cache)
+    (part,) = refused.parts
+    assert part.no_data.reason == "variable_not_resolved"
+    assert ("degenerate_binding_detected" in [w.code for w in part.warnings]) is warned
     assert reader.queries == [QUERY_A]
     assert not rows.writes
     repeated, _, local = resolve(rows, cache=cache)
@@ -123,7 +142,6 @@ def test_only_an_answer_whose_reading_states_a_date_expires_at_midnight(dated) -
     """With the UN deployment off, since an answer that may read it is kept for its day."""
     from unittest.mock import patch
 
-    from dfo_apis.search.binding.bind import _UniversalBindOutput
     from dfo_apis.search.runtime import durable_memo
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.apis.search.support._reading import date as stated_date

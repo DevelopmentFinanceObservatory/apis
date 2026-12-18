@@ -142,10 +142,11 @@ class MemoRequest:
     today: str
     dated: bool = True
     read_day: bool = False
-    # Whether the fallback's one reading of the query was refused, so the answer says only
-    # that this sample named no measure (`parser_read.QueryRead.request`). Another sample may
-    # be accepted, so the shared memo keeps none of it (`CacheScope._publish`).
-    reading_refused: bool = False
+    # Whether the answer rests on a model sample that was refused: the fallback's one reading
+    # of the query (`parser_read.QueryRead.request`), or a part's bind reply
+    # (`response_cache_keys.names_refused_bind`). Another sample may be accepted, so the
+    # shared memo keeps none of it (`CacheScope._publish`).
+    sample_refused: bool = False
     failed: bool = False
     outage_epoch: str | None = None
     outage_generation: int | None = None

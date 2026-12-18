@@ -227,6 +227,13 @@ class SearchDepsCell:
     def set(
         self, deps: SearchDeps, *, request_scope: Callable[[], AbstractContextManager[object]]
     ) -> None:
+        """Give the routes mounted outside the surface `deps`, called before the process serves.
+
+        The `/v2` projection reads the row identities of a cached answer, so the response cache
+        `deps` shares with v1 stores them from here on (`ResponseCache.row_identities`).
+        """
+        if deps.response_cache is not None:
+            deps.response_cache.row_identities = True
         self._deps = deps
         self._request_scope = request_scope
 

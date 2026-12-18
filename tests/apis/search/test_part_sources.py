@@ -374,7 +374,7 @@ def _source_alternatives(response: ResolveResponse) -> list[dict[str, Any]]:
 def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
     question: str, stored: str
 ) -> None:
-    """The response cache stores each source row's identity beside the v1 bytes, so an
+    """The response cache `/v2` shares stores each source row's identity beside the v1 bytes, so an
     answer rebuilt from its entry or its SSE bundle carries every row's minted identity and
     offers route 4 the same source alternatives as the answer it stored, a described part's
     rows included."""
@@ -397,7 +397,7 @@ def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
     )
     if stored == "entry":
         restored = from_entry(
-            to_entry(response)[0],
+            to_entry(response, row_identities=True)[0],
             query=None,
             extract_skipped=False,
             start_ms=0,
@@ -411,7 +411,7 @@ def test_a_cached_answer_offers_the_same_source_rows_as_the_answer_it_stored(
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         at = next(i for i, event in enumerate(events) if isinstance(event, ResponseEvent))
-        bundle = from_bundle(to_bundle(events[at:])[0])
+        bundle = from_bundle(to_bundle(events[at:], row_identities=True)[0])
         assert bundle.response == events[at]
         restored = bundle.response.response
 
@@ -1244,6 +1244,24 @@ def _listed(part: Part) -> list[Part]:
         echo=make_query_echo("population of Ethiopia", extract_skipped=False),
         coverage=search_core.get_coverage_service().snapshot(),
     )
+
+
+def test_a_part_whose_entry_failed_lists_no_publisher_it_could_not_post(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A row offers another publisher by a request built from the part's entry, so a part with
+    words whose entry failed lists none."""
+    monkeypatch.setattr(wire_module, "mint_sources", lambda origin, **_: ())
+    part = _population("s-pop", _WDI, [_WDI, _WIKIDATA, _UN])
+    assert len(_listed(part)[0].sources) == 3
+
+    def fails(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("the entry cannot be built")
+
+    monkeypatch.setattr(wire_module, "_part_entry", fails)
+    (listed,) = _listed(part)
+
+    assert (listed.entry, listed.sources) == (None, [])
 
 
 def test_a_same_series_switch_keeps_the_other_publishers_and_the_way_back(

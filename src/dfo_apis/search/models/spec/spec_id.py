@@ -376,6 +376,11 @@ def collecting_offers() -> Generator[set[str]]:
             _LISTED.reset(token)
 
 
+def collects_offers() -> bool:
+    """Whether a `collecting_offers` block is open in this context, so `note_offers` records."""
+    return _LISTED.get() is not None
+
+
 def note_offers(spec_ids: Iterable[str]) -> None:
     """Record `spec_ids`, offers this run's listing minted, while a `collecting_offers` block is
     open."""

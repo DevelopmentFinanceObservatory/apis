@@ -111,6 +111,9 @@ class ResponseCache:
         self.durable: Memo | None = None
         # Whether this cache runs reduced cache layers (`reduced_cache_layers`), read once.
         self.reduced_layers = reduced_cache_layers() if reduced_layers is None else reduced_layers
+        # Whether a search entry stores its source rows' identities, which `/v2` reads. Set at
+        # startup by the cell that gives `/v2` this cache (`SearchDepsCell.set`).
+        self.row_identities = False
         self._max_bytes = (
             config.settings().response_cache_max_bytes if max_bytes is None else max_bytes
         )

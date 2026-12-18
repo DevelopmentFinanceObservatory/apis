@@ -128,6 +128,12 @@ async def observe_answer(scope: CacheScope, response: ResolveResponse) -> None:
         await scope.observe(event)
 
 
+def wire_parts(response: ResolveResponse) -> list[dict]:
+    """`response`'s parts as v1 serves them. A fresh answer's rows hold identities the wire
+    leaves out, and so does an entry of a process without `/v2` (`PartSource.identity`)."""
+    return [part.model_dump() for part in response.parts]
+
+
 def door_roles_for_test_query(query: str, names: Sequence[str]) -> dict[str, list[DoorRole]]:
     """Assign each test name to the `from` or `to` segment containing it.
 
