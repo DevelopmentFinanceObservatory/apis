@@ -1,0 +1,744 @@
+[
+ {
+  "id": "capabilities",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "GET",
+  "path": "/api/search/capabilities",
+  "repeat": true
+ },
+ {
+  "id": "healthz",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/search/healthz"
+ },
+ {
+  "id": "json-schema",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "GET",
+  "path": "/api/search/json-schema",
+  "repeat": true
+ },
+ {
+  "id": "resolve-empty-body",
+  "expect": [
+   400,
+   400
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {},
+  "repeat": true
+ },
+ {
+  "id": "options-empty-body",
+  "expect": [
+   400,
+   400
+  ],
+  "method": "POST",
+  "path": "/api/search/options",
+  "body": {},
+  "repeat": true
+ },
+ {
+  "id": "resolve-unknown-kind",
+  "expect": [
+   400,
+   400
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "no_such_kind"
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-oda-to-kenya",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "ODA to Kenya"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-bound-slot-sector",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "ODA from the United States to Kenya for health"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-bound-slot-recipient",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "Bilateral ODA disbursements from Germany to Ethiopia in 2020"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-multi-part",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "ODA to Kenya and the population of Kenya"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-population",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "Population of Ethiopia"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-untied-share",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "Share of untied ODA from France to Senegal"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-walked-female-population",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "Female population of Kenya"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resolve-q-walked-debt-interest",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "raw_text",
+    "query": "Interest payments on external debt of Kenya"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "resubmit-walked-female-population",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "dataset_resubmit",
+    "entries": [
+     {
+      "asked": {
+       "excluded_datasets": [],
+       "exclusions": [],
+       "measure": [
+        {
+         "axis": "populationType",
+         "kind": "elected",
+         "value": "Person"
+        },
+        {
+         "axis": "measuredProperty",
+         "kind": "elected",
+         "value": "count"
+        }
+       ],
+       "question": {
+        "entity_words": {},
+        "members_in_words": true,
+        "named_sets": [],
+        "named_sides": [],
+        "whole_named": [],
+        "whole_sides": []
+       },
+       "warnings": [],
+       "window": "all"
+      },
+      "assumptions": [],
+      "entry_kind": "identity",
+      "identity": {
+       "entities": {
+        "observationAbout": [
+         "country/KEN"
+        ]
+       },
+       "identity_version": "spec1",
+       "requested_window": {
+        "kind": "all"
+       },
+       "shape": {
+        "kind": "statvar_schema",
+        "measured_property": "count",
+        "population_type": "Person",
+        "stat_type": "measuredValue"
+       },
+       "slots": [
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "age"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "armedForcesStatus"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "childrenStatus"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "disabilityStatus"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "educationalAttainment"
+        },
+        {
+         "binding": {
+          "ref": "Female",
+          "state": "value"
+         },
+         "property": "gender"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "incomeStatus"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "institutionalization"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "literacyStatus"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "maritalStatus"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "nativity"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "placeOfResidenceClassification"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "race"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "religion"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "residenceType"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "schoolEnrollment"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "workerStatus"
+        }
+       ]
+      },
+      "operations": [],
+      "variable_text": "female population"
+     }
+    ],
+    "raw_query": "Female population of Kenya"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "catalogue",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "GET",
+  "path": "/api/search/catalogue",
+  "repeat": true
+ },
+ {
+  "id": "resubmit-untied-share",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/resolve",
+  "body": {
+   "input": {
+    "kind": "dataset_resubmit",
+    "entries": [
+     {
+      "asked": {
+       "excluded_datasets": [],
+       "exclusions": [],
+       "measure": [
+        {
+         "axis": "populationType",
+         "kind": "elected",
+         "value": "FinancialFlow"
+        },
+        {
+         "axis": "measuredProperty",
+         "kind": "elected",
+         "value": "amount"
+        },
+        {
+         "axis": "measurementQualifier",
+         "kind": "elected",
+         "value": "Nominal"
+        },
+        {
+         "axis": "financialFlowType",
+         "kind": "elected",
+         "value": "Disbursement"
+        },
+        {
+         "axis": "nettingBasis",
+         "kind": "elected",
+         "value": "Gross"
+        }
+       ],
+       "question": {
+        "dataset": "provenance/OECDCreditorReportingSystem",
+        "entity_words": {},
+        "members_in_words": true,
+        "named_sets": [],
+        "named_sides": [
+         "origin",
+         "destination"
+        ],
+        "whole_named": [],
+        "whole_sides": []
+       },
+       "warnings": [],
+       "window": "all"
+      },
+      "assumptions": [],
+      "entry_kind": "identity",
+      "identity": {
+       "entities": {
+        "destination": [
+         "country/SEN"
+        ],
+        "origin": [
+         "country/FRA"
+        ]
+       },
+       "identity_version": "spec1",
+       "requested_window": {
+        "kind": "all"
+       },
+       "shape": {
+        "kind": "statvar_schema",
+        "measured_property": "amount",
+        "measurement_qualifier": "Nominal",
+        "population_type": "FinancialFlow",
+        "stat_type": "measuredValue"
+       },
+       "slots": [
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "crsCooperationModality"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "crsPurpose"
+        },
+        {
+         "binding": {
+          "state": "unbound"
+         },
+         "property": "crsTypeOfFinance"
+        },
+        {
+         "binding": {
+          "ref": "CRSTypeOfFlow10",
+          "state": "value"
+         },
+         "property": "crsTypeOfFlow"
+        },
+        {
+         "binding": {
+          "ref": "Disbursement",
+          "state": "value"
+         },
+         "property": "financialFlowType"
+        },
+        {
+         "binding": {
+          "ref": "Gross",
+          "state": "value"
+         },
+         "property": "nettingBasis"
+        }
+       ]
+      },
+      "operations": [
+       {
+        "phrase": "untied ODA",
+        "verb": "share_of"
+       }
+      ],
+      "variable_text": "untied ODA"
+     },
+     {
+      "entry_kind": "placeholder",
+      "operations": [],
+      "origin": {
+       "asked": {
+        "excluded_datasets": [],
+        "exclusions": [],
+        "measure": [
+         {
+          "axis": "populationType",
+          "kind": "elected",
+          "value": "FinancialFlow"
+         },
+         {
+          "axis": "measuredProperty",
+          "kind": "elected",
+          "value": "amount"
+         },
+         {
+          "axis": "measurementQualifier",
+          "kind": "elected",
+          "value": "Nominal"
+         },
+         {
+          "axis": "financialFlowType",
+          "kind": "elected",
+          "value": "Disbursement"
+         },
+         {
+          "axis": "nettingBasis",
+          "kind": "elected",
+          "value": "Net"
+         }
+        ],
+        "warnings": [],
+        "window": "all"
+       },
+       "assumptions": [],
+       "identity": {
+        "entities": {
+         "destination": [
+          "country/SEN"
+         ],
+         "origin": [
+          "country/FRA"
+         ]
+        },
+        "identity_version": "spec1",
+        "requested_window": {
+         "kind": "all"
+        },
+        "shape": {
+         "kind": "statvar_schema",
+         "measured_property": "amount",
+         "measurement_qualifier": "Nominal",
+         "population_type": "FinancialFlow",
+         "stat_type": "measuredValue"
+        },
+        "slots": [
+         {
+          "binding": {
+           "ref": "DAC2aAidType206",
+           "state": "value"
+          },
+          "property": "dac2aAidType"
+         },
+         {
+          "binding": {
+           "state": "unbound"
+          },
+          "property": "dacTypeOfFinance"
+         },
+         {
+          "binding": {
+           "ref": "Disbursement",
+           "state": "value"
+          },
+          "property": "financialFlowType"
+         },
+         {
+          "binding": {
+           "ref": "Net",
+           "state": "value"
+          },
+          "property": "nettingBasis"
+         }
+        ]
+       },
+       "offers": [],
+       "publishers": []
+      },
+      "reason": "no_observations",
+      "restatement": {
+       "entities": [
+        {
+         "members": false,
+         "role_text": "from",
+         "text": "France"
+        },
+        {
+         "members": false,
+         "role_text": "to",
+         "text": "Senegal"
+        }
+       ],
+       "operations": [],
+       "qualifiers": [
+        "untied"
+       ],
+       "sources": [],
+       "variable_text": "ODA"
+      },
+      "status": "no_data",
+      "variable_text": "ODA",
+      "warnings": [
+       {
+        "code": "query_qualifier_dropped",
+        "message": "The requested qualifier \"untied\" was not applied.",
+        "severity": "degraded"
+       }
+      ]
+     }
+    ],
+    "raw_query": "Share of untied ODA from France to Senegal"
+   },
+   "response_options": {
+    "include_option_coverage": true
+   }
+  },
+  "repeat": true
+ },
+ {
+  "id": "options-untied-share-destination",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/search/options",
+  "body": {
+   "schema_version": 1,
+   "identity": {
+    "entities": {
+     "destination": [
+      "country/SEN"
+     ],
+     "origin": [
+      "country/FRA"
+     ]
+    },
+    "identity_version": "spec1",
+    "requested_window": {
+     "kind": "all"
+    },
+    "shape": {
+     "kind": "statvar_schema",
+     "measured_property": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "FinancialFlow",
+     "stat_type": "measuredValue"
+    },
+    "slots": [
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsCooperationModality"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsPurpose"
+     },
+     {
+      "binding": {
+       "state": "unbound"
+      },
+      "property": "crsTypeOfFinance"
+     },
+     {
+      "binding": {
+       "ref": "CRSTypeOfFlow10",
+       "state": "value"
+      },
+      "property": "crsTypeOfFlow"
+     },
+     {
+      "binding": {
+       "ref": "Disbursement",
+       "state": "value"
+      },
+      "property": "financialFlowType"
+     },
+     {
+      "binding": {
+       "ref": "Gross",
+       "state": "value"
+      },
+      "property": "nettingBasis"
+     }
+    ]
+   },
+   "for": {
+    "role": "destination"
+   },
+   "include_coverage": true
+  },
+  "repeat": true
+ }
+]

@@ -690,6 +690,82 @@ jobs:
             exit 1
           fi
 
+  # Answers the v1 wire of the merge base with origin/dev and of this tree,
+  # each with its own lock and interpreter under `env -i` and the settings in
+  # scripts/v1_wire_gate_data/env, and fails on any difference that
+  # scripts/v1_wire_gate_data/differences.json does not name with both values.
+  v1-wire-gate:
+    needs: passed-tree
+    if: >-
+      !cancelled() &&
+      needs.passed-tree.outputs.passed != 'true' &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The Datasets and Presentation legs migrate one database per tree on this server
+    # and write artefacts to the storage emulator the first step starts. A service
+    # container takes no arguments, and the emulator needs `-scheme http`.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: v1-wire-gate
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 30
+    env:
+      V1_WIRE_GATE_PG_HOST: 127.0.0.1
+      V1_WIRE_GATE_PG_PORT: "5432"
+      V1_WIRE_GATE_PG_PASSWORD: v1-wire-gate
+      V1_WIRE_GATE_GCS_HOST: http://127.0.0.1:4443
+    steps:
+      - name: Start the storage emulator
+        run: >-
+          docker run --rm -d -p 127.0.0.1:4443:4443 fsouza/fake-gcs-server:latest
+          -scheme http -port 4443 -public-host 127.0.0.1:4443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute the base commit
+        id: base
+        working-directory: head
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
+          [[ "$(git rev-parse --is-shallow-repository)" == false ]]
+          base="$(git merge-base origin/dev HEAD)"
+          echo "v1 wire gate base: $base"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: base
+          ref: ${{ steps.base.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: "*/uv.lock"
+
+      - name: Sync each tree from its own lock
+        run: |
+          set -euo pipefail
+          for tree in base head; do
+            (cd "$tree" && uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test)
+          done
+
+      - name: Compare the v1 wire at default settings
+        run: python3 head/scripts/v1_wire_gate.py base head
+
   # actionlint (with shellcheck over every run block) and zizmor read the
   # files under .github only. The actionlint image is pinned by digest and
   # zizmor by release, and zizmor runs offline, so the job depends on no
@@ -733,7 +809,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -782,7 +858,7 @@ jobs:
   # keeps a failed upload from failing a run whose suite passed.
   record-passed-tree:
     continue-on-error: true
-    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     if: >-
       github.run_attempt == 1 &&
       (github.event_name == 'push' || github.base_ref == github.event.repository.default_branch) &&
@@ -795,7 +871,8 @@ jobs:
       needs.graph_only_install.result == 'success' &&
       needs.package-install.result == 'success' &&
       needs.docker.result == 'success' &&
-      needs.workflow-lint.result == 'success'
+      needs.workflow-lint.result == 'success' &&
+      needs.v1-wire-gate.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

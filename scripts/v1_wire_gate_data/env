@@ -1,0 +1,17 @@
+# The whole process environment of each tree's probe, besides PATH and HOME.
+# It sets no DFO_V2_* name and no other setting that selects v2 behaviour.
+PYTHONDONTWRITEBYTECODE=1
+PYTHONHASHSEED=0
+TZ=UTC
+SEARCH_GRAPH_BASE=https://graph.offline.invalid
+GRAPH_DCP_BASE_URL=https://dcp.offline.invalid
+GEMINI_API_KEY=offline
+DFO_PUBLIC_SITE_URL=https://site.example
+DFO_CORS_ORIGINS=https://app.example.com
+DFO_FREEZE_HEAP=false
+# Production sets a caller key; Presentation writes refuse 500 without one.
+DFO_CALLER_HMAC_KEY=v1-wire-gate-placeholder-not-a-secret
+# Both trees bind with Jev, whatever their default binder.
+SEARCH_BINDER=jev
+# The Jev binder refuses to start without a key; this placeholder is no real key.
+TYPESAFE_API_KEY=v1-wire-gate-placeholder-not-a-key

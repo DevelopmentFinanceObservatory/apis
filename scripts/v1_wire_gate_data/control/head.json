@@ -1,0 +1,78 @@
+{
+ "python": "3.12",
+ "static": {
+  "deployed": {
+   "openapi": {
+    "paths": {}
+   },
+   "routes": [
+    {
+     "kind": "APIRoute",
+     "path": "/api/presentation/capabilities",
+     "methods": [
+      "GET"
+     ],
+     "name": "capabilities",
+     "include_in_schema": true,
+     "endpoint": "control"
+    }
+   ],
+   "middleware": [
+    "BaseHTTPMiddleware"
+   ]
+  },
+  "worker": {
+   "openapi": {
+    "paths": {}
+   },
+   "routes": [
+    {
+     "kind": "APIRoute",
+     "path": "/api/presentation/capabilities",
+     "methods": [
+      "GET"
+     ],
+     "name": "capabilities",
+     "include_in_schema": true,
+     "endpoint": "control"
+    }
+   ],
+   "middleware": [
+    "BaseHTTPMiddleware"
+   ]
+  },
+  "codes": {
+   "presentation": {}
+  }
+ },
+ "probe": [
+  {
+   "id": "presentation-capabilities",
+   "answers": [
+    {
+     "status": 200,
+     "headers": {},
+     "body": {
+      "capability_version": "pres_dc8b19fe76ee9a5a"
+     }
+    }
+   ]
+  }
+ ],
+ "replay": {
+  "presentation": [
+   {
+    "id": "capabilities",
+    "answers": [
+     {
+      "status": 200,
+      "headers": {},
+      "body": {
+       "capability_version": "pres_dc8b19fe76ee9a5a"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
