@@ -27,7 +27,6 @@ from dfo_data_tools.indexes.code_index.tokens import (
     tokenize,
 )
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
-from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS
 
 MatchSource = Literal["code", "label", "synonym"]
 
@@ -233,76 +232,6 @@ def plural_forms(noun: str) -> frozenset[str]:
 
 # A possessive ending stays within a word token ("France's").
 POSSESSIVE_RE = re.compile(r"['\u2019]s$", re.IGNORECASE)
-
-
-# The articles that may stand between a role preposition and its place ("to the
-# United States").
-_ARTICLES = frozenset({"the", "a", "an"})
-
-
-_APOSTROPHES = frozenset({"'", "\u2019"})
-
-
-def with_role_preposition(
-    spans: Sequence[tuple[int, int]], tokens: Sequence[Token]
-) -> list[tuple[int, int]]:
-    """Each of `spans` widened to the start of the role preposition
-    (`role_text.ROLE_PREPOSITIONS`) before it, read as `tokens`, with any article between
-    them, when only spaces separate those words: "debt service to the United States"
-    reads as "debt service". A span in the possessive keeps its preposition, since the
-    place owns the noun after it and is not the preposition's object. The span takes the
-    article before it and a trailing apostrophe with it (`_past_apostrophe`), so "debt
-    relative to Ghana's GDP" and "debt relative to the United States' GDP" both read as
-    "debt relative to GDP"."""
-    words = [token for token in tokens if token.kind == "word"]
-    widened: list[tuple[int, int]] = []
-    for start, end in spans:
-        before = [token for token in words if token.end <= start]
-        article = None
-        while before and before[-1].text.casefold() in _ARTICLES:
-            article = before.pop()
-        if _possessive_at(end, tokens):
-            if article is not None:
-                start = article.start
-            widened.append((start, _past_apostrophe(end, tokens)))
-            continue
-        if (
-            before
-            and before[-1].text.casefold() in ROLE_PREPOSITIONS
-            and not any(
-                t.kind == "sep" and t.text.strip()
-                for t in tokens
-                if before[-1].end <= t.start < start
-            )
-        ):
-            start = before[-1].start
-        widened.append((start, end))
-    return widened
-
-
-def _past_apostrophe(end: int, tokens: Sequence[Token]) -> int:
-    """`end`, moved past an apostrophe that follows it straight after, so a possessive
-    place takes its marker with it: "United States'" in "the United States' GDP"."""
-    return next(
-        (
-            token.end
-            for token in tokens
-            if token.start == end and token.kind == "sep" and token.text in _APOSTROPHES
-        ),
-        end,
-    )
-
-
-def _possessive_at(end: int, tokens: Sequence[Token]) -> bool:
-    """Whether the span of `tokens` ending at character `end` is in the possessive: its
-    last word ends in "'s" ("Ghana's"), or an apostrophe follows it straight after
-    ("United States'")."""
-    for token in tokens:
-        if token.end == end and token.kind == "word" and POSSESSIVE_RE.search(token.text):
-            return True
-        if token.start == end and token.kind == "sep" and token.text in _APOSTROPHES:
-            return True
-    return False
 
 
 @dataclass(frozen=True, slots=True)

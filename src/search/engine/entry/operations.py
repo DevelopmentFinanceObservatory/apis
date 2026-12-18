@@ -126,18 +126,6 @@ def _rank_words(phrase: str) -> _Words:
     return _Words(cued=any(word in RANK_CUES for word in words), nouns=nouns)
 
 
-def rank_axis(phrase: str) -> RoleAxis | None:
-    """The flow side a ranked party phrase ranks: a rank cue (`RANK_CUES`), nouns naming
-    one side's parties (`role_text.party_nouns_axis`), and at most articles, comparative
-    words, question words, their verbs and a count beside them, in any order, since the
-    languages order them differently: "top 10 donors", "the largest donor countries",
-    "los 5 principales donantes" and "wafadhili 5 wakuu" rank origin, "top five recipients"
-    destination. Any other shape, such as "top 5 sectors", "most generous donors" or
-    "donors" alone, ranks none."""
-    words = _rank_words(phrase)
-    return party_nouns_axis(list(words.nouns)) if words.cued and words.nouns else None
-
-
 def _names_places(nouns: Sequence[str]) -> bool:
     return bool(nouns) and all(noun in _PLACE_NOUNS for noun in nouns)
 

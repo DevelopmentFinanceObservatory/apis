@@ -183,23 +183,6 @@ def read_sources(query: str, variables: Sequence[str]) -> SourceReading:
     return SourceReading(separate=tuple(separate), read_connectives=read)
 
 
-def unclaimed_words(
-    query: str, *, claimed: Iterable[str], read_connectives: frozenset[int] = frozenset()
-) -> tuple[str, ...]:
-    """The words of `query` absent from `claimed` text, casefolded and in query order, less
-    `FUNCTION_WORDS` and the connectives at `read_connectives`. These are the content words
-    of the `unclaimed_stretches`."""
-    stretches = unclaimed_stretches(query, claimed=claimed, read_connectives=read_connectives)
-    return tuple(
-        dict.fromkeys(
-            folded
-            for stretch in stretches
-            for token in word_tokens(stretch)
-            if (folded := token.text.casefold()) not in FUNCTION_WORDS
-        )
-    )
-
-
 def unclaimed_stretches(
     query: str, *, claimed: Iterable[str], read_connectives: frozenset[int] = frozenset()
 ) -> tuple[str, ...]:

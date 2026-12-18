@@ -56,7 +56,6 @@ SPLIT_PREFIX = "split|"
 NARROW_PREFIX = "narrow|"
 SPAN_MEASURE = "span|measure"
 NONE = "none"
-NONE_OF_THESE = "none of these"
 _MAX_SPAN_WORDS = 5
 _CHOICE_CAP = 255
 _WORD_RE = re.compile(r"[^\s\-/]+")
