@@ -30,7 +30,6 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
 from itertools import pairwise
 from typing import Literal
 
@@ -260,7 +259,7 @@ def _stored_key(query: str, llm: LLM) -> str:
     return extraction_key(
         query,
         version=EXCLUSION_READ_VERSION,
-        year=memo.year if (memo := durable_memo.current()) is not None else date.today().year,
+        year=durable_memo.today().year,
         identity=llm.sampling_identity(),
     )
 

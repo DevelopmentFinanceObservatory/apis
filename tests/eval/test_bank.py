@@ -21,7 +21,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import (
 )
 from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
-from search.eval.bank_cli import fixed_day, offline, staged_inputs
+from search.eval.bank_cli import JOINED_READS, fixed_day, offline, staged_inputs
 from search.eval.bank_model import BankModel, model_key, stage_versions
 
 
@@ -105,13 +105,13 @@ def test_streamed_data_replay_and_sticky_miss(tmp_path: Path) -> None:
 
 
 def test_clock_is_pinned_across_domains() -> None:
-    from dfo_apis.search.reading.model_reads import extract
+    from dfo_apis.search.runtime import durable_memo
     from dfo_data_tools.materialise.vocabulary.window import current_year
     from search.engine import core
 
     day = date(2035, 5, 6)
     with fixed_day(day):
-        assert core.datetime.now().date() == extract.date.today() == day
+        assert core.datetime.now().date() == durable_memo.today() == day
         assert current_year() == day.year
 
 
@@ -131,9 +131,11 @@ def test_staged_inputs_include_the_dfo_layer(tmp_path: Path) -> None:
 
 
 def test_app_round_trip_without_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, search_settings
 ) -> None:
-    """An existing corpus request through Search's route and actual model parser."""
+    """An existing corpus request through Search's route and actual model parser, under
+    the bank's joined read budgets (`JOINED_READS`), so a slow read on a loaded runner
+    records the read the replay serves."""
     from contextlib import nullcontext
     from unittest.mock import AsyncMock, Mock
 
@@ -173,6 +175,7 @@ def test_app_round_trip_without_credentials(
         application.router.lifespan_context = lambda _: nullcontext()
         return application
 
+    search_settings(**JOINED_READS)
     monkeypatch.setattr("search.eval.cases.load_cases", lambda: [case])
     monkeypatch.setattr("search.engine.app.create_app", app)
     bank = Bank(tmp_path / "reads.gz", recording=True)

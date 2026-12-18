@@ -39,14 +39,13 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFac
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
-    PINNED_DATE,
     materialise_double_from_obs,
     offline_resolve,
     with_member_arcs,
 )
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -625,7 +624,6 @@ def test_sse_streams_trailing_slot_options_after_response_before_done():
     """SSE coverage arrives in trailing `slot_options` events.
 
     The response payload keeps its own uncovered options."""
-    from datetime import date
     from unittest.mock import patch
 
     materialise_graph, materialise_sdmx = fertility_kenya_materialise()
@@ -638,9 +636,7 @@ def test_sse_streams_trailing_slot_options_after_response_before_done():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         resp = client.post(
             "/api/search/resolve",
             json={
@@ -685,7 +681,6 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
     A completion flag avoids runner-dependent timing thresholds."""
     import asyncio
     import threading
-    from datetime import date
     from unittest.mock import patch
 
     from search.engine.core import resolve_events
@@ -709,9 +704,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
         response_seen = False
         probe_finished_at_response: bool | None = None
         slot_options_at: float | None = None
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+        with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
             async for ev in resolve_events(
                 ResolveRequest(
                     input=RawTextInput(query="fertility rate in Kenya"),
@@ -749,7 +742,6 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
     threshold."""
     import asyncio
     import threading
-    from datetime import date
     from unittest.mock import patch
 
     from search.engine.core import resolve_async
@@ -796,9 +788,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
             "the buffered probe appears to be blocking the event loop"
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 
@@ -827,7 +817,6 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     primary fan-out runs under the configured request budget on any runner."""
     import asyncio
     import threading
-    from datetime import date
     from unittest.mock import patch
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
@@ -889,9 +878,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
         pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
         assert not pending, f"Orphaned tasks remain: {pending}"
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 
@@ -906,7 +893,6 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
 
     The response event has already shipped when the probe fails."""
     import asyncio
-    from datetime import date
     from unittest.mock import patch
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
@@ -951,9 +937,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
             "'probed, nothing found' via a warning on the terminal event"
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         asyncio.run(_body())
 
 
