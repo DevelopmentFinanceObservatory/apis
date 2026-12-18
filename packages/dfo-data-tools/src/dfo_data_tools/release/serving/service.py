@@ -35,7 +35,7 @@ the files they have in common. A release has the files its loader read
 lands while a load is running defers its unlinks to the end of that load,
 since the load may have found the file present and be about to map it. A load
 that fails unlinks every file no live release uses, so its downloads do not
-stay resident. The process's service (`build`) holds a lock on its `local_dir`. The directory is
+stay resident. The process's service (`build`) keeps its `local_dir` locked. The directory is
 removed with the service or at interpreter exit, and the next process to build a service removes
 any that a process ended by a signal left unlocked.
 
@@ -834,8 +834,8 @@ _LOCAL_DIR_PREFIX = "dfo-graph-release-"
 
 
 def _lock_directory(path: Path) -> int | None:
-    """Takes an exclusive `flock` on the directory and returns the descriptor that holds it, or
-    `None` when another process holds it or the directory cannot be locked."""
+    """Takes an exclusive `flock` on the directory and returns the descriptor that keeps it, or
+    `None` when another process has the lock or the directory cannot be locked."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
@@ -855,7 +855,7 @@ def _remove_directory(path: Path, lock: int | None) -> None:
 
 
 def _remove_abandoned_local_dirs() -> None:
-    """Removes the local directories no process holds. A process that a signal ends runs no
+    """Removes the local directories no process has locked. A process that a signal ends runs no
     exit hooks, and uvicorn re-raises SIGTERM after its shutdown, so a stopped server leaves its
     directory and every part in it. The kernel drops its lock however it ends."""
     for path in Path(tempfile.gettempdir()).glob(f"{_LOCAL_DIR_PREFIX}*"):
