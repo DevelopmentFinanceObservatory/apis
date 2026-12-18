@@ -318,6 +318,10 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 build_services=BuildServices(
                     store=store,
                     objects=objects,
+                    reads={
+                        StorageTier.working: objects,
+                        StorageTier.pinned: artifact_store.named_objects(StorageTier.pinned),
+                    },
                     copies=artifact_store.named_copies(
                         source=StorageTier.working, target=StorageTier.pinned
                     ),
