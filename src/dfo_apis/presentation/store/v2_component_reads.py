@@ -65,11 +65,12 @@ class ReadPageItem(BaseModel):
 
 
 class SavedDrawing(BaseModel):
-    """One frame served by a legacy slot during its page revision."""
+    """One frame served by a mapped slot during its page revision."""
 
     frame_spec_id: str
     frame_content_version: str
     since: datetime
+    slot_id: str | None = None
 
 
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
@@ -213,9 +214,9 @@ def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPa
 
 
 def historical_page_drawings(
-    tx: Transaction, page: ComponentRevision, *, before: datetime
+    tx: Transaction, page: ComponentRevision, *, before: datetime | None
 ) -> dict[int, list[SavedDrawing]]:
-    """Read the legacy live slot timeline inside the saved page's membership interval."""
+    """Read the v1 and v2 live slot timelines inside the saved membership interval."""
     old_id = page.editing_state.get("legacy_share_id")
     old_revision = page.editing_state.get("legacy_share_revision")
     if not isinstance(old_id, str) or not isinstance(old_revision, int):
@@ -225,42 +226,80 @@ def historical_page_drawings(
     rows = tx.fetch_all(
         """
         WITH membership AS (
-            SELECT s.*, r.created_at AS starts_at, LEAST(%s, later.created_at) AS ends_at,
+            SELECT s.*, r.created_at AS starts_at, LEAST(%s::timestamptz, later.created_at) AS ends_at,
                    row_number() OVER (ORDER BY s.slot) AS position
             FROM presentation.share_slot s
             JOIN presentation.share_revision r USING (share_id, revision)
             LEFT JOIN presentation.share_revision later
                 ON later.share_id = s.share_id AND later.revision = s.revision + 1
             WHERE s.share_id = %s AND s.revision = %s AND s.component_id IS NOT NULL
+        ), legacy AS (
+            SELECT m.position, f.frame_spec_id, f.frame_content_version,
+                   GREATEST(m.starts_at, f.first_served_at) AS since, f.id AS ordinal
+            FROM membership m
+            CROSS JOIN LATERAL (
+                SELECT timeline.* FROM (
+                    (
+                        SELECT * FROM presentation.served_frame f
+                        WHERE f.share_id = m.share_id AND f.slot = m.slot
+                          AND f.first_served_at <= m.starts_at
+                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT 1
+                    )
+                    UNION ALL
+                    (
+                        SELECT * FROM presentation.served_frame f
+                        WHERE f.share_id = m.share_id AND f.slot = m.slot
+                          AND f.first_served_at > m.starts_at AND f.first_served_at < m.ends_at
+                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT 50
+                    )
+                ) timeline
+                WHERE timeline.component_id = m.component_id
+                  AND timeline.component_revision = m.component_revision
+                  AND timeline.frame_spec_id IS NOT NULL
+                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 50
+            ) f
+            WHERE m.starts_at < m.ends_at
+        ), projected AS (
+            SELECT m.position, m.starts_at, m.ends_at, slot.id AS slot_id,
+                   r.editing_state->'source'->>'dataset' AS frame_spec_id,
+                   draw.entry->>'version' AS frame_content_version,
+                   (draw.entry->>'since')::timestamptz AS since,
+                   -draw.ordinal AS ordinal, r.drawn_version,
+                   row_number() OVER (PARTITION BY m.position ORDER BY draw.ordinal DESC) AS oldest
+            FROM membership m
+            JOIN presentation.v2_page_item item ON item.page_id = %s AND item.page_revision = %s
+                AND item.position = m.position AND item.item_revision IS NULL
+            JOIN presentation.v2_component slot ON slot.id = item.item_id AND slot.published
+            JOIN presentation.v2_component_revision r ON r.component_id = slot.id
+                AND r.revision = m.revision
+                AND r.editing_state->>'legacy_component_id' = m.component_id
+                AND r.editing_state->>'legacy_revision' = m.component_revision::text
+                AND COALESCE((r.editing_state->>'published')::boolean, true)
+            LEFT JOIN presentation.component_withdrawal w ON w.component_id = slot.id
+            CROSS JOIN LATERAL jsonb_array_elements(slot.history) WITH ORDINALITY AS draw(entry, ordinal)
+            WHERE m.starts_at < m.ends_at AND (draw.entry->>'revision')::int = r.revision
+              AND (slot.withdrawn_at IS NULL OR w.cause IN ('legacy_slot_empty', 'legacy_share_snapshotted'))
+        ), merged AS (
+            SELECT *, NULL::text AS slot_id, false AS is_v2 FROM legacy
+            UNION ALL
+            SELECT position, frame_spec_id, frame_content_version, since, ordinal, slot_id, true AS is_v2
+            FROM projected
+            WHERE starts_at <= since AND since < ends_at AND frame_spec_id IS NOT NULL
+              -- The mapper's initialization can have its commit time. The immutable
+              -- drawing and the legacy timeline already provide the starting frame.
+              AND (oldest > 1 OR frame_content_version IS DISTINCT FROM drawn_version)
+        ), distinct_draws AS (
+            SELECT DISTINCT ON (position, since, frame_spec_id, frame_content_version) *
+            FROM merged
+            ORDER BY position, since, frame_spec_id, frame_content_version, is_v2 DESC, ordinal DESC
+        ), bounded AS (
+            SELECT *, row_number() OVER (PARTITION BY position ORDER BY since DESC, is_v2 DESC, ordinal DESC) AS event
+            FROM distinct_draws
         )
-        SELECT m.position, f.frame_spec_id, f.frame_content_version,
-               GREATEST(m.starts_at, f.first_served_at) AS since
-        FROM membership m
-        CROSS JOIN LATERAL (
-            SELECT timeline.* FROM (
-                (
-                    SELECT * FROM presentation.served_frame f
-                    WHERE f.share_id = m.share_id AND f.slot = m.slot
-                      AND f.first_served_at <= m.starts_at
-                    ORDER BY f.first_served_at DESC, f.id DESC LIMIT 1
-                )
-                UNION ALL
-                (
-                    SELECT * FROM presentation.served_frame f
-                    WHERE f.share_id = m.share_id AND f.slot = m.slot
-                      AND f.first_served_at > m.starts_at AND f.first_served_at < m.ends_at
-                    ORDER BY f.first_served_at DESC, f.id DESC LIMIT 50
-                )
-            ) timeline
-            WHERE timeline.component_id = m.component_id
-              AND timeline.component_revision = m.component_revision
-              AND timeline.frame_spec_id IS NOT NULL
-            ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 50
-        ) f
-        WHERE m.starts_at < m.ends_at
-        ORDER BY m.position, since DESC, f.id DESC
+        SELECT position, frame_spec_id, frame_content_version, since, slot_id
+        FROM bounded WHERE event <= 50 ORDER BY position, event
         """,
-        (before, old_id, old_revision),
+        (before, old_id, old_revision, page.id, page.revision),
     )
     drawings: dict[int, list[SavedDrawing]] = {}
     for row in rows:

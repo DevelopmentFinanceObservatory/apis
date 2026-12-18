@@ -318,8 +318,10 @@ def _get(
             next_revision = next(
                 (entry for entry in read.entries if entry.revision > selected.revision), None
             )
-            if next_revision is not None:
-                drawings = historical_page_drawings(tx, selected, before=next_revision.created_at)
+            if any(item.item_revision is not None for item in read.items):
+                drawings = historical_page_drawings(
+                    tx, selected, before=next_revision.created_at if next_revision else None
+                )
             for item in read.items:
                 if not item.available:
                     expanded.append((item, None))
@@ -398,9 +400,9 @@ def _get(
             if version is not None:
                 tags.append(version)
             if frozen and position in drawings:
-                attach_saved_history(
-                    item_body, drawings[position], start=start, versions=historical_versions
-                )
+                timeline = drawings[position]
+                attach_saved_history(item_body, timeline, start=start, versions=historical_versions)
+                tags.extend(drawing.slot_id for drawing in timeline if drawing.slot_id is not None)
         body["items"] = items
     cache = (
         CacheClass.NO_STORE

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC
 from shutil import copyfile
 from threading import Event
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import mapping, withdraw
+from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
 from dfo_apis.presentation.store import v2_components
@@ -706,7 +708,16 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize(
-    "transition", ["legacy-before-map", "legacy-after-map", "snapshot", "native"]
+    "transition",
+    [
+        "legacy-before-map",
+        "legacy-after-map",
+        "snapshot",
+        "native",
+        "switch-replace",
+        "switch-snapshot",
+        "switch-withdraw",
+    ],
 )
 def test_historical_live_page_keeps_refreshes_from_its_own_revision(
     presentation, store, copies, tmp_path, transition
@@ -745,9 +756,44 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
     else:
         served(_OTHER, start)
     page_time(revision, start)
+    page = None
     if transition != "legacy-before-map":
         assert _map(presentation, store, copies).deferred == 0
-    if transition == "legacy-before-map":
+        page = mapping.mapped_component_id(presentation, old_id)
+        assert page is not None
+    slot = None
+    if transition.startswith("switch-"):
+        slot = mapping.mapped_component_id(presentation, f"{old_id}:1")
+        assert slot is not None
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+                (_DERIVED, _DATASET),
+            )
+        deps = PassDeps(presentation, store, copies, {}, legacy_draw=lambda *_: None)
+        assert (
+            switch_component(deps=deps, component_id=slot, dataset_id=_DATASET, target=_DERIVED)
+            == "switched"
+        )
+        with presentation.transaction() as tx:
+            stamp = tx.fetch_one(
+                "SELECT drawn_since FROM presentation.v2_component WHERE id = %s", (slot,)
+            )
+            assert stamp is not None
+            refreshed = stamp["drawn_since"].astimezone(UTC).isoformat()
+            end = tx.fetch_one("SELECT clock_timestamp() AS now")["now"]
+            assert tx.fetch_one("SELECT count(*) AS count FROM presentation.served_frame") == {
+                "count": 1
+            }
+        if transition == "switch-withdraw":
+            assert withdraw_component(
+                presentation=presentation,
+                datasets=store,
+                component_id=slot,
+                cause="admin:editor withdrawal",
+                by="operator",
+            )
+    elif transition == "legacy-before-map":
         legacy_refresh = "cv_" + "4" * 32
         with store.transaction() as tx:
             insert_pinned_mapping(
@@ -758,7 +804,6 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
         served(_DERIVED, refreshed)
 
     if transition == "native":
-        page = mapping.mapped_component_id(presentation, old_id)
         assert page is not None
         owner = Owner(kind="user", subject="account")
         write_component(
@@ -781,7 +826,7 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
                 "WHERE component_id = %s AND revision = 2",
                 (page,),
             )["created_at"]
-    elif transition == "snapshot":
+    elif transition in {"snapshot", "switch-snapshot", "switch-withdraw"}:
         LiveShareStore(store=presentation).snapshot_share(
             share_id=old_id,
             revision=revision,
@@ -794,9 +839,9 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
         page_time(revision + 1, end)
     # Keep the same card revision so only the page membership boundary excludes this draw.
     served(_INPUT, end)
-    if transition != "native":
+    if transition not in {"native", "switch-snapshot"}:
         assert _map(presentation, store, copies).deferred == 0
-    page = mapping.mapped_component_id(presentation, old_id)
+        page = mapping.mapped_component_id(presentation, old_id)
     assert page is not None
 
     _, rig = _writer_client(store, presentation, tmp_path)
@@ -808,16 +853,27 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
             legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
         )
     ) as client:
+        if transition == "switch-snapshot":
+            stale = client.get(f"/v2/components/{page}?revision={revision}&expand=items")
+            assert stale.status_code == 200, stale.text
+            assert stale.json()["items"][0]["history"][0]["version"] == _DERIVED
+            assert _map(presentation, store, copies).deferred == 0
         result = client.get(f"/v2/components/{page}?revision={revision}&expand=items")
 
     assert result.status_code == 200, result.text
     (item,) = result.json()["items"]
     assert item["payload"]["rows"] == [{"frame": _OTHER}]
     assert item["drawn_on"] == {"version": _OTHER}
-    assert item["history"] == [
-        {"version": _DERIVED, "revision": 1, "since": refreshed},
-        {"version": _OTHER, "revision": 1, "since": start},
-    ]
+    baseline = {"version": _OTHER, "revision": 1, "since": start}
+    if transition == "switch-withdraw":
+        assert item["history"] == [baseline]
+    else:
+        assert item["history"] == [
+            {"version": _DERIVED, "revision": 1, "since": refreshed},
+            baseline,
+        ]
+    if slot is not None and transition != "switch-withdraw":
+        assert slot in result.headers["cache-tag"].split(",")
     assert _OTHER in result.headers["cache-tag"].split(",")
     assert _INPUT not in result.headers["cache-tag"].split(",")
 
