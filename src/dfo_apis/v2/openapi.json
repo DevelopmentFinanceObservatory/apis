@@ -85,6 +85,9 @@
    "component_writes": {
     "day": 500
    },
+   "cite": {
+    "day": 50
+   },
    "largest_build": "2,000,000 rows or 800 source requests",
    "spend_share": "the rest, with first-party"
   },
@@ -100,9 +103,6 @@
    },
    "read-heavy": {
     "minute": 1200
-   },
-   "component_writes": {
-    "day": 500
    },
    "largest_build": "2,000,000 rows or 800 source requests",
    "spend_share": "the rest, with signed-in"
@@ -1399,6 +1399,8 @@
     "x-caller": "any",
     "x-metered": "read-heavy, for reads that reach the origin",
     "x-reads-headers": [
+     "Authorization",
+     "X-API-Key",
      "If-None-Match"
     ],
     "parameters": [
@@ -1435,6 +1437,8 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "unauthenticated",
+     "invalid_api_key",
      "not_found",
      "dataset_unknown",
      "dataset_not_carried_over",
@@ -1474,6 +1478,9 @@
       "$ref": "#/components/responses/NotModified"
      },
      "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
       "$ref": "#/components/responses/Problem"
      },
      "308": {
@@ -2744,10 +2751,11 @@
      "components"
     ],
     "summary": "Route 16. Create a component or page",
-    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted. Publishing alone cites nothing.",
+    "description": "A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing.",
     "x-route": 16,
     "x-cache-class": "no-store",
     "x-caller": "token with scope components, or MCP within its limit",
+    "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
     "x-component-rules": "listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.",
     "x-reads-headers": [
      "Authorization",
@@ -2779,6 +2787,7 @@
      "unauthenticated",
      "invalid_api_key",
      "forbidden",
+     "rate_limited",
      "allowance_exhausted",
      "select_limit_exceeded",
      "not_found",
@@ -3144,6 +3153,7 @@
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner",
+    "x-metered": "write by minute, component by UTC day, and cite by UTC day for a citation",
     "x-component-rules": "listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.",
     "x-reads-headers": [
      "Authorization",
@@ -3189,6 +3199,7 @@
      "edit_conflict",
      "precondition_required",
      "select_limit_exceeded",
+     "rate_limited",
      "allowance_exhausted",
      "version_expired",
      "version_replaced",
@@ -3543,13 +3554,13 @@
     "type": "http",
     "scheme": "bearer",
     "bearerFormat": "JWT",
-    "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. First-party callers prove their tier with a Google ID token checked in the application. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. An unknown, revoked or malformed key answers 401 invalid_api_key. Scope names in security requirements use OpenAPI 3.1 roles."
+    "description": "Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. Before the public host opens, present API keys to the website gateway, which checks the key and forwards a user token for its account. A key sent directly to the API answers 401 invalid_api_key. Scope names in security requirements use OpenAPI 3.1 roles."
    },
    "apiKeyAuth": {
     "type": "apiKey",
     "in": "header",
     "name": "X-API-Key",
-    "description": "The same API key as a bearer token, sent in X-API-Key. Both headers with different keys answer 400 request_invalid. A call with a valid key is the key's account on the signed-in tier, with the scopes builds and components, and is never served as anonymous. An unknown, revoked or malformed key answers 401 invalid_api_key. /v2/mcp ignores an API key until MCP sign-in is decided. An edge hit is neither checked nor counted."
+    "description": "The same API key as a bearer token, sent in X-API-Key. Both headers with different keys answer 400 request_invalid. A call with a valid key is the key's account on the signed-in tier, with the scopes builds and components, and is never served as anonymous. Before the public host opens, present API keys to the website gateway, which checks the key and forwards a user token for its account. A key sent directly to the API answers 401 invalid_api_key. /v2/mcp ignores an API key until MCP sign-in is decided. An edge hit is neither checked nor counted."
    }
   },
   "parameters": {
@@ -3698,7 +3709,7 @@
     }
    },
    "RateLimitLimit": {
-    "description": "On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.",
+    "description": "On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.",
     "schema": {
      "type": "integer",
      "minimum": 0
