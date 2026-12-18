@@ -4,15 +4,15 @@ another import digest than the image's (`IdentityRules.import_digest`).
 A `held_id` record is safe to serve whatever its digest: route 5's import form answers its
 reason, and only the id-map load (`admin load-id-map`) writes or replaces one. A record made
 under another cutover taxonomy or other aliases may name an id the image would place
-differently, so a stale record means the registry rehearsal must run again under the image's
-taxonomy and be loaded; the load refuses a rehearsal made under another one
+differently. So a stale record means the registry rehearsal must run again under the image's
+taxonomy and be loaded. The load refuses a rehearsal made under another one
 (`rehearsal_taxonomy_differs`). The service logs the same records at startup with identity
 version 2 on (`report_stale_holds`).
 
-Each deploy runs it as an execution of the datasets migration job, pointed at the new image,
+Every deploy runs it as an execution of the datasets migration job, pointed at the new image,
 and tells the outcomes apart by the task's exit status. It reads in one read-only transaction
 and writes one `datasets_held_digest_stale` `WARNING` line per stale digest, naming it, the
-image's digest and the count of records under it, then one `datasets_held_digests_checked`
+image's digest and the count of records under it. It then writes one `datasets_held_digests_checked`
 line with the stale digests and `stale_ids`, the count of stale records, or, when the store
 cannot be read, that line with the `error`. It exits 0 when no record is stale, `STALE_EXIT`
 when one is and `UNCHECKED_EXIT` when the store cannot be read.
@@ -40,7 +40,7 @@ UNCHECKED_EXIT = 4
 
 
 def stale_held_digests(tx: Transaction, digest: str) -> dict[str, int]:
-    """Each import digest other than `digest` that a `datasets.held_id` record states, with the
+    """Every import digest other than `digest` that a `datasets.held_id` record states, with the
     count of records under it, read in `tx`."""
     rows = tx.fetch_all(
         "SELECT taxonomy_digest, count(*) AS held FROM datasets.held_id "

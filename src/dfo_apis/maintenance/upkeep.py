@@ -706,14 +706,14 @@ class IdMapLoad(NamedTuple):
     `targets_registered` target definitions it registered. `held_loaded` set-aside records it wrote
     to `datasets.held_id`, new or in place of one made under another taxonomy, and
     `held_already_present` ones that table had with the same reason and taxonomy.
-    `conflicting` mappings and set-aside records it refused: the map has another target or support,
-    the old id's definition does not import to the target, the registry has other bytes under
-    the target or quarantined it, the old id is mapped where it would be set aside, or it is set aside
+    `conflicting` mappings and set-aside records it refused, because the map has another target or support,
+    or the old id's definition does not import to the target. The registry having other bytes under
+    the target, or quarantining it, also refuses. So does mapping the old id where it would be set aside, or setting it aside
     for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
     has no version 1 definition for. `unproven` `ops_` ids the map has no redirect for, which
     `admin prove-ops --map` writes. `skipped_ambiguous` old ids the reduction dropped for
     naming more than one target, and `skipped_held` those it set aside with no `held_id` record
-    (`Reduction.unpublishable`): a reference whose status is neither `publishable` nor the
+    (`Reduction.unpublishable`). These are references whose status is neither `publishable` nor the
     importer's `held`, such as an `ops_` id to which `admin prove-ops` gave a proof reason."""
 
     loaded: int
@@ -878,9 +878,9 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     write the mapping with kind `spec_v1`; for an `ops_` id, write nothing and count the
     redirect `admin prove-ops --map` wrote (`_load_ops`). A refused mapping writes nothing, so
     a redirect always reaches a stored dataset, and a mapping replaces any set-aside record of
-    its old id. Each set-aside old id of the reduction is then written to `datasets.held_id`
+    its old id. Every set-aside old id of the reduction is then written to `datasets.held_id`
     with its reason and the import digest of the rules this process serves
-    (`IdentityRules.import_digest`), in one transaction per id, in place of a record made under
+    (`IdentityRules.import_digest`), in one transaction per id. It replaces a record made under
     another taxonomy, which route 5's import form answers. An old id is either mapped or set
     aside: a mapping deletes its set-aside record. A second load under the same taxonomy writes
     nothing. A target the registry has other bytes under is quarantined
@@ -944,12 +944,12 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
 
 def serving_digest(rehearsal: Rehearsal) -> str:
     """The import digest of the identity rules this process serves (`runtime.enabled_rules`),
-    which a held record of `rehearsal` states.
+    which a `datasets.held_id` record of `rehearsal` states.
 
     Raises:
         ValueError: the rehearsal's taxonomy and aliases give another import digest
-            (`runtime.import_digest`) than the served cutover taxonomy and aliases, so its held
-            records would state a taxonomy it did not import under, or the served rules carry
+            (`runtime.import_digest`) than the served cutover taxonomy and aliases. Its `datasets.held_id`
+            records would then state a taxonomy it did not import under. It is also raised where the served rules have
             no import digest.
     """
     rules = enabled_rules()

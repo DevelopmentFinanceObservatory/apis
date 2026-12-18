@@ -40,9 +40,9 @@ class KeptFacets:
 
 @dataclass(frozen=True, slots=True)
 class FacetYears:
-    """Each coverage row a read keeps (`CoverageIndex.series_years` with `with_facets`): its
+    """Every coverage row a read keeps (`CoverageIndex.series_years` with `with_facets`): its
     `variable`, `facet_id`, `recipient` and `donor` key columns (`rows`, one-chunk dictionary
-    columns) and its `(rows, mask_words)` uint64 year `masks`, each the row's years among those
+    columns) and its `(rows, mask_words)` uint64 year `masks`, the row's years among those
     its observation group serves. A row left with no year is not listed."""
 
     rows: pa.Table
@@ -96,8 +96,8 @@ class SeriesYears:
 class SeriesRead:
     """The one-chunk `rows` an observation group read keeps (`CoverageIndex._series_read`), and per
     `(variable, recipient, donor)` observation group, in key order, its `(series, mask_words)` year
-    `masks` and the position in `rows` of its first row (`firsts`). `row_masks` has each row's
-    own year masks and `row_keys` its observation group's key (`series_codes`)."""
+    `masks` and the position in `rows` of its first row (`firsts`). `row_masks` has every row's
+    year masks and `row_keys` its observation group's key (`series_codes`)."""
 
     rows: pa.Table
     masks: np.ndarray
@@ -118,7 +118,7 @@ def series_codes(table: pa.Table) -> np.ndarray:
 
 
 def facet_years(read: SeriesRead, found: SeriesYears) -> FacetYears:
-    """The coverage rows of `read` with each row's years narrowed to those its observation
+    """The coverage rows of `read` with every row's years narrowed to those its observation
     group serves in `found`, which `read` selected (`FacetYears`)."""
     final = series_codes(found.key_rows.combine_chunks()) if found.series else np.empty(0, np.int64)
     order = np.argsort(final, kind="stable")
