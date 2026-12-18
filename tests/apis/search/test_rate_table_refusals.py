@@ -9,7 +9,6 @@ through the Search app and raises from the patched `materialise_preview`.
 
 from __future__ import annotations
 
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -20,9 +19,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs, parse_sse
+from tests.apis.search.support._harness import materialise_double_from_obs, parse_sse
 from tests.apis.search.support._search_app import search_app
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -83,11 +82,9 @@ def _post(exc: Exception, *, sse: bool):
 
     headers = {"Accept": "text/event-stream"} if sse else {}
     with (
-        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
         patch("search.engine.region.observations.fetch.materialise_preview", _raise),
     ):
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         return client.post("/api/search/resolve", json=_BODY, headers=headers)
 
 

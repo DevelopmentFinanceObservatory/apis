@@ -13,7 +13,6 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 from unittest.mock import patch
 
@@ -25,7 +24,6 @@ from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionRe
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from search.engine.app import create_app
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE
 from tests.apis.search.support._options_fixtures import (
     KENYA_DCID,
     options_request,
@@ -39,7 +37,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -161,10 +159,8 @@ def test_a_streamed_search_reads_the_request_catalogue_on_its_pool_threads() -> 
     reads: list[_Read] = []
     with (
         TestClient(_search_app(reads), raise_server_exceptions=True) as client,  # ty: ignore[invalid-argument-type]
-        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
     ):
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         response = client.post(
             "/api/search/resolve",
             json={

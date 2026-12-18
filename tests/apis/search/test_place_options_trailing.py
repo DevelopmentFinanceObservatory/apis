@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -26,10 +25,9 @@ from tests.apis.search.retrieval.materialise.test_option_coverage import fertili
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -100,7 +98,7 @@ def _parse_sse(text: str) -> list[tuple[str, dict]]:
 
 
 def _pinned_date_patch():
-    p = patch("dfo_apis.search.reading.model_reads.extract.date")
+    p = patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime)
     return p
 
 
@@ -121,10 +119,8 @@ class TestPlaceOptionsPipelineLaunch:
         )
         with (
             TestClient(app, raise_server_exceptions=False) as client,
-            _pinned_date_patch() as mock_date,
+            _pinned_date_patch(),
         ):
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
             resp = client.post(
                 "/api/search/resolve",
                 json={
@@ -175,9 +171,7 @@ class TestPlaceOptionsPipelineLaunch:
             materialise_sdmx=materialise_sdmx,
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with _pinned_date_patch() as mock_date:
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+        with _pinned_date_patch():
             resp = client.post(
                 "/api/search/resolve",
                 json={"input": {"kind": "raw_text", "query": _QUERY}},

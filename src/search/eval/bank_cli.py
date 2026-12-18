@@ -79,17 +79,13 @@ def fixed_day(day: date) -> Generator[None]:
 
     with ExitStack() as stack:
         for module in (
-            "dfo_apis.search.reading.model_reads.extract",
-            "dfo_apis.search.reading.model_reads.exclusion_read",
-            "search.engine.region.phase_rank_bind",
-            "dfo_apis.search.scope.axes.provider",
             "dfo_data_tools.materialise.vocabulary.window",
             "dfo_data_tools.indexes.entity_resolution.pack.membership",
         ):
             stack.enter_context(patch(f"{module}.date", FixedDate))
         for module in (
             "search.engine.core",
-            "dfo_apis.search.reading.matches.stated_scope",
+            "dfo_apis.search.runtime.durable_memo",
             "dfo_data_tools.indexes.origin_catalogue.serving.graph_reads",
             "dfo_data_tools.indexes.origin_catalogue.serving.catalogue",
         ):

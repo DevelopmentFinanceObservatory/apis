@@ -6,7 +6,6 @@ import asyncio
 import collections
 import sqlite3
 import threading
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,7 +25,7 @@ from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
 from search.engine.core import resolve_async
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 # Engine methods plus the evaluation-only methods and the per-resolve recall read GraphCache
 # proxies.
@@ -961,9 +960,7 @@ def test_context_manager_closes_the_store_on_exit(tmp_path):
 
 def _resolve(graph) -> dict:
     req = ResolveRequest(input=RawTextInput(query="health ODA grants from USA to Ethiopia"))
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         response = asyncio.run(
             resolve_async(req, graph=graph, llm=FakeLLM(), sdmx=FakeSdmxClient())
         )
