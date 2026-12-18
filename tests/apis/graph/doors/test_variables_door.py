@@ -629,7 +629,7 @@ try:
     with tempfile.TemporaryDirectory() as base:
         snapshot = replace(origin_snapshot(Path(base)), un=UnTables(mirror=sample_un_mirror()))
         with bound_catalogue(snapshot):
-            bound = variables._bind(_StaticCoverage(build_test_index()))
+            bound = variables.bind_variables(_StaticCoverage(build_test_index()))
             print(variables.build(bound).digest)
 finally:
     session.pytest_unconfigure(_Config())

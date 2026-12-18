@@ -279,7 +279,7 @@ async def _read_provenance_doc(deps: GraphDeps, dcid: str) -> ProvenanceDoc:
     )
 
 
-async def _build_response(deps: GraphDeps, dcid: str) -> tuple[SourceDocumentation, bool]:
+async def read_source_documentation(deps: GraphDeps, dcid: str) -> tuple[SourceDocumentation, bool]:
     """Read one source document, add this response's coverage facts and map it, and say
     whether any of its gaps is transient."""
     doc = await _read_provenance_doc(deps, dcid)
@@ -335,7 +335,7 @@ async def get_documentation(
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
     documentation, transient_gap = await asyncio.wait_for(
-        _build_response(deps, dcid), timeout=GRAPH_NODE_TIMEOUT_SECONDS
+        read_source_documentation(deps, dcid), timeout=GRAPH_NODE_TIMEOUT_SECONDS
     )
     return gapped_public_json(
         documentation.model_dump(mode="json"), request, transient_gap=transient_gap

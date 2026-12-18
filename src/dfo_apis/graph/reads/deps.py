@@ -28,11 +28,12 @@ import asyncio
 import functools
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import BrokenExecutor, Executor, Future, ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from time import perf_counter
-from typing import TYPE_CHECKING, Annotated, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, Protocol, override
 
 from fastapi import Depends
 
@@ -42,6 +43,9 @@ from dfo_apis.graph.config import (
 )
 from dfo_apis.graph.reader import GraphNodeReader
 from dfo_apis.graph.reads.node_cache import NodeEntryCache
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfileCache
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
@@ -257,6 +261,52 @@ def log_queue_wait[**P, R](fn: Callable[P, R], /) -> Callable[P, R]:
         return fn(*args, **kwargs)
 
     return run
+
+
+class ObservationRead(Protocol):
+    """The admitted observations used to report the years at one place."""
+
+    def __call__(
+        self,
+        stat_vars: Sequence[str],
+        entities: Sequence[str],
+        needs_dates: bool,
+        *,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, list[Facet]]]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class GraphRuntime:
+    """The Graph surface's shared read dependencies and its request binding."""
+
+    deps: GraphDeps
+    membership: MembershipPolicy | None
+    admission: Admission
+    request_scope: Callable[[], AbstractContextManager[None]] = nullcontext
+    read_observations: ObservationRead | None = None
+
+
+class GraphDepsCell:
+    """Publish the Graph runtime to the separate v2 app for the surface's lifespan."""
+
+    def __init__(self) -> None:
+        self._runtime: GraphRuntime | None = None
+
+    @property
+    def is_set(self) -> bool:
+        return self._runtime is not None
+
+    def get(self) -> GraphRuntime:
+        if self._runtime is None:
+            raise GraphDepsNotSet()
+        return self._runtime
+
+    def set(self, runtime: GraphRuntime) -> None:
+        self._runtime = runtime
+
+    def clear(self) -> None:
+        self._runtime = None
 
 
 # A distinct slot name keeps composed surfaces separate. Missing dependencies map to 503.
