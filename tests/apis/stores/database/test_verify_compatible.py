@@ -151,3 +151,47 @@ def test_verify_compatible_takes_exactly_one_manifest_source(module, argv):
         module.main(argv)
 
     assert exited.value.code == 2
+
+
+@pytest.mark.parametrize("module", [datasets_migrate, presentation_migrate])
+def test_a_configuration_error_is_unchecked(module, tmp_path: Path, monkeypatch, capsys):
+    for name in ("DATASET_STORE_MIGRATOR_DB_USER", "PRESENTATION_STORE_MIGRATOR_DB_USER"):
+        monkeypatch.delenv(name, raising=False)
+    manifest = tmp_path / "other.json"
+    manifest.write_text(_MANIFEST)
+
+    ran = module.main(["verify-compatible", "--other-manifest", str(manifest)])
+
+    assert ran == UNCHECKED_EXIT
+    line = json.loads(capsys.readouterr().out)
+    assert (line["unchecked"], line["store"]) == ("config_invalid", module._BOOKKEEPING_TABLE)
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        ["--bookkeeping-table", "presentation.presentation_store_schema_migrations"],
+        ["--bookkeeping-schema", "datasets"],
+    ],
+    ids=["table", "schema"],
+)
+def test_verify_compatible_refuses_a_bookkeeping_override(option):
+    with pytest.raises(SystemExit) as exited:
+        datasets_migrate.main(["verify-compatible", "--other-manifest-env", "M", *option])
+
+    assert exited.value.code == 2
+
+
+def test_an_unknown_bookkeeping_table_is_unchecked(tmp_path: Path, capsys):
+    manifest = tmp_path / "other.json"
+    manifest.write_text(_MANIFEST)
+
+    ran = run_compatibility_check(
+        other_manifest=manifest,
+        connect=_no_store,
+        migrations_dir=tmp_path,
+        bookkeeping_table="datasets.other_schema_migrations",
+    )
+
+    assert ran == UNCHECKED_EXIT
+    assert json.loads(capsys.readouterr().out)["unchecked"] == "config_invalid"

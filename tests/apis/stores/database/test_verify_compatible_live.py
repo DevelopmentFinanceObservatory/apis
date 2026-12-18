@@ -32,6 +32,7 @@ from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
     live_database,  # noqa: F401 (fixture)
+    live_params,
 )
 
 pytestmark = [
@@ -108,13 +109,24 @@ def _v2_job(store: LiveDatasetStore) -> None:
     )
 
 
-def _v2_version(tx: Transaction) -> None:
+def _v2_definition(tx: Transaction) -> None:
+    """A definition as `registry._register_in` writes an identity version 2 one, with no
+    version built."""
     tx.execute(
         "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
-        "identity_digest) VALUES (%s, 'spec2', %s, '')",
-        (_DATASET, b"{}"),
+        "identity_digest) VALUES (%s, '2', %s, '')",
+        (_DATASET, b'{"identity_version":2}'),
     )
-    v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="spec2")
+    tx.execute(
+        "INSERT INTO datasets.spec_definition (spec_id, schema_version, definition) "
+        "VALUES (%s, 1, %s)",
+        (_DATASET, json.dumps({"schema_version": 1, "spec_id": _DATASET, "identity": {}})),
+    )
+    v2.insert_dataset(tx, dataset_id=_DATASET, identity_version="2")
+
+
+def _v2_version(tx: Transaction) -> None:
+    _v2_definition(tx)
     v2.insert_version(
         tx,
         v2.Version(
@@ -159,6 +171,35 @@ def _v2_component(tx: Transaction) -> None:
     )
 
 
+def _answer_share(tx: Transaction) -> None:
+    """A live share of a v2 answer whose dataset has no version, as `search_parts.answer_payload`
+    writes it: no `v2_version` row exists."""
+    payload = {
+        "identity_version": 2,
+        "query": "aid to Kenya",
+        "parts": [],
+        "version_parts": [
+            {
+                "part_index": 0,
+                "spec_id": _DATASET,
+                "identity": {},
+                "entity_groups": None,
+                "variable_text": "aid to Kenya",
+                "operations": [],
+                "assumptions": None,
+                "entry": None,
+                "content_version": None,
+                "artifact_digest": None,
+            }
+        ],
+    }
+    tx.execute(
+        "INSERT INTO presentation.share (id, kind, mode, title, payload) "
+        "VALUES ('Ab3dEf7h', 'search', 'live', 'aid to Kenya', %s)",
+        (json.dumps(payload),),
+    )
+
+
 def _component_write(tx: Transaction) -> None:
     tx.execute(
         "INSERT INTO presentation.component_write (intent_key, actor_key, batch_id, ordinal, "
@@ -187,8 +228,10 @@ def _in_tx(seed: Callable[[Transaction], None]) -> Callable[[LiveDatasetStore], 
     [
         (_BOOKKEEPING_TABLE, _v2_job, "v2_jobs_present"),
         (_BOOKKEEPING_TABLE, _in_tx(_v2_version), "v2_versions_present"),
+        (_BOOKKEEPING_TABLE, _in_tx(_v2_definition), "v2_definitions_present"),
         (_BOOKKEEPING_TABLE, _in_tx(_account_pin), "account_pin_principals"),
         (_PRESENTATION_TABLE, _in_tx(_v2_component), "v2_components_present"),
+        (_PRESENTATION_TABLE, _in_tx(_answer_share), "answer_shares_present"),
         (_PRESENTATION_TABLE, _in_tx(_component_write), "component_writes_present"),
         (_PRESENTATION_TABLE, _in_tx(_component_subject), "component_subjects_present"),
     ],
@@ -279,3 +322,107 @@ def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
     assert [(r.code, r.subject) for r in refusals] == [
         ("component_withdrawals_present", "1003_component_withdrawal.sql")
     ]
+
+
+def _head_without(directory: Path, *names: str) -> dict[str, str]:
+    return {
+        name: digest
+        for name, digest in migrate.migration_manifest(directory).items()
+        if name not in names
+    }
+
+
+def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
+    """`1021_v2_live_components.sql` is the first file added after account labelling, so an
+    image that has 1003 and lacks 1021 hashes `account:` pins."""
+    with store.transaction() as tx:
+        _account_pin(tx)
+    other = _head_without(migrate.MIGRATIONS_DIR, "1021_v2_live_components.sql")
+
+    refusals = verify_compatible(connect=connect_live, other=other)
+
+    assert [(r.code, r.subject) for r in refusals] == [
+        ("account_pin_principals", "1021_v2_live_components.sql")
+    ]
+
+
+def _unreleased_version(store: LiveDatasetStore) -> None:
+    with store.transaction() as tx:
+        _v2_version(tx)
+        tx.execute("UPDATE datasets.v2_version SET release = NULL")
+
+
+def _tie_1021_with_1020(store: LiveDatasetStore) -> None:
+    with store.transaction() as tx:
+        tx.execute(
+            f"UPDATE {_BOOKKEEPING_TABLE} SET applied_at = (SELECT applied_at FROM "
+            f"{_BOOKKEEPING_TABLE} WHERE version = '1020_v2_component_settlement.sql') "
+            "WHERE version = '1021_v2_live_components.sql'"
+        )
+
+
+@pytest.mark.parametrize(
+    ("seed", "lacked", "expected"),
+    [
+        (
+            _unreleased_version,
+            [name for name in migrate.migration_manifest() if name >= "1007"],
+            ("precondition_rows", "1007_v2_version_release_nullable.sql", 1),
+        ),
+        (
+            _tie_1021_with_1020,
+            ["1021_v2_live_components.sql"],
+            ("history_ambiguous", "1021_v2_live_components.sql", None),
+        ),
+    ],
+    ids=["precondition", "history"],
+)
+def test_a_v2_image_is_refused_by_preconditions_and_history(store, seed, lacked, expected):
+    seed(store)
+    other = _head_without(migrate.MIGRATIONS_DIR, *lacked)
+
+    refusals = verify_compatible(connect=connect_live, other=other)
+
+    assert [(r.code, r.subject, r.count) for r in refusals] == [expected]
+
+
+def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
+    """A state check that writes fails inside the session, and the run is unchecked."""
+    writing = migrate.StateCheck(
+        "writes", "1000_memo.sql", "SELECT count(*) FROM (SELECT nextval('datasets.memo_purges')) s"
+    )
+    monkeypatch.setitem(migrate.V2_STATE, _BOOKKEEPING_TABLE, (writing,))
+
+    ran = run_compatibility_check(
+        other_manifest=_PRE_V2[_BOOKKEEPING_TABLE],
+        connect=connect_live,
+        migrations_dir=migrate.MIGRATIONS_DIR,
+        bookkeeping_table=_BOOKKEEPING_TABLE,
+    )
+
+    line = json.loads(capsys.readouterr().out)
+    assert ran == migrate.UNCHECKED_EXIT
+    assert line["unchecked"] == "store_unreadable"
+    assert "read-only" in line["error"]
+
+
+@pytest.mark.parametrize(
+    ("module", "prefix"),
+    [(migrate, "DATASET_STORE_"), (presentation_migrate, "PRESENTATION_STORE_")],
+    ids=["datasets", "presentation"],
+)
+def test_each_module_runs_the_check_from_its_command_line(
+    store, module, prefix, monkeypatch, capsys
+):
+    for name, value in live_params().items():
+        monkeypatch.setenv(prefix + name.removeprefix("DATASET_STORE_"), value)
+    table = module._BOOKKEEPING_TABLE
+    monkeypatch.setenv("OTHER_MANIFEST", _PRE_V2[table].read_text())
+
+    by_file = module.main(["verify-compatible", "--other-manifest", str(_PRE_V2[table])])
+    by_env = module.main(["verify-compatible", "--other-manifest-env", "OTHER_MANIFEST"])
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (by_file, by_env) == (0, 0)
+    assert [line["compatible"] for line in lines] == [True, True]
+    assert {line["store"] for line in lines} == {table}

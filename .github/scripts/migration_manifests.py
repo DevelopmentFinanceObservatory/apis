@@ -11,8 +11,8 @@ the commit that sets `_BOOKKEEPING_TABLE` to the store's bookkeeping table. The 
 its migrations have moved between releases, so the directory is found at the commit rather
 than assumed.
 
-Each manifest is the shape `migrate manifest` prints and `verify-compatible --other-manifest`
-reads: `{"bookkeeping_table": T, "migrations": {name: sha256}}`, one entry per `*.sql` blob
+Each manifest is the shape `verify-compatible --other-manifest` reads:
+`{"bookkeeping_table": T, "migrations": {name: sha256}}`, one entry per `*.sql` blob
 directly under the directory, the digest taken over the blob's raw bytes, sorted by name.
 
 Usage: migration_manifests.py COMMIT OUT_DIR
