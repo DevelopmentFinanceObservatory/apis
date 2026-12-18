@@ -13,6 +13,7 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
@@ -105,6 +106,18 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
     )
 
 
+def legacy_content_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+    """The website cache tags of v1 versions mapped to a withdrawn v2 version."""
+    if not version_ids:
+        return []
+    rows = tx.fetch_all(
+        "SELECT DISTINCT old_version FROM datasets.pinned_version_map "
+        "WHERE new_version = ANY(%s) ORDER BY old_version",
+        (list(version_ids),),
+    )
+    return [cast(str, row["old_version"]) for row in rows]
+
+
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
     """Every revoked v1 pair the map maps to a v2 version with no withdrawal, by version: v1
     does not serve the pair, and v2 serves its kept version."""
@@ -130,6 +143,7 @@ __all__ = [
     "PinnedPair",
     "get_pinned_mapping",
     "insert_pinned_mapping",
+    "legacy_content_versions",
     "pinned_version_under",
     "revoke_pinned_pairs",
     "revoked_unwithdrawn",
