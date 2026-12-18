@@ -413,6 +413,42 @@ def test_a_mapped_live_page_can_readd_its_own_slot(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_stale_empty_slot_read_cannot_withdraw_a_refilled_drawing(
+    presentation, store, copies, monkeypatch
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert slot
+    _share(presentation, "oldOneAb", revision=2, card_revision=None)
+
+    read = mapping._Mapper.read_share_revision
+    refilled = False
+
+    def read_then_refill(mapper, old_id, revision):
+        nonlocal refilled
+        result = read(mapper, old_id, revision)
+        if revision == 2 and not refilled:
+            refilled = True
+            _share(presentation, "oldOneAb", revision=3)
+            assert _map(presentation, store, copies).deferred == 0
+            assert mapping.mapped_component_id(presentation, "oldOneAb:1") == slot
+            assert ("component", slot) in _holders(store, _DERIVED)
+        return result
+
+    monkeypatch.setattr(mapping._Mapper, "read_share_revision", read_then_refill)
+    stale = _map(presentation, store, copies)
+    assert refilled
+    assert mapping.mapped_component_id(presentation, "oldOneAb:1") == slot
+    assert ("component", slot) in _holders(store, _DERIVED)
+    assert stale.deferred == 1
+    assert _map(presentation, store, copies).deferred == 0
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withdrawn(
     presentation, store, copies, tmp_path
 ):
