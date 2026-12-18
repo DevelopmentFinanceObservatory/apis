@@ -25,10 +25,10 @@ from tests.apis.search.retrieval.clients import (
 )
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE, door_roles_for_test_query
+from tests.apis.search.support._harness import door_roles_for_test_query
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 from tests.fixtures.record import _RecordingGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -67,9 +67,7 @@ def _post(graph: FakeGraph, body: dict):
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = None
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         return TestClient(app, raise_server_exceptions=False).post("/api/search/resolve", json=body)
 
 

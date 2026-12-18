@@ -11,7 +11,7 @@ import uuid
 import weakref
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from time import monotonic
 from typing import Literal, Protocol, runtime_checkable
 
@@ -26,10 +26,24 @@ from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 _log = logging.getLogger(__name__)
 active_request: ContextVar[MemoRequest | None] = ContextVar("memo_request", default=None)
+request_day: ContextVar[date | None] = ContextVar("request_day", default=None)
+"""The UTC day the search pipeline read for the request it runs, set for the whole request."""
 
 
 def current() -> MemoRequest | None:
     return active_request.get()
+
+
+def today() -> date:
+    """The UTC day a search request reads as today: its memo's day when one is active, else
+    the day the pipeline read for the request (`request_day`), else the UTC day now. Every
+    reader of today goes through here, so one request reads one day whatever the host's
+    time zone."""
+    if (memo := current()) is not None:
+        return date.fromisoformat(memo.today)
+    if (day := request_day.get()) is not None:
+        return day
+    return datetime.now(UTC).date()
 
 
 class Store(Protocol):

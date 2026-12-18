@@ -660,7 +660,7 @@ def window_days(window: IdentityWindow) -> tuple[date, date]:
             if (memo := durable_memo.current()) is not None:
                 today = memo.clock_day()
             else:
-                today = date.today()
+                today = durable_memo.today()
             return today, today
         case _:
             return date.min, date.max

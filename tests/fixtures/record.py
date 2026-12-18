@@ -34,7 +34,7 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from tests.apis.search.support._fake_sdmx import filter_text
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
+from tests.fixtures import PinnedDatetime, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
 
 if TYPE_CHECKING:
@@ -931,7 +931,6 @@ def main() -> None:
     rec_sdmx = _RecordingSdmx(live_sdmx, sdmx_obs_store, sdmx_availability_store)
 
     import asyncio
-    from datetime import date
     from unittest.mock import patch
 
     from search.engine.core import resolve_async
@@ -941,10 +940,8 @@ def main() -> None:
         # Pin the current year so recorded relative dates and forecast years match replay.
         with (
             bound_catalogue(catalogue),
-            patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+            patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
         ):
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
             asyncio.run(resolve_async(request, graph=rec_graph, llm=rec_llm, sdmx=rec_sdmx))
 
     failures = record_cases(cases, resolve)

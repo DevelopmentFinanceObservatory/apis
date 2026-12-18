@@ -9,7 +9,6 @@ import functools
 import sys
 from collections.abc import Callable
 from concurrent.futures import Future
-from datetime import date
 from typing import Any
 from unittest.mock import patch
 
@@ -21,7 +20,7 @@ from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from tests import fixtures
 from tests.apis.search.support._request_log import checked_requests
-from tests.fixtures import PINNED_DATE
+from tests.fixtures import PINNED_DATE, PinnedDatetime
 
 
 @pytest.fixture
@@ -30,13 +29,10 @@ def _pin_extract_date():
     against, and the clock a mint's open-ended election ends at
     (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
     with (
-        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
         patch("dfo_data_tools.materialise.vocabulary.window.date") as election_date,
     ):
-        mock_date.today.return_value = PINNED_DATE
         election_date.today.return_value = PINNED_DATE
-        # Keep date(year, month, day) construction backed by the real class.
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         yield
 
 
