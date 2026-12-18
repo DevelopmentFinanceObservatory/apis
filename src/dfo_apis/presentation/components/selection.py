@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from itertools import islice
 from typing import BinaryIO, Literal
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, VALUE_COLUMN
 
@@ -99,11 +100,20 @@ def read_rows(
             "The series selector must name a column.",
             pointer="/select/series",
         )
-    parquet = pq.ParquetFile(stream)
-    if series is not None and series not in parquet.schema_arrow.names:
+    try:
+        parquet = pq.ParquetFile(stream)
+        if series is not None and series not in parquet.schema_arrow.names:
+            raise SelectionRejected(
+                "version_incompatible",
+                "The series column is absent from the source frame.",
+                pointer="/select/series",
+            )
+        return bounded_rows(_selected(parquet_rows(parquet), kind=kind, series=series), limit=limit)
+    except MemoryError:
         raise SelectionRejected(
-            "version_incompatible",
-            "The series column is absent from the source frame.",
-            pointer="/select/series",
-        )
-    return bounded_rows(_selected(parquet_rows(parquet), kind=kind, series=series), limit=limit)
+            "limit_exceeded", "The source frame is too large to read."
+        ) from None
+    except (pa.ArrowException, OSError, UnicodeDecodeError, ValueError):
+        raise SelectionRejected(
+            "version_incompatible", "The source frame could not be read."
+        ) from None
