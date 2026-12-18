@@ -124,8 +124,8 @@ def guard_legacy_write(tx: Transaction, old_id: str) -> None:
         raise LegacyEditConflict(f"{old_id!r} is edited at /v2/components/{moved['comp_id']}")
 
 
-def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> None:
-    """Fence v1 changes while verifying the mapped revision and taking edit authority."""
+def lock_legacy_components(tx: Transaction, component_ids: Sequence[str]) -> None:
+    """Lock mapped roots before locking any corresponding v2 components."""
     if not component_ids:
         return
     matches = tx.fetch_all(
@@ -139,6 +139,13 @@ def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> Non
         for row in matches
     ]
     lock_legacy(tx, roots)
+
+
+def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> None:
+    """Fence v1 changes while verifying the mapped revision and taking edit authority."""
+    if not component_ids:
+        return
+    lock_legacy_components(tx, component_ids)
     mappings = tx.fetch_all(
         "SELECT * FROM presentation.v2_component_map "
         "WHERE comp_id = ANY(%s) AND authority = 'v1' ORDER BY old_id FOR UPDATE",
@@ -169,7 +176,51 @@ def record_withdrawal(
     by: str,
     tags: Sequence[str] = (),
 ) -> None:
-    """Withdraw the locked component and enqueue release in the same transaction."""
+    """Withdraw the locked component and its legacy share under their shared authority lock."""
+    _record_withdrawal(
+        tx, component_id=component_id, state_seq=state_seq, cause=cause, by=by, tags=tags
+    )
+    for share in tx.fetch_all(
+        "SELECT old_id FROM presentation.v2_component_map WHERE comp_id = %s AND kind = 'share' ORDER BY old_id",
+        (component_id,),
+    ):
+        old_id = cast(str, share["old_id"])
+        tx.execute(
+            "UPDATE presentation.share SET deleted_at = now() WHERE id = %s AND deleted_at IS NULL",
+            (old_id,),
+        )
+        tx.execute(
+            "UPDATE presentation.v2_component_map m SET legacy_deleted_at = s.deleted_at "
+            "FROM presentation.share s WHERE m.old_id = s.id AND s.id = %s",
+            (old_id,),
+        )
+        slots = tx.fetch_all(
+            "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component c ON c.id = m.comp_id "
+            "WHERE m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, %s) "
+            "AND c.withdrawn_at IS NULL ORDER BY c.id FOR NO KEY UPDATE OF c",
+            (old_id + ":",),
+        )
+        for slot in slots:
+            _record_withdrawal(
+                tx,
+                component_id=cast(str, slot["id"]),
+                state_seq=cast(int, slot["state_seq"]) + 1,
+                cause=cause,
+                by=by,
+                tags=(),
+            )
+
+
+def _record_withdrawal(
+    tx: Transaction,
+    *,
+    component_id: str,
+    state_seq: int,
+    cause: str,
+    by: str,
+    tags: Sequence[str],
+) -> None:
     tx.execute(
         """
         UPDATE presentation.v2_component
@@ -187,6 +238,23 @@ def record_withdrawal(
         """,
         (component_id, state_seq, cause, by, sorted({component_id, *tags})),
     )
+
+
+def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
+    """Name the component that withdrew or took authority and unpublished a legacy share."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
+        is None
+    ):
+        return None
+    row = tx.fetch_one(
+        "SELECT c.id FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.old_id = %s AND m.kind = 'share' "
+        "AND (c.withdrawn_at IS NOT NULL OR (m.authority = 'v2' AND NOT c.published))",
+        (share_id,),
+    )
+    return cast(str, row["id"]) if row else None
 
 
 def legacy_stamp(

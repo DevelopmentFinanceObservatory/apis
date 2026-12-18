@@ -31,6 +31,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     revision_entries,
     sample_components,
 )
+from dfo_apis.presentation.store.v2_components import hidden_legacy_share
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
@@ -92,15 +93,19 @@ def _missing() -> ProblemError:
     return ProblemError("not_found", detail="No readable component has that ID or revision.")
 
 
+def _withdrawn(component_id: str) -> ProblemError:
+    return ProblemError(
+        "component_withdrawn",
+        detail="This component was withdrawn.",
+        headers={"Cache-Tag": component_id},
+    )
+
+
 def _visible(revision: ComponentRevision, caller: V2Caller) -> None:
     if not revision.public and not _owns(caller, revision):
         raise _missing()
     if revision.withdrawn_at is not None:
-        raise ProblemError(
-            "component_withdrawn",
-            detail="This component was withdrawn.",
-            headers={"Cache-Tag": revision.id},
-        )
+        raise _withdrawn(revision.id)
 
 
 def _read(tx: Transaction, revision: ComponentRevision) -> _Read:
@@ -270,6 +275,10 @@ def _get(
 ) -> Response:
     with store.transaction() as tx:
         if _OLD_ID.fullmatch(component_id):
+            if not component_id.startswith("cmp_") and (
+                hidden := hidden_legacy_share(tx, component_id)
+            ):
+                raise _withdrawn(hidden)
             canonical = current_alias(tx, component_id)
             target = component_revision(tx, canonical) if canonical else None
             if target is None:

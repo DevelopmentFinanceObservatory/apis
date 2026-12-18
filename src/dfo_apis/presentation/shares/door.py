@@ -742,6 +742,9 @@ def _kept_write[R](
     with slot_pass.locks.transaction() as lock_tx:
         for slot in sorted(kept):
             lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        # A delete can commit while a replace waits for its slot locks.
+        if current is not None:
+            deps.share_store.read_share(share_id=share_id)
         served = _served_frames(current, kept, deps=deps)
         while True:
             held = _keep_slots(share_id, kept, served, caller=caller, deps=deps)
