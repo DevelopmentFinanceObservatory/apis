@@ -769,8 +769,9 @@ def test_settle_repeats_the_statements_of_0026_for_raw_secrets_alone():
     expected = [
         statement.replace(
             f"NOT starts_with({column}, 'secret-sha256:')",
-            f"{column} !~ '^(secret-sha256:[0-9a-f]{{16}}|ip:[0-9a-f]{{32}}|user:[0-9a-f]{{32}}"
-            "|conversation:[0-9a-f]{32})$'",
+            f"{column} !~ '^(secret-sha256:[0-9a-f]{{16}}"
+            r"|account:[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com"
+            "|ip:[0-9a-f]{32}|user:[0-9a-f]{32}|conversation:[0-9a-f]{32})$'",
         )
         for statement, column in zip(
             _statements(migration), ("raw.principal", "raw.principal", "principal"), strict=True
@@ -794,6 +795,8 @@ def test_settle_labels_cover_every_caller_kind_and_only_its_well_formed_keys():
         assert labelled.fullmatch(prefix + "0f" * (CALLER_KEY_DIGEST_LENGTH // 2))
         assert not labelled.fullmatch(prefix + "0" * (CALLER_KEY_DIGEST_LENGTH - 1))
         assert not labelled.fullmatch(prefix + "F" * CALLER_KEY_DIGEST_LENGTH)
+    assert labelled.fullmatch("account:website@project.iam.gserviceaccount.com")
+    assert not labelled.fullmatch("account:website@project.example")
     assert not labelled.fullmatch("website-secret")
 
 

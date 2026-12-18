@@ -218,11 +218,11 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     for member in related.members:
         five_tuple = member.five_tuple
         shape = identity_shape_for(
-            pop_type_dcid=five_tuple.pop_type_dcid,
-            meas_prop_dcid=five_tuple.meas_prop_dcid,
-            stat_type_dcid=five_tuple.stat_type_dcid,
-            meas_qual_dcid=five_tuple.meas_qual_dcid,
-            meas_denom_dcid=five_tuple.meas_denom_dcid,
+            pop_type_dcid=(five_tuple.population_type or ""),
+            meas_prop_dcid=(five_tuple.measured_property or ""),
+            stat_type_dcid=(five_tuple.stat_type or ""),
+            meas_qual_dcid=five_tuple.measurement_qualifier,
+            meas_denom_dcid=five_tuple.measurement_denominator,
         )
         slots = [
             {"property": prop, "binding": {"state": "value", "ref": value}}
@@ -246,7 +246,7 @@ def _identity_key(arcs: Mapping) -> _IdentityKey | None:
     or denominator leaves a value no identity can name."""
     held = dict(arcs)
     five_tuple = read_five_tuple(held)
-    if five_tuple.meas_denom_unresolved or read_unresolved_constraints(held):
+    if five_tuple.denominator_unresolved or read_unresolved_constraints(held):
         return None
     return five_tuple, tuple(sorted(read_constraints(held).items()))
 

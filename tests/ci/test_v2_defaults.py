@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
 from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
@@ -35,12 +36,20 @@ def test_v2_production_defaults(
     assert enabled() is True
 
 
+def test_permanent_bytes_budget_defaults_to_500_gb(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATASETS_PERMANENT_BYTES_BUDGET", raising=False)
+    assert PermanentBytesSettings().permanent_bytes_budget == 500_000_000_000
+    monkeypatch.setenv("DATASETS_PERMANENT_BYTES_BUDGET", "100")
+    assert PermanentBytesSettings().permanent_bytes_budget == 100
+
+
 _V2_MOUNTS = {
     "DFO_V2_MOUNT_SERVICE": "service",
     "DFO_V2_MOUNT_DATASETS": "datasets",
     "DFO_V2_MOUNT_JOBS": "jobs",
     "DFO_V2_MOUNT_SEARCH": "search",
     "DFO_V2_MOUNT_GRAPH": "graph",
+    "DFO_V2_MOUNT_COMPONENTS": "components",
 }
 
 
@@ -67,6 +76,51 @@ def test_visitor_token_verification_defaults_to_no_trusted_issuer_or_keys(
     settings = TokenSettings()
     assert settings.issuer == settings.keys_file == ""
     assert settings.audience == "api.developmentfinance.org"
+
+
+def test_service_account_principals_default_to_secret_mode_with_shadow_logging_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Grant
+
+    for name in ("PRINCIPAL_SOURCE", "PRINCIPAL_ACCOUNTS", "SERVICE_TOKEN_AUDIENCE"):
+        monkeypatch.delenv(f"DATASETS_{name}", raising=False)
+    settings = DatasetsBuildSettings.from_env()
+    assert settings.principal_source == "secret"
+    assert settings.principal_accounts == {}
+    assert settings.service_token_audience == ""
+
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
+    monkeypatch.setenv(
+        "DATASETS_PRINCIPAL_ACCOUNTS", '{"refresh": ["site@project.iam.gserviceaccount.com"]}'
+    )
+    monkeypatch.setenv("DATASETS_SERVICE_TOKEN_AUDIENCE", "https://api.step6.test")
+    settings = DatasetsBuildSettings.from_env()
+    assert settings.principal_source == "account"
+    assert settings.principal_accounts == {Grant.refresh: {"site@project.iam.gserviceaccount.com"}}
+    assert settings.service_token_audience == "https://api.step6.test"
+
+
+def test_admission_defaults_to_separate_module_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dfo_apis.datasets.admission.classes import AdmissionSettings, build_class_executors
+
+    monkeypatch.delenv("DFO_ADMISSION", raising=False)
+    settings = AdmissionSettings()
+    assert settings.admission == "modules"
+    assert not build_class_executors(settings)
+
+
+def test_component_writes_are_disabled_independently_of_the_reader_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.app import _SurfaceFlags
+
+    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
+    monkeypatch.delenv("DFO_V2_COMPONENT_WRITES", raising=False)
+    assert _SurfaceFlags().v2_mount_components
+    assert not _SurfaceFlags().v2_component_writes
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    assert _SurfaceFlags().v2_component_writes
 
 
 def test_migration_numbers_advance_in_separate_blocks() -> None:

@@ -373,18 +373,22 @@ def test_a_lane_of_its_own_keeps_its_failures_off_the_binders_breaker(jev: _Jev)
 
 def test_a_lane_holds_its_own_slot_count(jev: _Jev) -> None:
     """A lane of one slot sends one call at a time whatever the binder's slot count, so the
-    second call waits for the slot and fails as `slot_wait`, which no breaker counts."""
+    second call waits for the slot and fails as `slot_wait`, which no breaker counts. Its ceiling
+    is the shorter one, so it is cut before the first call frees the slot."""
 
     async def hangs(request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(10)
         return _answers(request)
 
-    jev.serve(hangs, jev_ceiling_s=0.05)
+    jev.serve(hangs, jev_ceiling_s=0.5)
     lane = JevLane.fresh(slots=lambda settings: 1)
 
     async def run() -> list[BaseException | JevResponse]:
         return await asyncio.gather(
-            *(ask(_STATE, _QUESTIONS, settings=jev.settings, lane=lane) for _ in range(2)),
+            *(
+                ask(_STATE, _QUESTIONS, settings=jev.settings, lane=lane, ceiling=ceiling)
+                for ceiling in (None, 0.05)
+            ),
             return_exceptions=True,
         )
 

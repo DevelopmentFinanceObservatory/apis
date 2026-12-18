@@ -13,7 +13,7 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Literal, cast
 
 from dfo_apis.search.families.series.facts import FiveTuple, dcids_for, read_slot_taxonomy
@@ -61,7 +61,6 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_family,
     query_family,
 )
-from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 if TYPE_CHECKING:
@@ -328,29 +327,29 @@ def _family_key(
     )
 
 
-def as_member_five_tuple(five_tuple: FiveTuple) -> MemberFiveTuple:
-    """The `dfo_data_tools.indexes.statvar_members` spelling of a Search five-tuple, which the code index reads."""
-    return MemberFiveTuple(
-        population_type=five_tuple.pop_type_dcid or None,
-        measured_property=five_tuple.meas_prop_dcid or None,
-        stat_type=five_tuple.stat_type_dcid or None,
-        measurement_qualifier=five_tuple.meas_qual_dcid,
+def as_member_five_tuple(five_tuple: FiveTuple) -> FiveTuple:
+    """Normalize absent arcs and discard provisional denominator ids before an index lookup."""
+    return FiveTuple(
+        population_type=five_tuple.population_type or None,
+        measured_property=five_tuple.measured_property or None,
+        stat_type=five_tuple.stat_type or None,
+        measurement_qualifier=five_tuple.measurement_qualifier,
         measurement_denominator=(
-            None if five_tuple.meas_denom_unresolved else five_tuple.meas_denom_dcid
+            None if five_tuple.denominator_unresolved else five_tuple.measurement_denominator
         ),
-        denominator_unresolved=five_tuple.meas_denom_unresolved,
+        denominator_unresolved=five_tuple.denominator_unresolved,
     )
 
 
 def shape_five_tuple(shape: ShapeDraft) -> FiveTuple:
     """The five-tuple `shape` reads onto."""
     return FiveTuple(
-        pop_type_dcid=shape.pop_type_dcid,
-        meas_prop_dcid=shape.meas_prop_dcid,
-        stat_type_dcid=shape.stat_type_dcid,
-        meas_qual_dcid=shape.meas_qual_dcid,
-        meas_denom_dcid=shape.meas_denom_dcid,
-        meas_denom_unresolved=shape.meas_denom_unresolved,
+        population_type=shape.pop_type_dcid,
+        measured_property=shape.meas_prop_dcid,
+        stat_type=shape.stat_type_dcid,
+        measurement_qualifier=shape.meas_qual_dcid,
+        measurement_denominator=shape.meas_denom_dcid,
+        denominator_unresolved=shape.meas_denom_unresolved,
     )
 
 
@@ -759,8 +758,8 @@ def _measure_family_free_fields(axes: Sequence[MeasureAxis]) -> frozenset[str]:
 
     Current declarations leave stat type and denominator fields fixed.
     """
-    named = {MEASURE_AXIS_DRAFT_FIELDS[axis.axis] for axis in axes if axis.kind == "shape"}
-    return frozenset(FiveTuple._fields) - named
+    named = {MEASURE_AXIS_SHAPE_FIELDS[axis.axis] for axis in axes if axis.kind == "shape"}
+    return frozenset(f.name for f in fields(FiveTuple)) - named
 
 
 def _measure_family_rows(
@@ -826,7 +825,7 @@ def _measure_family_rows(
         )
         and declares_shape_roles(shape, IndexMemberFacts(row=row).read_declared_roles())
     )
-    by_five_tuple: dict[MemberFiveTuple, list[StatVarRow]] = defaultdict(list)
+    by_five_tuple: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
     for row in matched:
         by_five_tuple[row_five_tuple(row)].append(row)
     try:
@@ -1014,7 +1013,7 @@ def observed_measure_values(
         constraints = member.read_constraints()
         return {
             axis.axis: (
-                getattr(five_tuple, MEASURE_AXIS_DRAFT_FIELDS[axis.axis])
+                getattr(five_tuple, MEASURE_AXIS_SHAPE_FIELDS[axis.axis])
                 if axis.kind == "shape"
                 else constraints.get(axis.axis)
             )
@@ -1213,16 +1212,14 @@ def shape_datasets(shape: ShapeDraft, index: CodeIndex | None = None) -> tuple[s
     return family.datasets if family is not None else ()
 
 
-def row_family(
-    dcid: str, member_five_tuple: MemberFiveTuple, index: CodeIndex
-) -> IndexFamily | None:
+def row_family(dcid: str, member_five_tuple: FiveTuple, index: CodeIndex) -> IndexFamily | None:
     """The family `member_family` reads for an index row of `member_five_tuple`."""
     family = index.family_by_dcid.get(dcid)
     return family if family is not None and family.five_tuple == member_five_tuple else None
 
 
 def covering_family(
-    member_five_tuple: MemberFiveTuple, constraint_properties: Collection[str], index: CodeIndex
+    member_five_tuple: FiveTuple, constraint_properties: Collection[str], index: CodeIndex
 ) -> IndexFamily | None:
     """The family `member_family` reads for a `StatVar` that is no index row of
     `member_five_tuple`, from its `constraint_properties`."""

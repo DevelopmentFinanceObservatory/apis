@@ -425,7 +425,7 @@ layers =
     descriptions
     frame1_backfill
     upkeep
-    warning_backfill | reconciliation | conversation_export
+    warning_backfill | reconciliation | conversation_export | edge
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks
@@ -484,7 +484,7 @@ containers = dfo_apis.presentation
 exhaustive = True
 layers =
     app
-    shares | version
+    components | shares | version
     doors
     reads
     frames | wire | config
@@ -498,6 +498,7 @@ exhaustive = True
 layers =
     migrate | provider | share_import
     shares | revisions | card_pins | connection
+    v2_components | v2_component_reads
     ids | store_errors | errors
 
 [importlinter:contract:presentation-store-without-datasets]

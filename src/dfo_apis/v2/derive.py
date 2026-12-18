@@ -154,7 +154,10 @@ class _Tree:
         """The lines of this input's frame under its selected version."""
         if target not in self.lines:
             dataset_id, version_id = target
-            definition = self.definition(self.at_id(tx, dataset_id)) or {}
+            known = self.at_id(tx, dataset_id)
+            definition = self.definition(known)
+            if definition is None:
+                definition = {} if known.stored is None else known.stored.identity
             if "steps" in definition:
                 inputs = {
                     name: self.lines_of(tx, child)

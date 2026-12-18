@@ -835,6 +835,7 @@ def render_derived_file(
                 links=BundleLinks(
                     version=f"{origin}/api/datasets/derived/{spec_id}/{content_version}"
                 ),
+                emit_v2_paths=site.emit_v2_paths,
             ),
             codes=(),
         )

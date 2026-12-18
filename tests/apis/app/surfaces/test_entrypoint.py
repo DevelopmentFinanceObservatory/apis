@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from dfo_apis.app import create_app, deployed_surfaces
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from tests.apis.search.support._search_app import with_fake_search_deps
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _FACTORY_RE = re.compile(r"--factory\s+(\S+)")
@@ -89,6 +90,48 @@ def test_deployed_app_honors_dfo_cors_origins_on_a_real_preflight(monkeypatch):
     )
     assert resp.status_code == 200
     assert resp.headers.get("access-control-allow-origin") == "https://app.example.com"
+
+
+def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serve_catalogue):
+    serve_catalogue(FakeCatalogue())
+    monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")
+    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
+    for enabled in ("false", "true"):
+        monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", enabled)
+        client = TestClient(create_app())
+        origin = {"Origin": "https://app.example.com"}
+        read = client.options(
+            "/v2/components?owner=me",
+            headers={
+                **origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization",
+            },
+        )
+        assert read.status_code == 200
+        assert "authorization" in read.headers["access-control-allow-headers"].lower().split(", ")
+        for method, headers in (
+            ("POST", "content-type, authorization"),
+            ("PATCH", "content-type, x-api-key, if-match"),
+            ("DELETE", "authorization, if-match"),
+        ):
+            path = "/v2/components" if method == "POST" else "/v2/components/comp_" + "0" * 26
+            response = client.options(
+                path,
+                headers={
+                    **origin,
+                    "Access-Control-Request-Method": method,
+                    "Access-Control-Request-Headers": headers,
+                },
+            )
+            assert response.status_code == (200 if enabled == "true" else 400)
+        exposed = client.get("/codes/service_unavailable", headers=origin)
+        names = {
+            header.strip().lower()
+            for header in exposed.headers["access-control-expose-headers"].split(",")
+        }
+        assert ({"etag", "location"} <= names) is (enabled == "true")
+        assert "x-ratelimit-limit" in names
 
 
 def test_deployed_app_preflight_carries_trace_id_header(monkeypatch):

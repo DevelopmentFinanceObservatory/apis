@@ -254,8 +254,9 @@ migrate-pins` kept as a v2 version that has no withdrawal, and names each such v
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
 version withdraws it. It exits 1 when a keep failed again, a job's task create failed, the
 check found an object under a purged version or failed to list or read, a withdrawal has been
-`withdrawing` for more than 24 hours, completing the withdrawals failed, or a revoked pair's
-version has no withdrawal.
+`withdrawing` for more than 24 hours, completing the withdrawals failed, a revoked pair's
+version has no withdrawal, or a component write could not be repaired. That repair reads the
+Presentation store wherever the job has its database user, component routes mounted or not.
 dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
@@ -983,6 +984,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -1029,13 +1031,16 @@ from dfo_apis.maintenance.upkeep import (
     age_operations,
     delete_expired_pinned_command,
     load_id_map_command,
+    map_components_command,
     purge_memo,
     recover_command,
+    refresh_live_components_command,
     rewrite_warnings,
     settle,
     sweep_command,
     sweep_copy_claims_command,
     takedown_command,
+    withdraw_component_command,
 )
 
 
@@ -1052,6 +1057,12 @@ def cited_accept_flag(value: str) -> AcceptEntry:
     if not dataset_id or not version_id or not reason.strip():
         raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
     return dataset_id, version_id, reason.strip()
+
+
+def _component_id(value: str) -> str:
+    if re.fullmatch(r"comp_[0-9A-HJKMNP-TV-Z]{26}", value) is None:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a comp_ id")
+    return value
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1078,6 +1089,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
+    tasks.add_parser(
+        "refresh-live-components", help="enqueue stale v2 live datasets without v1 slots"
+    ).set_defaults(run=refresh_live_components_command)
     admin = tasks.add_parser(
         "admin",
         help="maintain the Search memo and the id map, migrate pins, back-fill cited frames, "
@@ -1089,6 +1103,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     target.add_argument("--question")
     target.add_argument("--dataset")
     purge.set_defaults(run=purge_memo)
+    mapper = admin_tasks.add_parser(
+        "map-components", help="map v1 cards and shares to v2 components"
+    )
+    mapper.add_argument("--after", default="", help="resume after this old id")
+    mapper.add_argument("--limit", type=int, default=500, help="maximum old ids per batch")
+    mapper.add_argument(
+        "--owner-export", type=Path, help="JSON object mapping share ids to their website owners"
+    )
+    mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
+    mapper.set_defaults(run=map_components_command)
     takedown = admin_tasks.add_parser(
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files",
@@ -1098,6 +1122,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.set_defaults(run=takedown_command)
+    withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
+    withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
+    withdraw.add_argument("--reason", required=True)
+    withdraw.add_argument("--by", required=True)
+    withdraw.set_defaults(run=withdraw_component_command)
     admin_tasks.add_parser(
         "delete-expired-pinned",
         help="delete the pinned objects of v2 versions marked a day ago that nothing keeps",

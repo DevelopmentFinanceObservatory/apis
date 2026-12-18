@@ -26,16 +26,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from functools import cache
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, Undocumented
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection, partial_mark
 from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
 
+if TYPE_CHECKING:
+    from dfo_data_tools.platform.vocabulary.window import YearBounds
+
 __all__ = [
     "HELD_KINDS",
     "HeldKind",
+    "HeldRun",
     "Judgement",
     "cut_catalogue",
     "held_back",
@@ -51,6 +55,28 @@ type HeldKind = Literal["partial", "projected"]
 """A class of rows a read holds back unless its window's `include` names it."""
 
 HELD_KINDS: Final[frozenset[HeldKind]] = frozenset({"partial", "projected"})
+
+
+@dataclass(frozen=True, slots=True)
+class HeldRun:
+    """One run of excluded years of `kind` from `source`, including both endpoints."""
+
+    kind: HeldKind
+    source: str
+    start_year: int
+    end_year: int
+
+    def overlaps(self, window: YearBounds | None) -> bool:
+        """Whether the read's year bounds and this run share a year."""
+        if window is None:
+            return True
+        return (window.end_year is None or window.end_year >= self.start_year) and (
+            window.start_year is None or window.start_year <= self.end_year
+        )
+
+    def served(self, window: YearBounds | None, *, include: frozenset[str]) -> bool:
+        """Whether the read opts into this run's kind and includes a year of it."""
+        return self.kind in include and self.overlaps(window)
 
 
 @dataclass(frozen=True, slots=True)

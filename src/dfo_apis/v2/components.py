@@ -1,0 +1,612 @@
+"""The component readers, mounted independently of durable writes."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from collections.abc import Callable, Mapping
+from contextlib import nullcontext
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Query, Request, Response
+from pydantic import AwareDatetime
+from starlette.responses import RedirectResponse
+
+from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
+from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
+from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.presentation.store.v2_component_reads import (
+    ComponentRevision,
+    OwnerKind,
+    ReadPageItem,
+    RevisionEntry,
+    component_revision,
+    historical_page_drawings,
+    list_components,
+    listing_details,
+    mapped_revision,
+    revision_entries,
+    revision_page_items,
+    sample_components,
+)
+from dfo_apis.presentation.store.v2_components import hidden_legacy_share
+from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.component_compatibility import legacy_card_projection
+from dfo_apis.v2.component_export import component_csv, component_png
+from dfo_apis.v2.component_render import (
+    ROW_ENVELOPE_BYTES,
+    ComponentPreview,
+    LegacyFrames,
+    attach_drawing,
+    attach_saved_history,
+    component_draw_scope,
+    encoded,
+    limited,
+)
+from dfo_apis.v2.jobs import json_response
+from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
+from dfo_apis.v2.work import blocking
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+
+SAMPLE_PATH = "/internal/components/sample"
+
+_COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
+_OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
+_EDITING_MEMBERS = ("title", "text", "source", "select", "cite")
+
+
+@dataclass(frozen=True, slots=True)
+class _Read:
+    revision: ComponentRevision
+    entries: list[RevisionEntry]
+    items: list[ReadPageItem]
+
+
+def component_href(component_id: str) -> str:
+    """The public component read path."""
+    return f"/v2/components/{component_id}"
+
+
+def _owner(caller: V2Caller) -> tuple[OwnerKind, str] | None:
+    if not caller.token or caller.subject is None or not caller.may("components"):
+        return None
+    match caller.tier:
+        case Tier.ANONYMOUS:
+            return "guest", caller.subject
+        case Tier.SIGNED_IN:
+            return "user", caller.subject
+        case Tier.FIRST_PARTY:
+            return "first_party", caller.subject
+
+
+def _owns(caller: V2Caller, revision: ComponentRevision) -> bool:
+    return _owner(caller) == (revision.owner_kind, revision.owner)
+
+
+def _missing() -> ProblemError:
+    return ProblemError("not_found", detail="No readable component has that ID or revision.")
+
+
+def _withdrawn(component_id: str) -> ProblemError:
+    return ProblemError(
+        "component_withdrawn",
+        detail="This component was withdrawn.",
+        headers={"Cache-Tag": component_id},
+    )
+
+
+def _visible(revision: ComponentRevision, caller: V2Caller) -> None:
+    if not revision.public and not _owns(caller, revision):
+        raise _missing()
+    if revision.withdrawn_at is not None:
+        raise _withdrawn(revision.id)
+
+
+def _read(tx: Transaction, revision: ComponentRevision) -> _Read:
+    return _Read(
+        revision=revision,
+        entries=revision_entries(tx, revision),
+        items=revision_page_items(tx, revision) if revision.kind == "page" else [],
+    )
+
+
+def _public_history(read: _Read) -> list[dict[str, Any]]:
+    """Start a drawing made in private at the first public revision that used it."""
+    visible = {entry.revision: entry for entry in read.entries if entry.published}
+    history = []
+    newer = read.revision.current_revision + 1
+    for drawing in read.revision.history:
+        revision = drawing["revision"]
+        if revision in visible:
+            history.append(drawing)
+        elif revision < newer:
+            # Several switches can occur during one private revision. Only the
+            # last can still be active when the owner publishes the component.
+            first = next((entry for key, entry in visible.items() if revision < key <= newer), None)
+            if first is not None and first.drawn_version == drawing["version"]:
+                history.append(
+                    {
+                        "revision": first.revision,
+                        "since": wire_time(first.created_at),
+                        "version": first.drawn_version,
+                    }
+                )
+        newer = revision
+    return history
+
+
+def _revision_body(read: _Read, *, private: bool, frozen: bool = False) -> dict[str, Any]:
+    selected = read.revision
+    entries = [
+        {"revision": rev.revision, "created_at": wire_time(rev.created_at)}
+        | ({"version": rev.drawn_version} if rev.drawn_version is not None else {})
+        for rev in read.entries
+        if (private or rev.published)
+        and ((selected.current and not frozen) or rev.revision == selected.revision)
+    ]
+    body: dict[str, Any] = {
+        "id": selected.id,
+        "kind": selected.kind,
+        "revision": selected.revision,
+        "created_at": wire_time(selected.created_at),
+        "published": selected.public,
+        "listed": selected.listed and selected.public,
+        "revisions": entries,
+    } | {
+        key: selected.editing_state[key]
+        for key in _EDITING_MEMBERS
+        if key in selected.editing_state
+    }
+    if selected.kind == "page":
+        body["items"] = [item.item_id for item in read.items]
+    if selected.current and not frozen and selected.drawn_on and selected.drawn_since:
+        drawn: dict[str, Any] = {
+            "version": selected.drawn_on,
+            "since": wire_time(selected.drawn_since),
+        }
+        if selected.fallback is not None:
+            drawn["fallback"] = selected.fallback
+        history = selected.history if private else _public_history(read)
+        if not private and history and history[0]["version"] == selected.drawn_on:
+            drawn["since"] = history[0]["since"]
+        body["drawn_on"] = drawn
+        body["history"] = history
+    return body
+
+
+def validator_cache_control(cache: CacheClass) -> str:
+    """Preserve the exact bytes named by a strong component validator."""
+    if cache is CacheClass.STORED:
+        return "public, max-age=60, s-maxage=86400, no-transform"
+    return f"{cache.cache_control}, no-transform"
+
+
+def _origin_headers(cache: CacheClass, window: Window) -> Mapping[str, str]:
+    return window.headers() if cache is CacheClass.NO_STORE else {}
+
+
+def _cursor(token: str | None, owner: tuple[OwnerKind, str] | None) -> tuple[datetime, str] | None:
+    if token is None:
+        return None
+    decoded = decode_page_token(token)
+    mode = "owner" if owner is not None else "listed"
+    if isinstance(decoded, dict) and decoded.get("mode") == mode:
+        stamp, component = decoded.get("created"), decoded.get("id")
+        if (
+            isinstance(stamp, str)
+            and isinstance(component, str)
+            and _COMPONENT_ID.fullmatch(component)
+        ):
+            try:
+                instant = datetime.fromisoformat(stamp)
+                if instant.tzinfo is not None:
+                    return instant.astimezone(UTC), component
+            except (ValueError, OverflowError):
+                pass
+    raise ProblemError("request_invalid", detail="The page token is invalid for this listing.")
+
+
+def _list(
+    *,
+    store: DatasetStore,
+    request: Request,
+    caller: V2Caller,
+    mine: bool,
+    page_size: int,
+    page_token: str | None,
+    window: Window,
+) -> Response:
+    owner = _owner(caller) if mine else None
+    if mine and owner is None:
+        raise ProblemError("unauthenticated", detail="The owner listing needs a visitor token.")
+    with store.transaction() as tx:
+        rows = list_components(
+            tx, owner=owner, limit=page_size + 1, after=_cursor(page_token, owner)
+        )
+        page = rows[:page_size]
+        details = listing_details(tx, page)
+    items = [
+        _revision_body(
+            _Read(row, entries=details[row.id].entries, items=details[row.id].items), private=mine
+        )
+        for row in page
+    ]
+    body: dict[str, Any] = {"items": items}
+    tags = [row.id for row in page]
+    cache = CacheClass.NO_STORE if mine else CacheClass.SHORT
+    if len(rows) > page_size:
+        after = rows[page_size - 1]
+        token = encode_page_token(
+            {
+                "mode": "owner" if mine else "listed",
+                "created": after.created_at.isoformat(),
+                "id": after.id,
+            }
+        )
+        body["next_page_token"] = token
+    result = cached_response(request, encoded(body), cache, tags=tags)
+    result.headers.update(_origin_headers(cache, window))
+    if "next_page_token" in body:
+        query = request.url.include_query_params(page_token=body["next_page_token"])
+        result.headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
+    return result
+
+
+def _get(
+    *,
+    store: DatasetStore,
+    request: Request,
+    caller: V2Caller,
+    component_id: str,
+    revision: int | None,
+    expand: bool,
+    format_: Literal["json", "csv", "png"],
+    window: Window,
+    runtime: DatasetsRuntime,
+    legacy_frames: Callable[[], LegacyFrames | None],
+    legacy_view: bool = False,
+    presentation_view: bool = False,
+) -> Response:
+    with store.transaction() as tx:
+        if _OLD_ID.fullmatch(component_id):
+            if not component_id.startswith("cmp_") and (
+                hidden := hidden_legacy_share(tx, component_id)
+            ):
+                raise _withdrawn(hidden)
+            canonical = current_alias(tx, component_id)
+            target = component_revision(tx, canonical) if canonical else None
+            if target is None:
+                raise _missing()
+            if legacy_view and (not target.public or not component_id.startswith("cmp_")):
+                raise _missing()
+            _visible(target, caller)
+            url = request.url
+            if revision is not None:
+                saved_revision = mapped_revision(tx, target.id, component_id, revision)
+                if saved_revision is None:
+                    raise _missing()
+                url = url.include_query_params(revision=saved_revision)
+            # The id mapping is permanent. Recheck access and v1 authority on each use.
+            return RedirectResponse(
+                component_href(target.id) + (f"?{url.query}" if url.query else ""),
+                status_code=308,
+                headers={"Cache-Control": "no-store", "Cache-Tag": target.id},
+            )
+        if not _COMPONENT_ID.fullmatch(component_id):
+            raise _missing()
+        selected = component_revision(tx, component_id, revision=revision)
+        if selected is None:
+            raise _missing()
+        if legacy_view and (not selected.public or not current_card_projection(tx, selected.id)):
+            raise _missing()
+        _visible(selected, caller)
+        if legacy_view:
+            projection = legacy_card_projection(tx, runtime.store, selected)
+            if projection is None:
+                raise _missing()
+            raw = encoded(projection)
+            if len(raw) > ROW_ENVELOPE_BYTES:
+                raise limited("The legacy projection must fit in 2 MiB.")
+            tags = (
+                [selected.id, selected.drawn_version] if selected.drawn_version else [selected.id]
+            )
+            result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+            result.headers.update(window.headers())
+            return result
+        if format_ == "png" and not selected.public:
+            raise _missing()
+        read = _read(tx, selected)
+        body = _revision_body(read, private=not selected.public)
+        tags = [selected.id]
+        if selected.current and selected.drawn_on is not None:
+            tags.append(selected.drawn_on)
+        expanded: list[tuple[ReadPageItem, _Read | None]] = []
+        drawings = {}
+        if expand and selected.kind == "page":
+            next_revision = next(
+                (entry for entry in read.entries if entry.revision > selected.revision), None
+            )
+            if any(item.item_revision is not None for item in read.items):
+                drawings = historical_page_drawings(
+                    tx, selected, before=next_revision.created_at if next_revision else None
+                )
+            for item in read.items:
+                if not item.available:
+                    expanded.append((item, None))
+                    continue
+                member = component_revision(tx, item.item_id, revision=item.item_revision)
+                if member is None or member.withdrawn_at or not member.public:
+                    expanded.append((item, None))
+                else:
+                    expanded.append((item, _read(tx, member)))
+    frozen_revision = (not selected.current and format_ != "json") or (
+        presentation_view and revision is not None
+    )
+    preview = ComponentPreview() if format_ == "png" else None
+    if tag := attach_drawing(
+        body,
+        selected,
+        runtime=runtime,
+        legacy_frames=legacy_frames,
+        frozen_revision=frozen_revision,
+        preview=preview,
+    ):
+        tags.append(tag)
+    if presentation_view:
+        # A saved chart is a projection of the original draw, never an edit validator.
+        raw = encoded(body)
+        if len(raw) > ROW_ENVELOPE_BYTES:
+            raise limited("The component projection must fit in 2 MiB.")
+        result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+        result.headers.update(window.headers())
+        return result
+    if format_ != "csv" and selected.public:
+        image = f"{component_href(selected.id)}?format=png"
+        if not selected.current:
+            image += f"&revision={selected.revision}"
+        body.setdefault("links", {})["image"] = image
+    if "payload" in body and selected.current:
+        body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
+    if expand and selected.kind == "page":
+        items: list[dict[str, Any] | str] = []
+        start = next(
+            entry.created_at for entry in read.entries if entry.revision == selected.revision
+        )
+        historical_versions = {}
+        if drawings:
+            frames = {
+                (drawing.frame_spec_id, drawing.frame_content_version)
+                for timeline in drawings.values()
+                for drawing in timeline
+            }
+            with runtime.store.transaction() as tx:
+                historical_versions = equivalent_frame_versions(tx, sorted(frames))
+        for position, (item, member_read) in enumerate(expanded, start=1):
+            if member_read is None:
+                items.append(item.item_id)
+                continue
+            frozen = item.item_revision is not None
+            item_body = _revision_body(member_read, private=False, frozen=frozen)
+            tags.append(item.item_id)
+            try:
+                version = attach_drawing(
+                    item_body,
+                    member_read.revision,
+                    runtime=runtime,
+                    legacy_frames=legacy_frames,
+                    saved=item if frozen else None,
+                )
+            except ProblemError as exc:
+                if exc.code not in {
+                    "version_expired",
+                    "version_withdrawn",
+                    "version_replaced",
+                    "not_found",
+                    "binding_invalid",
+                    "select_limit_exceeded",
+                }:
+                    raise
+                items.append(item.item_id)
+                continue
+            items.append(item_body)
+            if version is not None:
+                tags.append(version)
+            if frozen and position in drawings:
+                timeline = drawings[position]
+                attach_saved_history(item_body, timeline, start=start, versions=historical_versions)
+                tags.extend(drawing.slot_id for drawing in timeline if drawing.slot_id is not None)
+        body["items"] = items
+    cache = (
+        CacheClass.NO_STORE
+        if not selected.public
+        else CacheClass.SHORT
+        if selected.current or expand
+        else CacheClass.STORED
+    )
+    match format_:
+        case "csv":
+            if "payload" not in body:
+                if not selected.current and selected.drawn_version is not None:
+                    raise ProblemError(
+                        "version_expired", detail="The exact rows of this revision are unavailable."
+                    )
+                raise ProblemError("not_found", detail="This component shows no rows.")
+            raw_body, media_type = component_csv(body["payload"]["rows"]), "text/csv"
+        case "png":
+            if selected.kind not in {"note", "page", "source"} and not body.get("payload", {}).get(
+                "rows"
+            ):
+                raise ProblemError(
+                    "binding_invalid", detail="This component shows no rows.", pointer="/select"
+                )
+            raw_body = component_png(
+                body, continuation=preview.continuation if preview is not None else None
+            )
+            media_type = "image/png"
+        case _:
+            raw_body, media_type = encoded(body), "application/json"
+    if len(raw_body) > ROW_ENVELOPE_BYTES:
+        raise limited("The component response must fit in 2 MiB. Read its items separately.")
+    result = cached_response(
+        request, raw_body, cache, media_type=media_type, tags=tags, validator_on_no_store=True
+    )
+    result.headers["Cache-Control"] = validator_cache_control(cache)
+    result.headers.update(_origin_headers(cache, window))
+    return result
+
+
+async def _run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
+    def read() -> Response:
+        runtime = kwargs.get("runtime")
+        scope = nullcontext() if runtime is None else runtime.request_scope()
+        with scope, component_draw_scope():
+            return fn(**kwargs)
+
+    timeout = PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+    with request_deadline(time.monotonic() + timeout):
+        try:
+            async with asyncio.timeout(timeout):
+                caller = kwargs.get("caller")
+                tier = caller.tier if isinstance(caller, V2Caller) else None
+                return await blocking(read, tier=tier)
+        except TimeoutError:
+            raise ProblemError(
+                "service_unavailable", detail="The component read timed out."
+            ) from None
+
+
+def components_router(
+    *,
+    presentation: Callable[[], DatasetStore],
+    datasets: Callable[[], DatasetsRuntime],
+    legacy_frames: Callable[[], LegacyFrames | None],
+) -> APIRouter:
+    """The read side of routes 17 and 18."""
+    router = APIRouter()
+
+    @router.get("/v2/components")
+    async def get_components(
+        request: Request,
+        owner: Literal["me"] | None = None,
+        listed: bool | None = None,
+        page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+        page_token: Annotated[str | None, Query(max_length=1024)] = None,
+    ) -> Response:
+        admitted = await datasets().admission.admit(request, READ_HEAVY_CLASS)
+        if (owner == "me" and listed is not None) or (owner is None and listed is not True):
+            raise ProblemError("request_invalid", detail="Use either owner=me or listed=true.")
+        return await _run_read(
+            _list,
+            store=presentation(),
+            request=request,
+            caller=admitted.caller,
+            mine=owner == "me",
+            page_size=page_size,
+            page_token=page_token,
+            window=admitted.window,
+        )
+
+    @router.get("/v2/components/{component_id}")
+    async def get_component(
+        request: Request,
+        component_id: str,
+        revision: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+        expand: Literal["items"] | None = None,
+        format: Literal["json", "csv", "png"] = "json",
+        view: Literal["legacy", "presentation"] | None = None,
+    ) -> Response:
+        runtime = datasets()
+        admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
+        if view is not None and (expand is not None or format != "json"):
+            raise ProblemError("request_invalid", detail=f"view={view} requires unexpanded JSON.")
+        if expand and format != "json":
+            raise ProblemError("request_invalid", detail="expand=items requires format=json.")
+        return await _run_read(
+            _get,
+            store=presentation(),
+            request=request,
+            caller=admitted.caller,
+            component_id=component_id,
+            revision=revision,
+            expand=expand == "items",
+            format_=format,
+            legacy_view=view == "legacy",
+            presentation_view=view == "presentation",
+            window=admitted.window,
+            runtime=runtime,
+            legacy_frames=legacy_frames,
+        )
+
+    return router
+
+
+def _sample(
+    store: DatasetStore,
+    *,
+    limit: int,
+    pages_only: bool,
+    created_after: datetime | None,
+    created_before: datetime | None,
+) -> Response:
+    with store.transaction() as tx:
+        sampled = sample_components(
+            tx,
+            limit=limit,
+            pages_only=pages_only,
+            created_after=created_after,
+            created_before=created_before,
+        )
+    return json_response(
+        {"items": [{**row, "created_at": wire_time(row["created_at"])} for row in sampled]}
+    )
+
+
+def component_sample_router(
+    *, presentation: Callable[[], DatasetStore], datasets: Callable[[], DatasetsRuntime]
+) -> APIRouter:
+    """The replay job's private component sample, outside the public contract."""
+
+    def verify(request: Request) -> Principal:
+        principal = datasets().principals.parse(request)
+        if Grant.verify not in principal.grants:
+            raise ProblemError(
+                "forbidden", detail="The component sample requires the verify grant."
+            )
+        return principal
+
+    router = APIRouter(route_class=granted_route_class(verify))
+
+    @router.get(SAMPLE_PATH, include_in_schema=False)
+    async def get_component_sample(
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        pages_only: bool = False,
+        created_after: AwareDatetime | None = None,
+        created_before: AwareDatetime | None = None,
+    ) -> Response:
+        if (
+            created_after is not None
+            and created_before is not None
+            and created_after >= created_before
+        ):
+            raise ProblemError(
+                "request_invalid", detail="created_after must precede created_before."
+            )
+        return await _run_read(
+            _sample,
+            store=presentation(),
+            limit=limit,
+            pages_only=pages_only,
+            created_after=created_after,
+            created_before=created_before,
+        )
+
+    return router

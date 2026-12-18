@@ -159,6 +159,7 @@ def build_candidate(
     resolved_frame: ResolvedFrame | None = None,
     load_stored_frame: Callable[[], ResolvedFrame | None] | None = None,
     described: DescribedRevision | None = None,
+    stored_selection: bool = False,
 ) -> _Candidate:
     """`load_stored_frame` is set for a render of `current` on `resolved_frame`: it returns
     the frame `current` was written on, `None` for a `FrameUnavailable` whose reason is not
@@ -191,8 +192,10 @@ def build_candidate(
         # The stored intent and the component it draws do not depend on the order a caller
         # listed a dimension's values in.
         merged["select"] = canonical_select(select=cast("Mapping[str, object]", merged["select"]))
-    held_to_line_chart_cap = member == "line_chart" and (
-        current is None or merged["select"] != _stored_select(current=current)
+    held_to_line_chart_cap = (
+        not stored_selection
+        and member == "line_chart"
+        and (current is None or merged["select"] != _stored_select(current=current))
     )
     if held_to_line_chart_cap:
         _refuse_line_chart_list_past_cap(

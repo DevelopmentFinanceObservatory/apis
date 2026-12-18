@@ -68,6 +68,20 @@ from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReference
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 
+def test_account_principal_source_requires_an_audience(monkeypatch):
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
+    monkeypatch.delenv("DATASETS_SERVICE_TOKEN_AUDIENCE", raising=False)
+    with pytest.raises(DatasetsConfigError, match="DATASETS_SERVICE_TOKEN_AUDIENCE"):
+        DatasetsBuildSettings.from_env()
+
+
+@pytest.mark.parametrize("value", ["", "{bad json"])
+def test_invalid_principal_account_settings_get_a_datasets_configuration_error(monkeypatch, value):
+    monkeypatch.setenv("DATASETS_PRINCIPAL_ACCOUNTS", value)
+    with pytest.raises(DatasetsConfigError, match="DATASETS_PRINCIPAL_ACCOUNTS"):
+        DatasetsBuildSettings.from_env()
+
+
 def test_sync_budget_rows_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATASETS_SYNC_BUDGET_ROWS", "12345")
     assert DatasetsBuildSettings().sync_budget_rows == 12345

@@ -1,0 +1,1019 @@
+{
+  "format_version": 1,
+  "routes": [
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/capabilities",
+      "redirect": false,
+      "detail": "Read the v2 service document for component limits.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/presentation/components",
+      "redirect": false,
+      "detail": "Create a component with the v2 body and the appropriate owner credential.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "path": "/api/presentation/components/{id}",
+      "redirect": false,
+      "detail": "Read the component. Use its ETag and a current owner credential for edits.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/components/{id}/revisions/{revision}/data",
+      "redirect": false,
+      "detail": "Read the saved revision. Check the shown row selection and requested format before downloading; the version alone can contain additional rows.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?revision={revision}"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/presentation/components/{id}/revisions/{revision}/render",
+      "redirect": false,
+      "detail": "Read the saved revision and recreate the render on its recorded version.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?revision={revision}"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/components/{id}/revisions/{revision}/render/data",
+      "redirect": false,
+      "detail": "Read the saved revision and find its recorded version and row selection before downloading.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?revision={revision}"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/frames/{dataset}",
+      "redirect": false,
+      "detail": "Read the dataset and its latest version.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/frames/{dataset}/{version}",
+      "redirect": false,
+      "detail": "Read the version's facts and dimensions.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/healthz",
+      "redirect": false,
+      "detail": "Read the v2 service document.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "components",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/release",
+      "redirect": false,
+      "detail": "Read the service document for the graph release.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets",
+      "redirect": false,
+      "detail": "Store a dataset definition through POST /v2/datasets and request its version.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/analysis",
+      "redirect": false,
+      "detail": "Store the derivation through POST /v2/datasets, then request its version.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/analysis/anchor",
+      "redirect": false,
+      "detail": "Read the v2 version facts for its resolved periods.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/capabilities",
+      "redirect": false,
+      "detail": "Read the v2 service information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/derived/{ops}/{ocv}",
+      "redirect": false,
+      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{ops}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/derived/{ops}/{ocv}/file",
+      "redirect": false,
+      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{ops}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/derived/{ops}/{ocv}/files/{digest}",
+      "redirect": false,
+      "detail": "Read the mapped dataset. The legacy derived version and its files were retired.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{ops}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/exports",
+      "redirect": false,
+      "detail": "Read the requested version and choose its bundle, after checking the version and bundle options.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/exports/{id}",
+      "redirect": false,
+      "detail": "Use the dataset and version from the original request to find its bundle. Export ids are not version ids.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/frames/publish",
+      "redirect": false,
+      "detail": "Create a version through the dataset build or derivation request.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/frames/refresh",
+      "redirect": false,
+      "detail": "Request a fresh version of the dataset and check its versions list.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "path": "/api/datasets/frames/{dataset}/{version}/recipe",
+      "redirect": false,
+      "detail": "Read the dataset's derive definition and submit any changes as a new definition.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/heads",
+      "redirect": false,
+      "detail": "Read each dataset on GET /v2/datasets/{id}.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/healthz",
+      "redirect": false,
+      "detail": "Read the v2 service information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/json-schema",
+      "redirect": false,
+      "detail": "Read the v2 service information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/operations/{id}",
+      "redirect": false,
+      "detail": "Use the job id returned by the v2 build to read GET /v2/jobs. V1 operation ids use a separate namespace.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/recipes/replays/{id}",
+      "redirect": false,
+      "detail": "Use the dataset id from the original render to read its versions. Replay keys are not dataset ids.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/register",
+      "redirect": false,
+      "detail": "Store the dataset definition through POST /v2/datasets.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}",
+      "redirect": false,
+      "detail": "Read the dataset's description. Recreate any groupings or file selections as v2 requests.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/{dataset}/members",
+      "redirect": false,
+      "detail": "Read the dataset and its version or codebook for the members it serves.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path": "/api/datasets/{dataset}/options",
+      "redirect": false,
+      "detail": "Read the dataset, then request the options for a role or slot.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/renderings/{version}",
+      "redirect": false,
+      "detail": "Read the version facts. Recreate any additional rendering choices from the saved definition.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/versions",
+      "redirect": false,
+      "detail": "Read the v2 versions list for this dataset.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}",
+      "redirect": false,
+      "detail": "Read the same version's facts. Recreate grouping, file, and bundle selections as v2 requests.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/definition",
+      "redirect": false,
+      "detail": "Read the dataset definition.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/description",
+      "redirect": false,
+      "detail": "Read the version's facts and dimensions.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/description/values",
+      "redirect": false,
+      "detail": "Read the dataset, then request options for the role or slot.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/file",
+      "redirect": false,
+      "detail": "Read this version's files. Recreate grouping, columns and format before downloading.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/files/{digest}",
+      "redirect": false,
+      "detail": "Read this version's files. Recreate grouping, columns and format before downloading.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/observations",
+      "redirect": false,
+      "detail": "Read this version's files. Recreate grouping, columns and format before downloading.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "datasets",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/datasets/{dataset}/{version}/pin",
+      "redirect": false,
+      "detail": "Read the version and create a source component to keep or cite it.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/datasets/{dataset}/versions/{version}"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/capabilities",
+      "redirect": false,
+      "detail": "Read the service document for formats and limits.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/documentation/{ref+}",
+      "redirect": false,
+      "detail": "Read the documentation member of the node detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node/detail?id={ref}"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/healthz",
+      "redirect": false,
+      "detail": "Read the service document to check the served Graph release.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/json-schema",
+      "redirect": false,
+      "detail": "Read the v2 OpenAPI document.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/node/{ref+}",
+      "redirect": false,
+      "detail": "Read the node detail.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node/detail?id={ref}"
+        }
+      ],
+      "except_last": [
+        "members"
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/node/{ref+}/members",
+      "redirect": false,
+      "detail": "Read the node, then use its id with the corresponding v2 members relation.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node/detail?id={ref}"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/graph/nodes",
+      "redirect": false,
+      "detail": "Send up to 50 ids as repeated id parameters to GET /v2/graph/node.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/graph/resolve",
+      "redirect": false,
+      "detail": "Send up to 25 names as repeated name parameters to GET /v2/graph/node.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/roots",
+      "redirect": false,
+      "detail": "Choose the browse listing for the kind of node you need.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=place"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=group"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=code"
+        },
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=source"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/sources",
+      "redirect": false,
+      "detail": "Read the source roots and their catalogue cards.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=source"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/variables",
+      "redirect": false,
+      "detail": "Read the indicator listing and apply any former catalogue filters to the indicator table.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=indicator"
+        }
+      ]
+    },
+    {
+      "group": "graph",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/graph/variables/table",
+      "redirect": false,
+      "detail": "Request the v2 indicator table and read its download response using the v2 contract.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=indicator&format=parquet"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/search/capabilities",
+      "redirect": false,
+      "detail": "Read the v2 service or catalogue for this information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/search/catalogue",
+      "redirect": false,
+      "detail": "Read the v2 service or catalogue for this information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/graph/node?kind=source"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/search/healthz",
+      "redirect": false,
+      "detail": "Read the v2 service or catalogue for this information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/search/json-schema",
+      "redirect": false,
+      "detail": "Read the v2 service or catalogue for this information.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/search/options",
+      "redirect": false,
+      "detail": "Read GET /v2/datasets/{id}/options for the dataset and role.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "search",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/search/resolve",
+      "redirect": false,
+      "detail": "Send the question or parts to POST /v2/search/resolve in the v2 request shape.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "share-slots",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/shares/{id}/history",
+      "redirect": false,
+      "detail": "Read the mapped page and the history of the relevant item.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?expand=items"
+        }
+      ]
+    },
+    {
+      "group": "share-slots",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/shares/{id}/slots/{id2}",
+      "redirect": false,
+      "detail": "Open the original share page and locate the mapped item. A cleared slot has no current item.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?expand=items"
+        }
+      ]
+    },
+    {
+      "group": "share-slots",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/shares/{id}/slots/{id2}/data",
+      "redirect": false,
+      "detail": "Open the original share page and find the selected item's saved or live version and row selection. A cleared slot has no current data.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?expand=items"
+        }
+      ]
+    },
+    {
+      "group": "share-writes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/presentation/share-sample",
+      "redirect": false,
+      "detail": "Published-component sampling requires the service's verify grant.",
+      "next": []
+    },
+    {
+      "group": "share-writes",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/presentation/shares",
+      "redirect": false,
+      "detail": "Use the page form on POST /v2/components when the share describes a page.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/openapi.json"
+        }
+      ]
+    },
+    {
+      "group": "share-writes",
+      "methods": [
+        "PUT",
+        "DELETE"
+      ],
+      "path": "/api/presentation/shares/{id}",
+      "redirect": false,
+      "detail": "Read the mapped page and use its current ETag if you own it.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}"
+        }
+      ]
+    },
+    {
+      "group": "share-writes",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/presentation/shares/{id}/import",
+      "redirect": false,
+      "detail": "The legacy share import operation is closed.",
+      "next": []
+    },
+    {
+      "group": "share-writes",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/presentation/shares/{id}/snapshot",
+      "redirect": false,
+      "detail": "Read the page and its current validator before requesting a fixed revision.",
+      "next": [
+        {
+          "method": "GET",
+          "href": "/v2/components/{id}?expand=items"
+        }
+      ]
+    }
+  ]
+}

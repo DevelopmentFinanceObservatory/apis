@@ -1,0 +1,344 @@
+"""Presentation records used by the component write and legacy handoff."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Literal, cast
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from dfo_apis.stores.database.store import Transaction
+from dfo_data_tools.assembler.core.ports import EditConflict as LegacyEditConflict
+
+type Row = Mapping[str, object]
+type OwnerKind = Literal["user", "guest", "first_party"]
+
+
+class Owner(BaseModel):
+    """The typed identity bound to a component."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: OwnerKind
+    subject: str = Field(min_length=1)
+
+
+class SubjectInactive(Exception):
+    """The subject was deleted or moved while a write was pending."""
+
+
+class LegacyOutOfDate(Exception):
+    """The legacy row changed since it was mapped."""
+
+
+def owner_of(row: Row) -> Owner | None:
+    """Return the identity on a component record."""
+    if row["owner"] is None:
+        return None
+    return Owner(kind=cast(OwnerKind, row["owner_kind"]), subject=cast(str, row["owner"]))
+
+
+def lock_subjects(
+    tx: Transaction, owners: Sequence[Owner | None]
+) -> dict[tuple[OwnerKind, str], Row]:
+    """Lock owner fences in identity order for a component commit or account change."""
+    subjects = sorted({(owner.kind, owner.subject) for owner in owners if owner is not None})
+    locked = {}
+    for kind, subject in subjects:
+        tx.execute(
+            "INSERT INTO presentation.component_subject (owner_kind, owner) "
+            "VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (kind, subject),
+        )
+        row = tx.fetch_one(
+            "SELECT state, moved_to FROM presentation.component_subject "
+            "WHERE owner_kind = %s AND owner = %s FOR UPDATE",
+            (kind, subject),
+        )
+        assert row is not None
+        locked[(kind, subject)] = row
+    return locked
+
+
+def fence_subject(tx: Transaction, owner: Owner, *, moved_to: Owner | None = None) -> None:
+    """Fence a subject before scanning for account deletion or a guest move.
+
+    The caller commits the fence before scanning. A repeated move to the same user
+    can continue work that stopped halfway through the scan.
+    """
+    if moved_to is not None and (owner.kind != "guest" or moved_to.kind != "user"):
+        raise ValueError("a guest may move only to a user")
+    locked = lock_subjects(tx, [owner, moved_to])
+    row = locked[(owner.kind, owner.subject)]
+    if moved_to is not None:
+        target = locked[(moved_to.kind, moved_to.subject)]
+        if target["state"] != "active" or (
+            row["state"] != "active" and row["moved_to"] != moved_to.subject
+        ):
+            raise SubjectInactive(owner.subject)
+    tx.execute(
+        "UPDATE presentation.component_subject SET state = %s, moved_to = %s "
+        "WHERE owner_kind = %s AND owner = %s",
+        (
+            "moved" if moved_to else "deleted",
+            moved_to.subject if moved_to else None,
+            owner.kind,
+            owner.subject,
+        ),
+    )
+
+
+def lock_components(tx: Transaction, component_ids: Sequence[str]) -> dict[str, Row]:
+    """Lock component rows in the order used by a batch edit."""
+    if not component_ids:
+        return {}
+    rows = tx.fetch_all(
+        "SELECT * FROM presentation.v2_component WHERE id = ANY(%s) ORDER BY id FOR NO KEY UPDATE",
+        (list(component_ids),),
+    )
+    return {cast(str, row["id"]): row for row in rows}
+
+
+def lock_legacy(tx: Transaction, old_ids: Sequence[str]) -> None:
+    """Take the same authority lock for a v1 mutation, mapping, or v2 handoff."""
+    for old_id in sorted(set(old_ids)):
+        tx.execute("SELECT presentation.lock_component_legacy(%s)", (old_id,))
+
+
+def guard_legacy_write(tx: Transaction, old_id: str) -> None:
+    """Refuse a legacy mutation after the component or share's authority moved."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
+        is None
+    ):
+        return
+    lock_legacy(tx, [old_id])
+    moved = tx.fetch_one(
+        "SELECT comp_id FROM presentation.v2_component_map "
+        "WHERE authority = 'v2' AND (old_id = %s OR (kind = 'slot' AND starts_with(old_id, %s))) "
+        "ORDER BY (old_id = %s) DESC, old_id LIMIT 1",
+        (old_id, old_id + ":", old_id),
+    )
+    if moved is not None:
+        raise LegacyEditConflict(f"{old_id!r} is edited at /v2/components/{moved['comp_id']}")
+
+
+def lock_legacy_components(tx: Transaction, component_ids: Sequence[str]) -> None:
+    """Lock mapped roots before locking any corresponding v2 components."""
+    if not component_ids:
+        return
+    matches = tx.fetch_all(
+        "SELECT old_id, kind FROM presentation.v2_component_map WHERE comp_id = ANY(%s)",
+        (list(component_ids),),
+    )
+    roots = [
+        cast(str, row["old_id"]).split(":", 1)[0]
+        if row["kind"] == "slot"
+        else cast(str, row["old_id"])
+        for row in matches
+    ]
+    lock_legacy(tx, roots)
+
+
+def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> None:
+    """Fence v1 changes while verifying the mapped revision and taking edit authority."""
+    if not component_ids:
+        return
+    lock_legacy_components(tx, component_ids)
+    mappings = tx.fetch_all(
+        "SELECT * FROM presentation.v2_component_map "
+        "WHERE comp_id = ANY(%s) AND authority = 'v1' ORDER BY old_id FOR UPDATE",
+        (list(component_ids),),
+    )
+    for mapped in mappings:
+        old_id = cast(str, mapped["old_id"])
+        kind = cast(Literal["component", "share", "slot"], mapped["kind"])
+        latest = legacy_stamp(tx, old_id, kind=kind)
+        if latest != (
+            mapped["legacy_revision"],
+            mapped["legacy_owner"],
+            mapped["legacy_deleted_at"],
+        ):
+            raise LegacyOutOfDate(old_id)
+        tx.execute(
+            "UPDATE presentation.v2_component_map SET authority = 'v2' WHERE old_id = %s",
+            (old_id,),
+        )
+
+
+def record_withdrawal(
+    tx: Transaction,
+    *,
+    component_id: str,
+    state_seq: int,
+    cause: str,
+    by: str,
+    tags: Sequence[str] = (),
+) -> None:
+    """Withdraw the locked component and its legacy share under their shared authority lock."""
+    _record_withdrawal(
+        tx, component_id=component_id, state_seq=state_seq, cause=cause, by=by, tags=tags
+    )
+    for share in tx.fetch_all(
+        "SELECT old_id FROM presentation.v2_component_map WHERE comp_id = %s AND kind = 'share' ORDER BY old_id",
+        (component_id,),
+    ):
+        old_id = cast(str, share["old_id"])
+        tx.execute(
+            "UPDATE presentation.share SET deleted_at = now() WHERE id = %s AND deleted_at IS NULL",
+            (old_id,),
+        )
+        tx.execute(
+            "UPDATE presentation.v2_component_map m SET legacy_deleted_at = s.deleted_at "
+            "FROM presentation.share s WHERE m.old_id = s.id AND s.id = %s",
+            (old_id,),
+        )
+        _record_legacy_slot_withdrawals(tx, old_id, cause=cause, by=by)
+
+
+def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
+    """Tombstone v1 projections under the root lock the legacy delete takes."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return
+    page = tx.fetch_one(
+        "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.old_id = %s AND m.kind = 'share' AND m.authority = 'v1' "
+        "AND c.withdrawn_at IS NULL FOR NO KEY UPDATE OF c",
+        (share_id,),
+    )
+    if page is None:
+        # The mapper can commit live slots before their page is first visible.
+        _record_legacy_slot_withdrawals(tx, share_id, cause="legacy_share_deleted", by="v1")
+        return
+    record_withdrawal(
+        tx,
+        component_id=cast(str, page["id"]),
+        state_seq=cast(int, page["state_seq"]) + 1,
+        cause="legacy_share_deleted",
+        by="v1",
+    )
+
+
+def record_legacy_snapshot_slots(tx: Transaction, share_id: str) -> None:
+    """Retire the live projections of a legacy share that is now fixed."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return
+    lock_legacy(tx, [share_id])
+    if (
+        tx.fetch_one(
+            "SELECT 1 FROM presentation.share s WHERE s.id = %s AND s.mode = 'snapshot' "
+            "AND s.deleted_at IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM presentation.v2_component_map m "
+            "WHERE m.old_id = s.id AND m.kind = 'share' AND m.authority = 'v2')",
+            (share_id,),
+        )
+        is not None
+    ):
+        _record_legacy_slot_withdrawals(tx, share_id, cause="legacy_share_snapshotted", by="v1")
+
+
+def _record_legacy_slot_withdrawals(tx: Transaction, share_id: str, *, cause: str, by: str) -> None:
+    slots = tx.fetch_all(
+        "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, %s) "
+        "AND c.withdrawn_at IS NULL ORDER BY c.id FOR NO KEY UPDATE OF c",
+        (share_id + ":",),
+    )
+    for slot in slots:
+        _record_withdrawal(
+            tx,
+            component_id=cast(str, slot["id"]),
+            state_seq=cast(int, slot["state_seq"]) + 1,
+            cause=cause,
+            by=by,
+            tags=(),
+        )
+
+
+def _record_withdrawal(
+    tx: Transaction,
+    *,
+    component_id: str,
+    state_seq: int,
+    cause: str,
+    by: str,
+    tags: Sequence[str],
+) -> None:
+    tx.execute(
+        """
+        UPDATE presentation.v2_component
+        SET withdrawn_at = now(), updated_at = now(), state_seq = %s, listed = false
+        WHERE id = %s AND withdrawn_at IS NULL
+        """,
+        (state_seq, component_id),
+    )
+    tx.execute(
+        """
+        INSERT INTO presentation.component_withdrawal
+            (component_id, state_seq, cause, withdrawn_by, purge_tags)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (component_id) DO NOTHING
+        """,
+        (component_id, state_seq, cause, by, sorted({component_id, *tags})),
+    )
+
+
+def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
+    """Name the component that withdrew or took authority and unpublished a legacy share."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
+        is None
+    ):
+        return None
+    row = tx.fetch_one(
+        "SELECT c.id FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.old_id = %s AND m.kind = 'share' "
+        "AND (c.withdrawn_at IS NOT NULL OR (m.authority = 'v2' AND NOT c.published))",
+        (share_id,),
+    )
+    return cast(str, row["id"]) if row else None
+
+
+def can_replace_withdrawn_slot(cause: object) -> bool:
+    """A later v1 slot drawing may replace an emptied slot or a removed version."""
+    return isinstance(cause, str) and (
+        cause == "legacy_slot_empty" or cause.startswith("takedown:")
+    )
+
+
+def legacy_stamp(
+    tx: Transaction, old_id: str, *, kind: Literal["component", "share", "slot"]
+) -> tuple[int, str | None, datetime | None] | None:
+    """Read the v1 watermark a mapper or the first v2 edit must still match."""
+    if kind == "component":
+        # A v1 card has a write token but no recorded account. Share owners
+        # can reference cards created by anyone.
+        row = tx.fetch_one(
+            "SELECT max(revision) AS revision, NULL AS owner, NULL AS deleted_at "
+            "FROM presentation.component_revision WHERE component_id = %s",
+            (old_id,),
+        )
+    else:
+        row = tx.fetch_one(
+            """
+            SELECT (SELECT max(r.revision) FROM presentation.share_revision r
+                    WHERE r.share_id = s.id) AS revision, s.owner, s.deleted_at
+            FROM presentation.share s WHERE s.id = %s
+            """,
+            (old_id.split(":", 1)[0],),
+        )
+    if row is None or row["revision"] is None:
+        return None
+    return cast(
+        tuple[int, str | None, datetime | None], (row["revision"], row["owner"], row["deleted_at"])
+    )

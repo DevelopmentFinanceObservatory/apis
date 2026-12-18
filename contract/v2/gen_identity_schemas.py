@@ -73,7 +73,7 @@ def main() -> None:
     before, rest = original.split(START)
     _, after = rest.split(END)
     generated = yaml.safe_dump(components(), sort_keys=False, width=100)
-    block = "".join(f"    {line}\n" for line in generated.splitlines())
+    block = "".join(f"    {line}\n" if line else "\n" for line in generated.splitlines())
     updated = before + START + "\n" + block + END + after
     if args.check:
         if original != updated:

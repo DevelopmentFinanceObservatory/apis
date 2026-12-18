@@ -914,7 +914,7 @@ def _shape_held_family(shape: ShapeDraft) -> FamilySummary | None:
     """The family of `shape`'s five-tuple and role class as the bound catalogue's tables
     contain it (`Catalogue.held_family`), or None when they contain none of its members."""
     return current_catalogue().held_family(
-        FamilyKey(*shape_five_tuple(shape), is_role_bearing(shape))
+        FamilyKey.from_shape(shape_five_tuple(shape), is_role_bearing(shape))
     )
 
 

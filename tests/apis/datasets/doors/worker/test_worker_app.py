@@ -164,6 +164,20 @@ class TestAuthorization:
 
         assert resp.status_code == 401
 
+    def test_certificate_transport_outage_is_retryable(self):
+        from dfo_apis.datasets.admission.oidc import OidcUnavailable
+
+        class UnavailableVerifier:
+            def verify(self, token: str, *, audience: str, expected_email: str) -> None:
+                raise OidcUnavailable()
+
+        client = _client(operation_store=_operation_store(), oidc_verifier=UnavailableVerifier())
+        response = client.post(
+            _run_path("op_unknown"), json=_task_body(), headers={"Authorization": "Bearer anything"}
+        )
+        assert response.status_code == 503
+        assert response.headers["retry-after"] == "1"
+
     def test_token_outside_the_accepted_set_is_401(self):
         client = _client(
             operation_store=_operation_store(),

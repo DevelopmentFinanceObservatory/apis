@@ -1071,12 +1071,10 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # A rollback checks the datasets migrations before anything moves, and a
-      # job a running image enqueues after that check can still hold a
-      # migration's precondition false. Once the serving revisions and jobs
-      # run the rollback image, the check runs again against the store as it
-      # is, and a refusal fails the run naming the migration. Other runs skip it.
-      - name: Verify the datasets rollback again after the switch
+      # The previous image can create work or change a component after the
+      # first verification. Recheck both stores once traffic and jobs have
+      # moved. A refusal needs operator attention even after the switch.
+      - name: Verify both stores again after the rollback switch
         if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
         run: |
           set -euo pipefail
@@ -1085,6 +1083,11 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --wait \
             --args=-m,dfo_apis.stores.database.migrate,verify-rollback
+          gcloud run jobs execute "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args=-m,dfo_apis.presentation.store.migrate,verify-rollback
 
       # Until the apis service moved, the previous image could still write a
       # pin reference holding the raw shared secret, the shape migration 0026

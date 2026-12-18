@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from functools import cache
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import APIRouter, FastAPI, Request, Response
 
@@ -77,12 +78,35 @@ def service_document(*, release_id: str | None, question_characters: int) -> dic
     return body
 
 
+@cache
+def _presentation_release() -> dict[str, object]:
+    """The same baked catalogue used to render components in this process."""
+    from dfo_apis.presentation.components.selection import (
+        CHART_PAYLOAD_BYTES,
+        ROW_ENVELOPE_BYTES,
+        ROW_LIMIT,
+    )
+    from dfo_apis.presentation.doors.release import release_document
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+
+    served = release_document(BakedReleaseRegistry().pinned())
+    return {
+        **served,
+        "limits": {
+            **cast("Mapping[str, int]", served["limits"]),
+            "MAX_COMPONENT_ROWS": ROW_LIMIT,
+            "MAX_ENVELOPE_BYTES": ROW_ENVELOPE_BYTES,
+            "MAX_CHART_PAYLOAD_BYTES": CHART_PAYLOAD_BYTES,
+        },
+    }
+
+
 def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
     """Routes 1 and 2. `release_id` returns the id of the release the process serves."""
     router = APIRouter()
 
     @router.get("/v2")
-    def get_service(request: Request) -> Response:
+    def get_service(request: Request, view: Literal["presentation"] | None = None) -> Response:
         # Search's settings validate the environment as their module loads, so a `/v2` app
         # built without Search's environment, as in a test, imports them only when it serves.
         from dfo_apis.search.runtime.config import settings as search_settings
@@ -90,6 +114,8 @@ def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
         body = service_document(
             release_id=release_id(), question_characters=search_settings().max_query_chars
         )
+        if view == "presentation":
+            body["presentation"] = _presentation_release()
         content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
         return cached_response(request, content, CacheClass.SHORT)
 

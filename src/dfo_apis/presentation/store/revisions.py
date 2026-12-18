@@ -42,6 +42,7 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
+from dfo_apis.presentation.store.v2_components import guard_legacy_write
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
@@ -62,6 +63,7 @@ __all__ = [
     "count_drawing_cards",
     "described_heads",
     "frame_heads",
+    "read_revision_under",
     "read_snapshot",
 ]
 
@@ -106,6 +108,18 @@ def _row_to_record(component_id: str, row: Mapping[str, object]) -> RevisionReco
     )
 
 
+def read_revision_under(
+    tx: Transaction, *, component_id: str, revision: int
+) -> RevisionRecord | None:
+    """Read an immutable revision alongside a mapped target's visibility."""
+    row = tx.fetch_one(
+        f"SELECT {_REVISION_COLUMNS} FROM presentation.component_revision "
+        "WHERE component_id = %s AND revision = %s",
+        (component_id, revision),
+    )
+    return _row_to_record(component_id, row) if row is not None else None
+
+
 class LivePresentationStore:
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store
@@ -129,15 +143,11 @@ class LivePresentationStore:
                         "WHERE component_id = %s ORDER BY revision DESC LIMIT 1",
                         (component_id,),
                     )
+                    result = _row_to_record(component_id, row) if row is not None else None
                 else:
-                    row = tx.fetch_one(
-                        f"SELECT {_REVISION_COLUMNS} FROM presentation.component_revision "
-                        "WHERE component_id = %s AND revision = %s",
-                        (component_id, revision),
-                    )
-                if row is None:
+                    result = read_revision_under(tx, component_id=component_id, revision=revision)
+                if result is None:
                     _require_component(tx, component_id=component_id)
-                result = _row_to_record(component_id, row) if row is not None else None
         except DraftNotFound:
             raise
         except Exception as exc:
@@ -332,6 +342,9 @@ class LivePresentationStore:
         composition_write_token_sha256: bytes | None,
         create_request_sha256: bytes | None,
     ) -> _LiveWriteContext:
+        if not is_create:
+            guard_legacy_write(tx, component_id)
+
         # Lock composition before component.
         resolved_composition_id: str | None = None
         if composition_id == "new":

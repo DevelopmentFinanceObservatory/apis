@@ -49,6 +49,25 @@ ESTIMATED = "Estimated"
 _SPEC = "spec_" + "0" * 32
 
 
+@pytest.mark.parametrize(
+    ("bounds", "include", "served"),
+    [
+        (None, frozenset({"projected"}), True),
+        (RequestedWindow(kind="range", end_year=2025), frozenset({"projected"}), False),
+        (RequestedWindow(kind="range", end_year=2026), frozenset({"projected"}), True),
+        (RequestedWindow(kind="range", start_year=2030), frozenset({"projected"}), True),
+        (RequestedWindow(kind="range", start_year=2031), frozenset({"projected"}), False),
+        (RequestedWindow(kind="range", start_year=2026), frozenset({"partial"}), False),
+    ],
+)
+def test_serving_a_held_run_requires_opt_in_and_an_overlapping_year(
+    bounds: RequestedWindow | None, include: frozenset[str], served: bool
+) -> None:
+    run = held_back_module.HeldRun(kind="projected", source=IDS, start_year=2026, end_year=2030)
+
+    assert run.served(bounds, include=include) is served
+
+
 @pytest.fixture(autouse=True)
 def _sdmx_serving_the_periods_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     """SDMX serves each series' newest row to a `LATEST` read and only the years a read of

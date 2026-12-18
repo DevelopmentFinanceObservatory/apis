@@ -337,10 +337,10 @@ def test_real_index_elected_and_siblings_each_mint_a_distinct_id_and_carry_a_lab
     elected_shape = identity_shape_for(
         pop_type_dcid=elected_values.get("populationType"),
         meas_prop_dcid=elected_values.get("measuredProperty"),
-        stat_type_dcid=five_tuple.stat_type_dcid,
+        stat_type_dcid=five_tuple.stat_type,
         meas_qual_dcid=elected_values.get("measurementQualifier"),
-        meas_denom_dcid=five_tuple.meas_denom_dcid,
-        meas_denom_unresolved=five_tuple.meas_denom_unresolved,
+        meas_denom_dcid=five_tuple.measurement_denominator,
+        meas_denom_unresolved=five_tuple.denominator_unresolved,
     )
     elected_slots = [
         _slot(axis.axis, value)

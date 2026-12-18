@@ -80,7 +80,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.admission import RebuildFlights
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcVerifier
+from dfo_apis.datasets.admission.oidc import (
+    LiveOidcVerifier,
+    OidcRejected,
+    OidcUnavailable,
+    OidcVerifier,
+)
 from dfo_apis.datasets.doors.worker.runner import (
     OperationRequeued,
     OperationSuperseded,
@@ -822,11 +827,16 @@ def build_worker_app(
             return JSONResponse({"detail": "missing bearer token"}, status_code=401)
         assert _worker_url is not None and _worker_invoker_service_account is not None
         try:
-            _oidc_verifier.verify(
-                token, audience=_worker_url, expected_email=_worker_invoker_service_account
+            await asyncio.to_thread(
+                _oidc_verifier.verify,
+                token,
+                audience=_worker_url,
+                expected_email=_worker_invoker_service_account,
             )
         except OidcRejected as exc:
             return JSONResponse({"detail": exc.reason}, status_code=401)
+        except OidcUnavailable as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=503, headers={"Retry-After": "1"})
 
         assert _operation_store is not None
         assert _deps is not None or _deps_for_index is not None

@@ -13,6 +13,7 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, cast
 
@@ -77,6 +78,33 @@ def pinned_version_under(
     return None if row is None else PinnedMapping(**cast("dict[str, Any]", row))
 
 
+def equivalent_frame_versions(
+    tx: Transaction, frames: Sequence[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Resolve v1 or canonical frame pairs to the recorded v2 dataset and version."""
+    if not frames:
+        return {}
+    datasets, versions = zip(*frames, strict=True)
+    rows = tx.fetch_all(
+        """
+        SELECT frame.dataset, frame.version, v.dataset_id, v.id AS version_id
+        FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
+        LEFT JOIN datasets.pinned_version_map m
+            ON m.old_dataset = frame.dataset AND m.old_version = frame.version
+        JOIN datasets.v2_version v ON v.id = COALESCE(m.new_version, frame.version)
+            AND v.dataset_id = COALESCE(m.dataset_id, frame.dataset)
+        """,
+        (list(datasets), list(versions)),
+    )
+    return {
+        (cast(str, row["dataset"]), cast(str, row["version"])): (
+            cast(str, row["dataset_id"]),
+            cast(str, row["version_id"]),
+        )
+        for row in rows
+    }
+
+
 class PinnedPair(NamedTuple):
     """A v1 version record the map maps to the v2 version `version_id`."""
 
@@ -105,6 +133,18 @@ def revoke_pinned_pairs(tx: Transaction, version_id: str, *, reason: str) -> lis
     )
 
 
+def legacy_content_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+    """The website cache tags of v1 versions mapped to a withdrawn v2 version."""
+    if not version_ids:
+        return []
+    rows = tx.fetch_all(
+        "SELECT DISTINCT old_version FROM datasets.pinned_version_map "
+        "WHERE new_version = ANY(%s) ORDER BY old_version",
+        (list(version_ids),),
+    )
+    return [cast(str, row["old_version"]) for row in rows]
+
+
 def revoked_unwithdrawn(tx: Transaction) -> list[PinnedPair]:
     """Every revoked v1 pair the map maps to a v2 version with no withdrawal, by version: v1
     does not serve the pair, and v2 serves its kept version."""
@@ -130,6 +170,7 @@ __all__ = [
     "PinnedPair",
     "get_pinned_mapping",
     "insert_pinned_mapping",
+    "legacy_content_versions",
     "pinned_version_under",
     "revoke_pinned_pairs",
     "revoked_unwithdrawn",

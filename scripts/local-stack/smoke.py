@@ -66,6 +66,8 @@ import httpx
 import pyarrow.parquet as pq
 from upstream import Reading, load_fixture, series_key
 
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+
 ANALYSIS_ROUTE = "/api/datasets/analysis"
 SHARES_ROUTE = "/api/presentation/shares"
 WRITE_TOKEN = "x-dfo-write-token"
@@ -248,11 +250,15 @@ def check_latest(client: httpx.Client, derived: Mapping[str, str]) -> str:
     return "latest: the derived root answers the same ops_ and ocv_"
 
 
+def minimal_card_intent(kind: str) -> Mapping[str, object]:
+    """The baked intent the local Presentation process uses for this card kind."""
+    return BakedReleaseRegistry().pinned().minimal_intents[kind]
+
+
 def _card(client: httpx.Client, kind: str, derived: Mapping[str, str]) -> Mapping[str, Any]:
     """A card of `kind` on the derived frame, from the release's minimal intent of that kind."""
-    intents = _get(client, "/api/presentation/release").json()["minimal_intents"]
     intent = {
-        **intents[kind],
+        **minimal_card_intent(kind),
         "frame_ref": dict(derived),
         "select": {"stat_var": f"dcid:{derived['spec_id']}"},
     }

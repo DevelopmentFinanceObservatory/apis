@@ -99,6 +99,7 @@ engine = [
     "dfo-spec-kit",
 ]
 datasets = [
+    "pillow>=11.3",
     # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
     "dfo-apis[api]",

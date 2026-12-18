@@ -287,9 +287,10 @@ def resolve_rolling(
         select=select,
         stored_select=stored_select,
     )
-    if resolved_frame.anchor is not None:
-        anchor = resolved_frame.anchor.period
-        left_out = admitted_left_out(anchor=resolved_frame.anchor, select=select)
+    recorded_anchor = resolved_frame.anchor
+    if recorded_anchor is not None and recorded_anchor.left_out:
+        anchor = recorded_anchor.period
+        left_out = admitted_left_out(anchor=recorded_anchor, select=select)
     else:
         anchor, left_out = _anchor_of_selection(
             resolved_frame=resolved_frame,
@@ -297,6 +298,7 @@ def resolve_rolling(
             pointer=pointer,
             limit=limit,
             offer=offer,
+            recorded_period=recorded_anchor.period if recorded_anchor is not None else None,
         )
 
     resolved = dict(intent)
@@ -576,10 +578,9 @@ def _anchor_of_selection(
     pointer: str,
     limit: Limit,
     offer: Callable[[tuple[ResolvedSeries, ...]], str] | None,
+    recorded_period: str | None,
 ) -> tuple[str, tuple[NamedSeries, ...]]:
-    """The anchor over the selected observation group, and those with no row at it, the observation group limited to
-    `limit` with `offer` (`resolve_selectors`). A frame keeping a selection in each period
-    pools the selected observation group into one."""
+    """Use the recorded anchor or choose one from the selection, and name groups without data at it."""
     series = resolve_selectors(
         resolved_frame=resolved_frame,
         selectors=selectors,
@@ -593,14 +594,23 @@ def _anchor_of_selection(
         ]
         for one in series
     }
-    if selects_per_period(resolved_frame=resolved_frame):
+    per_period = selects_per_period(resolved_frame=resolved_frame)
+    if per_period and recorded_period is not None:
+        return recorded_period, ()
+    if per_period:
         # an observation group without a row in a period was not chosen there, so "latest" is the newest
         # period present for any selected observation group, and no observation group is left out at it.
         population = {"selected": [period for periods in population.values() for period in periods]}
-    try:
-        found = latest_anchor([population])
-    except (RollingError, FrameError) as exc:
-        raise _refusal(exc, pointer=pointer) from exc
+    if recorded_period is None:
+        try:
+            found = latest_anchor([population])
+        except (RollingError, FrameError) as exc:
+            raise _refusal(exc, pointer=pointer) from exc
+        anchor = found.period
+        left_out = [series_id for _, series_id in found.left_out]
+    else:
+        anchor = recorded_period
+        left_out = [series_id for series_id, periods in population.items() if anchor not in periods]
     named_by_id = {
         one.id: NamedSeries(
             label=label(resolved_frame=resolved_frame, coordinates=dict(one.coordinates)),
@@ -608,7 +618,7 @@ def _anchor_of_selection(
         )
         for one in series
     }
-    return found.period, tuple(named_by_id[series_id] for _population, series_id in found.left_out)
+    return anchor, tuple(named_by_id[series_id] for series_id in left_out)
 
 
 def admitted_left_out(

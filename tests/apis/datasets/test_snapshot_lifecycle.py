@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets.admission import door_executor
+from dfo_apis.datasets.admission import class_executor
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import persisted_responses
@@ -133,7 +133,7 @@ def test_backpressure_refuses_503_retryable_when_executor_is_already_at_capacity
 def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(door_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
+    monkeypatch.setattr(class_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"broken-pool-data")
     reader = FakeSnapshotReader(

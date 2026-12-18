@@ -65,7 +65,7 @@ x-warning-codes:
   description: Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.
   not_refreshed: { severity: warn }
   binding_folded: { severity: info }
-  not_kept: { severity: warn, params: [version, expires_at] }
+  not_kept: { severity: warn, optional-params: [version, expires_at] }
   loose_match: { severity: info, params: [label] }
   members_left_out: { severity: warn, params: [members], x-members: The members of the group the answer left out. }
   group_total_differs: { severity: warn, params: [members], x-members: The members of the group whose sum differs from the group's published total. The total is the node of the group's token. }
@@ -291,8 +291,12 @@ paths:
       x-caller: any
       x-reads-headers: [If-None-Match]
       parameters:
+        - name: view
+          in: query
+          description: Include the pinned component catalogue, intent schemas, chart limits and retry modes.
+          schema: { type: string, enum: [presentation] }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [internal_error, service_unavailable, rate_limited]
+      x-problem-codes: [request_invalid, internal_error, service_unavailable, rate_limited]
       responses:
         "200":
           description: The service document.
@@ -304,6 +308,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ServiceDocument" }
         "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -467,7 +472,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/DatasetCreateRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, breakdown_label_ambiguous, composed_unit_sum_unsupported, cross_frame_facet_mismatch, cross_frame_unit_mismatch, cross_frame_unit_unbound, derived_input_ordinal, derived_input_unusable, facet_heterogeneous, filter_predicate_type_mismatch, filter_unit_conversion_unsupported, mixed_time_grain, operation_uncovered, place_levels_mixed, role_ambiguous, rolling_grain_unsupported, several_members, share_of_grain_mismatch, share_of_key_unknown, stat_var_unresolved, unit_heterogeneous]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, dataset_unknown, dataset_not_carried_over, version_withdrawn, version_replaced, identity_quarantined, no_family, placement_error, merge_unverified, pinned_variable, edit_changes_shape, rollup_not_summable, open_role_unavailable, requested_option_unavailable, conflicting_requested_options, member_not_resolvable, unit_request_unsupported, facet_not_available, default_facet_undefined, facet_binding_unsupported, scope_too_broad, population_empty, excluded_by_registry, recipe_not_declared, rate_coverage_gap, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, breakdown_label_ambiguous, composed_unit_sum_unsupported, cross_frame_facet_mismatch, cross_frame_unit_mismatch, cross_frame_unit_unbound, derived_input_ordinal, derived_input_unusable, facet_heterogeneous, filter_predicate_type_mismatch, filter_unit_conversion_unsupported, mixed_time_grain, operation_uncovered, place_levels_mixed, role_ambiguous, rolling_grain_unsupported, several_members, share_of_grain_mismatch, share_of_key_unknown, stat_var_unresolved, unit_heterogeneous]
       responses:
         "200":
           description: Already stored.
@@ -523,7 +528,7 @@ paths:
           description: A version 2 spec_ id, or an old id that the id map has. Old ids have the same grammars.
           schema: { $ref: "#/components/schemas/DatasetOrOldId" }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [not_found, dataset_unknown, dataset_not_carried_over, identity_quarantined, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, not_found, dataset_unknown, dataset_not_carried_over, identity_quarantined, internal_error, service_unavailable]
       responses:
         "200":
           description: The dataset.
@@ -575,7 +580,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, not_found, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, internal_error, service_unavailable, upstream_unavailable, upstream_error]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, not_found, dataset_unknown, dataset_not_carried_over, rate_limited, allowance_exhausted, internal_error, service_unavailable, upstream_unavailable, upstream_error]
       responses:
         "200":
           description: A page of options.
@@ -611,7 +616,7 @@ paths:
       x-cache-class: no-store
       x-caller: any; a signed-in user's token with scope builds over 100,000 rows or 40 source requests
       x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. Over 100,000 rows or 40 source requests an anonymous caller, a guest included, gets 401 unauthenticated with next naming POST /v2/datasets, where it stores a narrower definition. Both ceilings apply to the summed estimate of the whole derive tree. The token check comes before the request joins a build in flight, so an anonymous caller cannot join a token holder's large build.
-      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.
+      x-build-slots: One inline slot per instance is kept for signed-in and first-party callers. An anonymous caller inserts no worker job, and priority=background answers it 401 unauthenticated. With no inline slot, or past the synchronous budget, it joins the build in flight for the same key. With class admission enabled and no build seat available, an otherwise inline build also joins for any tier and answers 503 capacity_exhausted if there is none to join. With none to join, a build within the synchronous budget answers 503 capacity_exhausted, and one past it, which only the worker runs, answers 401 unauthenticated with next naming POST /v2/datasets.
       x-job-limits: A job holds no tier. Every caller is admitted at the door by its own limits before it joins a job, so callers of every tier share one job, and each worker attempt is held to the contract ceilings of 2,000,000 rows or 800 source requests, failing 422 too_many_rows past them.
       x-withdrawal: A withdrawn latest version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, while the dataset's head is fresh. A build whose result is a withdrawn version answers the same 410. The version is read again when the answer is written, so a request that waited on a build and wakes after a takedown withdrew the version answers its 410.
       x-cors: first-party allow-list
@@ -740,7 +745,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, not_found, dataset_unknown, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, not_found, dataset_unknown, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of versions.
@@ -777,12 +782,24 @@ paths:
       parameters:
         - $ref: "#/components/parameters/DatasetPathId"
         - $ref: "#/components/parameters/VersionIdPath"
+        - name: view
+          in: query
+          description: Include the chart selector's frame view. Use without page_token.
+          schema: { type: string, enum: [presentation] }
+        - name: dimension
+          in: query
+          description: Return the values of this dimension with view=presentation.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: q
+          in: query
+          description: Filter frame values by substring with view=presentation.
+          schema: { type: string, minLength: 1, maxLength: 200 }
         - name: page_token
           in: query
           description: Pages series beyond 500, with the next_page_token of the facts. A token is bound to the version whose facts issued it, and any other token answers 400 request_invalid.
           schema: { type: string }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable]
       responses:
         "200":
           description: The facts, with none of kept, permanent, expires_at, a file's state and ready_in.
@@ -903,7 +920,7 @@ paths:
           required: true
           schema: { $ref: "#/components/schemas/JobId" }
         - $ref: "#/components/parameters/PreferWait"
-      x-problem-codes: [not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, not_found, request_invalid, unauthenticated, rate_limited, internal_error, service_unavailable]
       responses:
         "200":
           description: The job. Returns at once without Prefer.
@@ -945,6 +962,27 @@ paths:
           style: form
           explode: true
           schema: { type: array, minItems: 1, maxItems: 25, items: { type: string, minLength: 1, maxLength: 200 } }
+        - name: view
+          in: query
+          description: For id, include typed public detail. For name, include exact entity kinds and hints for unresolved names.
+          schema: { type: string, enum: [typed] }
+        - name: kinds
+          in: query
+          description: For typed names only. Defaults to places, organisations and groups. Repeat once per kind.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            items: { type: string, enum: [country, continent, subregion, continental_union, organisation, aggregate, place_other, group, code, other] }
+        - name: code_system
+          in: query
+          description: Restrict typed code matches to this graph id. Requires kinds=code.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: expand_members
+          in: query
+          description: Inline the members of groups and regions in typed name resolutions.
+          schema: { type: boolean, default: false }
         - name: kind
           in: query
           schema: { $ref: "#/components/schemas/NodeBrowseKind" }
@@ -1023,6 +1061,14 @@ paths:
           in: query
           description: For indicators. The place whose observed years the coverage read returns.
           schema: { $ref: "#/components/schemas/NodeId" }
+        - name: view
+          in: query
+          description: The model view includes neighbours. The typed view returns the public node facts in detail. Use either without place.
+          schema: { type: string, enum: [model, typed] }
+        - name: as_of
+          in: query
+          description: Membership date for view=typed.
+          schema: { type: string, format: date }
         - $ref: "#/components/parameters/IfNoneMatch"
       x-problem-codes: [request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded]
       responses:
@@ -1124,7 +1170,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
           description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
@@ -1165,7 +1211,8 @@ paths:
         - { class: no-store, when: owner=me }
         - { class: short, when: listed=true }
       x-caller: owner for owner=me, any for listed=true
-      x-param-rule: owner and listed together answer 400 request_invalid.
+      x-metered: read-heavy
+      x-param-rule: Exactly one of owner=me or listed=true is required.
       x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       security:
         - {}
@@ -1181,7 +1228,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of components.
@@ -1197,6 +1244,7 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1207,10 +1255,11 @@ paths:
       summary: Route 18. A component drawn on its data
       x-route: 18
       x-cache-class:
-        - { class: no-store, when: unpublished }
-        - { class: stored, when: published and revision= given }
-        - { class: short, when: published and no revision= }
+        - { class: no-store, when: unpublished or view given or an old alias }
+        - { class: stored, when: published and an older revision without expansion or a view }
+        - { class: short, when: published and current or expanded without a view }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
+      x-metered: read-heavy
       x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
       x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       security:
@@ -1221,20 +1270,24 @@ paths:
         - $ref: "#/components/parameters/ComponentIdPath"
         - name: revision
           in: query
-          description: A revision is the editing state. For an older revision the body is that revision's editing state and its revisions entry, with no payload and no drawn_on, so an older revision never shows today's rows. Only the current revision has them. The recorded version is read through the version routes, which answer 410 version_expired with the rebuild when it has gone.
+          description: The default JSON response for an older revision includes its editing state and revisions entry and omits payload and drawn_on. With view=presentation and revision=n, Studio reads the recorded drawing for revision n, even if the live component has since refreshed. CSV and PNG for an older revision use its recorded frame and selection. If the recorded version has expired, the response is 410 version_expired.
           schema: { type: integer, minimum: 1 }
         - name: expand
           in: query
           schema: { type: string, enum: [items] }
         - name: format
           in: query
-          description: json by default. png is the image of a published component. csv is payload.rows as CSV for every kind that shows rows, rendered on request from at most the rows I-66 allows, under the cache class of the component read.
+          description: json by default. png is the image of a published component. csv returns exactly the rows drawn for that revision in display order. expand=items requires json.
           schema: { type: string, enum: [json, png, csv] }
+        - name: view
+          in: query
+          description: presentation draws the requested revision on its recorded version for Studio. Both views require unexpanded JSON and return no editing validator. legacy reads a public mapped card's exact saved drawing and public facts in the original card format. Requires unexpanded JSON. Returns 404 if the mapping is stale, the frame has advanced, or the selected revision has no exact public legacy drawing.
+          schema: { type: string, enum: [legacy, presentation] }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, invalid_api_key, not_found, component_withdrawn, version_withdrawn, internal_error, service_unavailable, version_expired]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, not_found, component_withdrawn, version_withdrawn, version_replaced, binding_invalid, select_limit_exceeded, capacity_exhausted, internal_error, service_unavailable, version_expired]
       responses:
         "200":
-          description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. A component read always has its ETag, an owner's read of an unpublished one included.
+          description: The component, with format=png its image, with format=csv its shown rows. By default an older revision has its editing state and no payload. With view=presentation the saved revision includes its original drawing when available. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.
           headers:
             Cache-Control:
               {
@@ -1244,19 +1297,29 @@ paths:
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Component" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Component"
+                  - $ref: "#/components/schemas/LegacyCardRead"
             text/csv:
               x-note: payload.rows as CSV (format=csv).
               schema: { type: string }
             image/png:
-              x-ruling: C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.
+              x-ruling: C1 ruling 10. The image bytes of a published component use the cache class of the selected component read.
               schema: { type: string, contentMediaType: image/png }
         "304": { $ref: "#/components/responses/NotModified" }
+        "308":
+          description: A current old alias redirects to its canonical component and maps any requested legacy revision.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
@@ -1281,7 +1344,7 @@ paths:
         content:
           application/merge-patch+json:
             schema: { $ref: "#/components/schemas/ComponentPatch" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
           description: The revised component, with its new ETag.
@@ -1313,6 +1376,7 @@ paths:
       x-route: 20
       x-cache-class: no-store
       x-caller: owner
+      x-metered: write by minute
       x-reads-headers: [Authorization, X-API-Key, If-Match]
       security:
         - bearerAuth: [components]
@@ -1320,7 +1384,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
-      x-problem-codes: [unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
       responses:
         "204":
           description: Withdrawn.
@@ -1332,6 +1396,7 @@ paths:
         "412": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -4063,29 +4128,29 @@ components:
       - requested_window
       title: BaseIdentity
       description: 'The spec1 identity-core projection document for one Spec: exactly what
-    
+
         gets hashed to produce its spec_id, serialised once and echoed back
-    
+
         verbatim -- never re-derived by a second, parallel implementation.
-    
-    
+
+
         Every Spec carries one, on `Spec.definition.identity` (see
-    
+
         `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec''s own
-    
+
         `definition.identity` byte-for-byte as its edited `identity`. Directional
-    
+
         entities live directly in `identity.entities.origin` and
-    
+
         `identity.entities.destination`. StatVar members are graph state, derived from the
-    
+
         identity, and no member here.
-    
-    
+
+
         The document is hashed whole. `"spec_"` plus the first 32 hex digits of
-    
+
         the SHA-256 of its RFC 8785 serialisation, with null members omitted, is
-    
+
         the Spec''s spec_id.'
     DefinitionV1_HeldKind:
       type: string
@@ -4110,17 +4175,17 @@ components:
       - ref
       title: IdentityBindingExact
       description: 'A single bound dcid, denoting that code alone -- never its subtree,
-    
+
         even where the code is a hierarchical (non-leaf) code (see
-    
+
         `docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`
-    
+
         denotes a hierarchical code''s whole subtree, `exact` denotes the code
-    
+
         alone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.
-    
+
         No engine `Binding` arm maps onto this state and no minting site
-    
+
         produces it -- see `IdentityBinding`''s own docstring.'
     DefinitionV1_IdentityBindingSet:
       properties:
@@ -4189,11 +4254,11 @@ components:
       - role
       title: IdentityCurrencyRole
       description: 'The role-shaped form of a unit request''s `currency`: the currency of
-    
+
         the entity bound to this spec role, resolved per row. Field-for-field mirror
-    
+
         of the identity core''s own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`
-    
+
         (`dfo_spec_kit.identity`''s `_build_currency`, the object arm).'
     DefinitionV1_IdentityFacetValueAbsent:
       properties:
@@ -4212,17 +4277,17 @@ components:
       - ref
       title: IdentityFacetValueAbsent
       description: 'A measurementMethod or unit facet bound to no declared value:
-    
+
         `{"state": "value", "ref": null}` asks for the facets that declare no value
-    
+
         on the axis, the ones Data Commons serves without that member. An unbound
-    
+
         axis admits every facet; this binding admits only those without a value.
-    
+
         Mirrors the identity core''s null facet ref (`docs/identity-v1.md` in
-    
+
         `spec-kit`). `ref` serialises as `null` even under `exclude_none`, since
-    
+
         the identity core refuses a value binding with neither `ref` nor `request`.'
     DefinitionV1_IdentityFacetValueNationalCurrency:
       properties:
@@ -4240,17 +4305,17 @@ components:
       - national_currency
       title: IdentityFacetValueNationalCurrency
       description: 'A unit-axis facet bound to each entity''s own currency: at each entity bound to
-    
+
         `national_currency.role`, the facets whose unit is the one currency the graph''s
-    
+
         `nationalCurrencyOf` names for that entity, served as published and never converted.
-    
+
         The conversion request naming the same role (`IdentityFacetValueRequest` with an
-    
+
         `IdentityCurrencyRole` currency) converts each row instead, and mints a different id.
-    
+
         Mirrors the identity core''s national-currency binding (`docs/identity-v1.md` in
-    
+
         `spec-kit`).'
     DefinitionV1_IdentityFacetValueRequest:
       properties:
@@ -4268,15 +4333,15 @@ components:
       - request
       title: IdentityFacetValueRequest
       description: 'A unit-axis facet bound via the request form: "serve whatever facet
-    
+
         honours this completed currency/prices/base_year request" rather than a
-    
+
         literal graph ref. `state` reuses the value-state spelling since this is
-    
+
         still a single-valued binding to the identity core -- `request` is what
-    
+
         distinguishes it from `IdentityBindingValue`''s `ref` form (see
-    
+
         `_facet_binding_tag`, this union''s discriminator).'
     DefinitionV1_IdentityShapeDenominatorRef:
       properties:
@@ -4303,11 +4368,11 @@ components:
       type: object
       title: IdentityShapeDenominatorUnresolved
       description: 'The described arm''s `measurement_denominator`, present on the graph but
-    
+
         never resolved to a dcid (e.g. a dcid-less ProvisionalNode) -- distinct
-    
+
         from the member being absent entirely, which means no denominator arc
-    
+
         exists at all.'
     DefinitionV1_IdentityShapePin:
       properties:
@@ -4327,11 +4392,11 @@ components:
       - id
       title: IdentityShapePin
       description: 'The pinned-ask arm of the identity core''s `shape` union
-    
+
         (`kind: "stat_var"`): a single StatVar dcid, minted by Datasets''
-    
+
         statvar_set. See `BaseIdentity`''s cross-member validator -- when this arm
-    
+
         is chosen, `slots` must be empty.'
     DefinitionV1_IdentityShapeSchema:
       properties:
@@ -4381,22 +4446,22 @@ components:
       type: object
       title: IdentityShapeSchema
       description: 'The described-ask arm of the identity core''s `shape` union
-    
+
         (`kind: "statvar_schema"`): up to five sparse schema members mapping 1:1
-    
+
         onto Search''s FiveTuple (see `engine.shape.identity_shape_for`, the
-    
+
         adapter that builds this from a ShapeDraft''s or a grounded wire Shape''s
-    
+
         five-tuple dcids). Minted by Search for every standard and family shape.
-    
-    
+
+
         Every member is optional and sparse -- an absent member contributes no
-    
+
         bytes, the same sparse rule the facets map follows -- but an arm
-    
+
         describing nothing is invalid: at least one member must be present (see
-    
+
         `_at_least_one_schema_member`).'
     DefinitionV1_IdentitySlot:
       properties:
@@ -4427,16 +4492,16 @@ components:
       - binding
       title: IdentitySlot
       description: 'One what/how slot''s identity contribution: property dcid + binding state.
-    
-    
+
+
         Never a where/when/source slot: `where` is carried by entity roles instead,
-    
+
         `when` is carried by `requested_window` instead, and `source` is carried by
-    
+
         `facets.provenance` instead -- all three would otherwise hash resolved
-    
+
         graph state rather than what was actually asked. Every IdentitySlot here
-    
+
         carries a real constraint property by construction of the shape grammar.'
     DefinitionV1_IdentityUnitRequest:
       properties:
@@ -4469,58 +4534,58 @@ components:
       - prices
       title: IdentityUnitRequest
       description: 'A completed unit-conversion request, in the identity core''s own wire
-    
+
         shape (`dfo_spec_kit.identity`''s `_build_unit_request`) -- legal only
-    
+
         inside a unit-axis facet binding''s `request` member
-    
+
         (`IdentityFacetValueRequest`; see `BaseIdentity`''s model validator, which
-    
+
         refuses this form on any other axis).
-    
-    
+
+
         Field-for-field mirror of the identity core''s own `_UNIT_REQUEST_KEYS`
-    
+
         schema: `currency` is upper-case ISO 4217 or a role object naming
-    
+
         the spec role whose bound entity''s currency to use (see
-    
+
         `IdentityCurrency`; the identity core NFC-normalises a string spelling
-    
+
         but does not case-fold, so a lower-case currency refuses here rather
-    
+
         than silently normalising to a different meaning at hash time), `prices`
-    
+
         is current (nominal) or constant (real, anchored to
-    
+
         `base_year`), and `base_year` is present exactly when `prices=="constant"`
-    
+
         -- both directions enforced below, matching the identity core''s own
-    
+
         `invalid_unit_request` pair of checks. `base_year` is `StrictInt`,
-    
+
         matching `_require_integral_number`''s own exclusion of `bool` (a Python
-    
+
         `int` subclass) and of numeric strings -- a lax `int` field would coerce
-    
+
         JSON `true` to `1` and `"2023"` to `2023`, hashing a malformed request
-    
+
         under an unintended base year instead of refusing it. Under simultaneous
-    
+
         violations
-    
+
         (e.g. a lower-case currency together with a missing base_year) the two
-    
+
         layers can report a different invariant first: this model''s per-field
-    
+
         `currency` pattern validates ahead of `_base_year_matches_prices` (a
-    
+
         `mode="after"` validator, which never runs once a field has already
-    
+
         failed), while the identity core checks `prices`-vs-`base_year` before
-    
+
         the currency regex. Same HTTP status/code either way -- message content
-    
+
         only.'
     DefinitionV1_IdentityWindowAll:
       properties:
@@ -4784,6 +4849,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
       properties:
+        presentation:
+          type: object
+          description: The frame dimensions and available values for a chart, or a requested dimension's values.
         files: { $ref: "#/components/schemas/StoredFiles" }
       unevaluatedProperties: false
 
@@ -5145,6 +5213,42 @@ components:
         kind: { $ref: "#/components/schemas/NodeKind" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
+        description: { type: string, description: The prose held on the node. Omitted when absent. }
+
+        entity_kind:
+          description: Exact entity kind for typed name lookups. Null when the resolved id has no held node.
+          type: [string, "null"]
+        detail: { $ref: "#/components/schemas/TypedNode" }
+
+    TypedNode:
+      description: Public graph node returned for an id with view=typed. The block named by kind carries the node's facts, except for other.
+      type: object
+      additionalProperties: false
+      required: [ref, label, kind, types, description, links, gaps, built_from]
+      properties:
+        ref: { $ref: "#/components/schemas/NodeId" }
+        label: { type: [string, "null"] }
+        kind: { type: string, enum: [stat_var, code_system, code, group, country, continent, subregion, continental_union, place_other, organisation, aggregate, unit, source, dataset, provenance, other] }
+        types: { type: array, items: { type: string } }
+        description: { type: [string, "null"] }
+        links: { type: object, additionalProperties: { type: string } }
+        gaps: { type: array, items: { type: string } }
+        built_from: { type: object, additionalProperties: { type: string } }
+        stat_var: { type: object }
+        code_system: { type: object }
+        code: { type: object }
+        group: { type: object }
+        country: { type: object }
+        continent: { type: object }
+        subregion: { type: object }
+        continental_union: { type: object }
+        place_other: { type: object }
+        organisation: { type: object }
+        aggregate: { type: object }
+        unit: { type: object }
+        source: { type: object }
+        dataset: { type: object }
+        provenance: { type: object }
 
     NodeDetail:
       type: object
@@ -5155,6 +5259,8 @@ components:
         kind: { $ref: "#/components/schemas/NodeKind" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
+        description: { type: string, description: The prose held on the node. Omitted when absent. }
+        detail: { $ref: "#/components/schemas/TypedNode" }
         documentation:
           description: The catalogue entry for a publisher or the documentation for a Dataset or Provenance.
           oneOf:
@@ -5224,6 +5330,22 @@ components:
                   id: { $ref: "#/components/schemas/NodeId" }
                   status: { const: not_held }
 
+    NameResolution:
+      description: Full typed name match with explicit nulls for unavailable fields. Members are a v2 path or inline references.
+      type: object
+      required: [input, status, entity, matched, reading, projection, member_count, members, candidates, near_matches]
+      properties:
+        input: { type: string }
+        status: { type: string, enum: [resolved, ambiguous, not_found, not_held] }
+        entity: { type: [object, "null"] }
+        matched: { type: [object, "null"] }
+        reading: { type: [string, "null"] }
+        projection: { type: [string, "null"] }
+        member_count: { type: [integer, "null"] }
+        members: { type: [string, array, "null"], items: { type: object } }
+        candidates: { type: [array, "null"], items: { type: object } }
+        near_matches: { type: [array, "null"], items: { type: object } }
+
     NameLookup:
       type: object
       additionalProperties: false
@@ -5240,6 +5362,7 @@ components:
                 required: [name, status, node]
                 properties:
                   name: { type: string }
+                  resolution: { $ref: "#/components/schemas/NameResolution" }
                   status: { const: found }
                   node: { $ref: "#/components/schemas/Node" }
               - type: object
@@ -5247,6 +5370,7 @@ components:
                 required: [name, status, choices]
                 properties:
                   name: { type: string }
+                  resolution: { $ref: "#/components/schemas/NameResolution" }
                   status: { const: ambiguous }
                   choices:
                     type: array
@@ -5256,7 +5380,19 @@ components:
                 required: [name, status]
                 properties:
                   name: { type: string }
+                  resolution: { $ref: "#/components/schemas/NameResolution" }
                   status: { const: not_held }
+                  node: { $ref: "#/components/schemas/Node" }
+                  near_matches:
+                    description: Suggestions for a typed name lookup with no match. A known but unheld id has node instead.
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, label]
+                      properties:
+                        id: { $ref: "#/components/schemas/NodeId" }
+                        label: { type: string }
 
     NodePage:
       type: object
@@ -5276,6 +5412,15 @@ components:
               label: { type: string }
               origin: { $ref: "#/components/schemas/NodeOrigin" }
               count: { type: integer, minimum: 0, description: The number of entries under a browse root. }
+              catalogue:
+                type: object
+                description: The source catalogue entry for a source root, including its dataset cards.
+                required: [source, data_commons, datasets, exclusions]
+                properties:
+                  source: { type: object }
+                  data_commons: { type: object }
+                  datasets: { type: array, items: { type: object } }
+                  exclusions: { type: array, items: { type: object } }
         next_page_token: { type: string }
 
     # ---------- component ----------
@@ -5294,17 +5439,119 @@ components:
     ComponentSelect:
       type: object
       additionalProperties: false
-      x-provisional: true
-      x-note: The contract design shows series and limit and refers to "select order and the limits of I-66" without defining the grammar.
+      description: Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection.
       properties:
         series: { type: string }
-        limit: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 2000 }
+        intent:
+          type: object
+          description: Chart fields from the pinned intent schemas in GET /v2?view=presentation. The component supplies type, title and frame_ref.
+          not:
+            anyOf:
+              - required: [type]
+              - required: [frame_ref]
+              - required: [title]
+      not:
+        required: [intent]
+        anyOf:
+          - required: [series]
+          - required: [limit]
+
+    ChartDrawing:
+      type: object
+      additionalProperties: false
+      description: The drawing and facts on this version. The rows alongside it are exactly the observations used.
+      required: [catalog_version, stored_intent, resolved_payload, fact_summary, period_mode, period_start, period_end, period_grain, latest_periods]
+      properties:
+        catalog_version: { type: string }
+        stored_intent: { type: object }
+        resolved_payload:
+          type: object
+          required: [component_id, revision, component, provenance, catalog_version, schema_version]
+          properties:
+            component_id: { $ref: "#/components/schemas/ComponentId" }
+            revision: { type: integer, minimum: 1 }
+            component: { type: object }
+            provenance: { type: object }
+            catalog_version: { type: string }
+            schema_version: { type: integer }
+        fact_summary: { type: object }
+        period_mode: { type: [string, "null"] }
+        period_start: { type: [string, "null"] }
+        period_end: { type: [string, "null"] }
+        period_grain: { type: [string, "null"] }
+        latest_periods: { type: [integer, "null"] }
+
+    LegacyCardFrame:
+      type: object
+      additionalProperties: false
+      required: [spec_id, content_version]
+      properties:
+        spec_id: { type: string }
+        content_version: { type: string }
+
+    LegacyCardRead:
+      type: object
+      additionalProperties: false
+      description: Public drawing and facts from the exact original saved card revision.
+      required: [component_id, revision, catalog_version, resolved_payload, fact_summary, stored_intent, period_mode, period_start, period_end, period_grain, latest_periods]
+      properties:
+        component_id: { type: string, pattern: "^cmp_[A-Za-z0-9]{8,32}$" }
+        revision: { type: integer, minimum: 1 }
+        catalog_version: { type: string }
+        stored_intent:
+          type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, enum: [line_chart, bar_chart, table, stat_card, note_narration, source_card] }
+            title: { type: string }
+            frame_ref: { $ref: "#/components/schemas/LegacyCardFrame" }
+        resolved_payload:
+          type: object
+          additionalProperties: false
+          required: [component_id, revision, component, provenance]
+          properties:
+            component_id: { type: string, pattern: "^cmp_[A-Za-z0-9]{8,32}$" }
+            revision: { type: integer, minimum: 1 }
+            component: { type: object, description: Resolved drawing under the saved card catalogue. }
+            description: { type: object, description: Public description of the saved card. }
+            provenance:
+              type: object
+              additionalProperties: false
+              required: [inputs]
+              properties:
+                inputs:
+                  type: array
+                  items: { $ref: "#/components/schemas/LegacyCardFrame" }
+                sources: { type: array, items: { type: object } }
+                freshness: { type: object }
+                warnings: { type: array, items: { type: object } }
+        fact_summary:
+          type: object
+          additionalProperties: false
+          required: [changed, series, series_cut, window, unit, change, source_refs, order, defaults]
+          properties:
+            changed: { type: array, maxItems: 0 }
+            series: { type: array, items: { type: object } }
+            series_cut: { type: integer, minimum: 0 }
+            window: { type: [object, "null"] }
+            unit: { type: [string, object, "null"] }
+            change: { type: [object, "null"] }
+            source_refs: { type: [array, "null"], items: { type: string } }
+            order: { type: [object, "null"] }
+            defaults: { type: array, items: { type: object } }
+        period_mode: { type: string, enum: [fixed, rolling] }
+        period_start: { type: [string, "null"] }
+        period_end: { type: [string, "null"] }
+        period_grain: { type: [string, "null"] }
+        latest_periods: { type: [integer, "null"], minimum: 1 }
 
     Component:
       type: object
       additionalProperties: false
       required: [id, kind, revision]
-      description: A revision is the component's editing state, kind, title, text, source, select, items, published and, for a source component, cite. A revision never changes. drawn_on and payload belong to the current read. GET with revision=n for an older revision has that revision's editing state and its revisions entry, and no payload and no drawn_on.
+      description: A revision is the component's editing state, kind, title, text, source, select, items, published and, for a source component, cite. A revision never changes. The default JSON response includes drawn_on and payload only for a current drawing. With view=presentation and revision=n, those fields describe the recorded drawing of revision n when available.
       properties:
         id: { $ref: "#/components/schemas/ComponentId" }
         kind: { $ref: "#/components/schemas/ComponentKind" }
@@ -5379,6 +5626,7 @@ components:
           type: object
           additionalProperties: false
           properties:
+            chart: { $ref: "#/components/schemas/ChartDrawing" }
             rows:
               type: array
               items:
@@ -5390,6 +5638,7 @@ components:
           additionalProperties: false
           properties:
             data: { type: string }
+            version: { type: string, description: "The permanent version URL of a citation." }
             rows: { type: string, description: "The shown rows as CSV from route 18 with format=csv." }
             image: { type: string }
 
@@ -5408,6 +5657,18 @@ components:
           type: array
           maxItems: 24
           items: { $ref: "#/components/schemas/ComponentId" }
+        snapshot:
+          type: array
+          minItems: 1
+          maxItems: 24
+          description: For a page only. One entry per item, in order. Save the caller's own drawings at the specified current revisions and versions without changing the original cards. A mismatch refuses the create. Retries use these exact references.
+          items:
+            type: object
+            required: [revision, version]
+            additionalProperties: false
+            properties:
+              revision: { type: integer, minimum: 1 }
+              version: { $ref: "#/components/schemas/VersionId" }
         published:
           type: boolean
           default: true
@@ -5417,7 +5678,7 @@ components:
           description: Puts a published component in the Library listing. Set and changed only by a first-party token. Another token that sends it answers 403 forbidden.
         cite:
           type: boolean
-          description: true makes a source component a citation, and its version permanent. It needs a fixed source (a version), a signed-in owner and a published component.
+          description: true makes a source component a citation, and its version permanent. It needs a fixed source (a version), a signed-in or first-party owner, and a published component.
       allOf:
         - if:
             properties: { cite: { const: true } }
@@ -5450,7 +5711,7 @@ components:
         kind:
           $ref: "#/components/schemas/ComponentKind"
           description: The component's own kind only. A different kind answers 400 request_invalid.
-        title: { type: string, maxLength: 120 }
+        title: { type: [string, "null"], maxLength: 120 }
         text: { type: ["string", "null"], maxLength: 1000 }
         source: { $ref: "#/components/schemas/ComponentSource" }
         select: { $ref: "#/components/schemas/ComponentSelect" }
@@ -5547,6 +5808,21 @@ components:
       x-note: The contract design lists the content (release, counts, examples, formats, part caps, limits per tier, stability, JSON Schema of parts) but no member names or shapes.
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
+        presentation:
+          type: object
+          description: The component catalogue served by this process. Included with view=presentation.
+          required: [catalog_version, schema_version, member_types, constraint_ids, retry_modes, envelope_schema, component_schemas, intent_schemas_tolerant, minimal_intents, limits]
+          properties:
+            catalog_version: { type: string }
+            schema_version: { type: integer }
+            member_types: { type: array, items: { type: string } }
+            constraint_ids: { type: array, items: { type: string } }
+            retry_modes: { type: object, additionalProperties: { type: string } }
+            envelope_schema: { type: object }
+            component_schemas: { type: object }
+            intent_schemas_tolerant: { type: object }
+            minimal_intents: { type: object }
+            limits: { type: object }
         stability: { type: string, enum: [preview, stable] }
         counts: { type: object }
         examples: { type: array, items: { type: string } }

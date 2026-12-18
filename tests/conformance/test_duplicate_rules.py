@@ -23,55 +23,15 @@ class Rule:
 
 _RULES = (
     Rule(
-        "absent readings",
-        "dfo_data_tools.indexes.code_index.views.members:absent_readings",
-        3,
-        (
-            "search.engine.options.population:_absent_readings",
-            "dfo_apis.search.retrieval.plans.read_plan:absent_readings",
-            "dfo_apis.datasets.identities.adapter:_absent_readings",
-        ),
+        "absent readings", "dfo_data_tools.indexes.code_index.views.members:absent_readings", 0, ()
     ),
-    Rule(
-        "year window",
-        "dfo_apis.search.models.terms.grammar:in_window",
-        1,
-        ("dfo_data_tools.materialise.vocabulary.window:election_window",),
-    ),
-    Rule(
-        "five-tuple type",
-        "dfo_data_tools.indexes.statvar_members.types:FiveTuple",
-        2,
-        (
-            "dfo_apis.search.families.series.facts:FiveTuple",
-            "dfo_data_tools.indexes.code_index.exchange.export_statvars:_FiveTuple",
-        ),
-    ),
-    Rule(
-        "facet election",
-        "dfo_data_tools.materialise.facets.group_facets:elect_group",
-        2,
-        (
-            "dfo_apis.search.retrieval.plans.facet_election:rank_role_candidates",
-            "dfo_apis.search.families.values.bound_values:elect_five_tuple_family",
-        ),
-    ),
-    Rule(
-        "withheld recent years",
-        "dfo_data_tools.indexes.source_facts.held_back:held_back",
-        3,
-        (
-            "dfo_apis.search.retrieval.plans.held_back:held_runs",
-            "dfo_apis.datasets.versions.manifests.coverage:held_back_coverage",
-            "dfo_data_tools.materialise.facets.held_runs:read_runs",
-        ),
-    ),
-    Rule(
-        "identity role keys",
-        "dfo_apis.search.models.terms.identity:_IDENTITY_ENTITY_ROLE_KEYS",
-        1,
-        ("dfo_data_tools.materialise.rates.recipes:SpecRole",),
-    ),
+    Rule("year window", "dfo_data_tools.platform.vocabulary.window:in_window", 0, ()),
+    Rule("five-tuple type", "dfo_data_tools.indexes.statvar_members.types:FiveTuple", 0, ()),
+    # Bulk previews adapt rank_group. The five-tuple family election picks a
+    # query interpretation before read planning.
+    Rule("facet election", "dfo_data_tools.materialise.facets.group_facets:elect_group", 0, ()),
+    Rule("withheld recent years", "dfo_data_tools.indexes.source_facts.held_back:HeldRun", 0, ()),
+    Rule("identity role keys", "dfo_data_tools.platform.vocabulary.roles:SpecRole", 0, ()),
     Rule(
         "representation validators",
         "dfo_data_tools.platform.web.static_response:strong_etag",
@@ -80,12 +40,12 @@ _RULES = (
     ),
     Rule(
         "caller class",
-        "dfo_apis.datasets.admission.ledger:CallerClass",
+        "dfo_apis.datasets.admission.classes:class_for_work",
         3,
         (
-            "dfo_apis.datasets.admission.admission:bounded_materialise_slot",
+            "dfo_apis.datasets.admission.ledger:caller_class",
             "dfo_apis.datasets.admission.background_admission:HeadroomSemaphore",
-            "dfo_apis.datasets.admission.door_executor:ClassSeats",
+            "dfo_apis.datasets.admission.class_executor:ClassSeats",
         ),
     ),
     Rule(

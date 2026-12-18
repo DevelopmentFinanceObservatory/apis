@@ -1523,14 +1523,56 @@
           "select": {
             "type": "object",
             "additionalProperties": false,
+            "description": "Choose a simple series and row limit or a complete catalogue intent. Sending intent on a patch replaces the prior selection.",
             "properties": {
               "series": {
                 "type": "string"
               },
               "limit": {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "intent": {
+                "type": "object",
+                "description": "Chart fields from the pinned intent schemas in GET /v2?view=presentation. The component supplies type, title and frame_ref.",
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "type"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "frame_ref"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "title"
+                      ]
+                    }
+                  ]
+                }
               }
+            },
+            "not": {
+              "required": [
+                "intent"
+              ],
+              "anyOf": [
+                {
+                  "required": [
+                    "series"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
             }
           },
           "items": {

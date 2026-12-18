@@ -26,7 +26,7 @@ from typing import Annotated, cast
 from fastapi import APIRouter, FastAPI, Path, Query
 from fastapi.responses import JSONResponse
 
-from dfo_apis.datasets.admission.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
@@ -144,7 +144,7 @@ def build_frames_door(
     *,
     frame_store: FrameStore | None = None,
     newest: NewestFrames | None = None,
-    bare_reads: DoorExecutor,
+    bare_reads: ClassExecutor,
     pool_size: int | None = None,
     budget: ShutdownBudget | None = None,
 ) -> DoorContribution:
@@ -156,7 +156,7 @@ def build_frames_door(
     effective_pool_size = (
         pool_size if pool_size is not None else PRESENTATION_FRAMES_MAX_CONCURRENCY
     )
-    door_executor = build_door_executor(effective_pool_size, "frames", surface="presentation")
+    class_executor = build_class_executor(effective_pool_size, "frames", surface="presentation")
 
     deps = FramesDeps(frame_store=cast(FrameStore, frame_store))
 
@@ -186,14 +186,14 @@ def build_frames_door(
         try:
             yield
         finally:
-            door_executor.executor.shutdown(wait=False, cancel_futures=True)
+            class_executor.executor.shutdown(wait=False, cancel_futures=True)
             bare_reads.executor.shutdown(wait=False, cancel_futures=True)
-            await asyncio.to_thread(door_executor.drain, _budget)
+            await asyncio.to_thread(class_executor.drain, _budget)
             await asyncio.to_thread(bare_reads.drain, _budget)
             _close_live_clients_built_here()
 
     async def _run(
-        job: Callable[[], JSONResponse], /, *, on: DoorExecutor = door_executor
+        job: Callable[[], JSONResponse], /, *, on: ClassExecutor = class_executor
     ) -> JSONResponse:
         # A bare id's newest version offers the refill queue of any file whose move facts
         # are unread, which runs before the response.

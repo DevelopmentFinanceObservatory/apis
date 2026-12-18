@@ -96,10 +96,17 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
+from dfo_apis.presentation.store.v2_components import (
+    guard_legacy_write,
+    hidden_legacy_share,
+    record_legacy_share_withdrawal,
+    record_legacy_snapshot_slots,
+)
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 
 __all__ = [
+    "MAX_SHARE_CARDS",
     "MAX_SHARE_PAYLOAD_BYTES",
     "MINT_ATTEMPTS",
     "Freshness",
@@ -152,6 +159,10 @@ _SAMPLE_SELECT = (
     "max(r.revision) FROM presentation.share_revision r WHERE r.share_id = s.id)) AS slots "
     "FROM presentation.share s"
 )
+
+MAX_SHARE_CARDS = 24
+"""The most cards one create or replace takes, and so the most slots a write adds."""
+
 
 MAX_SHARE_PAYLOAD_BYTES = 10 * 1024 * 1024
 """The largest `payload` a share stores, as compact UTF-8 JSON (10 MiB, the website's limit)."""
@@ -672,6 +683,7 @@ class LiveShareStore:
         held: Mapping[int, SlotCheck] | None = None,
     ) -> ShareRecord:
         def write(tx: Transaction) -> ShareRecord:
+            guard_legacy_write(tx, share_id)
             current = _read(tx, share_id=share_id, for_update=True)
             if current.mode == "snapshot":
                 raise ShareNotReplaceable(share_id)
@@ -703,6 +715,7 @@ class LiveShareStore:
 
     def delete_share(self, *, share_id: str) -> None:
         def write(tx: Transaction) -> None:
+            guard_legacy_write(tx, share_id)
             row = tx.fetch_one(
                 "UPDATE presentation.share SET deleted_at = now() "
                 "WHERE id = %s AND deleted_at IS NULL RETURNING id",
@@ -710,6 +723,7 @@ class LiveShareStore:
             )
             if row is None:
                 raise ShareNotFound(share_id)
+            record_legacy_share_withdrawal(tx, share_id)
 
         self._in_transaction(f"deleting share {share_id!r}", write)
 
@@ -722,8 +736,10 @@ class LiveShareStore:
         renderings: Renderings,
     ) -> ShareRecord:
         def write(tx: Transaction) -> ShareRecord:
+            guard_legacy_write(tx, share_id)
             current = _read(tx, share_id=share_id, for_update=True)
             if current.mode == "snapshot":
+                record_legacy_snapshot_slots(tx, share_id)
                 return current
             if current.revision != revision:
                 raise EditConflict(
@@ -750,6 +766,7 @@ class LiveShareStore:
                 tx, share_id=share_id, mode="snapshot", slots=slots, renderings=renderings, at=at
             )
             tx.execute("UPDATE presentation.share SET mode = 'snapshot' WHERE id = %s", (share_id,))
+            record_legacy_snapshot_slots(tx, share_id)
             return _read(tx, share_id=share_id, for_update=False)
 
         return self._in_transaction(f"turning share {share_id!r} into a snapshot", write)
@@ -1304,7 +1321,7 @@ def _read(tx: Transaction, *, share_id: str, for_update: bool) -> ShareRecord:
         "WHERE id = %s AND deleted_at IS NULL" + (" FOR UPDATE" if for_update else ""),
         (share_id,),
     )
-    if share is None:
+    if share is None or hidden_legacy_share(tx, share_id):
         raise ShareNotFound(share_id)
     revision = tx.fetch_one(
         "SELECT revision, created_at FROM presentation.share_revision "

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock
 
+from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
@@ -22,7 +23,9 @@ def test_disconnect_after_accepted_logs_once_without_starting_pipeline(search_se
     deps = MagicMock(spec=SearchDeps)
     deps.generation.refresh_if_stale = AsyncMock()
     body = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": "education aid"}})
-    request = Request({"type": "http", "headers": [(b"accept", b"text/event-stream")]})
+    request = Request(
+        {"type": "http", "app": Starlette(), "headers": [(b"accept", b"text/event-stream")]}
+    )
 
     async def disconnect() -> None:
         response = await resolve(body, request, deps)

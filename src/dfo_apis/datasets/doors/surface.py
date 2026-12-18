@@ -190,6 +190,7 @@ def datasets_doors(
 
 def datasets_surface(
     *,
+    with_doors: bool = True,
     settings: DatasetsBuildSettings | None = None,
     registry: SpecRegistry | None = None,
     spec_reader: SpecReader | None = None,
@@ -228,9 +229,11 @@ def datasets_surface(
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.
 
-    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads `get_index()`,
-    which can change between requests. The index is read here, under the served release as a
-    request reads it, so a release without one fails construction. `coverage` defaults to the
+    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads
+    `get_index()`, which can change between requests. When `with_doors` is enabled, construction
+    reads the index under the served release and fails if that release lacks one. With
+    `with_doors=False`, the Datasets lifespan still publishes the dependencies for v2 callers.
+    `coverage` defaults to the
     bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
 
@@ -267,19 +270,21 @@ def datasets_surface(
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()
     _release = release if release is not None else get_release_service()
     cell = deps_cell if deps_cell is not None else DepsCell()
-    # The doors read the code index as they are built, so they are built under the release a
-    # request would bind, and keep none of what they read.
-    with bound_served_release(_release):
-        if code_index is None:
-            get_index()
-        doors = datasets_doors(
-            deps=cell,
-            settings=_settings,
-            code_index=code_index,
-            running_analyses=running_analyses,
-            pin_allowed_principals=pin_allowed_principals,
-            publish_allowed_principals=publish_allowed_principals,
-        )
+    doors: tuple[DoorContribution, ...] = ()
+    if with_doors:
+        # The doors read the code index as they are built, so they are built under the release a
+        # request would bind, and keep none of what they read.
+        with bound_served_release(_release):
+            if code_index is None:
+                get_index()
+            doors = datasets_doors(
+                deps=cell,
+                settings=_settings,
+                code_index=code_index,
+                running_analyses=running_analyses,
+                pin_allowed_principals=pin_allowed_principals,
+                publish_allowed_principals=publish_allowed_principals,
+            )
     overrides = DepsOverrides(
         coverage=coverage if coverage is not None else get_coverage_service(),
         rate_cache=rate_cache if rate_cache is not None else RateTableCache(),
@@ -317,7 +322,8 @@ def datasets_surface(
     router = flatten(doors)
 
     # Append grammar refusals after real routes. The converter excludes valid ids.
-    router.routes.extend(build_id_grammar_refusal_router().routes)
+    if with_doors:
+        router.routes.extend(build_id_grammar_refusal_router().routes)
 
     @contextmanager
     def request_scope() -> Generator[None]:

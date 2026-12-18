@@ -6,6 +6,7 @@ from time import monotonic
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
@@ -22,7 +23,9 @@ from tests.apis.search.test_app import make_client
 
 def test_accepted_precedes_refresh_and_refresh_failure_is_terminal(monkeypatch):
     monkeypatch.setattr(settings(), "stream_accepted", True)
-    request = Request({"type": "http", "headers": [(b"accept", b"text/event-stream")]})
+    request = Request(
+        {"type": "http", "app": Starlette(), "headers": [(b"accept", b"text/event-stream")]}
+    )
     deps = MagicMock(spec=SearchDeps)
     deps.generation.refresh_if_stale = AsyncMock(side_effect=RuntimeError("upstream"))
     body = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": "health ODA"}})

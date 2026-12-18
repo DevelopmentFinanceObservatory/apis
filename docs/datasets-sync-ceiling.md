@@ -319,7 +319,7 @@ The door admits each publish in this order: principal, work seat, body read, the
 seat's thread that measures, reserves, decodes and builds. It checks the principal from the headers,
 so an unauthorized caller gets `publish_not_permitted` (403) without taking a seat or having its
 body read. The seat is one of the work executor's for the request's caller class
-(`dfo_apis.datasets.admission.door_executor.ClassSeats`), taken without waiting: with none free the door answers
+(`dfo_apis.datasets.admission.class_executor.ClassSeats`), taken without waiting: with none free the door answers
 `service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
 same retryable 503, so a slow sender can occupy a seat for at most 30 seconds. On the thread the job
 inflates a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves

@@ -219,6 +219,7 @@ class BundleInputs:
 
     definition: StoredDefinition
     site_url: str
+    emit_v2_paths: bool = False
 
 
 def _unsanitised(cell: str | None) -> str | None:
@@ -491,6 +492,7 @@ def write_bundle(
                     f"{version.version_id}",
                     latest=f"{site}{PUBLIC_V2_PATH}/datasets/{version.dataset_id}/versions",
                 ),
+                emit_v2_paths=inputs.emit_v2_paths,
             ),
             codes=codes,
         )

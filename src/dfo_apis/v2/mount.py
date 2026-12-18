@@ -28,9 +28,10 @@ from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
+from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2.access import token_verifier
 from dfo_apis.v2.datasets import datasets_router
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     # Route 4 imports the Search engine, which the search group alone loads.
     from dfo_apis.graph.reads.deps import GraphDepsCell
     from dfo_apis.v2.answer.route import AnswerServices
+    from dfo_apis.v2.component_render import LegacyFrames
 
 PREFIX = "/v2"
 
@@ -63,6 +65,7 @@ class RouteGroup(StrEnum):
     JOBS = "jobs"
     SEARCH = "search"
     GRAPH = "graph"
+    COMPONENTS = "components"
 
 
 def build_v2_app(
@@ -76,7 +79,11 @@ def build_v2_app(
     graph_artifacts: Callable[[], ArtifactStore] | None = None,
     search_answers: AnswerServices | None = None,
     edit_checks: Callable[[], EditChecks] | None = None,
+    component_store: DatasetStore | None = None,
+    component_writes: bool = False,
+    legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
+    shared_class_admission: bool = False,
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
 
@@ -123,7 +130,8 @@ def build_v2_app(
     if RouteGroup.SERVICE in groups and release_id is None:
         served = ServedRelease()
         release_id = served.release_id
-    builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups
+    serves_components = RouteGroup.COMPONENTS in groups
+    builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups or serves_components
     origins = frozenset(allowed_origins)
     cell = RuntimeCell(datasets)
     searches = RouteGroup.SEARCH in groups
@@ -140,8 +148,21 @@ def build_v2_app(
         def edit_checks() -> EditChecks:
             return _edit_checks_of(cell)
 
+    def _clear_presentation_store() -> None:
+        nonlocal component_store, legacy_frames
+        component_store = legacy_frames = None
+
+    def saved_frames() -> LegacyFrames | None:
+        return legacy_frames
+
+    def presentation() -> DatasetStore:
+        if component_store is None:
+            raise ProblemError("service_unavailable", detail="The component store is not ready.")
+        return component_store
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        nonlocal component_store, legacy_frames
         if graph_deps is not None and serves_graph and not graph_deps.is_set:
             raise RuntimeError("the /v2 graph group starts before the Graph surface's lifespan")
         token_verifier()
@@ -154,6 +175,30 @@ def build_v2_app(
             settings = search_config.settings()
             check_priced([settings.engine_model, settings.jev_model, settings.move_decision_model])
         async with AsyncExitStack() as stack:
+            if serves_components and component_store is None:
+                from dfo_apis.presentation.config import PresentationSettings
+                from dfo_apis.presentation.reads.live import build_live_frame_store
+                from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
+                from dfo_apis.stores.database.provider import (
+                    close_shared_pool as close_datasets_pool,
+                )
+                from dfo_apis.v2.component_render import LegacyFrames
+                from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+
+                pool = shared_pool()
+                stack.callback(close_shared_pool)
+                stack.callback(_clear_presentation_store)
+                component_store = LiveDatasetStore(connections=pool)
+                live_frames = build_live_frame_store(
+                    settings=PresentationSettings.from_env(), allowances=None
+                )
+                stack.callback(close_datasets_pool)
+                stack.callback(live_frames.graph.close)
+                legacy_frames = LegacyFrames(
+                    store=live_frames.frame_store,
+                    presentation=component_store,
+                    site=PublicSiteSettings.from_env(),
+                )
             if searches:
                 stack.callback(close_live_ledger)
             if identity_runtime.mint_version() == 2:
@@ -170,6 +215,8 @@ def build_v2_app(
             yield
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    if not shared_class_admission:
+        install_class_admission(app)
     install_problem_handlers(app)
     install_moved_handler(app)
     if RouteGroup.SERVICE in groups:
@@ -201,6 +248,34 @@ def build_v2_app(
         from dfo_apis.v2.graph import graph_router
 
         include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
+    if serves_components:
+        from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST, account_router
+        from dfo_apis.v2.components import SAMPLE_PATH, component_sample_router, components_router
+
+        app.state.private_paths = frozenset({SAMPLE_PATH, DELETE_ACCOUNT, MOVE_GUEST})
+        include_routes(
+            app,
+            account_router(presentation=presentation, datasets=cell.get, writes=component_writes),
+        )
+        include_routes(app, component_sample_router(presentation=presentation, datasets=cell.get))
+        include_routes(
+            app,
+            components_router(
+                presentation=presentation, datasets=cell.get, legacy_frames=saved_frames
+            ),
+        )
+        if component_writes:
+            from dfo_apis.v2.component_writes import component_writes_router
+
+            include_routes(
+                app,
+                component_writes_router(
+                    presentation=presentation,
+                    datasets=cell.get,
+                    legacy_frames=saved_frames,
+                    allowed_origins=origins,
+                ),
+            )
     app.state.route_groups = frozenset(groups)
     return app
 
@@ -243,7 +318,9 @@ def public_read_paths(app: FastAPI) -> tuple[str, ...]:
     return tuple(
         route.path
         for route in app.state.offered_routes
-        if isinstance(route, APIRoute) and "GET" in route.methods
+        if isinstance(route, APIRoute)
+        and "GET" in route.methods
+        and within_prefix(route.path, PREFIX)
     )
 
 
@@ -264,12 +341,15 @@ def _check_identity_rules() -> None:
 class _Dispatch:
     """Send HTTP requests under `PREFIX` to the `/v2` app and every other scope onwards."""
 
-    def __init__(self, app: ASGIApp, *, v2: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, v2: ASGIApp, private_paths: frozenset[str]) -> None:
         self.app = app
         self.v2 = v2
+        self.private_paths = private_paths
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and within_prefix(scope["path"], PREFIX):
+        if scope["type"] == "http" and (
+            within_prefix(scope["path"], PREFIX) or scope["path"] in self.private_paths
+        ):
             # A copy, so the `/v2` app's `scope["app"]` stays out of the outer layers' scope.
             await self.v2(dict(scope), receive, send)
         else:
@@ -279,7 +359,8 @@ class _Dispatch:
 def mount_v2(app: FastAPI, v2: FastAPI) -> None:
     """Serve `v2` for `/v2` on `app`, and run `v2`'s lifespan inside `app`'s. Call before
     `app` serves its first request."""
-    app.user_middleware.append(Middleware(_Dispatch, v2=v2))
+    private_paths = getattr(v2.state, "private_paths", frozenset())
+    app.user_middleware.append(Middleware(_Dispatch, v2=v2, private_paths=private_paths))
     outer = app.router.lifespan_context
 
     @asynccontextmanager

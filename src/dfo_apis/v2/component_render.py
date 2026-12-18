@@ -1,0 +1,394 @@
+"""Draw a component on its named immutable frame."""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import pyarrow.parquet as pq
+
+from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
+from dfo_apis.presentation.components.selection import (
+    SelectionRejected,
+    bounded_rows,
+    parquet_rows,
+    read_rows,
+)
+from dfo_apis.presentation.components.selection import encoded as encoded
+from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
+from dfo_apis.presentation.store.v2_component_reads import (
+    ComponentRevision,
+    ReadPageItem,
+    SavedDrawing,
+)
+from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_apis.stores.database.pinned_map import pinned_version_under
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import Version, get_version
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.versions import (
+    available_version,
+    data_href,
+    rebuild_request,
+    retention,
+    version_href,
+    wire_time,
+)
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.errors import (
+    AssemblerRefusal,
+    ReleaseMismatch,
+    ResourceExhausted,
+)
+from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
+    Continuation,
+    DraftNotFound,
+    FrameRef,
+    FrameStore,
+    FrameUnavailable,
+)
+from dfo_data_tools.assembler.pipeline.export_component import (
+    ComponentExportMismatch,
+    ComponentHoldsNoData,
+    export_component_data,
+)
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+
+_ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
+
+
+def limited(detail: str) -> ProblemError:
+    return ProblemError("select_limit_exceeded", detail=detail, pointer="/select")
+
+
+def _selection_problem(exc: SelectionRejected) -> ProblemError:
+    code = "select_limit_exceeded" if exc.reason == "limit_exceeded" else "binding_invalid"
+    return ProblemError(code, detail=exc.detail, pointer=exc.pointer)
+
+
+@contextmanager
+def component_draw_scope() -> Generator[None]:
+    """Keep the decoded frame cache inside one component read."""
+    from dfo_apis.presentation.components.chart import component_draw_scope as chart_scope
+
+    with chart_scope():
+        yield
+
+
+@contextmanager
+def _frame_reader(runtime: DatasetsRuntime) -> Generator[None]:
+    with runtime.page_reads.holding() as acquired:
+        if not acquired:
+            raise ProblemError("capacity_exhausted", detail="Component frame readers are busy.")
+        yield
+
+
+def version_payload(
+    runtime: DatasetsRuntime,
+    version: Version,
+    *,
+    kind: str,
+    state: Mapping[str, Any],
+    revision: ComponentRevision | None = None,
+    stored_selection: bool = False,
+) -> dict[str, Any]:
+    """Validate writes and render reads with the same bounded selector as live refresh."""
+    select = state.get("select", {})
+    if "parquet" not in version.files:
+        raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
+    tier, name = file_location(version, "parquet")
+    try:
+        with _frame_reader(runtime), runtime.files.open(tier, name) as stream:
+            if "intent" not in select:
+                return {"rows": read_rows(stream, kind=kind, select=select)}
+            from dfo_apis.presentation.components.chart import chart_intent, draw_chart
+
+            chart = draw_chart(
+                stream,
+                version=version,
+                kind=kind,
+                intent=chart_intent(state),
+                datasets=runtime.store,
+                enrichment=runtime.enrichment if revision is not None else None,
+                stored_selection=revision is not None or stored_selection,
+            )
+            result: dict[str, Any] = {"rows": chart.rows}
+            if revision is not None:
+                result["chart"] = chart.at_revision(
+                    component_id=revision.id, revision=revision.revision
+                ).public()
+            return result
+    except SelectionRejected as exc:
+        raise _selection_problem(exc) from None
+    except MemoryError:
+        raise ProblemError(
+            "service_unavailable", detail="Component frame readers are busy."
+        ) from None
+    except ObjectMissing:
+        raise ProblemError(
+            "version_expired",
+            detail="The frame is no longer stored. Rebuild the recorded version to read it again.",
+            next_requests=[rebuild_request(version.dataset_id, version.version_id)],
+        ) from None
+
+
+@dataclass(frozen=True, slots=True)
+class LegacyFrames:
+    """A compatibility reader that reproduces the saved card and exact frame."""
+
+    store: FrameStore
+    presentation: DatasetStore
+    site: PublicSiteSettings
+
+    def rows(self, component: ComponentRevision, frame: FrameRef) -> list[dict[str, Any]]:
+        from dfo_apis.presentation.store.revisions import LivePresentationStore
+
+        component_id = component.editing_state["legacy_component_id"]
+        revision = component.editing_state["legacy_revision"]
+        revisions = LivePresentationStore(store=self.presentation)
+        try:
+            saved = revisions.read_revision(component_id=component_id, revision=revision)
+            if saved is None:
+                raise ProblemError("not_found", detail="The saved card revision is unavailable.")
+            recorded = saved.stored_intent.get("frame_ref", {})
+            target = (
+                frame
+                if recorded != {"spec_id": frame.spec_id, "content_version": frame.content_version}
+                else None
+            )
+            exported = export_component_data(
+                component_id=component_id,
+                revision=revision,
+                format="parquet",
+                bundle=False,
+                revision_store=revisions,
+                frame_store=self.store,
+                site_url=self.site.public_site_url,
+                target_frame=target,
+                release_registry=BakedReleaseRegistry(),
+            )
+        except FrameUnavailable as exc:
+            if exc.reason in TRANSIENT_FRAME_REASONS:
+                raise ProblemError(
+                    "service_unavailable", detail="The saved frame is temporarily unavailable."
+                ) from None
+            raise ProblemError(
+                "version_expired", detail="The exact rows of this saved card are unavailable."
+            ) from None
+        except PresentationStoreUnavailable as exc:
+            if exc.sqlstate is not None and not (
+                exc.connection_broken or exc.sqlstate.startswith(("08", "40", "53", "55", "57"))
+            ):
+                raise
+            raise ProblemError(
+                "service_unavailable", detail="The saved card is temporarily unavailable."
+            ) from None
+        except MemoryError:
+            raise ProblemError(
+                "service_unavailable", detail="The saved card is temporarily unavailable."
+            ) from None
+        except ResourceExhausted as exc:
+            raise limited(exc.detail) from None
+        except AssemblerRefusal as exc:
+            raise ProblemError("binding_invalid", detail=exc.detail, pointer=exc.pointer) from None
+        except ReleaseMismatch:
+            raise ProblemError(
+                "binding_invalid", detail="This deployment cannot draw the saved chart intent."
+            ) from None
+        except (DraftNotFound, ComponentHoldsNoData, ComponentExportMismatch):
+            raise ProblemError(
+                "version_expired", detail="The exact rows of this saved card are unavailable."
+            ) from None
+        try:
+            return bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(exported.data))))
+        except SelectionRejected as exc:
+            raise _selection_problem(exc) from None
+        except MemoryError:
+            raise ProblemError(
+                "service_unavailable", detail="Component frame readers are busy."
+            ) from None
+
+
+def _legacy_frame(component: ComponentRevision, saved: ReadPageItem | None) -> FrameRef | None:
+    state = component.editing_state
+    if "legacy_component_id" not in state:
+        return None
+    dataset = (saved.frame_spec_id if saved else None) or state.get("legacy_frame_spec_id")
+    version = (saved.frame_content_version if saved else None) or state.get(
+        "legacy_frame_content_version"
+    )
+    if isinstance(dataset, str) and isinstance(version, str):
+        return FrameRef(spec_id=dataset, content_version=version)
+    return None
+
+
+def _drawn_version(tx: Transaction, *, dataset_id: str, version_id: str, recorded: bool) -> Version:
+    try:
+        return available_version(tx, dataset_id=dataset_id, version_id=version_id)
+    except ProblemError as exc:
+        if recorded and exc.code == "not_found":
+            raise ProblemError(
+                "version_expired",
+                detail="The recorded version is no longer available.",
+                next_requests=[rebuild_request(dataset_id, version_id)],
+            ) from None
+        raise
+
+
+@dataclass(slots=True)
+class ComponentPreview:
+    """Drawing details used by the PNG without changing the JSON payload."""
+
+    continuation: Continuation | None = None
+
+
+def attach_drawing(
+    body: dict[str, Any],
+    component: ComponentRevision,
+    *,
+    runtime: DatasetsRuntime,
+    legacy_frames: Callable[[], LegacyFrames | None],
+    saved: ReadPageItem | None = None,
+    frozen_revision: bool = False,
+    preview: ComponentPreview | None = None,
+) -> str | None:
+    """Attach exactly the rows this revision draws and return the drawn version's cache tag."""
+    frozen = frozen_revision or saved is not None
+    if not component.current and not frozen:
+        return None
+    frame = _legacy_frame(component, saved)
+    source = body.get("source") or {}
+    version_id = (
+        (saved.frame_content_version or component.drawn_version)
+        if saved
+        else (component.drawn_version if frozen_revision else component.drawn_on)
+    )
+    version: Version | None = None
+    if frame is not None:
+        with runtime.store.transaction() as tx:
+            mapping = pinned_version_under(tx, frame.spec_id, frame.content_version)
+            recorded = get_version(tx, frame.content_version)
+            equivalent = mapping.new_version if mapping is not None else frame.content_version
+            live = saved is None and source.get("version") is None
+            if (
+                (live or frozen_revision)
+                and version_id is not None
+                and version_id != equivalent
+                and isinstance(source.get("dataset"), str)
+            ):
+                version = _drawn_version(
+                    tx, dataset_id=source["dataset"], version_id=version_id, recorded=frozen
+                )
+                frame = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+            elif mapping is not None:
+                version = _drawn_version(
+                    tx,
+                    dataset_id=mapping.dataset_id,
+                    version_id=mapping.new_version,
+                    recorded=frozen,
+                )
+            elif recorded is not None and recorded.dataset_id == frame.spec_id:
+                version = available_version(
+                    tx, dataset_id=recorded.dataset_id, version_id=recorded.version_id
+                )
+        if component.kind in _ROWS_KINDS:
+            legacy = legacy_frames()
+            if legacy is None:
+                raise ProblemError(
+                    "service_unavailable", detail="Saved legacy frames are unavailable."
+                )
+            with _frame_reader(runtime):
+                body["payload"] = {"rows": legacy.rows(component, frame)}
+    elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
+        with runtime.store.transaction() as tx:
+            version = _drawn_version(
+                tx, dataset_id=source["dataset"], version_id=version_id, recorded=frozen
+            )
+        if component.kind in _ROWS_KINDS:
+            body["payload"] = version_payload(
+                runtime, version, kind=component.kind, state=body, revision=component
+            )
+            if preview is not None and component.kind == "line" and "chart" not in body["payload"]:
+                from dfo_apis.presentation.components.chart import chart_manifest
+                from dfo_data_tools.assembler.core.frame_view import frame_continuation
+
+                preview.continuation = frame_continuation(
+                    manifest=chart_manifest(version, datasets=runtime.store)
+                )
+    if frozen:
+        body.pop("drawn_on", None)
+        body.pop("history", None)
+        if version is not None:
+            body["drawn_on"] = {"version": version.version_id}
+    if component.owner_kind in {None, "guest"} and (
+        version is None or not retention(version)["kept"]
+    ):
+        warning: dict[str, Any] = {
+            "code": "not_kept",
+            "severity": "warn",
+            "detail": "This component does not keep its version.",
+        }
+        if version is not None and version.expires_at is not None:
+            warning["params"] = {
+                "version": version.version_id,
+                "expires_at": wire_time(version.expires_at),
+            }
+        body["warnings"] = [warning]
+    if version is None:
+        return None
+    links = body.setdefault("links", {})
+    links["data"] = data_href(version.dataset_id, version.version_id, "csv")
+    if body.get("cite") is True:
+        links["version"] = version_href(version.dataset_id, version.version_id)
+    return version.version_id
+
+
+def attach_saved_history(
+    body: dict[str, Any],
+    drawings: Sequence[SavedDrawing],
+    *,
+    start: datetime,
+    versions: Mapping[tuple[str, str], tuple[str, str]],
+) -> None:
+    """Project served versions alongside a frozen item without replacing its saved drawing."""
+    dataset = (body.get("source") or {}).get("dataset")
+    if not drawings or not isinstance(dataset, str):
+        return
+
+    history: list[dict[str, Any]] = []
+    initial = (body.get("drawn_on") or {}).get("version")
+    if (
+        isinstance(initial, str)
+        and drawings[-1].since > start
+        and not any(drawing.truncated for drawing in drawings)
+    ):
+        history.append(
+            {
+                "version": initial,
+                "since": start.astimezone(UTC).isoformat(),
+                "revision": body["revision"],
+            }
+        )
+
+    for drawing in reversed(drawings):
+        mapped = versions.get((drawing.frame_spec_id, drawing.frame_content_version))
+        if mapped is None or mapped[0] != dataset:
+            continue
+        version = mapped[1]
+        if not history or history[-1]["version"] != version:
+            history.append(
+                {
+                    "version": version,
+                    "since": drawing.since.astimezone(UTC).isoformat(),
+                    "revision": body["revision"],
+                }
+            )
+    if history:
+        body["history"] = list(reversed(history[-50:]))

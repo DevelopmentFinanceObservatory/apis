@@ -7,9 +7,9 @@
 # an instance with no request in flight, so a revision nobody calls stalls
 # those builds until the first readers arrive and pay for them. The probes:
 #
-#   /api/skills                        the skills index's first build
-#                                      (`dfo_apis.skills.deps.built_index`, up to
-#                                      30 s, then 503)
+#   /v2                                the v2 service document after cutover
+#   /api/skills                        the skills index's first build before
+#                                      cutover (up to 30 s, then 503)
 #   /api/graph/schema                  the schema document (up to 10 s, then
 #                                      503 `schema_building`)
 #   /api/graph/schema/terms/un_system  the UN terms body (up to 10 s, then
@@ -58,6 +58,9 @@
 #                `error` and the deploy stops before traffic moves. Optional,
 #                defaults to `false`, where those outcomes warn and the
 #                deploy goes on.
+#   V2_WARM_PROBE
+#                `true` replaces the Skills probe with the service document.
+#                Enable after the candidate serves the v2 service route.
 #   ROUTE_DEADLINE_SECONDS
 #                how long each route may take, retries included. Optional,
 #                defaults to 300.
@@ -103,8 +106,12 @@ route_seconds="${ROUTE_DEADLINE_SECONDS:-300}"
 iam_base="${IAM_CREDENTIALS_BASE:-https://iamcredentials.googleapis.com}"
 require_probe="${REQUIRE_PROBE:-false}"
 
+service_probe=/api/skills
+if [ "${V2_WARM_PROBE:-false}" = true ]; then
+  service_probe=/v2
+fi
 probes=(
-  "GET /api/skills"
+  "GET $service_probe"
   "GET /api/graph/schema"
   "GET /api/graph/schema/terms/un_system"
   "POST /api/search/stated-scope"

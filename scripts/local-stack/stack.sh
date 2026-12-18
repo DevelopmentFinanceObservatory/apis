@@ -62,6 +62,7 @@ wait_for_gcs() {
 }
 
 start_server() {
+    local probe="${1:-/api/datasets/healthz}"
     if server_running; then
         echo "dfo-apis already running (pid $(cat "$PID_FILE"))"
         return 0
@@ -81,14 +82,13 @@ start_server() {
             tail -n 40 "$LOG_FILE" >&2
             exit 1
         fi
-        if curl -sf "$BASE_URL/api/datasets/healthz" >/dev/null \
-            && curl -sf "$BASE_URL/api/presentation/healthz" >/dev/null; then
+        if curl -sf "$BASE_URL$probe" >/dev/null; then
             echo "dfo-apis ready at $BASE_URL (pid $(cat "$PID_FILE"), log $LOG_FILE)"
             return 0
         fi
         sleep 1
     done
-    echo "dfo-apis did not answer healthz after $tries s; see $LOG_FILE" >&2
+    echo "dfo-apis did not answer $probe after $tries s; see $LOG_FILE" >&2
     exit 1
 }
 
@@ -128,7 +128,7 @@ smoke_v2() {
     local setting status=0
     stop_server
     for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
-    start_server
+    start_server /v2
     run python scripts/local-stack/smoke_v2.py || status=$?
     stop_server
     for setting in "${V2_SETTINGS[@]}"; do unset "$setting"; done

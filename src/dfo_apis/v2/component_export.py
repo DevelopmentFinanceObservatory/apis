@@ -1,0 +1,544 @@
+"""Represent component rows as CSV or a published component as PNG."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import re
+import textwrap
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+from dfo_frame_grammar import (
+    FACET_IDENTITY_COLUMNS,
+    STAT_VAR_COLUMN,
+    STATUS_COLUMN,
+    TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
+    VALUE_COLUMN,
+    parse_time_period,
+)
+from PIL import Image, ImageDraw, ImageFont
+
+from dfo_apis.v2.component_render import encoded
+from dfo_data_tools.assembler.core.ports import Continuation
+from dfo_data_tools.assembler.intents.bind import role_columns
+from dfo_data_tools.materialise.output.formats import sanitize_csv_cell
+from dfo_data_tools.materialise.output.reshape import MEASUREMENT_METHOD_COLUMN
+from dfo_data_tools.materialise.output.unit_cells import (
+    unit_key_text,
+    units_by_identity,
+)
+from dfo_data_tools.materialise.vocabulary.continued_series import continuation_leads
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+
+
+def component_csv(rows: Sequence[Mapping[str, Any]]) -> bytes:
+    """Export the component's displayed rows in the same order and with the same cells."""
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    if not columns:
+        return b""
+    out = io.StringIO(newline="")
+    writer = csv.DictWriter(out, fieldnames=columns)
+    writer.writeheader()
+    writer.writerows(
+        {
+            key: encoded(value).decode()
+            if isinstance(value, (dict, list))
+            else sanitize_csv_cell(value)
+            for key, value in row.items()
+        }
+        for row in rows
+    )
+    return out.getvalue().encode()
+
+
+_SIZE = (800, 420)
+_BACKGROUND = "#ffffff"
+_DARK = "#17263a"
+_ACCENT = "#156866"
+_GRID = "#acb8c5"
+_COLOURS = (_ACCENT, "#2858ab", "#a8402d", "#68509c", "#875c16", "#576e26")
+_PLOT = (82, 102, 766, 314)
+_TABLE_ROWS = 8
+_TABLE_COLUMNS = 6
+_BAR_MAX = 16
+_FONT_FILE = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
+
+type _Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
+
+
+def _font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(_FONT_FILE, size=size)
+
+
+def _clip(text: object, size: int) -> str:
+    value = str(text)
+    return value if len(value) <= size else value[: size - 1] + "…"
+
+
+def _number(value: object) -> float | None:
+    if not isinstance(value, (int, float, Decimal)) or isinstance(value, bool):
+        return None
+    converted = float(value)
+    return converted if math.isfinite(converted) else None
+
+
+@dataclass(frozen=True, slots=True)
+class _Point:
+    label: str
+    tick: int
+    value: float | None
+
+
+def _period(label: object) -> tuple[str, int] | None:
+    if not isinstance(label, str):
+        return None
+    if re.fullmatch(r"[0-9]{4}-Q[1-4]", label):
+        return "quarter", int(label[:4]) * 4 + int(label[-1]) - 1
+    try:
+        period = parse_time_period(label)
+        if period.grain == "year":
+            return period.grain, int(period.end)
+        if period.grain == "month":
+            return period.grain, int(period.end[:4]) * 12 + int(period.end[-2:]) - 1
+        return period.grain, date.fromisoformat(period.end).toordinal()
+    except ValueError:
+        return None
+
+
+def _unit_cell(unit: object) -> object:
+    """The logical unit behind a Parquet struct or a resolved chart's JSON cell."""
+    if not isinstance(unit, Mapping):
+        return unit
+    if "ref" in unit and (ref := unit["ref"]) is not None:
+        return unit.get("label") or ref
+    if isinstance(request := unit.get("request"), Mapping):
+        return {key: value for key, value in request.items() if value is not None}
+    if isinstance(composed := unit.get("composed"), str):
+        try:
+            return json.loads(composed)
+        except json.JSONDecodeError:
+            return composed
+    return unit
+
+
+def _unit_text(unit: object) -> str:
+    cell = _unit_cell(unit)
+    if isinstance(cell, Mapping):
+        if "numerator" in cell and "denominator" in cell:
+            return f"{_unit_text(cell['numerator'])} per {_unit_text(cell['denominator'])}"
+        if isinstance(variable := cell.get("stat_var"), str):
+            return str(cell.get("label") or variable.removeprefix("dcid:"))
+        if "currency" in cell and "prices" in cell:
+            return unit_key_text(cell)
+        return ""
+    return str(cell) if cell is not None else ""
+
+
+def _display_number(value: float, *, significant_digits: int | None = None) -> str:
+    number = str(value) if significant_digits is None else format(value, f".{significant_digits}g")
+    text = f"{Decimal(number):,f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _axis_number(value: float) -> str:
+    for scale, suffix in ((1e12, "tn"), (1e9, "bn"), (1e6, "m")):
+        if abs(value) >= scale:
+            return _display_number(value / scale, significant_digits=4) + suffix
+    return _display_number(value, significant_digits=4)
+
+
+def _series(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    selected: str | None,
+    continuation: Continuation | None = None,
+) -> dict[str, list[_Point]]:
+    """Group observation grains and join only the estimates recorded as continuations."""
+    columns = tuple(dict.fromkeys(key for row in rows for key in row))
+    roles = role_columns(columns=columns)
+    coordinates = tuple(
+        dict.fromkeys(
+            column
+            for column in (
+                selected,
+                "series_id",
+                "series",
+                *roles,
+                STAT_VAR_COLUMN,
+                UNIT_COLUMN,
+                *(FACET_IDENTITY_COLUMNS if "series" not in columns else ()),
+            )
+            if column in columns
+        )
+    )
+    grouped: dict[tuple[bytes, ...], list[_Point]] = {}
+    representatives: dict[tuple[bytes, ...], Mapping[str, Any]] = {}
+    for row in rows:
+        period = _period(row.get(TIME_PERIOD_COLUMN))
+        if period is None:
+            continue
+        key = tuple(encoded(row.get(column)) for column in coordinates)
+        representatives[key] = row
+        grouped.setdefault(key, []).append(
+            _Point(
+                str(row[TIME_PERIOD_COLUMN]),
+                period[1],
+                _number(row.get(VALUE_COLUMN)) if row.get(STATUS_COLUMN) is None else None,
+            )
+        )
+
+    if continuation is not None and MEASUREMENT_METHOD_COLUMN in coordinates:
+        keys = list(grouped)
+        method = coordinates.index(MEASUREMENT_METHOD_COLUMN)
+        leads = continuation_leads(
+            continuation.series,
+            identities=[key[:method] + key[method + 1 :] for key in keys],
+            methods=[representatives[key].get(MEASUREMENT_METHOD_COLUMN) for key in keys],
+            provenances=[representatives[key].get(PROVENANCE_COLUMN) for key in keys],
+        )
+        last_reported = {
+            key: max((point.tick for point in points if point.value is not None), default=-1)
+            for key, points in grouped.items()
+        }
+        for key, lead in zip(keys, leads, strict=True):
+            if lead is not None:
+                base = keys[lead]
+                grouped[base].extend(
+                    point for point in grouped.pop(key) if point.tick > last_reported[base]
+                )
+                representatives.pop(key)
+
+    varying = _varying_columns(
+        list(representatives.values()), (c for c in coordinates if c != "series_id")
+    )
+    results: dict[str, list[_Point]] = {}
+    for key, points in grouped.items():
+        row = representatives[key]
+        label = row.get("series") or " / ".join(
+            _unit_text(row[column]) if column == UNIT_COLUMN else str(row[column])
+            for column in varying
+            if row.get(column) is not None
+        )
+        if not label:
+            label = " / ".join(str(row[role]) for role in roles if row.get(role) is not None)
+        label = label or str(row.get(selected or "series") or row.get(STAT_VAR_COLUMN) or "Values")
+        if label in results:
+            label = f"{label} ({len(results) + 1})"
+        results[label] = sorted(points, key=lambda point: point.tick)
+    return results
+
+
+def _segments(points: Sequence[_Point]) -> list[list[_Point]]:
+    """Break a line at an absent observation or a gap in its reporting periods."""
+    ticks = sorted({point.tick for point in points})
+    step = min((end - start for start, end in pairwise(ticks)), default=1)
+    lines: list[list[_Point]] = []
+    last: _Point | None = None
+    for point in points:
+        if point.value is None:
+            last = None
+            continue
+        if last is None or point.tick != last.tick + step:
+            lines.append([point])
+        else:
+            lines[-1].append(point)
+        last = point
+    return lines
+
+
+def _varying_columns(rows: Sequence[Mapping[str, Any]], columns: Iterable[str]) -> list[str]:
+    return [column for column in columns if len({encoded(row.get(column)) for row in rows}) > 1]
+
+
+def _table(
+    draw: ImageDraw.ImageDraw,
+    rows: Sequence[Mapping[str, Any]],
+    font: _Font,
+    *,
+    show_values: bool = False,
+) -> str:
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    shown_columns = columns[:_TABLE_COLUMNS]
+    if show_values:
+        values = [
+            column
+            for column in (TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN)
+            if column in columns
+        ]
+        dimensions = role_columns(columns=tuple(columns))
+        labels = _varying_columns(rows, ("series", *dimensions, STAT_VAR_COLUMN))
+        shown_columns = labels[: _TABLE_COLUMNS - len(values)] + values
+    if not shown_columns:
+        return "No values to preview."
+    width = 740 // len(shown_columns)
+    for col, field in enumerate(shown_columns):
+        x = 30 + col * width
+        draw.text((x, 85), _clip(field, 14), fill=_ACCENT, font=font)
+        for i, row in enumerate(rows[:_TABLE_ROWS]):
+            value = row.get(field)
+            if field == UNIT_COLUMN:
+                value = _unit_text(value)
+            draw.text(
+                (x, 117 + i * 27),
+                _clip(value if value is not None else "", 14),
+                fill=_DARK,
+                font=font,
+            )
+    return (
+        f"Showing {min(len(rows), _TABLE_ROWS)} of {len(rows)} rows and "
+        f"{len(shown_columns)} of {len(columns)} columns."
+    )
+
+
+def _axes(draw: ImageDraw.ImageDraw, values: list[float], font: _Font) -> Callable[[float], float]:
+    left, top, right, bottom = _PLOT
+    scale = max(map(abs, values)) or 1.0
+    low, high = min(0.0, min(values) / scale), max(0.0, max(values) / scale)
+    span = high - low or 1.0
+    for number in range(5):
+        fraction = number / 4
+        y = bottom - (bottom - top) * fraction
+        draw.line((left, y, right, y), fill=_GRID)
+        draw.text(
+            (left - 7, y),
+            _axis_number((low + span * fraction) * scale),
+            fill=_DARK,
+            font=font,
+            anchor="rm",
+        )
+    zero = bottom + (bottom - top) * low / span
+    if low < 0:
+        draw.line((left, zero, right, zero), fill=_DARK)
+    draw.line((left, top, left, bottom, right, bottom), fill=_DARK)
+    return lambda value: bottom - (bottom - top) * (value / scale - low) / span
+
+
+def _ticks(draw: ImageDraw.ImageDraw, ticks: list[tuple[float, str]], font: _Font) -> None:
+    if not ticks:
+        return
+    _, _, _, bottom = _PLOT
+    last = len(ticks) - 1
+    indexes = dict.fromkeys((0, last, last // 2))
+    ranges: list[tuple[float, float]] = []
+    for index in indexes:
+        x, label = ticks[index]
+        draw.line((x, bottom, x, bottom + 5), fill=_DARK)
+        anchor = "mt" if last == 0 else "lt" if index == 0 else "rt" if index == last else "mt"
+        xy = (x, bottom + 7)
+        label = _clip(label, 22)
+        left, _, right, _ = draw.textbbox(xy, label, font=font, anchor=anchor)
+        if any(left < end + 6 and start - 6 < right for start, end in ranges):
+            continue
+        ranges.append((left, right))
+        draw.text(xy, label, fill=_DARK, font=font, anchor=anchor)
+
+
+def _lines(
+    draw: ImageDraw.ImageDraw,
+    rows: Sequence[Mapping[str, Any]],
+    selected: str | None,
+    font: _Font,
+    *,
+    continuation: Continuation | None,
+) -> str:
+    periods = {_period(row.get(TIME_PERIOD_COLUMN)) for row in rows}
+    if None in periods:
+        return "Some reporting periods cannot be plotted. " + _table(
+            draw, rows, font, show_values=True
+        )
+    if len({period[0] for period in periods if period is not None}) > 1:
+        return "Mixed reporting periods. " + _table(draw, rows, font, show_values=True)
+    grouped = {
+        label: points
+        for label, points in _series(rows, selected=selected, continuation=continuation).items()
+        if any(p.value is not None for p in points)
+    }
+    visible = list(grouped.items())[: len(_COLOURS)]
+    dated = {point.tick: point.label for _, points in visible for point in points}
+    values = [point.value for _, points in visible for point in points if point.value is not None]
+    if not values:
+        return "No dated values to plot."
+    y = _axes(draw, values, font)
+    left, _, right, _ = _PLOT
+    first, last = min(dated), max(dated)
+
+    def x(tick: int) -> float:
+        return (
+            (left + right) / 2
+            if first == last
+            else left + (right - left) * (tick - first) / (last - first)
+        )
+
+    _ticks(draw, [(x(tick), label) for tick, label in sorted(dated.items())], font)
+    for index, (label, points) in enumerate(visible):
+        colour = _COLOURS[index]
+        for series in _segments(points):
+            coords = [(x(p.tick), y(p.value)) for p in series if p.value is not None]
+            if len(coords) > 1:
+                draw.line(coords, fill=colour, width=3)
+            for px, py in coords:
+                draw.ellipse((px - 2, py - 2, px + 2, py + 2), fill=colour)
+        lx, ly = 32 + 255 * (index % 3), 348 + 20 * (index // 3)
+        draw.line((lx, ly + 7, lx + 16, ly + 7), fill=colour, width=3)
+        draw.text((lx + 22, ly), _clip(label, 28), fill=_DARK, font=font)
+    return (
+        f"Showing {len(visible)} of {len(grouped)} series." if len(visible) < len(grouped) else ""
+    )
+
+
+def _bars(
+    draw: ImageDraw.ImageDraw,
+    rows: Sequence[Mapping[str, Any]],
+    selected: str | None,
+    font: _Font,
+) -> str:
+    values = [
+        (row, value)
+        for row in rows
+        if row.get(STATUS_COLUMN) is None and (value := _number(row.get(VALUE_COLUMN))) is not None
+    ]
+    shown = values[:_BAR_MAX]
+    if not shown:
+        return "No values to plot."
+    y = _axes(draw, [value for _, value in shown], font)
+    left, _, right, _ = _PLOT
+    step = (right - left) / len(shown)
+    ticks = []
+    roles = role_columns(columns=tuple(rows[0]))
+    dimensions = (selected,) if selected is not None else ("series", *roles, STAT_VAR_COLUMN)
+    varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
+    for index, (row, value) in enumerate(shown):
+        center = left + step * (index + 0.5)
+        baseline, tip = y(0.0), y(value)
+        draw.rectangle(
+            (center - step * 0.3, min(tip, baseline), center + step * 0.3, max(tip, baseline)),
+            fill=_ACCENT,
+        )
+        label = " · ".join(str(row[key]) for key in varying if row.get(key) is not None)
+        if not label:
+            label = str(row.get(selected or "series") or row.get(TIME_PERIOD_COLUMN) or index + 1)
+        ticks.append((center, label))
+    _ticks(draw, ticks, font)
+    return (
+        f"Showing {len(shown)} of {len(values)} observations." if len(shown) < len(values) else ""
+    )
+
+
+def _resolved_chart_rows(chart: Mapping[str, Any]) -> list[dict[str, Any]]:
+    entity_bars = (chart.get("category_axis") or {}).get("mode") == "entity"
+    return [
+        {
+            "series_id": series["id"],
+            "series": series["label"],
+            TIME_PERIOD_COLUMN: point["period"] if not entity_bars else None,
+            VALUE_COLUMN: point.get("value"),
+            UNIT_COLUMN: series.get("unit"),
+        }
+        for series in chart.get("series", ())
+        for point in series["points"]
+    ]
+
+
+def _key_number(
+    draw: ImageDraw.ImageDraw,
+    row: Mapping[str, Any],
+    font: _Font,
+) -> None:
+    value = _number(row.get(VALUE_COLUMN))
+    headline = _display_number(value) if value is not None else "No value"
+    headline_font = _font(min(54, 1400 // max(len(headline), 1)))
+    draw.text((30, 95), headline, fill=_ACCENT, font=headline_font)
+    detail = " · ".join(
+        part
+        for part in (str(row.get(TIME_PERIOD_COLUMN) or ""), _unit_text(row.get(UNIT_COLUMN)))
+        if part
+    )
+    draw.text((31, 170), detail, fill=_DARK, font=font)
+    change = row.get("change")
+    if change and (delta := _number(change.get("value"))) is not None:
+        unit = "%" if change["derivation"] == "percent_change" else ""
+        difference = (
+            ("+" if delta > 0 else "") + _display_number(delta, significant_digits=6) + unit
+        )
+        draw.text(
+            (31, 204), f"{difference} · {' to '.join(change['basis'])}", fill=_DARK, font=font
+        )
+
+
+def component_png(
+    component: Mapping[str, Any], *, continuation: Continuation | None = None
+) -> bytes:
+    """Draw a labelled, bounded PNG preview of the component's displayed data."""
+    image = Image.new("RGB", _SIZE, _BACKGROUND)
+    draw = ImageDraw.Draw(image)
+    title_font = _font(24)
+    text_font = _font(16)
+    small_font = _font(13)
+    payload = component.get("payload") or {}
+    chart = ((payload.get("chart") or {}).get("resolved_payload") or {}).get("component") or {}
+    kind = component["kind"]
+    title = component.get("title") or (chart.get("title") or {}).get("text")
+    draw.text(
+        (30, 25),
+        _clip(title or kind.replace("_", " ").capitalize(), 58),
+        font=title_font,
+        fill=_DARK,
+    )
+    rows = payload.get("rows", [])
+    selected = (component.get("select") or {}).get("series")
+    footer = ""
+    if kind == "table" and rows:
+        footer = _table(draw, rows, small_font)
+    elif kind == "key_number" and (chart or rows):
+        point = {**chart, TIME_PERIOD_COLUMN: chart.get("period")} if chart else rows[0]
+        _key_number(draw, point, text_font)
+    elif kind in {"bar", "line"} and (chart or rows):
+        if chart:
+            rows = _resolved_chart_rows(chart)
+        units = units_by_identity(
+            entries=((index, _unit_cell(row.get(UNIT_COLUMN))) for index, row in enumerate(rows)),
+            frame_unit_keys=None,
+        )
+        if len(units) > 1:
+            footer = "Mixed units. " + _table(draw, rows, small_font, show_values=True)
+        else:
+            unit = _unit_text(next(iter(units.values()), None))
+            roles = (
+                role_columns(columns=tuple(rows[0])) if rows and kind == "bar" and not chart else ()
+            )
+            varying_roles = _varying_columns(rows, roles)
+            constants = [
+                str(rows[0][role])
+                for role in roles
+                if role not in varying_roles and rows[0].get(role)
+            ]
+            detail = " · ".join(part for part in (unit, *constants) if part)
+            if detail:
+                draw.text((82, 76), _clip(detail, 60), fill=_DARK, font=small_font)
+            footer = (
+                _bars(draw, rows, selected, small_font)
+                if kind == "bar"
+                else _lines(draw, rows, selected, small_font, continuation=continuation)
+            )
+    else:
+        text = component.get("text", "")
+        if kind == "page" and not text:
+            text = f"{len(component.get('items', []))} items"
+        lines = textwrap.wrap(text, width=70)
+        draw.multiline_text((30, 88), "\n".join(lines[:12]), font=text_font, fill=_DARK)
+        if len(lines) > 12:
+            footer = "Text continues in the component."
+    if footer:
+        draw.text((30, 397), footer, fill=_DARK, font=small_font)
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return out.getvalue()

@@ -29,7 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
@@ -39,8 +39,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface
+from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface, within_prefix
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
+from dfo_data_tools.platform.wire.caller import CLIENT_HEADER
 from search.engine.app import search_surface
 from search.engine.deps import SearchDepsCell
 
@@ -79,6 +80,9 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_jobs: bool = False
     v2_mount_search: bool = False
     v2_mount_graph: bool = False
+    v2_mount_components: bool = False
+    v2_component_writes: bool = False
+    admission: Literal["modules", "classes"] = "modules"
 
     @field_validator(
         "datasets_surface",
@@ -95,6 +99,8 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_jobs",
         "v2_mount_search",
         "v2_mount_graph",
+        "v2_mount_components",
+        "v2_component_writes",
         mode="before",
     )
     @classmethod
@@ -155,6 +161,7 @@ class _Shared:
     warm_deadline: float | None = None
     warm_before_ready: bool = False
     graph_deps: GraphDepsCell | None = None
+    with_doors: bool = True
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -163,6 +170,7 @@ def _datasets_factory(shared: _Shared) -> Surface:
     link = shared.datasets
     assert link is not None  # `datasets` is set whenever the Datasets surface mounts
     return datasets_surface(
+        with_doors=shared.with_doors,
         settings=shared.datasets_settings,
         rate_cache=shared.rate_cache,
         deps_cell=link.cell,
@@ -174,6 +182,7 @@ def _graph_factory(shared: _Shared) -> Surface:
     from dfo_apis.graph.app import graph_surface
 
     return graph_surface(
+        with_doors=shared.with_doors,
         warm_before_ready=shared.warm_before_ready,
         cold_on_mixer_mismatch=shared.warm_before_ready,
         cold_on_missing=shared.graph_cold_on_missing,
@@ -183,7 +192,11 @@ def _graph_factory(shared: _Shared) -> Surface:
 
 
 def build_presentation_surface(
-    rate_cache: RateTableCache, *, datasets: DatasetsLink | None = None
+    rate_cache: RateTableCache,
+    *,
+    with_doors: bool = True,
+    datasets: DatasetsLink | None = None,
+    settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
     """Build the Presentation surface `create_app` mounts under `DFO_PRESENTATION_SURFACE`,
     with its render routes admitting the Datasets live-refresh principal and its share import
@@ -203,8 +216,9 @@ def build_presentation_surface(
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.
-    settings = DatasetsBuildSettings.from_env()
+    settings = settings or DatasetsBuildSettings.from_env()
     return presentation_surface(
+        with_doors=with_doors,
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
         newest_frames=(
@@ -222,13 +236,18 @@ def build_presentation_surface(
 
 
 def _presentation_factory(shared: _Shared) -> Surface:
-    return build_presentation_surface(shared.rate_cache, datasets=shared.datasets)
+    return build_presentation_surface(
+        shared.rate_cache,
+        datasets=shared.datasets,
+        settings=shared.datasets_settings,
+        with_doors=shared.with_doors,
+    )
 
 
 def _skills_factory(shared: _Shared) -> Surface:
     from dfo_apis.skills.app import skills_surface
 
-    return skills_surface()
+    return skills_surface(with_doors=shared.with_doors)
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +272,7 @@ _V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
     ("v2_mount_jobs", "jobs"),
     ("v2_mount_search", "search"),
     ("v2_mount_graph", "graph"),
+    ("v2_mount_components", "components"),
 )
 
 
@@ -277,6 +297,7 @@ def all_surfaces() -> list[Surface]:
 
 def deployed_surfaces(
     *,
+    with_doors: bool = True,
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
     search_deps: SearchDepsCell | None = None,
@@ -297,9 +318,11 @@ def deployed_surfaces(
         graph_cold_on_missing=flags.graph_cold_on_missing,
         warm_deadline=deadline,
         graph_deps=graph_deps,
+        with_doors=with_doors,
     )
     surfaces = [
         search_surface(
+            with_doors=with_doors,
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
@@ -367,10 +390,10 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
-def create_app() -> FastAPI:
+def create_app(*, with_doors: bool = True) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
-    `POST /internal/datasets/operations/{operation_id}/run`, which runs a `pass` job through
-    Presentation's slot pass (`LiveSlotPass`). Enabled API surfaces
+    `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
+    for v1 slots and v2 components. Enabled API surfaces
     share the platform's RFC 9457 envelope, code registry, and trace id. When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
     surface resolves callers under, read once.
@@ -384,16 +407,27 @@ def create_app() -> FastAPI:
     if flags.worker_surface:
         from dfo_apis.datasets.doors.worker.app import build_worker_app
         from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+        from dfo_apis.presentation.components.component_pass import LiveComponentPass
         from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 
         # The slot pass draws cards and writes slot checks in Presentation's database, which
         # the Datasets worker cannot import, so the composed app adds its entry point.
         slot_pass = LiveSlotPass()
+        component_pass = LiveComponentPass()
+
+        def close_passes() -> None:
+            try:
+                slot_pass.close()
+            finally:
+                component_pass.close()
+
         app = build_worker_app(
-            job_runners={**JOB_RUNNERS, "pass": slot_pass}, on_close=slot_pass.close
+            job_runners={**JOB_RUNNERS, "pass": slot_pass, "component_pass": component_pass},
+            on_close=close_passes,
         )
     else:
         groups = v2_route_groups()
+        component_writes = "components" in groups and flags.v2_component_writes
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
         search_deps = SearchDepsCell() if "search" in groups else None
@@ -402,10 +436,11 @@ def create_app() -> FastAPI:
             from dfo_apis.graph.reads.deps import GraphDepsCell
 
             graph_deps = GraphDepsCell()
-        if flags.datasets_surface:
+        if flags.datasets_surface or flags.presentation_surface or flags.v2_mount_search:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
+        if flags.datasets_surface:
             link = datasets_link()
         v2: FastAPI | None = None
         v2_reads: tuple[str, ...] = ()
@@ -420,16 +455,25 @@ def create_app() -> FastAPI:
             v2 = build_v2_app(
                 [RouteGroup(group) for group in groups],
                 datasets_deps=link.cell if link is not None else None,
+                component_writes=component_writes,
                 search_deps=search_deps,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
+                shared_class_admission=True,
             )
             # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
             # OpenAPI documents included, allows any origin, and browser scripts read the
             # `/v2` rate headers.
             v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
+        cors_methods = ("GET", "POST", "OPTIONS")
+        cors_headers = ("Content-Type", CLIENT_HEADER)
+        if component_writes:
+            cors_methods = (*cors_methods, "PATCH", "DELETE")
+            cors_headers = (*cors_headers, "Authorization", "X-API-Key", "If-Match")
+            v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(
+                with_doors=with_doors,
                 datasets_settings=settings,
                 datasets=link,
                 search_deps=search_deps,
@@ -438,15 +482,43 @@ def create_app() -> FastAPI:
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
+            cors_methods=cors_methods,
+            cors_headers=cors_headers,
             cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
             public_paths=v2_reads,
+            # Owner reads still need a visitor token while writes are frozen.
+            public_read_headers=("Authorization",) if "components" in groups else (),
             title="DFO APIs",
             version="1.0",
         )
+        if settings is not None and settings.service_token_audience:
+            from dfo_apis.datasets.admission.principals import (
+                ObserveServiceAccount,
+                Principals,
+                service_account_unavailable_response,
+            )
+            from dfo_apis.v2.problems import problem_response
+
+            v2_private = getattr(v2.state, "private_paths", ()) if v2 is not None else ()
+
+            def service_account_unavailable(path: str, detail: str) -> Response:
+                if v2 is not None and (within_prefix(path, "/v2") or path in v2_private):
+                    return problem_response("service_unavailable", detail=detail)
+                return service_account_unavailable_response(detail)
+
+            app.add_middleware(
+                ObserveServiceAccount,
+                principals=Principals.resolve(settings=settings),
+                unavailable=service_account_unavailable,
+            )
         if v2 is not None:
             from dfo_apis.v2.mount import mount_v2
 
             mount_v2(app, v2)
+        if flags.admission == "classes":
+            from dfo_apis.datasets.admission.classes import install_class_admission
+
+            install_class_admission(app)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

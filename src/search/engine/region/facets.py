@@ -291,7 +291,7 @@ def _member_qualifier(
     walked from the graph and missing from the code index reads its members' arcs."""
     facts = (member_facts or {}).get(sv)
     if facts is not None:
-        declared = facts.read_five_tuple().meas_qual_dcid
+        declared = facts.read_five_tuple().measurement_qualifier
         if declared is None and facts.constraints_known():
             declared = facts.read_constraints().get(PRICE_BASIS_AXIS)
         if declared is not None:

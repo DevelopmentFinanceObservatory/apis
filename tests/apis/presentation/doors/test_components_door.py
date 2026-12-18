@@ -1136,7 +1136,7 @@ def test_an_executor_timeout_renders_code_timeout_retryable_at_504(
         finally:
             # Releases the executor worker parked in `_BlockingFrameStore
             # .load()` before this `with` block exits, so `TestClient
-            # .__exit__`'s lifespan shutdown (`DoorExecutor.drain`) finds the
+            # .__exit__`'s lifespan shutdown (`ClassExecutor.drain`) finds the
             # permit free.
             blocking_frame_store.release.set()
     assert resp.status_code == 504

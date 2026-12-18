@@ -93,6 +93,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Protocol
 
+from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import (
     bounded_materialise_slot,
@@ -620,6 +621,14 @@ def _derived_outcome(
             progress=progress,
             lost=lost,
         )
+    except AnalysisRefused as refused:
+        if refused.code is RefusalCode.PLACE_LEVELS_MIXED and any(
+            step["op"] == "rank" for step in definition["steps"]
+        ):
+            raise DefinitionNotBuildable(
+                "The ranking requires places at a comparable level and known party kinds."
+            ) from refused
+        raise
     except InputUnreadable:
         withdrawn = _withdrawn_input(versions, store=services.store)
         if withdrawn is None:
@@ -1035,15 +1044,9 @@ def _dispatch_left(published: Published, *, services: BuildServices) -> None:
     logged and leaves the job to the `recover` task."""
     if services.dispatch is None:
         return
-    left = (
-        published.file_jobs
-        if published.pass_job is None
-        else (
-            *published.file_jobs,
-            published.pass_job,
-        )
-    )
-    for left_job in left:
+    for left_job in (*published.file_jobs, published.pass_job, published.component_pass_job):
+        if left_job is None:
+            continue
         try:
             services.dispatch(left_job)
         except Exception:
@@ -1142,6 +1145,7 @@ def run_file_job(
             inputs = BundleInputs(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
+                emit_v2_paths=deps.settings.site.emit_v2_paths,
             )
         try:
             recorded = write_later_file(

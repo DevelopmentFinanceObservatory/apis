@@ -6,8 +6,8 @@ caller waits on yet, so it is admitted as the background caller class
 the callers that do. Where a foreground mint would wait or be refused, it is refused at once with
 `MintBackgroundDeclined` and nothing queues:
 
-- its work seat (`door_executor.DoorExecutor.run`) comes only from the background seats of
-  the work executor (`door_executor.ClassSeats`), and its ledger bytes
+- its work seat (`class_executor.ClassExecutor.run`) comes only from the background seats of
+  the work executor (`class_executor.ClassSeats`), and its ledger bytes
   (`admission.bounded_materialise_slot`), reserved for the whole fetch only within the background
   cap and while no ask is queued (`ledger.ByteLedger.try_reserve`). A release replaced under it
   refuses.

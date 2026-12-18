@@ -1,0 +1,258 @@
+"""Guest and account fences across the Presentation and Dataset stores."""
+
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import pytest
+
+from dfo_apis.datasets.serving.builds import component_retention, keeping
+from dfo_apis.presentation.components import accounts, write
+from dfo_apis.presentation.store.v2_components import Owner, SubjectInactive
+from dfo_apis.stores.database import v2_versions
+from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets.test_component_retention_live import (
+    _DERIVED,
+    _INPUT,
+    _OTHER,
+    _counts,
+    _holders,
+)
+from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    live_database,  # noqa: F401 (fixture)
+)
+
+copies = dataset_fixtures.copies
+store = dataset_fixtures.store
+presentation = writer_fixtures.presentation
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(
+        not SERVER_DSN or not os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN"),
+        reason="set both live store DSNs",
+    ),
+]
+
+_SOURCE = writer_fixtures._SOURCE
+_write = writer_fixtures._write
+_GUEST = _SOURCE.model_copy(
+    update={
+        "actor_key": "guest:visitor",
+        "owner": Owner(kind="guest", subject="visitor"),
+        "cite": None,
+        "counts": (("visitor", "component", 500), ("address", "component", 500)),
+    }
+)
+
+
+def test_account_deletion_withdraws_all_501_components_and_leaves_the_cite(
+    presentation, store, copies
+):
+    _write(presentation, store, copies, _SOURCE)
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            """
+            WITH created AS (
+                INSERT INTO presentation.v2_component
+                    (id, kind, owner_kind, owner, published, current_revision, state_seq)
+                SELECT 'comp_' || lpad(n::text, 26, '0'), 'note', 'user', 'account', true, 1, 1
+                FROM generate_series(1, 500) n RETURNING id
+            )
+            INSERT INTO presentation.v2_component_revision (component_id, revision, editing_state)
+            SELECT id, 1, '{"kind":"note"}' FROM created RETURNING component_id
+            """
+        )
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+            "SELECT %s, 'component', unnest(%s::text[])",
+            (_DERIVED, [row["component_id"] for row in rows]),
+        )
+        tx.execute(
+            "INSERT INTO datasets.daily_count (caller_key, class, count, day) "
+            "SELECT 'account', 'component', 500, (now() AT TIME ZONE 'UTC')::date"
+        )
+    assert accounts.delete_account(
+        presentation=presentation, datasets=store, user="account"
+    ) == accounts.AccountDeletion(withdrawn=501, cancelled=0)
+    assert accounts.delete_account(
+        presentation=presentation, datasets=store, user="account"
+    ) == accounts.AccountDeletion(withdrawn=0, cancelled=0)
+    assert _counts(store) == {}
+    for version_id in (_DERIVED, _INPUT):
+        assert _holders(store, version_id) == set()
+        with store.transaction() as tx:
+            row = v2_versions.get_version(tx, version_id)
+        assert row.cited_at is not None
+        assert row.expires_at is None
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT count(*) AS total FROM presentation.component_withdrawal WHERE released_at IS NOT NULL"
+        ) == {"total": 501}
+
+
+def test_complete_delete_tombstones_a_create_paused_before_reserve(
+    presentation, store, copies, monkeypatch
+):
+    entered = Event()
+    resume = Event()
+    reserve = component_retention.reserve
+
+    def park(*args, **kwargs):
+        entered.set()
+        assert resume.wait(8)
+        return reserve(*args, **kwargs)
+
+    monkeypatch.setattr(component_retention, "reserve", park)
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        future = threads.submit(_write, presentation, store, copies, _SOURCE)
+        try:
+            assert entered.wait(5)
+            assert accounts.delete_account(
+                presentation=presentation, datasets=store, user="account"
+            ) == accounts.AccountDeletion(withdrawn=0, cancelled=1)
+        finally:
+            resume.set()
+        with pytest.raises(component_retention.ReservationCancelled):
+            future.result(10)
+
+    with pytest.raises(SubjectInactive):
+        _write(presentation, store, copies, _SOURCE.model_copy(update={"dedup_key": "late-create"}))
+    assert _counts(store) == {}
+    assert _holders(store, _DERIVED) == set()
+    with presentation.transaction() as tx:
+        assert tx.fetch_all("SELECT id FROM presentation.v2_component") == []
+
+
+def test_a_guest_moves_permanently_and_its_versions_gain_holds_without_a_daily_charge(
+    presentation, store, copies
+):
+    component = _write(presentation, store, copies, _GUEST)
+    assert _holders(store, _DERIVED) == set()
+    initial_counts = _counts(store)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=0, cancelled=0)
+    assert _counts(store) == initial_counts
+    assert _holders(store, _DERIVED) == {("component", component.component_id)}
+    row = writer_fixtures._component(presentation, component.component_id)
+    assert (row["owner_kind"], row["owner"], row["current_revision"]) == ("user", "account", 1)
+    with pytest.raises(SubjectInactive):
+        _write(presentation, store, copies, _GUEST.model_copy(update={"dedup_key": "late-guest"}))
+
+
+def test_a_guest_move_cannot_commit_after_its_target_account_is_deleted(
+    presentation, store, copies, monkeypatch
+):
+    component = _write(presentation, store, copies, _GUEST)
+    entered, resume = Event(), Event()
+    commit = write._commit_batch
+
+    def park(*args):
+        entered.set()
+        assert resume.wait(8)
+        return commit(*args)
+
+    monkeypatch.setattr(write, "_commit_batch", park)
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        future = threads.submit(
+            accounts.move_guest,
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            guest="visitor",
+            user="account",
+        )
+        try:
+            assert entered.wait(5)
+            assert accounts.delete_account(
+                presentation=presentation, datasets=store, user="account"
+            ) == accounts.AccountDeletion(withdrawn=1, cancelled=1)
+        finally:
+            resume.set()
+        with pytest.raises(write.IntentAbandoned):
+            future.result(10)
+
+    row = writer_fixtures._component(presentation, component.component_id)
+    assert row["withdrawn_at"] is not None
+    assert _holders(store, _DERIVED) == set()
+    assert accounts.delete_account(
+        presentation=presentation, datasets=store, user="account"
+    ) == accounts.AccountDeletion(withdrawn=0, cancelled=0)
+
+
+def test_guest_move_preserves_expired_item_and_keeps_later_valid_item(
+    presentation, store, copies, monkeypatch
+):
+    ids = iter([f"comp_{index:026d}" for index in (1, 2)])
+    monkeypatch.setattr(write, "mint_v2_component_id", lambda: next(ids))
+    expired = _write(presentation, store, copies, _GUEST)
+    valid = _write(
+        presentation,
+        store,
+        copies,
+        _GUEST.model_copy(update={"dedup_key": "later", "source_version": _OTHER}),
+    )
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+            (_DERIVED,),
+        )
+    initial_counts = _counts(store)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=2, cancelled=0)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=0, cancelled=0)
+
+    assert _counts(store) == initial_counts
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == set()
+    assert _holders(store, _OTHER) == {("component", valid.component_id)}
+    row = writer_fixtures._component(presentation, expired.component_id)
+    assert (row["owner_kind"], row["owner"], row["current_revision"]) == ("user", "account", 1)
+    assert row["source_version"] == row["drawn_on"] == _DERIVED
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT version_id FROM presentation.v2_component_version WHERE comp_id = %s LIMIT 1",
+            (expired.component_id,),
+        ) == {"version_id": _DERIVED}
+    with store.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT expires_at < now() AS expired FROM datasets.v2_version WHERE id = %s",
+            (_DERIVED,),
+        ) == {"expired": True}
+
+
+def test_guest_move_retries_a_transient_keep(presentation, store, copies, monkeypatch):
+    item = _write(presentation, store, copies, _GUEST)
+    initial_counts = _counts(store)
+
+    def interrupted(*args, **kwargs):
+        raise OSError("the object store is unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(copies), "copy", interrupted)
+        with pytest.raises(keeping.KeepUnfinished):
+            accounts.move_guest(
+                presentation=presentation,
+                datasets=store,
+                copies=copies,
+                guest="visitor",
+                user="account",
+            )
+    assert writer_fixtures._component(presentation, item.component_id)["owner_kind"] == "guest"
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    assert _holders(store, _DERIVED) == {("component", item.component_id)}
+    assert _counts(store) == initial_counts

@@ -16,7 +16,6 @@ dataset-store pool. A test passes a runtime it builds.
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Generator
@@ -25,6 +24,12 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
+from dfo_apis.datasets.admission.classes import (
+    PAGE_LIMIT,
+    WAIT_CALLER_LIMIT,
+    WAIT_LIMIT,
+    instance_vcpus,
+)
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds.build import BuildServices
@@ -48,14 +53,15 @@ if TYPE_CHECKING:
     from fastapi import Request
 
     from dfo_apis.stores.artifacts.store import Tier as StorageTier
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
-OPEN_WAITS_PER_CALLER = 3
+OPEN_WAITS_PER_CALLER = WAIT_CALLER_LIMIT
 # Open waits one instance allows. Provisional until the concurrency sweep sets the figure: at 50,
 # the waits read about 200 job rows a second through the instance's 12 pooled connections.
-OPEN_WAITS_PER_INSTANCE = 50
+OPEN_WAITS_PER_INSTANCE = WAIT_LIMIT
 # JSON row pages one instance reads at once. Each decodes at most two row groups of a version's
 # Parquet (`files.PARQUET_ROW_GROUP_ROWS`) on a thread of the shared pool of 40.
-PAGE_READS_PER_INSTANCE = 8
+PAGE_READS_PER_INSTANCE = PAGE_LIMIT
 SIGNED_URL_TTL = timedelta(minutes=5)
 
 
@@ -85,15 +91,6 @@ class VersionFiles(Protocol):
                 (`dfo_apis.stores.artifacts.named.ObjectMissing`).
         """
         ...
-
-
-def instance_vcpus() -> int:
-    """The vCPUs this process may run on: its CPU affinity where the platform reports one,
-    else the machine's CPU count."""
-    affinity = getattr(os, "sched_getaffinity", None)
-    if affinity is not None:
-        return len(affinity(0))
-    return os.cpu_count() or 1
 
 
 class InlineSlots:
@@ -189,6 +186,7 @@ class DatasetsRuntime:
     request_scope: Callable[[], AbstractContextManager[object]]
     settings: DatasetsBuildSettings
     principals: Principals
+    enrichment: EnrichmentLookup | None = None
     build_rule: str = DATASETS_CAPABILITY_VERSION
     slots: InlineSlots = field(default_factory=InlineSlots)
     waits: OpenWaits = field(default_factory=OpenWaits)
@@ -320,6 +318,13 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 build_services=BuildServices(
                     store=store,
                     objects=objects,
+                    reads={
+                        StorageTier.working: objects,
+                        StorageTier.pinned: artifact_store.named_objects(StorageTier.pinned),
+                    },
+                    copies=artifact_store.named_copies(
+                        source=StorageTier.working, target=StorageTier.pinned
+                    ),
                     dispatch=lambda job: dispatch_job_if_due(
                         job, job_store=job_store, task_client=task_client
                     ),
@@ -329,6 +334,7 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
                 request_scope=request_scope,
                 settings=bundle.settings,
                 principals=Principals.resolve(settings=bundle.settings),
+                enrichment=bundle.enrichment,
             )
         )
         yield

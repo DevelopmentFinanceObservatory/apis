@@ -28,7 +28,10 @@ on:
       - src/dfo_apis/search/runtime/durable_memo.py
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
+      - src/dfo_apis/app.py
       - src/dfo_apis/datasets/**
+      - tests/apis/app/test_v2_without_v1_doors.py
+      - tests/apis/datasets/test_component_retention_live.py
       - src/dfo_apis/v2/**
       - src/dfo_apis/maintenance/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
@@ -41,7 +44,9 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/preview_generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
+      - packages/dfo-data-tools/src/dfo_data_tools/platform/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
+      - tests/apis/maintenance/test_component_takedown_live.py
       - tests/apis/datasets/serving/builds/test_build_crash_live.py
       - tests/apis/datasets/serving/builds/test_build_live.py
       - tests/apis/datasets/serving/builds/test_expiry_live.py
@@ -50,6 +55,7 @@ on:
       - tests/apis/datasets/serving/builds/test_takedown_live.py
       - tests/apis/datasets/serving/operations/test_jobs_live.py
       - tests/apis/maintenance/test_load_id_map_live.py
+      - tests/apis/v2/test_component_write_routes_live.py
       - tests/apis/v2/test_dataset_route_live.py
       - tests/apis/v2/test_definition_route_live.py
       - tests/apis/v2/test_takedown_route_live.py
@@ -58,6 +64,8 @@ on:
       - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/v2/limits/**
       - tests/apis/v2/limits/**
+      - src/dfo_apis/presentation/components/**
+      - tests/apis/presentation/components/**
       - src/dfo_apis/presentation/store/**
       - tests/apis/presentation/store/**
       - tests/apis/maintenance/test_cited_frames_live.py
@@ -102,7 +110,10 @@ on:
       - src/dfo_apis/search/runtime/durable_memo.py
       - src/dfo_apis/stores/artifacts/**
       - tests/apis/stores/artifacts/**
+      - src/dfo_apis/app.py
       - src/dfo_apis/datasets/**
+      - tests/apis/app/test_v2_without_v1_doors.py
+      - tests/apis/datasets/test_component_retention_live.py
       - src/dfo_apis/v2/**
       - src/dfo_apis/maintenance/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
@@ -115,7 +126,9 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/preview_generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
+      - packages/dfo-data-tools/src/dfo_data_tools/platform/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
+      - tests/apis/maintenance/test_component_takedown_live.py
       - tests/apis/datasets/serving/builds/test_build_crash_live.py
       - tests/apis/datasets/serving/builds/test_build_live.py
       - tests/apis/datasets/serving/builds/test_expiry_live.py
@@ -124,6 +137,7 @@ on:
       - tests/apis/datasets/serving/builds/test_takedown_live.py
       - tests/apis/datasets/serving/operations/test_jobs_live.py
       - tests/apis/maintenance/test_load_id_map_live.py
+      - tests/apis/v2/test_component_write_routes_live.py
       - tests/apis/v2/test_dataset_route_live.py
       - tests/apis/v2/test_definition_route_live.py
       - tests/apis/v2/test_takedown_route_live.py
@@ -132,6 +146,8 @@ on:
       - tests/apis/maintenance/test_pin_migration_live.py
       - src/dfo_apis/v2/limits/**
       - tests/apis/v2/limits/**
+      - src/dfo_apis/presentation/components/**
+      - tests/apis/presentation/components/**
       - src/dfo_apis/presentation/store/**
       - tests/apis/presentation/store/**
       - tests/apis/maintenance/test_cited_frames_live.py
@@ -408,9 +424,8 @@ jobs:
           cat migrate_stderr.txt
           grep -q "0001_bootstrap.sql" migrate_stderr.txt || { echo "stderr did not name the modified file"; exit 1; }
 
-      # The slot pass suite reads Presentation's database beside the
-      # dataset store's. It sits on the same server, created and migrated
-      # with Presentation's own migrations.
+      # The slot pass and component suites use both stores. Give
+      # Presentation its own database and runtime role on this server.
       - name: Create and migrate Presentation's database
         env:
           PRESENTATION_STORE_HOST: localhost
@@ -431,6 +446,23 @@ jobs:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
           DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
         run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/stores/database/test_rollback_preflight_live.py tests/apis/stores/specs/test_held_digests_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/maintenance/test_cited_frames_live.py tests/apis/maintenance/test_cited_gate_live.py tests/apis/presentation/shares/test_slot_pass_live.py tests/apis/v2/test_derived_build_live.py tests/apis/v2/limits/test_ledger_live.py
+
+      - name: Run the live component and v2 suites against both stores
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
+          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
+        run: >-
+          uv run pytest -q
+          tests/apis/app/test_v2_without_v1_doors.py
+          tests/apis/datasets/test_component_retention_live.py
+          tests/apis/maintenance/test_component_takedown_live.py
+          tests/apis/presentation/components/test_accounts_live.py
+          tests/apis/presentation/components/test_component_pass_live.py
+          tests/apis/presentation/components/test_component_write_crash_live.py
+          tests/apis/presentation/store/test_v2_component_map.py
+          tests/apis/stores/database/test_v2_schema_live.py
+          tests/apis/v2/test_component_write_routes_live.py
 
   landing:
     # Proves a pull request lands over its base and rolls back to it. One
@@ -453,12 +485,12 @@ jobs:
     # role, and `settle` must leave the seeded `user:` pin as it is. `recover` is not run: it needs a Cloud Tasks queue and both buckets.
     #
     # The job runs twice, with the pull request's base and with the rollback
-    # floor, the merge of #937, the first image whose verify-rollback approves
-    # 1018 and 1019. The floor has no migration after 1017 and approves 1002
-    # through 1019, so the head's schema must stay readable by it. The ref is FLOOR_COMMIT in
+    # floor, the merge of #988, the first image whose verify-rollback approves
+    # 1020 and 1021. The floor has no migration after 1019 and approves 1002
+    # through 1021, so the head's schema must stay readable by it. The ref is FLOOR_COMMIT in
     # src/dfo_apis/stores/database/rollback_preflight.py, and
     # tests/ci/test_rollback_route.py fails when the two differ.
-    # A migration the floor does not approve (anything after 1019) fails that
+    # A migration the floor does not approve (anything after 1021) fails that
     # leg by design: it needs a new floor, an image that has been deployed and
     # approves it, set in the module, here and in deploy/README.md.
     name: landing (${{ matrix.name }})
@@ -469,7 +501,7 @@ jobs:
           - name: pull request base
             ref: ${{ github.event.pull_request.base.sha }}
           - name: rollback floor
-            ref: c479ef9c2e353907adeef0a120b5afbd61b878d3
+            ref: ff0f1f0d78d2568757887bb047e1e6a6045bdf15
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft != true &&

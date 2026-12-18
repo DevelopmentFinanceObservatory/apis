@@ -13,7 +13,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
-from dfo_apis.datasets.admission import door_executor
+from dfo_apis.datasets.admission import class_executor
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -317,7 +317,7 @@ def test_broken_thread_pool_surfaces_as_internal_error_not_backpressure(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A broken executor returns a logged, non-retryable 500."""
-    monkeypatch.setattr(door_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
+    monkeypatch.setattr(class_executor, "ContextCarryingExecutor", BrokenSubmitExecutor)
     client = _client(graph=_default_graph(), work_max_concurrency=2)
 
     with caplog.at_level(logging.ERROR):

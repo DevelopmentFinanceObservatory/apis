@@ -186,6 +186,8 @@ _DATASET_STORE = {
     "1017_v2_version_write.sql": "49e33a9ad52342a8e893411976e1f5469a355f0b510fa6b9b3aa01193e71208d",
     "1018_daily_count.sql": "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76",
     "1019_held_id.sql": "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e",
+    "1020_v2_component_settlement.sql": "b4aaf8319fc34a258014f0fbd4609c277b40e8924e63cf473cf9ac22060a00d7",
+    "1021_v2_live_components.sql": "a04515486471845848b7ab1f9f8808e252539d82b3fa4579d546730517fc4f1a",
 }
 
 _PRESENTATION_STORE = {
@@ -236,6 +238,11 @@ _PRESENTATION_STORE = {
     "0021_reference_gate_reader.sql": (
         "c6d72c8a20d25769e10b9d02fcb3661cb871550c535760eb72e344c0f0fc0549"
     ),
+    "1000_v2_component.sql": "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a",
+    "1001_component_write.sql": "0c38a4d0ea3d679392c4bef269d5ae59b2ab75bef38d7639a4636d4a8213365b",
+    "1002_v2_component_map.sql": "888fc68c0e04def436e327d1b2aa65ab4baf0f370c85daaf33ce16df5da07e77",
+    "1003_component_withdrawal.sql": "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
+    "1004_component_mapping_cursor.sql": "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
 }
 
 

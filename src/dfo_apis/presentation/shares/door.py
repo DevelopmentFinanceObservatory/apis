@@ -258,7 +258,7 @@ from dfo_apis.datasets.admission.allowance import (
     allowance_limits,
     spending,
 )
-from dfo_apis.datasets.admission.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.admission.class_executor import ClassExecutor, build_class_executor
 from dfo_apis.datasets.admission.principals import (
     Grant,
     Principals,
@@ -563,7 +563,7 @@ class SharesDeps:
     allowances: AllowanceLedger
     caller: CallerSettings
     site: PublicSiteSettings
-    executor: DoorExecutor
+    executor: ClassExecutor
     # The frame store the share import pins through, spending no limit or budget.
     import_frame_store: FrameStore
     # The version records history entries take their retention from. `None` states none.
@@ -742,6 +742,9 @@ def _kept_write[R](
     with slot_pass.locks.transaction() as lock_tx:
         for slot in sorted(kept):
             lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        # A delete can commit while a replace waits for its slot locks.
+        if current is not None:
+            deps.share_store.read_share(share_id=share_id)
         served = _served_frames(current, kept, deps=deps)
         while True:
             held = _keep_slots(share_id, kept, served, caller=caller, deps=deps)
@@ -1709,7 +1712,7 @@ def build_shares_door(
     a frame store and no `dataset_store` refuses such a create.
     """
     _budget = budget if budget is not None else ShutdownBudget()
-    executor = build_door_executor(
+    executor = build_class_executor(
         pool_size if pool_size is not None else PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
         "shares",
         surface="presentation",

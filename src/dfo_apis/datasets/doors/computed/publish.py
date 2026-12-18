@@ -112,7 +112,7 @@ this order. On the event loop: principal, work seat, body read. The `publish`
 grant check reads the principal from the headers, so an unauthorized caller gets
 `publish_not_permitted` (403) without taking a seat or having its body read,
 whatever the body has. The seat is one of the work executor's for the request's
-caller class (`door_executor.ClassSeats`), taken without waiting: when none is free
+caller class (`class_executor.ClassSeats`), taken without waiting: when none is free
 the door refuses with `service_unavailable` (503). The seat limits how many request bodies can be in flight
 in memory with nothing reserved. The door reads the body from the request's stream
 into its buffer, refuses a stream that runs past its `Content-Length` with

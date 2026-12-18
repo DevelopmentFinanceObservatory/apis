@@ -33,7 +33,13 @@ from typing import NamedTuple, cast
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.serving.builds.keeping import Holder, is_v2_version, keeping_enabled
+from dfo_apis.datasets.serving.builds.keeping import (
+    VERSION_LIFETIME,
+    Holder,
+    is_v2_version,
+    keeping_enabled,
+)
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 
@@ -160,6 +166,28 @@ def holder_holds(tx: Transaction, holder_id: str) -> list[ShareHold]:
     """The live `hold` rows of `holder_id`, in id order."""
     rows = tx.fetch_all(f"{_SHARE_HOLDS} AND h.holder_id = %s ORDER BY h.id", (holder_id,))
     return [_hold(row) for row in rows]
+
+
+def release_share_slots(store: DatasetStore, *, share_id: str, max_slots: int) -> None:
+    """Release every slot's `hold` row after the share's deletion has committed."""
+    with store.transaction() as tx:
+        # Fence a pass or replace even if it has not yet written its slot's `hold` row.
+        for slot in range(1, max_slots + 1):
+            lock_slot(tx, slot_holder(share_id, slot).id)
+        holds = tx.fetch_all(
+            f"{_SHARE_HOLDS} AND starts_with(h.holder_id, %s) ORDER BY h.version_id, h.id",
+            (share_id + ":",),
+        )
+        versions = sorted({cast(str, hold["version_id"]) for hold in holds})
+        v2_versions.lock_versions(tx, versions)
+        for hold in holds:
+            v2_versions.release_hold(
+                tx,
+                version_id=cast(str, hold["version_id"]),
+                holder_kind="share",
+                holder_id=cast(str, hold["holder_id"]),
+            )
+        v2_versions.end_keeps(tx, versions, lifetime=VERSION_LIFETIME)
 
 
 def holders_to_repair(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:

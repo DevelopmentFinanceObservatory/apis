@@ -43,11 +43,11 @@ class TestReadFiveTuple:
     def test_three_constraint_five_tuple(self):
         arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         ft = read_five_tuple(arcs)
-        assert ft.pop_type_dcid == POP_TYPE_DCID
-        assert ft.meas_prop_dcid == MEAS_PROP_DCID
-        assert ft.stat_type_dcid == STAT_TYPE_DCID
-        assert ft.meas_qual_dcid is None
-        assert ft.meas_denom_dcid is None
+        assert ft.population_type == POP_TYPE_DCID
+        assert ft.measured_property == MEAS_PROP_DCID
+        assert ft.stat_type == STAT_TYPE_DCID
+        assert ft.measurement_qualifier is None
+        assert ft.measurement_denominator is None
 
     def test_missing_optional_fields_are_none(self):
         arcs = {
@@ -56,13 +56,13 @@ class TestReadFiveTuple:
             "statType": {"nodes": [{"dcid": "measuredValue"}]},
         }
         ft = read_five_tuple(arcs)
-        assert ft.meas_qual_dcid is None
-        assert ft.meas_denom_dcid is None
+        assert ft.measurement_qualifier is None
+        assert ft.measurement_denominator is None
 
     def test_empty_arcs_returns_empty_strings(self):
         ft = read_five_tuple({})
-        assert ft.pop_type_dcid == ""
-        assert ft.meas_prop_dcid == ""
+        assert ft.population_type == ""
+        assert ft.measured_property == ""
 
 
 class TestMeasDenomTriState:
@@ -81,8 +81,8 @@ class TestMeasDenomTriState:
 
     def test_absent_arc_is_not_unresolved(self):
         ft = read_five_tuple(self._base_arcs())
-        assert ft.meas_denom_dcid is None
-        assert ft.meas_denom_unresolved is False
+        assert ft.measurement_denominator is None
+        assert ft.denominator_unresolved is False
 
     def test_dcid_less_provisional_node_denominator_is_unresolved(self):
         arcs = self._base_arcs(
@@ -91,8 +91,8 @@ class TestMeasDenomTriState:
             }
         )
         ft = read_five_tuple(arcs)
-        assert ft.meas_denom_dcid is None
-        assert ft.meas_denom_unresolved is True
+        assert ft.measurement_denominator is None
+        assert ft.denominator_unresolved is True
 
     def test_dcid_bearing_provisional_node_denominator_is_unresolved(self):
         """A dcid-bearing ``ProvisionalNode`` has unresolved status and retains its dcid."""
@@ -108,14 +108,14 @@ class TestMeasDenomTriState:
             }
         )
         ft = read_five_tuple(arcs)
-        assert ft.meas_denom_dcid == "PerCapita"
-        assert ft.meas_denom_unresolved is True
+        assert ft.measurement_denominator == "PerCapita"
+        assert ft.denominator_unresolved is True
 
     def test_resolved_dcid_denominator_is_not_unresolved(self):
         arcs = self._base_arcs(measurementDenominator={"nodes": [{"dcid": "Count_Person"}]})
         ft = read_five_tuple(arcs)
-        assert ft.meas_denom_dcid == "Count_Person"
-        assert ft.meas_denom_unresolved is False
+        assert ft.measurement_denominator == "Count_Person"
+        assert ft.denominator_unresolved is False
 
     def test_dcid_bearing_provisional_node_qualifier_reads_as_absent(self):
         """A ``ProvisionalNode`` qualifier reads as absent even when it has a dcid."""
@@ -131,12 +131,12 @@ class TestMeasDenomTriState:
             }
         )
         ft = read_five_tuple(arcs)
-        assert ft.meas_qual_dcid is None
+        assert ft.measurement_qualifier is None
 
     def test_resolved_dcid_qualifier_is_unaffected(self):
         arcs = self._base_arcs(measurementQualifier={"nodes": [{"dcid": "Nominal"}]})
         ft = read_five_tuple(arcs)
-        assert ft.meas_qual_dcid == "Nominal"
+        assert ft.measurement_qualifier == "Nominal"
 
 
 class TestDenominatorIdentityPrecedence:
@@ -146,12 +146,12 @@ class TestDenominatorIdentityPrecedence:
 
     def _five_tuple(self, *, meas_denom_dcid: str | None, meas_denom_unresolved: bool) -> FiveTuple:
         return FiveTuple(
-            pop_type_dcid="EconomicActivity",
-            meas_prop_dcid="amount",
-            stat_type_dcid="measuredValue",
-            meas_qual_dcid=None,
-            meas_denom_dcid=meas_denom_dcid,
-            meas_denom_unresolved=meas_denom_unresolved,
+            population_type="EconomicActivity",
+            measured_property="amount",
+            stat_type="measuredValue",
+            measurement_qualifier=None,
+            measurement_denominator=meas_denom_dcid,
+            denominator_unresolved=meas_denom_unresolved,
         )
 
     def test_shape_id_unresolved_wins_over_a_co_present_dcid(self):

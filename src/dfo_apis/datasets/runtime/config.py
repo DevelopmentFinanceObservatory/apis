@@ -9,13 +9,15 @@ startup when live clients are built. Tests can inject fakes without constructing
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import timedelta
+from enum import StrEnum
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import Field, ValidationError, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
 from dfo_apis.stores.database.connection import ConnectionSettings
@@ -300,6 +302,24 @@ class Frame1DecodeSettings(BaseSettings):
             ) from exc
 
 
+class Grant(StrEnum):
+    """The Datasets permissions that a first-party credential can grant."""
+
+    publish = "publish"
+    pin = "pin"
+    refresh = "refresh"
+    share_import = "share_import"
+    verify = "verify"
+    component_accounts = "component_accounts"
+
+
+class PrincipalSource(StrEnum):
+    """Which first-party credential grants access."""
+
+    SECRET = "secret"
+    ACCOUNT = "account"
+
+
 class DatasetsBuildSettings(Frame1DecodeSettings):
     """Settings with a safe default, resolved once at door-build time.
     See the module docstring for the two-tier split this is one half of.
@@ -322,7 +342,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Work executor threads: mints, rebuilds, publishes, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
     # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
-    # (`door_executor.ClassSeats`): callers other than Studio have at most
+    # (`class_executor.ClassSeats`): callers other than Studio have at most
     # `work_outside_seats` of them, background mints at most `work_background_seats`, and Studio
     # may take any. Unset, outside callers get all but `_STUDIO_WORK_SEATS` of the threads
     # (4 of the default 6, at least 1) and background mints at most 2 of those. A seated job still needs a byte reservation to load a frame (`materialise_budget_bytes`).
@@ -592,6 +612,14 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Proxy header naming the authenticated caller. This API enforces pin permission.
     principal_header: str = Field(default="x-dfo-principal")
 
+    # Roll out an audience in secret mode first to compare authenticated service accounts
+    # with existing grants before switching the decision to account mode.
+    principal_source: PrincipalSource = PrincipalSource.SECRET
+    principal_accounts: Annotated[dict[Grant, frozenset[str]], NoDecode] = Field(
+        default_factory=dict
+    )
+    service_token_audience: str = ""
+
     # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
     # irreversible on this surface.
     first_party_principal: str = Field(default="")
@@ -672,13 +700,42 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
             )
         return self
 
+    @field_validator("principal_accounts", mode="before")
+    @classmethod
+    def _parse_principal_accounts(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except (ValueError, RecursionError):
+                raise ValueError("expected a JSON object mapping grants to accounts") from None
+        return value
+
+    @model_validator(mode="after")
+    def _check_account_audience(self) -> Self:
+        if (
+            self.principal_source is PrincipalSource.ACCOUNT
+            and not self.service_token_audience.strip()
+        ):
+            raise ValueError("DATASETS_SERVICE_TOKEN_AUDIENCE is required in account mode")
+        return self
+
     @model_validator(mode="after")
     def _check_verify_leaves_capacity(self) -> DatasetsBuildSettings:
         """Require two analysis threads when `verify` is granted, since a verification leaves
         one free and could never run with one."""
-        if self.verify_principal and self.analysis_max_concurrency < 2:
+        verification_enabled = (
+            bool(self.verify_principal)
+            if self.principal_source is PrincipalSource.SECRET
+            else bool(self.service_token_audience and self.principal_accounts.get(Grant.verify))
+        )
+        if verification_enabled and self.analysis_max_concurrency < 2:
+            source = (
+                "VERIFY_PRINCIPAL"
+                if self.principal_source is PrincipalSource.SECRET
+                else "the verify service-account grant"
+            )
             raise ValueError(
-                "DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when VERIFY_PRINCIPAL is set, "
+                f"DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when {source} is set, "
                 f"since a verification leaves one free, got {self.analysis_max_concurrency}"
             )
         return self

@@ -1,0 +1,714 @@
+"""Component mutations over both migrated stores and the real intent ledger."""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
+from dfo_data_tools.platform.web.static_response import strong_etag
+from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
+from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
+from tests.apis.v2 import test_versions_live as version_fixtures
+from tests.apis.v2.support import schema_errors
+from tests.apis.v2.test_versions_live import _rig, _sql
+from tests.apis.v2.token_support import ADDRESS, install_signer
+
+presentation = write_fixtures.presentation
+store = version_fixtures.store
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(
+        not SERVER_DSN or not os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN"),
+        reason="set both local database DSNs",
+    ),
+]
+_PATH = "/v2/components"
+
+
+def _writer_client(store, presentation, tmp_path, *, writes=True):
+    rig = _rig(store, tmp_path)
+    app = build_v2_app(
+        [RouteGroup.COMPONENTS],
+        datasets=rig.runtime,
+        component_store=presentation,
+        component_writes=writes,
+        allowed_origins=["https://site.test"],
+    )
+    app.add_middleware(BufferedGzipMiddleware)
+    return TestClient(app), rig
+
+
+def test_a_create_replays_by_owner_and_body_and_can_be_read_while_writes_are_off(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    first = client.post(_PATH, json={"kind": "note", "title": "Saved"}, headers=headers)
+    assert first.status_code == 201, first.text
+    replay = client.post(
+        _PATH, json={"kind": "note", "published": True, "title": "Saved"}, headers=headers
+    )
+    assert replay.status_code == 200 and replay.json()["id"] == first.json()["id"]
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
+    assert first.headers["x-ratelimit-limit"] == "60"
+    frozen, _ = _writer_client(store, presentation, tmp_path, writes=False)
+    assert frozen.post(_PATH, json={"kind": "note"}, headers=headers).status_code == 405
+    assert frozen.get(first.headers["location"]).json()["title"] == "Saved"
+
+
+def test_relayed_tokenless_create_is_published_ownerless_and_counted_by_address(
+    store, presentation, tmp_path
+):
+    client, _ = _writer_client(store, presentation, tmp_path)
+    forwarded = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+    first = client.post(_PATH, json={"kind": "note", "title": "Relay"}, headers=forwarded)
+    assert first.status_code == 201, first.text
+    assert first.json()["published"] and first.json()["warnings"][0]["code"] == "not_kept"
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT owner, address_key FROM presentation.v2_component")
+    assert row == {"owner": None, "address_key": ADDRESS}
+    assert _sql("SELECT caller_key, class, count FROM datasets.daily_count") == [
+        (ADDRESS, "component-tokenless", 1)
+    ]
+
+
+def test_owner_delete_validates_then_commits_a_durable_withdrawal(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    headers["Accept-Encoding"] = "gzip"
+    created = client.post(
+        _PATH, json={"kind": "note", "text": "A long note. " * 75}, headers=headers
+    )
+    assert created.status_code == 201, created.text
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert len(created.content) > 1024
+    assert etag == strong_etag(created.content)
+    assert client.get(path, headers=headers).headers["etag"] == etag
+    weak = client.delete(path, headers={**headers, "If-Match": f"W/{etag}"})
+    assert (weak.status_code, weak.json()["code"]) == (412, "edit_conflict")
+    assert client.delete(path, headers=headers).status_code == 428
+    stale = client.delete(path, headers={**headers, "If-Match": '"bad"'})
+    assert (stale.status_code, stale.json()["current"], stale.headers["etag"]) == (412, etag, etag)
+    expected = {**headers, "If-Match": etag}
+    assert client.delete(path, headers=expected).status_code == 204
+    assert client.delete(path, headers=expected).status_code == 204
+    assert client.get(path).status_code == 410
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT cause, released_at FROM presentation.component_withdrawal")
+    assert row and row["released_at"] is not None
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
+
+
+def test_notes_accept_multilingual_text_but_refuse_control_characters(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    original = {"kind": "note", "title": "«Afrique\u00a0»", "text": "First.\n\nSecond. 👨‍👩‍👧‍👦"}
+    created = client.post(_PATH, json=original, headers=owner)
+    assert created.status_code == 201, created.text
+    assert {key: created.json()[key] for key in original} == original
+    denied = client.post(_PATH, json={"kind": "note", "text": "Invalid\x1b"}, headers=owner)
+    assert (denied.status_code, denied.json()["code"], denied.json()["pointer"]) == (
+        400,
+        "request_invalid",
+        "/text",
+    )
+
+
+def _patch(client, url, patch, headers, *, etag=None):
+    wire = {**headers, "Content-Type": "application/merge-patch+json"}
+    if etag is not None:
+        wire["If-Match"] = etag
+    return client.patch(url, json=patch, headers=wire)
+
+
+def test_a_revision_checks_the_validator_and_can_replay_the_same_edit(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    headers = {**mint(), "Accept-Encoding": "gzip"}
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "text": "First"}, headers=headers)
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert _patch(client, path, {"text": "Second"}, headers).status_code == 428
+    updated = _patch(client, path, {"text": "Second"}, headers, etag=etag)
+    assert updated.status_code == 200 and updated.json()["revision"] == 2
+    assert updated.headers["etag"] == client.get(path).headers["etag"]
+    assert _patch(client, path, {"text": "Second"}, headers, etag=etag).json()["revision"] == 2
+    stale = _patch(client, path, {"text": "Other edit"}, headers, etag=etag)
+    assert stale.status_code == 412 and stale.json()["current"] == updated.headers["etag"]
+    assert client.get(path + "?revision=1").json()["text"] == "First"
+    assert (
+        _patch(
+            client, path, {"title": "title\x1b"}, headers, etag=updated.headers["etag"]
+        ).status_code
+        == 400
+    )
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(2,)]
+
+
+def test_an_admin_changes_only_listed_and_unpublishing_hides_all_revisions(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    admin = mint(tier="first-party", sub="curator", scope="components listed")
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "Published"}, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert _patch(client, path, {"listed": True}, owner, etag=etag).status_code == 403
+    assert (
+        _patch(client, path, {"listed": True, "title": "bad"}, admin, etag=etag).status_code == 404
+    )
+    listed = _patch(client, path, {"listed": True}, admin, etag=etag)
+    assert listed.status_code == 200 and listed.json()["listed"] is True
+    assert listed.json()["title"] == "Published"
+    hidden = _patch(client, path, {"published": False}, owner, etag=listed.headers["etag"])
+    assert hidden.status_code == 200 and hidden.json()["listed"] is False
+    assert client.get(path + "?revision=1").status_code == 404
+    assert client.get(path + "?revision=1", headers=owner).json()["title"] == "Published"
+
+
+def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revision(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    other = mint(sub="other")
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    source = {"kind": "table", "source": {"dataset": rig.dataset}, "select": {"limit": 1}}
+    owned = client.post(_PATH, json=source, headers=owner)
+    outside = client.post(_PATH, json=source, headers=other)
+    assert owned.status_code == outside.status_code == 201
+    page = client.post(
+        _PATH,
+        json={"kind": "page", "items": [owned.json()["id"], outside.json()["id"]]},
+        headers=owner,
+    )
+    path, etag = page.headers["location"], page.headers["etag"]
+    fixed = _patch(client, path, {"fix": True}, owner, etag=etag)
+    assert fixed.status_code == 200, fixed.text
+    expanded = client.get(path + "?expand=items").json()["items"]
+    assert (expanded[0]["revision"], expanded[0]["source"]["version"]) == (2, version)
+    assert expanded[0]["payload"]["rows"] == owned.json()["payload"]["rows"]
+    assert expanded[1]["revision"] == 1 and "version" not in expanded[1]["source"]
+    assert _patch(client, path, {"fix": True}, owner, etag=etag).json()["revision"] == 2
+    owner_rows = _sql(
+        "SELECT count FROM datasets.daily_count WHERE class = 'component' AND caller_key = %s",
+        "website-user",
+    )
+    assert owner_rows == [(4,)]
+
+
+def test_a_second_snapshot_of_an_edited_card_preserves_both_drawings(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    source = {"dataset": rig.dataset, "version": version}
+    card = client.post(_PATH, json={"kind": "table", "source": source, "title": "A"}, headers=owner)
+    assert card.status_code == 201, card.text
+    page = {"kind": "page", "items": [card.json()["id"]]}
+
+    def snapshot(revision):
+        body = {**page, "snapshot": [{"revision": revision, "version": version}]}
+        created = client.post(_PATH, json=body, headers=owner)
+        assert created.status_code == 201, created.text
+        replay = client.post(_PATH, json=body, headers=owner)
+        assert replay.status_code == 200 and replay.json()["id"] == created.json()["id"]
+        return created.headers["location"] + "?expand=items"
+
+    selected = {**page, "snapshot": [{"revision": 1, "version": version}]}
+    assert client.post(_PATH, json=selected, headers=mint(sub="other")).status_code == 403
+    first = snapshot(1)
+    ordinary = client.post(_PATH, json=page, headers=owner)
+    assert ordinary.status_code == 201
+    stale = {**page, "snapshot": [{"revision": 99, "version": version}]}
+    assert client.post(_PATH, json=stale, headers=owner).status_code == 400
+    assert client.post(_PATH, json={**stale, "items": []}, headers=owner).status_code == 400
+    changed = _patch(
+        client, card.headers["location"], {"title": "B"}, owner, etag=card.headers["etag"]
+    )
+    assert changed.status_code == 200, changed.text
+    second = snapshot(2)
+    replay = client.post(_PATH, json=page, headers=owner)
+    assert replay.status_code == 200 and replay.json()["id"] == ordinary.json()["id"]
+    saved = client.post(_PATH, json=selected, headers=owner)
+    assert saved.status_code == 200 and first.startswith(saved.headers["location"])
+    assert first != second
+    for url, revision, title in ((first, 1, "A"), (second, 2, "B")):
+        (item,) = client.get(url).json()["items"]
+        assert (item["revision"], item["title"], item["source"]["version"]) == (
+            revision,
+            title,
+            version,
+        )
+
+
+def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{version}"
+    plain = rig.client.get(url)
+    view = rig.client.get(url, params={"view": "presentation"})
+    assert view.status_code == 200, view.text
+    assert "presentation" not in plain.json()
+    assert view.headers["etag"] != plain.headers["etag"]
+    assert view.json()["presentation"]["dimensions"]
+    assert not schema_errors("StoredVersionFacts", view.json())
+    assert rig.client.get(url, params={"q": "x"}).status_code == 400
+    assert (
+        rig.client.get(url, params={"view": "presentation", "dimension": "missing"}).status_code
+        == 400
+    )
+    body = {
+        "kind": "table",
+        "source": {"dataset": rig.dataset, "version": version},
+        "title": "Annual totals",
+    }
+    for selection in (
+        {"intent": {}, "limit": 1},
+        {"intent": {"type": "stat_card"}},
+        {"intent": {"title": "conflict"}},
+    ):
+        refused = client.post(_PATH, json={**body, "select": selection}, headers=headers)
+        assert refused.status_code == 400
+    assert _sql("SELECT count(*) FROM datasets.daily_count WHERE class = 'component'") == [(0,)]
+    response = client.post(_PATH, json={**body, "select": {"intent": {}}}, headers=headers)
+    assert response.status_code == 201, response.text
+    card = response.json()
+    assert not schema_errors("Component", card)
+    chart = card["payload"]["chart"]
+    assert chart["stored_intent"]["frame_ref"] == {
+        "spec_id": rig.dataset,
+        "content_version": version,
+    }
+    assert chart["stored_intent"]["title"] == "Annual totals"
+    assert chart["resolved_payload"]["component_id"] == card["id"]
+    assert chart["resolved_payload"]["revision"] == 1
+    assert card["payload"]["rows"]
+    path = response.headers["location"]
+    assert client.get(path).json() == card
+    assert client.get(path + "?format=csv").status_code == 200
+    updated = _patch(client, path, {"title": None}, headers, etag=response.headers["etag"])
+    assert updated.status_code == 200, updated.text
+    next_chart = updated.json()["payload"]["chart"]
+    assert next_chart["resolved_payload"]["revision"] == 2
+    assert "title" not in next_chart["stored_intent"]
+    saved_url = path + "?revision=1&view=presentation"
+    assert "payload" not in client.get(path + "?revision=1").json()
+    saved = client.get(saved_url)
+    assert saved.status_code == 200 and saved.json()["payload"]["chart"] == chart, saved.text
+    assert saved.headers["cache-control"] == "no-store" and "etag" not in saved.headers
+    assert client.get(saved_url + "&format=csv").status_code == 400
+    assert client.get(saved_url + "&expand=items").status_code == 400
+    hidden = _patch(client, path, {"published": False}, headers, etag=updated.headers["etag"])
+    assert hidden.status_code == 200
+    assert client.get(saved_url).status_code == 404
+    assert client.get(saved_url, headers=headers).json()["payload"]["chart"] == chart
+
+
+def test_publishing_a_private_drawing_starts_public_history_at_publication(
+    store, presentation, tmp_path, monkeypatch
+):
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components import test_component_pass_live as publications
+
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+    dataset.copies.__wrapped__(store, tmp_path)
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    copies, jobs = rig.runtime.build_services.copies, rig.runtime.job_store
+    version = publications._A
+    publications._publish(store, copies, jobs, version)
+    source = {"kind": "table", "source": {"dataset": dataset._DATASET}, "published": False}
+    private = client.post(_PATH, json=source, headers=owner)
+    assert private.status_code == 201, private.text
+    path = private.headers["location"]
+    assert private.json()["history"][0]["revision"] == 1
+    assert client.get(path).status_code == 404
+    public = _patch(client, path, {"published": True}, owner, etag=private.headers["etag"])
+    assert public.status_code == 200, public.text
+    body = client.get(path).json()
+    assert [entry["revision"] for entry in body["revisions"]] == [2]
+    published = body["revisions"][0]["created_at"]
+    assert body["history"] == [{"revision": 2, "version": version, "since": published}]
+    assert body["drawn_on"]["since"] == published
+    assert client.get(path + "?revision=1").status_code == 404
+    assert client.get(path + "?revision=1", headers=owner).status_code == 200
+
+    next_version = publications._B
+    next_build = publications._publish(store, copies, jobs, next_version, step=1)
+    publications._run(presentation, store, copies, jobs, next_build)
+    switched = client.get(path).json()
+    assert switched["drawn_on"]["version"] == next_version
+    assert [(item["version"], item["revision"]) for item in switched["history"]] == [
+        (next_version, 2),
+        (version, 2),
+    ]
+    assert switched["history"][1]["since"] == published
+
+
+def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    cv = rig.post().json()["id"]
+    body = {"kind": "source", "source": {"dataset": rig.dataset, "version": cv}, "cite": True}
+    for i in range(50):
+        created = client.post(_PATH, json={**body, "title": f"Citation {i}"}, headers=headers)
+        assert created.status_code == 201, created.text
+        assert created.json()["cite"] is True
+    url = created.json()["links"]["version"]
+    assert rig.client.get(url).status_code == 200
+    versions = rig.client.get(f"/v2/datasets/{rig.dataset}/versions?version={cv}")
+    assert versions.status_code == 200 and versions.json()["items"][0]["permanent"] is True
+    refused = client.post(_PATH, json={**body, "title": "Citation 51"}, headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["x-ratelimit-limit"] == "50"
+    assert refused.headers["x-ratelimit-remaining"] == "0"
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(50,)]
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(50,)]
+
+
+def test_website_citations_are_owned_by_the_website_and_have_no_daily_count(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    website = mint(tier="first-party", sub="website", scope="components")
+    client, rig = _writer_client(store, presentation, tmp_path)
+    cv = rig.post().json()["id"]
+    body = {"kind": "source", "source": {"dataset": rig.dataset, "version": cv}, "cite": True}
+    for i in range(51):
+        created = client.post(
+            _PATH, json={**body, "title": f"Website citation {i}"}, headers=website
+        )
+        assert created.status_code == 201, created.text
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class IN ('cite', 'component')") == []
+    with presentation.transaction() as tx:
+        records = tx.fetch_all("SELECT DISTINCT owner_kind, owner FROM presentation.v2_component")
+    assert records == [{"owner_kind": "first_party", "owner": "website"}]
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert _patch(client, path, {"title": "ordinary user"}, mint(), etag=etag).status_code == 404
+    assert _patch(client, path, {"title": "updated"}, website, etag=etag).status_code == 200
+
+
+def test_a_citation_requires_a_fixed_public_source_and_an_eligible_owner(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    guest = mint(tier="guest", sub="guest_" + "a" * 26, scope="components", adr=ADDRESS)
+    tokenless = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+    client, rig = _writer_client(store, presentation, tmp_path)
+    cv = rig.post().json()["id"]
+    body = {"kind": "source", "source": {"dataset": rig.dataset, "version": cv}, "cite": True}
+    for request, headers in (
+        ({**body, "source": {"dataset": rig.dataset}}, owner),
+        ({**body, "published": False}, owner),
+        (body, guest),
+        (body, tokenless),
+    ):
+        failed = client.post(_PATH, json=request, headers=headers)
+        assert (failed.status_code, failed.json()["code"]) == (400, "request_invalid")
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class IN ('cite', 'component')") == []
+    kept = client.post(_PATH, json={**body, "cite": False}, headers=owner)
+    path, etag = kept.headers["location"], kept.headers["etag"]
+    cited = _patch(client, path, {"cite": True}, owner, etag=etag)
+    assert cited.status_code == 200 and cited.json()["cite"] is True
+    edited = _patch(
+        client, path, {"title": "Retitle", "cite": True}, owner, etag=cited.headers["etag"]
+    )
+    assert edited.status_code == 200 and edited.json()["cite"] is True
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(1,)]
+    refused = _patch(client, path, {"published": False}, owner, etag=edited.headers["etag"])
+    assert (refused.status_code, refused.json()["pointer"]) == (400, "/cite")
+    hidden = _patch(
+        client, path, {"published": False, "cite": False}, owner, etag=edited.headers["etag"]
+    )
+    assert hidden.status_code == 200 and hidden.json()["cite"] is False
+    assert "version" not in hidden.json()["links"]
+
+
+def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.presentation.components.mapping import map_components, mapped_component_id
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.v2.component_render import LegacyFrames
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+    from dfo_data_tools.assembler.core.ports import FrameRef
+    from dfo_data_tools.assembler.pipeline.write import write_component
+    from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+    from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.data_tools.assembler.pipeline import test_export_component as exports
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    fixture_copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
+    reads: list[FrameRef] = []
+
+    class RecordingFrames(FakeFrameStore):
+        def load(self, *, frame_ref: FrameRef):
+            reads.append(frame_ref)
+            return super().load(frame_ref=frame_ref)
+
+    frames = RecordingFrames()
+    revisions = LivePresentationStore(store=presentation)
+    registry = BakedReleaseRegistry()
+    first_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._DERIVED)
+    second_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._OTHER)
+    first = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=registry,
+        frame_ref=first_ref,
+    )
+    old_share = "OldPage1"
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, 'card', 'snapshot', 'website-user')",
+            (old_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (old_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 1, %s, %s)",
+            (old_share, first.component_id, first_ref.spec_id, first_ref.content_version),
+        )
+    assert (
+        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
+        == 0
+    )
+    assert mapped_component_id(presentation, first.component_id) is not None
+    old_page = mapped_component_id(presentation, old_share)
+    assert old_page is not None
+
+    rig = _rig(store, tmp_path)
+    legacy = LegacyFrames(frames, presentation, PublicSiteSettings.from_env())
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=legacy,
+            component_writes=True,
+        )
+    )
+    initial = client.get(f"{_PATH}/{old_page}?expand=items")
+    assert initial.status_code == 200 and initial.json()["items"][0]["revision"] == 1, initial.text
+    first_rows = initial.json()["items"][0]["payload"]["rows"]
+    assert (
+        first_rows
+        and initial.json()["items"][0]["drawn_on"]["version"] == first_ref.content_version
+    )
+
+    frames.put(resolved_frame=exports._frame(second_ref))
+    second_intent = {
+        **exports._INTENTS["bar_chart"],
+        "frame_ref": exports._frame_ref_body(second_ref),
+    }
+    second_intent.pop("type")
+    second_intent.pop("frame_ref")
+    second_intent["select"] = {**second_intent["select"], "recipient": ["country/KEN"]}
+    revised = write_component(
+        intent=second_intent,
+        component_id=first.component_id,
+        write_token=first.write_token,
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=registry,
+    )
+    assert revised.revision == 2
+    assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
+    path = f"{_PATH}/{first.component_id}?view=legacy&revision=1"
+    stale = client.get(path, follow_redirects=False)
+    assert stale.status_code == 404
+    first_id = initial.json()["items"][0]["id"]
+    assert client.get(f"{_PATH}/{first_id}?view=legacy&revision=1").status_code == 404
+    new_share = "NewPage2"
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, 'card', 'snapshot', 'website-user')",
+            (new_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (new_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
+            (new_share, first.component_id, second_ref.spec_id, second_ref.content_version),
+        )
+    assert (
+        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
+        == 0
+    )
+    after = client.get(f"{_PATH}/{old_page}?expand=items")
+    assert after.json()["items"][0]["payload"]["rows"] == first_rows
+    mapped = mapped_component_id(presentation, new_share)
+    assert mapped is not None
+    newest = client.get(f"{_PATH}/{mapped}?expand=items")
+    item = newest.json()["items"][0]
+    assert (item["revision"], item["drawn_on"]["version"]) == (2, second_ref.content_version)
+    assert item["payload"]["rows"] != first_rows
+
+    redirect = client.get(path, follow_redirects=False)
+    assert redirect.status_code == 308 and redirect.headers["cache-control"] == "no-store"
+    assert "view=legacy" in redirect.headers["location"]
+    saved_read = client.get(redirect.headers["location"])
+    assert saved_read.status_code == 200, saved_read.text
+    assert saved_read.headers["cache-control"] == "no-store"
+    assert "etag" not in saved_read.headers
+    saved = saved_read.json()
+    assert schema_errors("LegacyCardRead", saved) == []
+    assert saved["component_id"] == first.component_id and saved["revision"] == 1
+    assert set(saved["stored_intent"]) <= {"type", "title", "frame_ref"}
+    assert saved["stored_intent"]["type"] == "bar_chart"
+    assert saved["stored_intent"]["frame_ref"] == exports._frame_ref_body(first_ref)
+    assert saved["resolved_payload"]["component"] == first.resolved_payload["component"]
+    assert saved["fact_summary"] == first.fact_summary
+    assert "execution_ref" not in saved["resolved_payload"]["provenance"]
+    assert "composition_id" not in saved and "write_token" not in saved
+    current = client.get(f"{_PATH}/{item['id']}?view=legacy")
+    assert current.status_code == 200, current.text
+    assert current.json()["revision"] == 2
+    assert current.json()["stored_intent"]["frame_ref"] == exports._frame_ref_body(first_ref)
+    assert client.get(f"{_PATH}/{old_share}?view=legacy", follow_redirects=False).status_code == 404
+
+    assert reads[-1] == second_ref
+
+    live_share = "LivePage"
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, 'card', 'live', 'website-user')",
+            (live_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (live_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
+            (live_share, first.component_id, first_ref.spec_id, first_ref.content_version),
+        )
+    assert (
+        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
+        == 0
+    )
+    live_page = mapped_component_id(presentation, live_share)
+    assert live_page is not None
+    live_path = f"{_PATH}/{live_page}"
+    live_before = client.get(live_path + "?expand=items").json()["items"][0]
+    assert reads[-1] == first_ref
+    slot_id = live_before["id"]
+    page_body = {"kind": "page", "items": [slot_id]}
+    drawing = {"revision": live_before["revision"], "version": live_before["drawn_on"]["version"]}
+    for body in (page_body, {**page_body, "snapshot": [drawing]}):
+        rejected = client.post(_PATH, json=body, headers=owner)
+        assert rejected.status_code == 404, rejected.text
+        assert rejected.json()["pointer"] == "/items"
+
+    other = client.post(_PATH, json={"kind": "page", "items": [first_id]}, headers=owner)
+    assert other.status_code == 201, other.text
+    rejected = _patch(
+        client, other.headers["location"], {"items": [slot_id]}, owner, etag=other.headers["etag"]
+    )
+    assert rejected.status_code == 404, rejected.text
+    assert rejected.json()["pointer"] == "/items"
+
+    amended = _patch(
+        client,
+        live_path,
+        {"items": [slot_id], "title": "Original mapped page"},
+        owner,
+        etag=client.get(live_path).headers["etag"],
+    )
+    assert amended.status_code == 200, amended.text
+    legacy_path = f"{_PATH}/{slot_id}?view=legacy"
+    matching = client.get(legacy_path)
+    assert matching.status_code == 200 and matching.json()["revision"] == 2
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET drawn_on = %s, drawn_since = now(), "
+            "state_seq = state_seq + 1 WHERE id = %s",
+            (second_ref.content_version, live_before["id"]),
+        )
+    live_after = client.get(f"{_PATH}/{live_page}?expand=items")
+    assert live_after.status_code == 200, live_after.text
+    assert live_after.json()["items"][0]["drawn_on"]["version"] == second_ref.content_version
+    assert reads[-1] == second_ref
+    assert client.get(legacy_path).status_code == 404
+    fixed = _patch(
+        client, live_path, {"fix": True}, owner, etag=client.get(live_path).headers["etag"]
+    )
+    assert fixed.status_code == 200, fixed.text
+    frozen = client.get(live_path + "?expand=items").json()["items"][0]
+    assert frozen["drawn_on"]["version"] == second_ref.content_version
+    assert frozen["payload"]["rows"] == live_after.json()["items"][0]["payload"]["rows"]
+    assert reads[-1] == second_ref
+    native = client.post(_PATH, json=page_body, headers=owner)
+    assert native.status_code == 201, native.text
+    csv = client.get(f"{_PATH}/{live_before['id']}?format=csv")
+    assert csv.status_code == 200 and reads[-1] == second_ref, csv.text
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET published = false WHERE id = %s", (item["id"],)
+        )
+    assert client.get(f"{_PATH}/{item['id']}?view=legacy").status_code == 404
+
+
+def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.stores.database import pinned_map
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    copies = dataset.copies.__wrapped__(store, tmp_path)
+    old = "cv_" + "d" * 32
+    with store.transaction() as tx:
+        assert pinned_map.insert_pinned_mapping(
+            tx,
+            pinned_map.PinnedMapping(
+                dataset._DATASET, old, dataset._DATASET, dataset._DERIVED, "rows_equal"
+            ),
+        )
+    legacy._card_revision(presentation, 1, old)
+    legacy._share(presentation, "oldOneAb", version=old, owner="website-user")
+    assert legacy._map(presentation, store, copies).deferred == 0
+    page = legacy.mapping.mapped_component_id(presentation, "oldOneAb")
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    for patch in ({"title": "Saved"}, {"fix": True}):
+        path = f"{_PATH}/{page}"
+        updated = _patch(client, path, patch, owner, etag=client.get(path).headers["etag"])
+        assert updated.status_code == 200, updated.text
+    with presentation.transaction() as tx:
+        frames = tx.fetch_all(
+            "SELECT frame_content_version FROM presentation.v2_page_item WHERE page_id = %s",
+            (page,),
+        )
+    assert len(frames) == 3 and all(row["frame_content_version"] == old for row in frames)
+    assert ("component", page) in dataset._holders(store, dataset._DERIVED)

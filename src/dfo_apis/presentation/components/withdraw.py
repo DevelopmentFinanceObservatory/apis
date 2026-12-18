@@ -1,0 +1,206 @@
+"""Commit one withdrawal and deliver its release to Datasets."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import cast
+
+from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.datasets.serving.builds.share_holds import release_share_slots
+from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.shares import MAX_SHARE_CARDS
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+
+logger = logging.getLogger(__name__)
+
+
+def release_withdrawal(
+    *, presentation: DatasetStore, datasets: DatasetStore, component_id: str
+) -> bool:
+    """Deliver an unacknowledged release and mark it delivered."""
+    with presentation.transaction() as tx:
+        pending = tx.fetch_one(
+            """
+            SELECT w.state_seq, ARRAY(
+                SELECT old_id FROM presentation.v2_component_map
+                WHERE comp_id = w.component_id AND kind = 'share'
+                UNION
+                SELECT s.id FROM presentation.v2_component_map m
+                JOIN presentation.share s ON s.id = split_part(m.old_id, ':', 1)
+                WHERE m.comp_id = w.component_id AND m.kind = 'slot'
+                  AND m.authority = 'v1' AND s.deleted_at IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM presentation.v2_component_map parent
+                      WHERE parent.old_id = s.id AND parent.kind = 'share'
+                  )
+                ORDER BY 1
+            ) AS shares, ARRAY(
+                SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map parent
+                JOIN presentation.v2_component_map slot
+                  ON slot.kind = 'slot' AND slot.authority = 'v1'
+                  AND starts_with(slot.old_id, parent.old_id || ':')
+                JOIN presentation.component_withdrawal child ON child.component_id = slot.comp_id
+                WHERE parent.comp_id = w.component_id AND parent.kind = 'share'
+                  AND child.released_at IS NULL ORDER BY slot.comp_id
+            ) AS slots
+            FROM presentation.component_withdrawal w
+            WHERE w.component_id = %s AND w.released_at IS NULL
+            """,
+            (component_id,),
+        )
+    if pending is None:
+        return False
+
+    for share_id in cast(list[str], pending["shares"]):
+        release_share_slots(datasets, share_id=share_id, max_slots=MAX_SHARE_CARDS)
+    for slot in cast(list[str], pending["slots"]):
+        release_withdrawal(presentation=presentation, datasets=datasets, component_id=slot)
+    component_retention.release_withdrawn(
+        datasets, component_id=component_id, state_seq=cast(int, pending["state_seq"])
+    )
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_withdrawal SET released_at = now() "
+            "WHERE component_id = %s AND released_at IS NULL",
+            (component_id,),
+        )
+    return True
+
+
+def withdraw_component(
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    component_id: str,
+    cause: str,
+    by: str,
+    tags: Sequence[str] = (),
+) -> bool:
+    """Withdraw one component. A retry finishes a release that did not acknowledge."""
+    with presentation.transaction() as tx:
+        v2_components.lock_legacy_components(tx, [component_id])
+        component = v2_components.lock_components(tx, [component_id]).get(component_id)
+        if component is None:
+            return False
+        changed = component["withdrawn_at"] is None
+        if changed:
+            v2_components.record_withdrawal(
+                tx,
+                component_id=component_id,
+                state_seq=cast(int, component["state_seq"]) + 1,
+                cause=cause,
+                by=by,
+                tags=tags,
+            )
+    release_withdrawal(presentation=presentation, datasets=datasets, component_id=component_id)
+    return changed
+
+
+def purge_tags(
+    *, versions: Iterable[str] = (), components: Iterable[str] = (), pages: Iterable[str] = ()
+) -> tuple[str, ...]:
+    """Collect the origin cache tags of a withdrawal."""
+    return tuple(sorted({*versions, *components, *pages}))
+
+
+@dataclass(frozen=True, slots=True)
+class TakedownImpact:
+    """The component and page ids found by a Dataset takedown."""
+
+    versions: tuple[str, ...]
+    components: tuple[str, ...] = ()
+    pages: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
+
+    @property
+    def tags(self) -> tuple[str, ...]:
+        """The origin tags that cover every affected representation."""
+        return purge_tags(versions=self.versions, components=self.components, pages=self.pages)
+
+
+def pages_referencing(tx: Transaction, component_ids: Sequence[str]) -> dict[str, set[str]]:
+    """Page ancestors of each id across immutable page revisions."""
+    if not component_ids:
+        return {}
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE linked(item_id, page_id) AS (
+            SELECT item_id, page_id FROM presentation.v2_page_item WHERE item_id = ANY(%s)
+            UNION
+            SELECT l.item_id, p.page_id
+            FROM linked l JOIN presentation.v2_page_item p ON p.item_id = l.page_id
+        )
+        SELECT item_id, page_id FROM linked
+        """,
+        (list(component_ids),),
+    )
+    by_item: dict[str, set[str]] = {}
+    for row in rows:
+        by_item.setdefault(cast(str, row["item_id"]), set()).add(cast(str, row["page_id"]))
+    return by_item
+
+
+def withdraw_drawn_on(
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    versions: Sequence[str],
+    cause: str,
+    by: str,
+) -> TakedownImpact:
+    """Withdraw components indexed on these versions and collect affected page tags.
+
+    Pages stay readable. Their withdrawn items stay as ids in every saved revision.
+    The immutable index covers prior drawings and components that never wrote a `hold` row.
+    """
+    withdrawn_versions = tuple(sorted(set(versions)))
+    if not withdrawn_versions:
+        return TakedownImpact(())
+    with presentation.transaction() as tx:
+        rows = tx.fetch_all(
+            """
+            SELECT c.id, c.kind, v.version_id
+            FROM presentation.v2_component_version v
+            JOIN presentation.v2_component c ON c.id = v.comp_id
+            WHERE v.version_id = ANY(%s)
+            """,
+            (list(withdrawn_versions),),
+        )
+        direct_pages = {cast(str, row["id"]) for row in rows if row["kind"] == "page"}
+        components: dict[str, set[str]] = {}
+        for row in rows:
+            if row["kind"] != "page":
+                components.setdefault(cast(str, row["id"]), set()).add(cast(str, row["version_id"]))
+        page_parents = pages_referencing(tx, sorted({*direct_pages, *components}))
+
+    failed = []
+    for component_id, displayed_versions in sorted(components.items()):
+        tags = purge_tags(
+            versions=displayed_versions,
+            components=[component_id],
+            pages=page_parents.get(component_id, ()),
+        )
+        try:
+            withdraw_component(
+                presentation=presentation,
+                datasets=datasets,
+                component_id=component_id,
+                cause=cause,
+                by=by,
+                tags=tags,
+            )
+        except Exception:
+            failed.append(component_id)
+            logger.exception("component takedown failed for %s", component_id)
+
+    pages = set(direct_pages)
+    for linked in page_parents.values():
+        pages.update(linked)
+    return TakedownImpact(
+        versions=withdrawn_versions,
+        components=tuple(sorted(components)),
+        pages=tuple(sorted(pages)),
+        failed=tuple(failed),
+    )

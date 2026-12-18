@@ -156,6 +156,7 @@ Each caller has its own concurrency group (`deploy-dev`, `deploy-v2`, `deploy-pr
 1. Updates the datasets worker service revision (`SERVICE_WORKER`, the async operations worker) using `gcloud run services update`, after pointing `JOB_DATASETS_MAINTENANCE` at the new image on v2. The probe calls no route that enqueues an operation or reaches the worker, so the worker moves only once the probe passes, and a failed probe leaves it on the serving image.
 1. Moves all traffic to the probed revision by name with `gcloud run services update-traffic --to-revisions=<revision>=100`.
 1. Points `JOB_ORIGIN_CATALOGUE`, `JOB_GRAPH_RELEASE` and `JOB_SEARCH_CATALOGUE` at the staged revision's image, the string the revision records, so their scheduled runs refresh the format roots the apis service reads from this point on. A job writes only its own image's format root, so the origin catalogue job moves only once traffic has moved. The graph release and search catalogue jobs already run the new image by its manifest digest, and this update leaves them on the revision's own string, so a finished deploy ends every scheduled job on the image string the decide step compares with the serving revision's. The step continues on error, so a failure lets the steps after it run and fails the run at the end.
+1. On a rollback, runs `verify-rollback` on Datasets and Presentation again. The previous image could have queued work or changed a component since the first check. If either store refuses, the run fails after traffic has moved. Keep writes paused and investigate the reported migration before resuming them.
 1. Executes `JOB_DATASETS_MAINTENANCE` with `--args=settle --wait`, repeating the data statements of the migrations over rows the previous image wrote between the migration job and the service move.
 1. Executes `JOB_DATASETS_MAINTENANCE` with `--args=rewrite-warnings --wait`, rewriting the stored warnings that name refs in an old shape, in the `warnings` column and in `immutable_body`, each from its own value, touching only the rows the rewrite changes. It scans `version_record` on every run, 500 rows by key to a transaction, so a failed run keeps the pages it committed, and the next run, which scans from the start, finds only the rows still in an old shape. It leaves the member sentences and any warning the rewrite cannot parse, which stays as stored, and logs the rows it rewrote. The next step's summary counts the rows still in an old shape. The step continues on error, so a failure lets the steps after it run and fails the run at the end.
 1. Executes `JOB_DATASETS_MAINTENANCE` with `--args=backfill-warnings --wait`, rewriting each stored `coverage_below_scope` warning that still names members in the old member sentence, the one old shape `rewrite-warnings` leaves, since splitting its members needs graph reads. The step fails when a row failed for a cause a retry can clear, lost to a concurrent write, or was left when the task's 45-minute budget ran out; the next deploy carries on from the rows that remain. A row whose rewrite fails with a defect is logged as one ERROR line, is selected again by the next run and fails the step on every deploy until the code is fixed. A row refused for good is logged as one WARNING line on every run and sets no exit code. The summary line counts the rows still holding any old shape, `legacy_warning_refs`, which sets no exit code; a count that fails or runs past 25 s, five sixths of the store's 30-second socket bound, is logged at ERROR with a null count and sets no exit code either. The step continues on error, so a failure lets the steps after it run and fails the run at the end.
@@ -186,26 +187,26 @@ The check leaves the schema in place. It cannot infer runtime compatibility from
 
 ### Rollback floor for the datasets v2 tables
 
-The rollback floor is the merge of #937 (`c479ef9c2e353907adeef0a120b5afbd61b878d3`), the first image whose `verify-rollback` approves `1018` and `1019`. It has no migration after `1017_v2_version_write.sql` and approves `1002` through `1019` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
+The rollback floor is the merge of #988 (`ff0f1f0d78d2568757887bb047e1e6a6045bdf15`), the first image whose `verify-rollback` approves `1020` and `1021`, and `1000` through `1004` in the Presentation store. It has no migration after `1019_held_id.sql`, has none of those five Presentation migrations, and approves `1002` through `1021` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
 
-A migration after `1019` gets its approval in a release of its own on `v2`, one release before the migration. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
+A migration after `1021` gets its approval in a release of its own on `v2`, one release before the migration. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
 
 #### Point of no return
 
 The preflight refuses a floor rollback once any v2 version has a `hold` row or a `kept_at`. A released hold keeps its row, so the refusal stands once any hold was written. Expiry deletes a definition's released hold rows with its versions, so the check sees the holds and kept copies that still exist. A held or kept version is one a consumer may cite. The floor serves the `/v2` routes that open it, so this refusal is stricter than the floor needs: it limits a floor rollback to a store no consumer has cited. A consumer's first v2 write, `admin migrate-pins` and `admin backfill-cited-frames` without `--dry-run` each pass this point. Past it the v2 switches go off on the current image instead.
 
-dfo-ai stores conversation references in its own database, which no check here reads. The floor serves the `/v2` version routes, but it has no route 4 (`POST /v2/search/resolve`) or route 7 (`GET /v2/datasets/{id}/options`), and it packages no identity taxonomy, so it cannot start with identity version 2 on (`DFO_V2_IDENTITY`) and serves no route 5. A conversation that cites a route 4 answer, or a definition minted through route 5 under identity version 2, calls routes the floor does not serve. Check dfo-ai's v2 settings history before a floor rollback.
+dfo-ai stores conversation references in its own database, which no check here reads. The floor serves the `/v2` dataset, version, job and search routes, but no Graph route and no component route. A conversation or a page that cites a v2 component calls routes the floor does not serve. Check dfo-ai's v2 settings history before a floor rollback.
 
 #### Preflight
 
 `python -m dfo_apis.stores.database.rollback_preflight` runs on the image the apis service serves, as an execution of the datasets migration job pointed at that image, since the runtime role cannot read the migration bookkeeping table. A floor rollback runs it twice: before the build, and after the probe, right before the worker and traffic move. Each run reads one read-only snapshot, writes nothing, and refuses with one code per state:
 
-| Code | Refuses while |
-| --- | --- |
-| `version_held_or_kept` | a v2 version has a `kept_at` or any `hold` row, live or released (`v2_versions.HELD_OR_KEPT`) |
-| `migration_past_floor` | a migration numbered after `FLOOR_LAST_MIGRATION` has applied |
-| `v2_jobs_active` | a v2 job is queued or running, which would cross the change of image; the floor runs v2 jobs too |
-| `pins_migrated` | a `datasets.pinned_version_map` row or a v2 version with no `release` stands, which `admin migrate-pins` or `admin backfill-cited-frames` writes |
+| Code                   | Refuses while                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version_held_or_kept` | a v2 version has a `kept_at` or any `hold` row, live or released (`v2_versions.HELD_OR_KEPT`)                                                    |
+| `migration_past_floor` | a migration numbered after `FLOOR_LAST_MIGRATION` has applied                                                                                    |
+| `v2_jobs_active`       | a v2 job is queued or running, which would cross the change of image; the floor runs v2 jobs too                                                 |
+| `pins_migrated`        | a `datasets.pinned_version_map` row or a v2 version with no `release` stands, which `admin migrate-pins` or `admin backfill-cited-frames` writes |
 
 Each refusal is a `datasets_rollback_refused` line with the code, the count and up to ten ids. A `datasets_rollback_preflight` line names the floor and lists the refused codes, and the execution exits 3 when any is refused. When the store cannot be read, or the serving image names another floor than the dispatched commit, that line carries an `error` and the execution exits 4. A serving image without the module exits 1, and the step says so. The floor's `verify-rollback` runs after the first preflight and checks every crossed migration's precondition.
 
@@ -215,14 +216,14 @@ The rollback runs from the newer commit, so its workflow and scripts are the rev
 
 ```sh
 gh workflow run deploy-v2.yml -R DevelopmentFinanceObservatory/apis --ref v2 \
-  -f rollback=true -f target_sha=c479ef9c2e353907adeef0a120b5afbd61b878d3
+  -f rollback=true -f target_sha=ff0f1f0d78d2568757887bb047e1e6a6045bdf15
 ```
 
 A rollback dispatch on v2 waits for no CI on the tip and fails when the `v2` tip moves before the deploy starts, so freeze pushes first. The run fails before the build when a database is not `RUNNABLE` or the preflight refuses. After the first preflight passes it pauses the maintenance schedules, builds the floor image, runs the floor's `verify-rollback` on both stores, probes the floor revision, runs the preflight again, points the maintenance job (on v2, in the worker step) and the worker at the floor image, moves the apis service and the scheduled jobs to it, verifies the datasets store again and runs the floor's `settle` and backfills on the maintenance job, which then runs the floor image. A run that stops before traffic moves resumes the schedules it paused. After a completed rollback the schedules stay paused until the roll forward, and the run's last step names them with `gcloud scheduler jobs resume <name> --location=<region> --project=<project>` for each; on v2 the Terraform apply of `infra/dfo-v2/apis` also resumes them. A floor rollback needs the deployer's quiesce role (`dfoApisDeployerQuiesce`: Cloud Scheduler list, pause and enable, Cloud Run execution and task reads, and `cloudsql.instances.get`) and a v2 deploy identity that accepts `workflow_dispatch`, in the infra repository's `infra/stacks/apis` and `infra/dfo-v2/deploy-identity`. The `infra/dfo-v2/*` roots apply by hand.
 
 #### Drill
 
-1. Check dfo-ai's v2 settings history in the environment. A conversation held while its v2 switch was on may cite a route 4 answer or an identity version 2 definition, which the floor does not serve.
+1. Check dfo-ai's v2 settings history in the environment. A conversation held while its v2 switch was on may cite a v2 component or a Graph route, which the floor does not serve.
 1. Freeze pushes to `v2` with a ruleset that blocks updates to the branch, so no push deploys over the rollback while it runs.
 1. Turn the v2 switches off, so no route writes a version or a job. `recover` still restarts failed file jobs, inserts missing ones and writes purge rows, whatever the switches say.
 1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed.
@@ -236,11 +237,11 @@ Floor image: no drill has deployed it yet. The rollback builds the floor from so
 
 To roll forward, enable `deploy-v2.yml` and dispatch it with `target_sha` the `v2` tip and **rollback** cleared, then resume each schedule the warning named with `gcloud scheduler jobs resume <name> --location=<region> --project=<project>`, or on v2 apply the Terraform of `infra/dfo-v2/apis` by hand, which sets each schedule's `paused`. On dev and production a Terraform apply leaves a paused schedule paused, so the resume command is the only route there.
 
-The `landing` job in `.github/workflows/migrations.yml` proves the store side for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, since the floor image has no `recover` task and the task needs a Cloud Tasks queue and both buckets, which the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
+The `landing` job in `.github/workflows/migrations.yml` proves the store side for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, which needs a Cloud Tasks queue and both buckets that the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
 
-A migration the floor does not approve, anything after `1019`, fails the floor leg by design, and the preflight refuses a floor rollback once one has applied.
+A migration the floor does not approve, anything after `1021`, fails the floor leg by design, and the preflight refuses a floor rollback once one has applied.
 
-These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them. `reconcile-slot-holds` is a scheduled task, paused with the others.
+Run these operator commands on the image that serves, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. `reconcile-slot-holds` is a scheduled task, paused with the others.
 
 Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
 
@@ -475,6 +476,8 @@ The last command points the three scheduled jobs at the digest the older revisio
 
 Each task below is a `datasets-maintenance` subcommand run as the maintenance Cloud Run job. `src/dfo_apis/maintenance/cli.py` documents every argument, output line and exit status.
 
+Use the operator guides for [version takedown](takedown.md), [component withdrawal](withdraw.md), [memo and file purges](purge.md) and [restoring service or recipes](restore.md).
+
 ### Answer memo and the mixer
 
 With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, Search admits and publishes answer-memo entries only while the live mixer serves the bound release's `dc_serving_revision` alone. Search reads the mixer's revision from the Cloud Run Admin API through `DFO_GRAPH_GENERATION_SERVICE`, refreshes it at most once a minute while memo requests arrive, and trusts a read for at most 300 seconds. An unknown read, split traffic or another revision turns the memo off for those requests until a read matches, and the requests still resolve live. A fixed `DFO_GRAPH_GENERATION` token never matches, so set `DFO_GRAPH_GENERATION_SERVICE` before turning both settings on. The conversion catalogue reloads after a release swap commits.
@@ -587,3 +590,11 @@ The runtime container uses `debian:bookworm-slim` with installed CA certificates
 - Builds, tests, warms ResolveKit SQLite caches, and pushes container images.
 - Updates Cloud Run revisions using `gcloud run services update --image=...` after CI checks pass.
 - Ships migration DDL under `src/dfo_apis/stores/database/migrations/` and `src/dfo_apis/presentation/store/migrations/`; the deploy workflow drives both migration jobs on every deploy (documented in [deploy/postgres.md](postgres.md)).
+
+### Public v2 links
+
+`DFO_EMIT_V2_PATHS` defaults to false. Enable it after the website serves the v2 Graph and Datasets reads and its documentation reader handles the v2 node response. Set it consistently on the API, worker and any maintenance Job that renders bundles. New source documentation links use the node detail's documentation member. A stored Datasets citation uses v2 version facts only when the exact version is available directly or through a proven pinned alias, and the stored row hashes agree.
+
+Legacy live and saved card/slot downloads, query-bearing dataset reads, bundle reproduction calls, rebuild POST bodies, computed frame links and dimension values keep their existing routes. No proven v2 replacement preserves every option and stored rendition on those paths. Bundles already issued keep their original URLs. The client contract's [retired route table](../contract/client/README.md#retired-website-routes) documents the recovery response for those links.
+
+For a later release whose candidate serves the v2 service document, set `V2_WARM_PROBE=true` when running the deploy warm-up script. Its first probe then reads `GET /v2`. The Explorer schema and UN-term reads continue to warm their existing responses.

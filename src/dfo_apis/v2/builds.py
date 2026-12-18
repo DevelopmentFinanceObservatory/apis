@@ -70,12 +70,12 @@ the request has
 
 from __future__ import annotations
 
-import asyncio
 import contextvars
 import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -83,6 +83,8 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.admission.admission import within_sync_budget
+from dfo_apis.datasets.admission.class_executor import Seat
+from dfo_apis.datasets.admission.classes import WorkClass, current_classes
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.builds.build import derived_definition
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
@@ -138,6 +140,7 @@ from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, reg
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import version_problem, withdrawal_problem
+from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -227,35 +230,44 @@ def _refuse_cut_over_cap(
         raise refusal_problem(exc) from exc
 
 
-def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
-    """Run the inline job's build in a thread under a copy of the current context, which the
-    caller has bound to the request scope. Its reads (`DefinitionDeps.deadline`) and its work
-    (`DefinitionDeps.work_deadline`) stop at a deadline `RUN_DEADLINE_SECONDS` after the thread
-    starts. The thread frees the slot it was given."""
-    context = contextvars.copy_context()
+def _inline_build(runtime: DatasetsRuntime, job: Job) -> None:
+    """Run the reserved inline build with a separate deadline."""
+    deadline = time.monotonic() + RUN_DEADLINE_SECONDS
+    try:
+        run_build_job(
+            inline=True,
+            job=job,
+            job_store=runtime.job_store,
+            # The attempt's recheck reads the synchronous budget route 8 admitted it by.
+            deps=replace(
+                runtime.definition_deps(),
+                settings=runtime.settings,
+                deadline=deadline,
+                work_deadline=deadline,
+            ),
+            services=runtime.build_services,
+        )
+    except Exception:
+        logger.exception("v2 inline build of job %r raised", job.id)
 
-    def build() -> None:
-        deadline = time.monotonic() + RUN_DEADLINE_SECONDS
+
+def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
+    """Start a module-mode inline thread and return its slot when it ends."""
+
+    def run() -> None:
         try:
-            run_build_job(
-                inline=True,
-                job=job,
-                job_store=runtime.job_store,
-                # The attempt's recheck reads the synchronous budget route 8 admitted it by.
-                deps=replace(
-                    runtime.definition_deps(),
-                    settings=runtime.settings,
-                    deadline=deadline,
-                    work_deadline=deadline,
-                ),
-                services=runtime.build_services,
-            )
-        except Exception:
-            logger.exception("v2 inline build of job %r raised", job.id)
+            _inline_build(runtime, job)
         finally:
             runtime.slots.release()
 
-    threading.Thread(target=context.run, args=(build,), name=f"build-{job.id}", daemon=True).start()
+    context = contextvars.copy_context()
+    try:
+        threading.Thread(
+            target=context.run, args=(run,), name=f"build-{job.id}", daemon=True
+        ).start()
+    except BaseException:
+        runtime.slots.release()
+        raise
 
 
 def _job_for(
@@ -275,8 +287,22 @@ def _job_for(
         sync_budget_requests=runtime.settings.sync_budget_requests,
     )
     tier = _build_tier(caller)
-    slot = budget and priority == "foreground" and runtime.slots.try_acquire(tier)
-    inline = slot
+    classes = current_classes()
+    slot: Seat | Callable[[], None] | None = None
+    if budget and priority == "foreground":
+        if classes is not None:
+            slot = classes.take(WorkClass.build, tier)
+            if slot is None:
+                joined = runtime.job_store.join_live(
+                    kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
+                )
+                if joined is None:
+                    raise class_full(WorkClass.build)
+                job, raised = joined
+                return _dispatched(runtime, job, written=raised)
+        elif runtime.slots.try_acquire(tier):
+            slot = runtime.slots.release
+    inline = slot is not None
     try:
         _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
         if tier is Tier.ANONYMOUS and not inline:
@@ -304,14 +330,23 @@ def _job_for(
             ) from None
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
-        if inserted and inline and job.state == "running":
-            _start_inline(runtime, job)
-            slot = False
+        if inserted and slot is not None and job.state == "running":
+            transferred, slot = slot, None
+            if isinstance(transferred, Seat):
+                transferred.executor.submit_seated(
+                    transferred,
+                    lambda: _inline_build(runtime, job),
+                    refuse=lambda: class_full(WorkClass.build),
+                )
+            else:
+                _start_inline(runtime, job)
             return job
         return _dispatched(runtime, job, written=inserted)
     finally:
-        if slot:
-            runtime.slots.release()
+        if isinstance(slot, Seat):
+            slot.release()
+        elif slot is not None:
+            slot()
 
 
 def _joined_only(runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool) -> Job:
@@ -613,11 +648,13 @@ async def request_version(
     rebuild: str | None,
 ) -> Served | Building:
     """Serve the stored latest version, or the job that builds the requested one."""
-    state = await asyncio.to_thread(_stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild)
+    state = await blocking(
+        _stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild, tier=caller.tier
+    )
     if isinstance(state, Served):
         return state
     mode = "latest" if rebuild is None else rebuild_mode(rebuild)
-    job = await asyncio.to_thread(
+    job = await blocking(
         _admitted_job,
         runtime,
         # A rebuild builds under the dataset the named version's row records.
@@ -626,6 +663,8 @@ async def request_version(
         recorded=state,
         caller=caller,
         priority=priority,
+        tier=_build_tier(caller),
+        work=WorkClass.background if priority == "background" else WorkClass.page,
     )
     return Building(job=job, requested=state)
 

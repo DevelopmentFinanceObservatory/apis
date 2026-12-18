@@ -127,7 +127,8 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import can_make_sql, withdrawn_condition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
-type JobKind = Literal["build", "xlsx", "bundle", "pass"]
+type JobKind = Literal["build", "xlsx", "bundle", "pass", "component_pass"]
+type PassKind = Literal["pass", "component_pass"]
 type FileKind = Literal["xlsx", "bundle"]
 type JobStatus = Literal["queued", "running", "succeeded", "failed"]
 type JobPriority = Literal["foreground", "background"]
@@ -138,7 +139,7 @@ JOB_ID_PREFIX = "job_"
 # Every kind of job this code runs, recovers or settles. A `LiveJobStore` changes the state of
 # a job of these kinds alone, so a row of a kind a later release added waits `pending` for an
 # image that names it.
-JOB_KINDS: tuple[JobKind, ...] = ("build", "xlsx", "bundle", "pass")
+JOB_KINDS: tuple[JobKind, ...] = ("build", "xlsx", "bundle", "pass", "component_pass")
 
 # The files the worker prepares after publication, one file job each.
 FILE_KINDS: tuple[FileKind, ...] = ("xlsx", "bundle")
@@ -146,6 +147,7 @@ FILE_MODE_PREFIX = "file:"
 
 # The mode and fingerprint prefix of a pass job.
 PASS_MODE_PREFIX = "pass:"
+COMPONENT_PASS_MODE_PREFIX = "component_pass:"
 
 # A claim's lease, renewed by every progress write to this many seconds past it.
 JOB_LEASE_SECONDS = 120
@@ -322,10 +324,11 @@ def file_fingerprint(*, version_id: str, kind: FileKind) -> str:
     return f"{version_id}:{kind}"
 
 
-def pass_fingerprint(version_id: str) -> str:
+def pass_fingerprint(version_id: str, *, kind: PassKind = "pass") -> str:
     """The join key, and the mode, of the pass job that moves a dataset's live share slots to
     `version_id`."""
-    return PASS_MODE_PREFIX + version_id
+    prefix = PASS_MODE_PREFIX if kind == "pass" else COMPONENT_PASS_MODE_PREFIX
+    return prefix + version_id
 
 
 @dataclass(frozen=True)
@@ -389,9 +392,11 @@ class Job:
     @property
     def pass_version(self) -> str | None:
         """The `cv_` a pass job moves the live share slots to, `None` for any other job."""
-        if self.kind != "pass":
-            return None
-        return self.mode.removeprefix(PASS_MODE_PREFIX)
+        if self.kind == "pass":
+            return self.mode.removeprefix(PASS_MODE_PREFIX)
+        if self.kind == "component_pass":
+            return self.mode.removeprefix(COMPONENT_PASS_MODE_PREFIX)
+        return None
 
     def lease_lapsed(self, now: datetime) -> bool:
         """Whether this is a `running` job whose lease ended before `now`."""
@@ -597,6 +602,7 @@ def insert_pass_job(
     dataset: str,
     version_id: str,
     rewind_to: int = 0,
+    kind: PassKind = "pass",
     at: datetime | None = None,
 ) -> Job:
     """Inserts a `pending` pass job moving `dataset`'s live share slots to `version_id`
@@ -604,7 +610,7 @@ def insert_pass_job(
     key: the one inserted, at `pass_cursor` `rewind_to`, or the one already live, whose
     `pass_cursor` moves back to `rewind_to` when that is lower. `at` replaces the database
     clock in tests."""
-    fingerprint = pass_fingerprint(version_id)
+    fingerprint = pass_fingerprint(version_id, kind=kind)
     identity = {"dataset": dataset, "mode": fingerprint, "build_rule": ""}
     found = _fetch_job(
         tx,
@@ -612,12 +618,12 @@ def insert_pass_job(
         "request_identity, options, coverage_stamp, state, estimate_rows, estimate_requests, "
         "rows_written, attempt_count, priority, pass_cursor, created_at, updated_at, "
         "submitted_at) "
-        "SELECT %s, 'pass', %s, %s, %s, '{}'::jsonb, '', 'pending', 0, 0, 0, 0, 'background', "
+        "SELECT %s, %s, %s, %s, %s, '{}'::jsonb, '', 'pending', 0, 0, 0, 0, 'background', "
         f"%s, {_NOW}, {_NOW}, {_NOW} FROM {_CLOCK} WHERE TRUE "
         f"ON CONFLICT (dataset, fingerprint) WHERE {_JOIN_KEY} DO UPDATE SET "
         "pass_cursor = LEAST(operation.pass_cursor, EXCLUDED.pass_cursor) "
         f"RETURNING {_COLUMNS}, updated_at AS read_at",
-        (new_job_id(), dataset, fingerprint, identity, rewind_to, _STATEMENT_CLOCK),
+        (new_job_id(), kind, dataset, fingerprint, identity, rewind_to, _STATEMENT_CLOCK),
         at,
     )
     # The upsert returns the inserted row or the live one it updated.
@@ -628,7 +634,8 @@ def insert_pass_job(
 def pass_cursor(tx: Transaction, job_id: str) -> int:
     """The last `datasets.hold` id the pass job `job_id` finished, 0 before the first."""
     row = tx.fetch_one(
-        "SELECT pass_cursor FROM datasets.operation WHERE kind = 'pass' AND id = %s", (job_id,)
+        "SELECT pass_cursor FROM datasets.operation WHERE kind IN ('pass', 'component_pass') AND id = %s",
+        (job_id,),
     )
     return cast(int, row["pass_cursor"]) if row is not None and row["pass_cursor"] else 0
 
@@ -651,7 +658,7 @@ def advance_pass(
         "UPDATE datasets.operation SET pass_cursor = CASE WHEN pass_cursor = %s THEN %s "
         "ELSE pass_cursor END, lease_seconds = CEIL(EXTRACT(EPOCH FROM "
         f"({_NOW} - claimed_at)))::int + {JOB_LEASE_SECONDS}, updated_at = {_NOW} "
-        f"FROM {_CLOCK} WHERE kind = 'pass' AND id = %s AND state = 'running' "
+        f"FROM {_CLOCK} WHERE kind IN ('pass', 'component_pass') AND id = %s AND state = 'running' "
         "AND attempt_count = %s RETURNING pass_cursor",
         (expected, cursor, at, job_id, attempt),
     )

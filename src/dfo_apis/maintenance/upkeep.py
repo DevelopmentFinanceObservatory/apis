@@ -3,8 +3,9 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, timedelta
 from functools import partial
 from pathlib import Path
@@ -15,6 +16,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
+from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
@@ -33,19 +35,26 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
 )
+from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    Takedown,
     TakedownLockTimeout,
     TakedownRefused,
     reconcile_withdrawn,
     take_down,
     unwithdrawn_revocations,
 )
-from dfo_apis.datasets.serving.operations.dispatch import RECOVER_JOBS_BATCH, recover_jobs
+from dfo_apis.datasets.serving.operations.dispatch import (
+    RECOVER_JOBS_BATCH,
+    dispatch_job_if_due,
+    recover_jobs,
+)
 from dfo_apis.datasets.serving.operations.jobs import JOB_KINDS, KEEP_RETRY_AFTER, LiveJobStore
 from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
 from dfo_apis.datasets.serving.operations.store import (
     Clock,
+    OperationBacklogFull,
     delete_terminal_operations,
     fail_abandoned_operations,
     utc_now,
@@ -60,7 +69,33 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_sum_refusals,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.maintenance.edge import (
+    EdgePurge,
+    EdgePurgeFailed,
+    configured_purge,
+    purge_dataset_files,
+)
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.presentation.components.mapping import (
+    Mapped,
+    map_components,
+    map_scheduled_components,
+    mapping_enabled,
+    reconcile_owners,
+)
+from dfo_apis.presentation.components.withdraw import (
+    TakedownImpact,
+    pages_referencing,
+    purge_tags,
+    withdraw_component,
+    withdraw_drawn_on,
+)
+from dfo_apis.presentation.components.write import (
+    Recovery,
+    age_component_writes,
+    recover_component_writes,
+)
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, repair_slot
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
@@ -69,7 +104,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import withdrawals
+from dfo_apis.stores.database import component_live, pinned_map, v2_versions, withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -91,6 +126,7 @@ from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
@@ -228,6 +264,8 @@ def run_recover(
         if live_slot_pass_enabled()
         else SlotRepairs(repaired=0, ended=0, failed=0)
     )
+    component_writes = _repair_component_writes(store)
+    mapped = _map_legacy_period(store, artifact_store) if mapping_enabled() else Mapped(0, 0, None)
     emit(
         "datasets_recovered",
         finished_keeps=recovered.finished,
@@ -242,6 +280,12 @@ def run_recover(
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
+        settled_component_writes=component_writes.settled,
+        released_component_withdrawals=component_writes.released,
+        failed_component_repair=component_writes.failed,
+        mapped_legacy_components=mapped.mapped,
+        deferred_legacy_components=mapped.deferred,
+        next_legacy_id=mapped.next_after,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -335,6 +379,7 @@ def run_recover(
         + int(jobs.lookups_unavailable)
         + len(jobs.failed_listings)
         + slots.failed
+        + component_writes.failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -385,6 +430,163 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
     finally:
         close_presentation_pool()
     return SlotRepairs(repaired=len(holders) - failed, ended=ended, failed=failed)
+
+
+def _repair_component_writes(store: DatasetStore) -> Recovery:
+    # Repair also runs when the component routes are unmounted after a rollback.
+    if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+        return Recovery()
+    try:
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            return recover_component_writes(presentation=presentation, datasets=store)
+        finally:
+            close_presentation_pool()
+    except Exception as exc:
+        emit("datasets_component_repair_failed", severity="ERROR", error=type(exc).__name__)
+        return Recovery(failed=1)
+
+
+def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -> Mapped:
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        return map_scheduled_components(
+            presentation=presentation,
+            datasets=store,
+            copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
+        )
+    finally:
+        close_presentation_pool()
+
+
+def map_components_command(
+    *, after: str, limit: int, owner_export: Path | None, drain: bool
+) -> int:
+    """Map old components manually and optionally drain every remaining batch."""
+    owners: dict[str, str | None] = {}
+    if owner_export is not None:
+        owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
+
+    def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
+        assert isinstance(artifact_store, LiveArtifactStore)
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            reconciled = reconcile_owners(presentation, owners)
+            copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+            cursor = after
+            deferred = 0
+            while True:
+                result = map_components(
+                    presentation=presentation,
+                    datasets=store,
+                    copies=copies,
+                    limit=limit,
+                    after=cursor,
+                )
+                deferred += result.deferred
+                emit(
+                    "legacy_component_mapping",
+                    reconciled_owners=reconciled,
+                    mapped=result.mapped,
+                    deferred=result.deferred,
+                    next_after=result.next_after,
+                )
+                if not drain or result.next_after is None:
+                    return deferred
+                cursor = result.next_after
+        finally:
+            close_presentation_pool()
+
+    return run_over_artifacts("admin map-components", run)
+
+
+def stale_live_datasets(
+    store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
+) -> list[str]:
+    """Return stale live datasets oldest first, regardless of holder kind."""
+    stale: list[v2_versions.Dataset] = []
+    with store.transaction() as tx:
+        now = v2_versions.database_now(tx)
+        for dataset_id in discover(tx):
+            head = v2_versions.get_head(tx, dataset_id)
+            if head is None or head.dataset.latest_version is None:
+                continue
+            if dataset_stale_reason(tx, head, serving=None, now=now) is not None:
+                stale.append(head.dataset)
+    stale.sort(key=lambda d: (d.head_read_at is not None, d.head_read_at, d.dataset_id))
+    return [dataset.dataset_id for dataset in stale]
+
+
+def enqueue_live_refresh(
+    dataset_ids: Sequence[str],
+    *,
+    jobs: LiveJobStore,
+    task_client: TaskClient,
+    refusal_event: str = "datasets_live_build_refused",
+) -> tuple[int, int]:
+    """Join or enqueue background latest jobs. Stop when the background backlog is full."""
+    builds = failed = 0
+    for index, dataset_id in enumerate(dataset_ids):
+        try:
+            job, _ = jobs.create_or_join(
+                kind="build",
+                dataset=dataset_id,
+                mode="latest",
+                build_rule=DATASETS_CAPABILITY_VERSION,
+                estimate=Estimate(rows=0, requests=0),
+                inline=False,
+                priority="background",
+            )
+        except OperationBacklogFull as exc:
+            emit(
+                refusal_event,
+                severity="WARNING",
+                dataset=dataset_id,
+                error=str(exc),
+                left=len(dataset_ids) - index,
+            )
+            return builds, failed + 1
+        builds += 1
+        started = dispatch_job_if_due(job, job_store=jobs, task_client=task_client)
+        if started.state == "pending" and started.dispatched_at is None:
+            failed += 1
+    return builds, failed
+
+
+def run_refresh_live_components(
+    *, store: DatasetStore, task_client: TaskClient, job_store: LiveJobStore | None = None
+) -> tuple[int, int]:
+    """Refresh subscribed components without opening Presentation or visiting v1 slots."""
+    if not component_live.scheduling_enabled():
+        return 0, 0
+    return enqueue_live_refresh(
+        stale_live_datasets(store, component_live.datasets),
+        jobs=job_store if job_store is not None else LiveJobStore(store=store),
+        task_client=task_client,
+    )
+
+
+def refresh_live_components_command() -> int:
+    """Run the daily refresh after the v1 reconciler is retired."""
+    if not component_live.scheduling_enabled():
+        return 0
+    settings = TaskClientSettings.from_env()
+    task_client = build_live_task_client(
+        queue=settings.tasks_queue,
+        background_queue=settings.tasks_background_queue,
+        worker_url=settings.worker_url,
+        worker_invoker_service_account=settings.worker_invoker_service_account,
+    )
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        builds, failed = run_refresh_live_components(store=store, task_client=task_client)
+        emit("datasets_live_components_refreshed", builds=builds, failed=failed)
+        return failed
+    finally:
+        try:
+            task_client.close()
+        finally:
+            close_shared_pool()
 
 
 def recover_command() -> int:
@@ -530,6 +732,21 @@ def age_operations() -> int:
             emit("datasets_daily_count_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_daily_counts_aged", deleted_daily_counts=counts)
+        if os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+            try:
+                presentation = LiveDatasetStore(connections=presentation_shared_pool())
+                try:
+                    removed = age_component_writes(presentation)
+                finally:
+                    close_presentation_pool()
+            except Exception as exc:
+                emit(
+                    "datasets_component_write_cleanup_failed",
+                    severity="ERROR",
+                    error=type(exc).__name__,
+                )
+            else:
+                emit("datasets_component_writes_aged", deleted_component_writes=removed)
         # The v2 retention is independent of the operation ledger too, and acts only on v2
         # rows: its failure is logged at ERROR and leaves the task's result as it was.
         run_v2_retention(store=store)
@@ -622,6 +839,59 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
 TAKEDOWN_WITHDRAWING = 3
 
 
+class _ComponentTakedownSettings(BaseSettings):
+    dfo_takedown_components: bool = False
+
+
+def _takedown_impact(
+    store: DatasetStore, outcome: Takedown, *, by: str, edge: EdgePurge | None
+) -> tuple[TakedownImpact, int, bool]:
+    versions = sorted({*outcome.withdrawn, *outcome.already})
+    with store.transaction() as tx:
+        # Inherited withdrawals outlive their version rows. Include them on a rerun
+        # even if no live metadata row still connects the descendant to this root.
+        older = tx.fetch_all(
+            "SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = %s",
+            (v2_versions.LINEAGE_PREFIX + outcome.version_id,),
+        )
+        versions = sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
+        legacy = pinned_map.legacy_content_versions(tx, versions)
+
+    impact = TakedownImpact(tuple(versions))
+    failed = False
+    try:
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            impact = withdraw_drawn_on(
+                presentation=presentation,
+                datasets=store,
+                versions=versions,
+                cause=f"takedown:{outcome.version_id}",
+                by=by,
+            )
+        finally:
+            close_presentation_pool()
+    except Exception as exc:
+        failed = True
+        emit("datasets_component_takedown_failed", severity="ERROR", error=type(exc).__name__)
+
+    purged = 0
+    if edge is None:
+        emit("dataset_file_purge_skipped", content_versions=legacy)
+    else:
+        try:
+            purged = purge_dataset_files(legacy, config=edge)
+        except EdgePurgeFailed as exc:
+            failed = True
+            emit(
+                "dataset_file_purge_failed",
+                severity="ERROR",
+                error=str(exc),
+                content_versions=legacy,
+            )
+    return impact, purged, failed or bool(impact.failed)
+
+
 def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
     """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
@@ -635,10 +905,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     1, having written nothing."""
     try:
         settings = MaintenanceSettings()
-    except ValidationError as exc:
+        components_on = _ComponentTakedownSettings().dfo_takedown_components
+        edge = configured_purge() if components_on else None
+    except (ValidationError, EdgePurgeFailed) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="takedown", error=str(exc))
         return 1
     store = LiveDatasetStore(connections=shared_pool())
+    aftermath: dict[str, object] = {
+        "not_covered": "components and pages drawn on these versions are not withdrawn, and cached "
+        "copies are not purged from the edge"
+    }
+    aftermath_failed = False
     try:
         artifacts = LiveArtifactStore(
             buckets={
@@ -655,6 +932,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+        if components_on:
+            impact, edge_count, aftermath_failed = _takedown_impact(
+                store, outcome, by=by, edge=edge
+            )
+            aftermath = {
+                "components_withdrawn": impact.components,
+                "pages_affected": impact.pages,
+                "failed_component_withdrawals": impact.failed,
+                "purge_tags": impact.tags,
+                "dataset_tags_purged": edge_count,
+            }
     except TakedownLockTimeout as exc:
         emit(
             "datasets_maintenance_failed",
@@ -679,7 +967,7 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         close_shared_pool()
     emit(
         "datasets_version_taken_down",
-        severity="ERROR" if outcome.failed else "INFO",
+        severity="ERROR" if outcome.failed or aftermath_failed else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
         state="withdrawing" if outcome.withdrawing else "purged",
@@ -691,14 +979,64 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         tombstoned_objects=len(outcome.tombstoned),
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,
-        not_covered=(
-            "components and pages drawn on these versions are not withdrawn, and cached "
-            "copies are not purged from the edge"
-        ),
+        **aftermath,
     )
-    if outcome.failed:
+    if outcome.failed or aftermath_failed:
         return 1
     return TAKEDOWN_WITHDRAWING if outcome.withdrawing else 0
+
+
+def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
+    """Withdraw one component and report the origin tags that could expand it."""
+    if not _ComponentTakedownSettings().dfo_takedown_components:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="withdraw",
+            error="DFO_TAKEDOWN_COMPONENTS must be enabled",
+        )
+        return 1
+    if not reason.strip() or not by.strip():
+        raise ValueError("component withdrawal needs a reason and an operator")
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            with presentation.transaction() as tx:
+                if (
+                    tx.fetch_one(
+                        "SELECT 1 FROM presentation.v2_component WHERE id = %s", (component_id,)
+                    )
+                    is None
+                ):
+                    emit(
+                        "datasets_maintenance_failed",
+                        severity="ERROR",
+                        task="withdraw",
+                        error=f"component {component_id} was not found",
+                    )
+                    return 1
+                pages = pages_referencing(tx, [component_id]).get(component_id, set())
+            tags = purge_tags(components=[component_id], pages=pages)
+            changed = withdraw_component(
+                presentation=presentation,
+                datasets=store,
+                component_id=component_id,
+                cause=f"admin:{reason}",
+                by=by,
+                tags=tags,
+            )
+            emit(
+                "datasets_component_withdrawn",
+                component_id=component_id,
+                changed=changed,
+                purge_tags=tags,
+            )
+            return 0
+        finally:
+            close_presentation_pool()
+    finally:
+        close_shared_pool()
 
 
 class IdMapLoad(NamedTuple):
@@ -1012,6 +1350,7 @@ LABELLED = "'^({})$'".format(
     "|".join(
         (
             "secret-sha256:[0-9a-f]{16}",
+            ACCOUNT_LABEL_PATTERN,
             *(
                 f"{prefix}[0-9a-f]{{{CALLER_KEY_DIGEST_LENGTH}}}"
                 for prefix in CALLER_KEY_PREFIXES.values()
@@ -1059,8 +1398,8 @@ WHERE reference_kind = 'pin'
   AND principal !~ {LABELLED}""",
 )
 """The statements of `0026_artifact_reference_principal_label.sql`, which the migration
-explains, matching only a principal `LABELLED` does not, so an open caller's `ip:`, `user:` or
-`conversation:` key and a second run are left alone. The lock queues pins until the transaction
+explains, matching only a principal `LABELLED` does not, so caller keys and verified service-account
+labels survive settle. The lock queues pins until the transaction
 ends: a pin landing between
 the fold and the rewrite would otherwise make the rewrite collide with its row, or leave a raw
 row the count reports."""

@@ -31,6 +31,7 @@
 !src/**/*.sql
 !src/**/*.md
 !src/dfo_apis/datasets/doors/computed/licence_restrictions.json
+!src/dfo_apis/v2/fonts/DejaVuSans.ttf
 !src/dfo_apis/v2/openapi.json
 !src/dfo_apis/search/families/series/equivalent_series.json
 !src/dfo_apis/search/families/series/equivalent_series.schema.json
@@ -135,6 +136,8 @@
 !packages/client-contract/src/dfo_client_contract/rules/rules.schema.json
 !packages/client-contract/src/dfo_client_contract/rules/series-left-out.json
 !packages/client-contract/src/dfo_client_contract/rules/timeout-and-retries.json
+!packages/client-contract/src/dfo_client_contract/route-tombstones.json
+!packages/client-contract/src/dfo_client_contract/route-tombstones.schema.json
 !packages/client-contract/src/dfo_client_contract/saved-file.schema.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-answer-party-totals-left-out.json
 !packages/client-contract/src/dfo_client_contract/saved-files/saved-complete-with-missing-rejected.json

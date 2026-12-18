@@ -132,7 +132,9 @@ def _build_sources_for_refs(
     """
     citation_by_ref = citation_sources_by_ref(resolved_frame.manifest)
     retrieved = resolved_frame.retrieved_on.isoformat()
-    derived = resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX)
+    derived = resolved_frame.manifest.get(
+        "computed"
+    ) is True or resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX)
     cited_refs: list[str | None] = [*citation_by_ref] if derived and citation_by_ref else [None]
 
     id_by_raw_ref: dict[str | None, str] = {}
@@ -573,7 +575,8 @@ def build_provenance(
         "citation": _build_citation(
             sources=sources,
             retrieved=resolved_frame.retrieved_on,
-            processed=figures_processed(
+            processed=resolved_frame.manifest.get("computed") is True
+            or figures_processed(
                 version_id=resolved_frame.frame_ref.spec_id,
                 steps=[*(() if record is None else record.known_steps), *card_steps],
             ),

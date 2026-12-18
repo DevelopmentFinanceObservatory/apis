@@ -71,18 +71,19 @@ alone. A dataset id outside the `spec_` grammar, or an
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import math
 import re
 import time
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
@@ -132,6 +133,7 @@ from dfo_apis.v2.versions import (
     version_ref,
     wire_time,
 )
+from dfo_apis.v2.work import blocking, page_handler, wait_slot
 
 DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
@@ -258,6 +260,7 @@ def datasets_router(
     checked_body = json_body(allowed_origins=allowed_origins)
 
     @router.get("/v2/datasets/{dataset_id}")
+    @page_handler
     def get_dataset(dataset_id: str, request: Request) -> Response:
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
@@ -290,9 +293,9 @@ def datasets_router(
         # id answers 308 without a build token: off the event loop, as every store read here. A
         # rebuild reads its named version first (`builds.request_version`), so a dataset the
         # id map moved does not hide the version.
-        await asyncio.to_thread(_check_dataset_id, runtime, dataset_id)
+        await blocking(_check_dataset_id, runtime, dataset_id)
         if rebuild is None:
-            await asyncio.to_thread(_registered_dataset, runtime, dataset_id)
+            await blocking(_registered_dataset, runtime, dataset_id)
         admitted = await runtime.admission.admit(request, BUILD_CLASS)
         caller = admitted.caller
         # Read before the request, so a malformed wait starts no build. The wait's deadline
@@ -307,7 +310,7 @@ def datasets_router(
             rebuild=rebuild,
         )
         if isinstance(outcome, Served):
-            return await asyncio.to_thread(
+            return await blocking(
                 _version_response,
                 runtime,
                 outcome.version,
@@ -319,15 +322,15 @@ def datasets_router(
         job = outcome.job
         headers = admitted.window.headers()
         if priority is None and (deadline is None or time.monotonic() < deadline):
-            with runtime.waits.holding(caller.key) as admitted:
+            with wait_slot(runtime.waits, caller) as admitted:
                 if admitted:
                     if deadline is not None:
                         job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
         if job.status == "succeeded" and job.result_version is not None:
-            built = await asyncio.to_thread(_stored_version, runtime, job.result_version)
+            built = await blocking(_stored_version, runtime, job.result_version)
             if built is not None:
-                return await asyncio.to_thread(
+                return await blocking(
                     _version_response,
                     runtime,
                     built,
@@ -338,11 +341,12 @@ def datasets_router(
                 )
         if job.status == "failed":
             raise stored_problem(job.problem)
-        body_out = await asyncio.to_thread(job_body, runtime, job)
+        body_out = await blocking(job_body, runtime, job)
         headers |= {"Location": job_href(job.id), "Retry-After": str(job_retry_after(job))}
         return json_response(body_out, status_code=202, headers=headers)
 
     @router.get("/v2/datasets/{dataset_id}/versions")
+    @page_handler
     def list_versions(
         dataset_id: str,
         request: Request,
@@ -411,12 +415,26 @@ def datasets_router(
         return response
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}")
+    @page_handler
     def get_version(
         dataset_id: str,
         version_id: str,
         request: Request,
         page_token: Annotated[str | None, Query()] = None,
+        view: Literal["presentation"] | None = None,
+        dimension: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+        q: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     ) -> Response:
+        if view is None and (dimension is not None or q is not None):
+            raise ProblemError(
+                "request_invalid",
+                detail="Dimension filters require view=presentation.",
+                pointer="/view",
+            )
+        if view is not None and page_token is not None:
+            raise ProblemError(
+                "request_invalid", detail="The frame view is not paged.", pointer="/page_token"
+            )
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
@@ -424,9 +442,12 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
+        if view == "presentation":
+            body["presentation"] = _frame_view(runtime, found, dimension=dimension, query=q)
         return cached_response(request, _dumps(body), CacheClass.STORED, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
+    @page_handler
     def get_data(
         dataset_id: str,
         version_id: str,
@@ -600,6 +621,45 @@ def _file_pending(version: Version, file_format: str, retry_after: int) -> Probl
     )
 
 
+def _frame_view(
+    runtime: DatasetsRuntime, version: Version, *, dimension: str | None, query: str | None
+) -> Mapping[str, object]:
+    from dfo_apis.presentation.components.chart import frame_view
+    from dfo_apis.presentation.components.selection import SelectionRejected
+
+    if "parquet" not in version.files:
+        raise _cannot_make(version, "parquet")
+    tier, name = file_location(version, "parquet")
+    pages = (
+        runtime.page_reads.holding() if current_classes() is None else contextlib.nullcontext(True)
+    )
+    try:
+        with pages as admitted:
+            if not admitted:
+                raise ProblemError(
+                    "capacity_exhausted",
+                    detail="Every frame reader is busy.",
+                    retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
+                )
+            with runtime.request_scope(), runtime.files.open(tier, name) as stream:
+                return frame_view(
+                    stream,
+                    version=version,
+                    dimension=dimension,
+                    query=query,
+                    datasets=runtime.store,
+                    enrichment=runtime.enrichment,
+                )
+    except ObjectMissing:
+        raise _expired(version, what="frame") from None
+    except MemoryError:
+        raise ProblemError(
+            "service_unavailable", detail="Component frame readers are busy."
+        ) from None
+    except SelectionRejected as exc:
+        raise ProblemError("request_invalid", detail=exc.detail, pointer=exc.pointer) from None
+
+
 def _expired(version: Version, *, what: str) -> ProblemError:
     """`410 version_expired` with the rebuild request, for a recorded object of `version` that is
     missing from the bucket. `what` names the object, as "rows"."""
@@ -677,7 +737,12 @@ def _json_rows(
         )
     tier, object_name = file_location(version, "parquet")
     try:
-        with runtime.page_reads.holding() as admitted:
+        pages = (
+            runtime.page_reads.holding()
+            if current_classes() is None
+            else contextlib.nullcontext(True)
+        )
+        with pages as admitted:
             if not admitted:
                 raise ProblemError(
                     "capacity_exhausted",

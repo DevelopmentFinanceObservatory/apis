@@ -72,6 +72,7 @@ from datetime import timedelta
 
 from google.api_core.exceptions import GoogleAPICallError
 
+from dfo_apis.datasets.serving.builds import permanent_bytes
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.database import definition_rows, v2_versions, write_grants
@@ -153,6 +154,7 @@ def delete_marked(
             )
         batch = [version_id for version_id in listed if version_id not in seen]
         if not batch:
+            permanent_bytes.reconcile(store)
             return outcome
         for version_id in batch:
             seen.add(version_id)

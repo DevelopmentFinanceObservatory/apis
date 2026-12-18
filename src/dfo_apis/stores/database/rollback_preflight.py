@@ -47,11 +47,11 @@ type RefusalCode = Literal[
     "version_held_or_kept", "migration_past_floor", "v2_jobs_active", "pins_migrated"
 ]
 
-FLOOR_COMMIT = "c479ef9c2e353907adeef0a120b5afbd61b878d3"
-"""The rollback floor of the datasets v2 tables: the merge of #937, the first image whose
-`verify-rollback` approves `1018` and `1019`."""
+FLOOR_COMMIT = "ff0f1f0d78d2568757887bb047e1e6a6045bdf15"
+"""The rollback floor of the datasets v2 tables: the merge of #988, the first image whose
+`verify-rollback` approves `1020` and `1021`, and Presentation's `1000` through `1004`."""
 
-FLOOR_LAST_MIGRATION = "1019_held_id.sql"
+FLOOR_LAST_MIGRATION = "1021_v2_live_components.sql"
 """The newest migration `FLOOR_COMMIT`'s `verify-rollback` approves.
 
 The two move together. A migration after `FLOOR_LAST_MIGRATION` gets its approval in a release of

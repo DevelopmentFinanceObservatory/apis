@@ -30,8 +30,11 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 
 from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX
+from dfo_apis.stores.specs.definition import ROLES, public_definition
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 type Kind = Literal["points", "span", "ratio"]
 
@@ -64,13 +67,21 @@ class Lines:
 
 
 def base_lines(definition: Mapping[str, Any], *, name: Callable[[str], str] = str) -> Lines:
-    """The lines of the canonical public base definition `definition`, each column word passed
-    through `name` (`derived.column_name` with the deployment's aliases)."""
-    opened = {name(role) for role in definition.get("open_roles", ())}
+    """The lines of a public or legacy base definition, with the deployment's column aliases."""
+    legacy = definition.get("identity_version") == SPEC1
+    if legacy:
+        definition = public_definition(dict(definition))
+
+    def role_name(role: str) -> str:
+        # A legacy pin preserves the caller's graph role spelling, as named before materialisation.
+        axis = role_key_axis(role) if legacy else None
+        return name(role if axis is None else ROLES[axis])
+
+    opened = {role_name(role) for role in definition.get("open_roles", ())}
     keys: set[str] = set(opened)
     columns: set[str] = set()
     for role, members in definition.get("roles", {}).items():
-        (keys if isinstance(members, list) and len(members) > 1 else columns).add(name(role))
+        (keys if isinstance(members, list) and len(members) > 1 else columns).add(role_name(role))
     slots = opened - _PARTY_WORDS
     for slot, binding in definition.get("shape", {}).get("slots", {}).items():
         if isinstance(binding, dict) and len(binding.get("set", ())) > 1:
@@ -145,14 +156,9 @@ def step_lines(step: Mapping[str, Any], inputs: Mapping[str, Lines]) -> Lines:
             keys = frozenset({by}) if by else frozenset()
             return Lines(keys=keys, kind="ratio", slots=source.slots & keys)
         case "compare":
-            other = inputs[step["of"]]
-            keys = source.keys & other.keys
-            return Lines(
-                keys=keys,
-                columns=source.columns & other.columns,
-                kind=source.kind,
-                slots=source.slots & keys,
-            )
+            # Compare and sum emit only the roles they pair on.
+            keys = source.keys & inputs[step["of"]].keys
+            return Lines(keys=keys, kind=source.kind, slots=source.slots & keys)
         case "join":
             other = inputs[step["of"]]
             return Lines(
