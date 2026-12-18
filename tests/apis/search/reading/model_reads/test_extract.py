@@ -44,12 +44,13 @@ from dfo_apis.search.reading.model_reads.extracted import (
     variables_clamped_to_cap,
 )
 from dfo_apis.search.reading.words.role_text import Party
+from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.clients import llm as clients_llm
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
-from tests.fixtures import FakeLLM
+from tests.fixtures import FakeLLM, datetime_on
 from tests.fixtures.keys import fixture_key
 
 pytestmark = pytest.mark.usefixtures(
@@ -1213,7 +1214,7 @@ def test_extract_reindexes_an_entitys_measures_onto_the_admitted_variables(linke
 def test_extract_lists_the_words_a_repeated_variable_lost(
     monkeypatch, query, variables, dates, resolved, dropped
 ):
-    monkeypatch.setattr(extract_module, "date", SimpleNamespace(today=lambda: date(2026, 6, 23)))
+    monkeypatch.setattr(durable_memo, "datetime", datetime_on(date(2026, 6, 23)))
     llm = _stub_for(
         query,
         {
@@ -3149,7 +3150,7 @@ def test_extract_replays_one_recorded_reading_in_any_year_and_resolves_its_span_
     results = []
     for day in (date(2026, 6, 23), date(2031, 1, 2)):
         with pytest.MonkeyPatch.context() as patched:
-            patched.setattr(extract_module, "date", SimpleNamespace(today=lambda day=day: day))
+            patched.setattr(durable_memo, "datetime", datetime_on(day))
             results.append(_run(extract(query, llm=llm))[0])
     first, second = results
     assert [(d.start, d.end) for d in first.extraction.dates] == [("2017", "2026")]

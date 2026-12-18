@@ -151,6 +151,18 @@ class PinnedDatetime(datetime):
         return cls(PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC)
 
 
+def datetime_on(day: date) -> type[datetime]:
+    """`datetime` whose `now` is noon UTC on `day`, to patch over
+    `dfo_apis.search.runtime.durable_memo.datetime`."""
+
+    class On(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> On:
+            return cls(day.year, day.month, day.day, 12, tzinfo=UTC)
+
+    return On
+
+
 def _load_json(name: str) -> dict:
     path = _FIXTURES_DIR / name
     with open(path) as f:
