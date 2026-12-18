@@ -656,3 +656,103 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
         )
     assert len(frames) == 3 and all(row["frame_content_version"] == old for row in frames)
     assert ("component", page) in dataset._holders(store, dataset._DERIVED)
+
+
+@pytest.mark.parametrize("withdrawn", [True, False], ids=["withdrawn", "expired"])
+def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_frame(
+    store, presentation, tmp_path, monkeypatch, withdrawn
+):
+    from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
+    from dfo_apis.stores.database import v2_versions
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.components import test_component_pass_live as publications
+    from tests.apis.v2.token_support import GUEST
+
+    dataset.copies.__wrapped__(store, tmp_path)
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = (
+        mint()
+        if withdrawn
+        else {
+            **mint(tier="guest", sub=GUEST, scope="components", adr=ADDRESS),
+            "x-dfo-caller-principal": "caller-secret",
+        }
+    )
+    client, rig = _writer_client(store, presentation, tmp_path)
+    copies = rig.runtime.build_services.copies
+    assert copies is not None
+    original, surviving = publications._A, publications._B
+    publications._publish(store, copies, rig.runtime.job_store, original)
+    publications._publish(store, copies, rig.runtime.job_store, surviving, groups=2, step=1)
+    ids = []
+    for version in (original, surviving):
+        card = client.post(
+            _PATH,
+            json={"kind": "source", "source": {"dataset": dataset._DATASET, "version": version}},
+            headers=owner,
+        )
+        assert card.status_code == 201, card.text
+        ids.append(card.json()["id"])
+    body = {"kind": "page", "items": ids}
+    live = client.post(_PATH, json=body, headers=owner)
+    page = client.post(
+        _PATH,
+        json={**body, "snapshot": [{"version": v, "revision": 1} for v in (original, surviving)]},
+        headers=owner,
+    )
+    assert live.status_code == page.status_code == 201, (live.text, page.text)
+    path, page_id = page.headers["location"], page.json()["id"]
+
+    with store.transaction() as tx:
+        if withdrawn:
+            v2_versions.insert_withdrawal(
+                tx, version_id=original, withdrawn_by="operator", reason="takedown"
+            )
+        else:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+                (original,),
+            )
+    # A fresh fix selecting the unavailable drawing is still refused.
+    live_path = live.headers["location"]
+    rejected = _patch(
+        client, live_path, {"fix": True}, owner, etag=client.get(live_path).headers["etag"]
+    )
+    assert rejected.status_code == 410, rejected.text
+    assert rejected.json()["code"] == ("version_withdrawn" if withdrawn else "version_expired")
+    if withdrawn:
+        impact = withdraw_drawn_on(
+            presentation=presentation,
+            datasets=store,
+            versions=(original,),
+            cause=f"takedown:{original}",
+            by="operator",
+        )
+        assert page_id in impact.pages and ids[0] in impact.components
+        assert ("component", page_id) in dataset._holders(store, surviving)
+
+    patches = [({"title": "Updated"}, owner), ({"fix": True}, owner)]
+    if withdrawn:
+        patches.append(
+            ({"listed": True}, mint(tier="first-party", sub="curator", scope="components listed"))
+        )
+    for revision, (patch, headers) in enumerate(patches, start=2):
+        before = client.get(path, headers=owner)
+        updated = _patch(client, path, patch, headers, etag=before.headers["etag"])
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["revision"] == revision
+        projection = client.get(path, params={"expand": "items"}, headers=owner)
+        missing, intact = projection.json()["items"]
+        assert missing == ids[0]
+        assert intact["drawn_on"]["version"] == surviving
+    assert ("component", page_id) not in dataset._holders(store, original)
+    assert (("component", page_id) in dataset._holders(store, surviving)) == withdrawn
+    with presentation.transaction() as tx:
+        refs = tx.fetch_all(
+            "SELECT page_revision, frame_content_version FROM presentation.v2_page_item "
+            "WHERE page_id = %s ORDER BY page_revision, position",
+            (page_id,),
+        )
+    assert [row["frame_content_version"] for row in refs] == [original, surviving] * (
+        len(patches) + 1
+    )

@@ -798,17 +798,14 @@ def _edit_batch(
         # Keep the mapped archive and record guest frames for the move at sign-in.
         archived = _mapped_frames(presentation, component.id)
         with runtime.store.transaction() as tx:
-            archived.difference_update(
-                row.version_id for row in v2_versions.withdrawals_of(tx, sorted(archived))
-            )
             frozen_versions = {
                 _saved_version(tx, item.frame_spec_id, item.frame_content_version)
                 for item in refs
                 if item.frame_spec_id and item.frame_content_version
             }
-        root = root.model_copy(
-            update={"versions": tuple(sorted({*versions, *archived, *frozen_versions}))}
-        )
+            carried = v2_versions.available_roots(tx, sorted(archived | frozen_versions))
+        # New drawings must still pass reservation checks, even on a page with placeholders.
+        root = root.model_copy(update={"versions": tuple(sorted(carried.union(versions)))})
     # The page's foreign keys can refer to an item revision just inserted by this batch.
     return [*edits, root]
 

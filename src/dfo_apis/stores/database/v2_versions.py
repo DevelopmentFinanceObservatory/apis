@@ -683,6 +683,31 @@ def input_closure(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     return [cast(str, row["id"]) for row in rows]
 
 
+def available_roots(tx: Transaction, version_ids: Sequence[str]) -> set[str]:
+    """Return saved versions whose full input chains are still available."""
+    if not version_ids:
+        return set()
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE inputs(root, id) AS (
+            SELECT id, id FROM unnest(%s::text[]) AS roots(id)
+            UNION
+            SELECT inputs.root, i.value
+            FROM inputs JOIN datasets.v2_version v ON v.id = inputs.id
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
+        )
+        SELECT inputs.root FROM inputs
+        LEFT JOIN datasets.v2_version v ON v.id = inputs.id
+        LEFT JOIN datasets.withdrawal w ON w.version_id = inputs.id
+        GROUP BY inputs.root
+        HAVING bool_and(v.id IS NOT NULL AND w.version_id IS NULL
+                        AND (v.expires_at IS NULL OR v.expires_at > now()))
+        """,
+        (list(version_ids),),
+    )
+    return {cast(str, row["root"]) for row in rows}
+
+
 def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     """Lock the rows of `version_ids` as `lock_version` locks one, in id order, until the
     transaction ends, and return the ids that have a row."""
