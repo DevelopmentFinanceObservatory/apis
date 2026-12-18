@@ -783,10 +783,22 @@
     ],
     "parameters": [
      {
+      "name": "view",
+      "in": "query",
+      "description": "Include the pinned component catalogue, intent schemas, chart limits and retry modes.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "presentation"
+       ]
+      }
+     },
+     {
       "$ref": "#/components/parameters/IfNoneMatch"
      }
     ],
     "x-problem-codes": [
+     "request_invalid",
      "internal_error",
      "service_unavailable",
      "rate_limited"
@@ -815,6 +827,9 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -11286,6 +11301,63 @@
     "properties": {
      "release": {
       "$ref": "#/components/schemas/ReleaseId"
+     },
+     "presentation": {
+      "type": "object",
+      "description": "The component catalogue served by this process. Included with view=presentation.",
+      "required": [
+       "catalog_version",
+       "schema_version",
+       "member_types",
+       "constraint_ids",
+       "retry_modes",
+       "envelope_schema",
+       "component_schemas",
+       "intent_schemas_tolerant",
+       "minimal_intents",
+       "limits"
+      ],
+      "properties": {
+       "catalog_version": {
+        "type": "string"
+       },
+       "schema_version": {
+        "type": "integer"
+       },
+       "member_types": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "constraint_ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "retry_modes": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       },
+       "envelope_schema": {
+        "type": "object"
+       },
+       "component_schemas": {
+        "type": "object"
+       },
+       "intent_schemas_tolerant": {
+        "type": "object"
+       },
+       "minimal_intents": {
+        "type": "object"
+       },
+       "limits": {
+        "type": "object"
+       }
+      }
      },
      "stability": {
       "type": "string",

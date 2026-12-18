@@ -291,8 +291,12 @@ paths:
       x-caller: any
       x-reads-headers: [If-None-Match]
       parameters:
+        - name: view
+          in: query
+          description: Include the pinned component catalogue, intent schemas, chart limits and retry modes.
+          schema: { type: string, enum: [presentation] }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [internal_error, service_unavailable, rate_limited]
+      x-problem-codes: [request_invalid, internal_error, service_unavailable, rate_limited]
       responses:
         "200":
           description: The service document.
@@ -304,6 +308,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ServiceDocument" }
         "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -5738,6 +5743,21 @@ components:
       x-note: The contract design lists the content (release, counts, examples, formats, part caps, limits per tier, stability, JSON Schema of parts) but no member names or shapes.
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
+        presentation:
+          type: object
+          description: The component catalogue served by this process. Included with view=presentation.
+          required: [catalog_version, schema_version, member_types, constraint_ids, retry_modes, envelope_schema, component_schemas, intent_schemas_tolerant, minimal_intents, limits]
+          properties:
+            catalog_version: { type: string }
+            schema_version: { type: integer }
+            member_types: { type: array, items: { type: string } }
+            constraint_ids: { type: array, items: { type: string } }
+            retry_modes: { type: object, additionalProperties: { type: string } }
+            envelope_schema: { type: object }
+            component_schemas: { type: object }
+            intent_schemas_tolerant: { type: object }
+            minimal_intents: { type: object }
+            limits: { type: object }
         stability: { type: string, enum: [preview, stable] }
         counts: { type: object }
         examples: { type: array, items: { type: string } }

@@ -16,7 +16,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.service import ServedRelease
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service
 from scripts.sync_v2_openapi import PACKAGED, SOURCE, render
-from tests.apis.v2.support import contract
+from tests.apis.v2.support import contract, schema_errors
 
 RELEASE = "4dcb3e917e70ff659a37e00d544cb1f6e4086fb9acef3613d10849ccf57aa5f8"
 SHORT = contract()["components"]["headers"]["CacheShort"]["schema"]["const"]
@@ -79,6 +79,29 @@ def test_the_service_document_names_the_release_and_the_contract_figures() -> No
     assert document["caps"]["json_depth"] == contract()["x-input-bounds"]["json_depth"]
     assert set(document["limits"]) == {"anonymous", "signed-in", "first-party"}
     assert document["limits"]["anonymous"] == contract()["x-limits"]["anonymous"]
+
+
+def test_presentation_view_serves_the_renderers_catalogue_without_a_v1_mount() -> None:
+    from dfo_apis.presentation.doors.release import release_document
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+
+    client = _client()
+    plain = client.get("/v2")
+    response = client.get("/v2?view=presentation")
+    assert response.status_code == 200
+    assert "presentation" not in plain.json()
+    assert response.headers["etag"] != plain.headers["etag"]
+    expected = release_document(BakedReleaseRegistry().pinned())
+    assert response.json() == {**plain.json(), "presentation": expected}
+    assert schema_errors("ServiceDocument", response.json()) == []
+    assert expected["limits"] and expected["retry_modes"] and expected["intent_schemas_tolerant"]
+    assert client.get("/v2?view=unknown").status_code == 400
+    assert (
+        client.get(
+            "/v2?view=presentation", headers={"If-None-Match": response.headers["etag"]}
+        ).status_code
+        == 304
+    )
 
 
 def test_route_one_names_the_served_release_in_the_contract_grammar() -> None:
