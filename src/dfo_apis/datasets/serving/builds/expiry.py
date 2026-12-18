@@ -142,8 +142,8 @@ def delete_marked(
     store: DatasetStore, pinned: NamedDeletes, *, marked_before: timedelta = DELETE_AFTER_MARK
 ) -> PinnedDeletes:
     """Run the second pass over every version marked at least `marked_before` ago, as the module
-    docstring describes, deleting from `pinned`. A late file worker holds a KEY SHARE
-    lock through its pinned copy. Leave a busy version marked for the next run."""
+    docstring describes, deleting from `pinned`. A late file worker keeps a KEY SHARE
+    lock until the pinned copy finishes. Leave a busy version marked for the next run."""
     outcome = PinnedDeletes()
     seen: set[str] = set()
     while True:

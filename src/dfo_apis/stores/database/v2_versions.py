@@ -1261,8 +1261,8 @@ def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -
 def lock_pinned_copy(tx: Transaction, version: Version, *, job_id: str, attempt: int) -> bool:
     """Start a copy only for the kept build and file attempt that requested it.
     A delete, a rebuild under the same id, or a new claim can win between the
-    first check and the grant. Hold KEY SHARE on the version alone through the
-    copy so takedown can still fail the job and tombstone its registered name.
+    first check and the grant. Keep a KEY SHARE lock on the version alone during
+    the copy so takedown can fail the job and tombstone its registered name.
     The caller fences the attempt and build again before recording the file."""
     row = tx.fetch_one(
         "SELECT v.id FROM datasets.v2_version v WHERE v.id = %s AND v.kept_at IS NOT NULL "
