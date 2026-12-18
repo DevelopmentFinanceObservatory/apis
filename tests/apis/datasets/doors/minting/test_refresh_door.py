@@ -2750,8 +2750,8 @@ class _HeldRebuild:
 
     def run(self, *, hold_seconds: float = 0.0) -> None:
         """Start the callers, hold the first rebuild until all four have read the stale head,
-        then `hold_seconds` longer. The rebuilding caller took its turn without waiting, so it
-        rebuilds from the head it read."""
+        then `hold_seconds` longer. The rebuilding caller took its turn with no rebuild
+        ended since it read the head, so it rebuilds from that read."""
         rig, plain = self.plain.rig, self.plain
 
         def refresh() -> None:
@@ -2845,6 +2845,51 @@ def test_concurrent_refreshes_and_a_definition_read_enter_materialisation_once(
     )
     (manifest,) = [answer for answer in answers if "status" not in answer]
     assert manifest["content_version"] == new_head
+
+
+def test_a_rebuild_that_ends_before_a_caller_takes_its_turn_serves_that_caller(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The late caller read the stale head, and the other caller's whole rebuild runs before it
+    asks for the turn, so it takes the turn without waiting."""
+    plain = _plain_rig()
+    rig = plain.rig
+    rig.head_store.age_head(plain.spec_id, age=_PAST_INTERVAL)
+    plain.move_data()
+    entries: list[int] = []
+    real_materialise_group = serve_module.materialise_group
+
+    def counting_materialise_group(*args, **kwargs):
+        entries.append(1)
+        return real_materialise_group(*args, **kwargs)
+
+    monkeypatch.setattr(serve_module, "materialise_group", counting_materialise_group)
+    real_turn = admission_module.RebuildFlights.turn
+    others: list[httpx.Response] = []
+    turns: list[object] = []
+
+    def refresh() -> httpx.Response:
+        return rig.refresh(spec_id=plain.spec_id, content_version=plain.content_version)
+
+    def turn_after_another_rebuild(self, key, **kwargs):
+        turns.append(key)
+        if len(turns) == 1:
+            other = threading.Thread(
+                target=contextvars.Context().run, args=(lambda: others.append(refresh()),)
+            )
+            other.start()
+            other.join(timeout=10.0)
+            assert not other.is_alive()
+        return real_turn(self, key, **kwargs)
+
+    monkeypatch.setattr(admission_module.RebuildFlights, "turn", turn_after_another_rebuild)
+
+    late = refresh()
+
+    assert [late.status_code, *(resp.status_code for resp in others)] == [200, 200]
+    assert len(entries) == 1
+    assert late.json() == others[0].json()
+    assert late.json()["status"] == "moved"
 
 
 def test_callers_waiting_on_a_rebuild_find_the_rendering_it_made_linked(

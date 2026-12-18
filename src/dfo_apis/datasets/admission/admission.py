@@ -407,6 +407,15 @@ class RebuildFlights:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: dict[Hashable, _Flight] = {}
+        self._ended = 0
+
+    @property
+    def ended(self) -> int:
+        """How many turns in this process have ended, of any key, including a waiter's that ran
+        beside another after a failed rebuild. A caller takes the count before it reads the head
+        and compares it inside its turn. A rebuild here whose turn ended in between moved it."""
+        with self._lock:
+            return self._ended
 
     def _claim(self, key: Hashable, flight: _Flight) -> _Flight | None:
         """Register `flight` as the running work of `key` and return `None`, or return the
@@ -430,11 +439,12 @@ class RebuildFlights:
         a render alike.
 
         A caller arriving while a rebuild runs waits for it to end, whether it advanced the
-        head, raised, or was abandoned by its request. The caller then checks the head and
-        rebuilds only if it is still the one it read. A caller that did not wait rebuilds from
-        the head it read. After a rebuild that failed, each waiter
-        runs independently. The first of them is the rebuild later arrivals
-        wait on, so no caller waits on more than one.
+        head, raised, or was abandoned by its request. A rebuild can also end between the
+        caller's head read and its arrival here, which leaves nothing to wait on. A caller whose
+        count of ended turns (`ended`) moved since its head read therefore reads the head again
+        and rebuilds only if it is still the one it read. After a rebuild that failed, each
+        waiter runs independently. The first of them is the rebuild later arrivals wait on, so
+        no caller waits on more than one.
 
         The wait lasts until `deadline`, the caller's absolute monotonic deadline, since it
         stands in for work the caller would otherwise do itself. `wait_seconds` bounds it only
@@ -482,9 +492,11 @@ class RebuildFlights:
             yield waited
         finally:
             try:
-                if running is None:
-                    with self._lock:
+                with self._lock:
+                    if running is None:
                         del self._running[key]
+                    self._ended += 1
+                if running is None:
                     flight.finished.set()
             finally:
                 if token is not None:
