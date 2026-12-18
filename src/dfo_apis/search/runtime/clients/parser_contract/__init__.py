@@ -439,7 +439,7 @@ class Target(BaseModel):
     def _reads_v5_entity_members(cls, data: Any) -> Any:
         """Move schema version 5's entity `members` flags onto the parts.
 
-        It fires only on input whose entities carry the `members` key, which version 6
+        It fires only on input whose entities have the `members` key, which version 6
         never writes, such as a reading recorded under version 5. A true flag adds the
         entity's axis (its role, or place without one) to the `members` of every part of a
         resolution it applies to, less excluded entities; a catalogue or a kind without
@@ -530,7 +530,7 @@ class Target(BaseModel):
         return self
 
 
-# The entity key that held the members flag in schema version 5.
+# The entity key that had the members flag in schema version 5.
 _V5_MEMBERS = "members"
 
 
