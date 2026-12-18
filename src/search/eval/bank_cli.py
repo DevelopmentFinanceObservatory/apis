@@ -32,6 +32,19 @@ from search.eval.bank import (
 from search.eval.bank_memo import ReplayStore
 
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
+# The Search settings, in seconds, that join auxiliary reads within the run's external
+# watchdog, so a busy runner records and replays the same reads. Ordinary transport
+# timeouts keep their values.
+JOINED_READS: dict[str, int] = {
+    "request_timeout_s": READ_SECONDS,
+    "resubmit_full_read_timeout_s": READ_SECONDS,
+    "related_measures_timeout_s": 86400,
+    "un_resolve_timeout_s": 86400,
+    "un_first_pass_wait_s": 86400,
+    "fail_open_read_budget_s": 86400,
+    "nearest_real_budget_s": 86400,
+    "llm_second_sample_settle_s": 86400,
+}
 
 
 def staged_inputs(root: Path) -> dict[str, str]:
@@ -303,19 +316,8 @@ def run(
     os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
     os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
     os.environ["SEARCH_EXTRACT_STORE"] = "off"
-    # Join auxiliary reads within the run's external watchdog instead of
-    # timing them out on a busy runner. Keep ordinary transport timeouts.
-    os.environ["SEARCH_REQUEST_TIMEOUT_S"] = str(READ_SECONDS)
-    os.environ["SEARCH_RESUBMIT_FULL_READ_TIMEOUT_S"] = str(READ_SECONDS)
-    for setting in (
-        "RELATED_MEASURES_TIMEOUT_S",
-        "UN_RESOLVE_TIMEOUT_S",
-        "UN_FIRST_PASS_WAIT_S",
-        "FAIL_OPEN_READ_BUDGET_S",
-        "NEAREST_REAL_BUDGET_S",
-        "LLM_SECOND_SAMPLE_SETTLE_S",
-    ):
-        os.environ["SEARCH_" + setting] = "86400"
+    for setting, seconds in JOINED_READS.items():
+        os.environ["SEARCH_" + setting.upper()] = str(seconds)
     reads = root / "reads.json.gz"
     if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")

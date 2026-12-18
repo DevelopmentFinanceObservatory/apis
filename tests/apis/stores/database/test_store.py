@@ -10,9 +10,14 @@ from contextlib import contextmanager
 import pytest
 
 from dfo_apis.stores.database.bounds import TransactionBounds
-from dfo_apis.stores.database.errors import DatasetStoreConnectionError, DatasetStoreError
+from dfo_apis.stores.database.errors import (
+    DatasetStoreConnectionError,
+    DatasetStoreError,
+    PoolTimeoutError,
+)
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.apis.stores.database.conftest import (
     FakeDatasetStore,
     RecordingConnection,
@@ -132,6 +137,25 @@ def test_borrow_is_called_with_the_configured_timeout():
         tx.execute("SELECT 1")
 
     assert source.borrow_timeouts == [12.5]
+
+
+@pytest.mark.parametrize("left_s", [0.1, -1.0], ids=["leaves-0.1s", "passed"])
+def test_a_borrow_from_an_exhausted_pool_ends_at_the_bound_request_deadline(left_s):
+    """With every connection borrowed, a transaction under a bound request deadline stops
+    waiting when the deadline leaves, well inside the store's 30 s borrow timeout, and one
+    whose deadline has passed does not wait at all."""
+    pool = ConnectionPool(connect=RecordingConnection, size=1)
+    store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
+    with pool.borrow():
+        started = time.monotonic()
+        with (
+            request_deadline(started + left_s),
+            pytest.raises(PoolTimeoutError),
+            store.transaction(),
+        ):
+            pass
+        took = time.monotonic() - started
+    assert took < max(left_s, 0) + 0.5
 
 
 def test_failed_rollback_raises_connection_error_chaining_the_original():
