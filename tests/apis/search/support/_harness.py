@@ -13,7 +13,6 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import date
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
@@ -115,7 +114,7 @@ from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 from tests.fixtures.provenance import facet_provenance
 
 _TEST_PREPOSITION_RE = re.compile(r"\b(from|to)\b", re.IGNORECASE)
@@ -865,9 +864,7 @@ def frozen_monotonic_clock(monkeypatch) -> FakeClock:
 
 
 def run_pinned(coro):
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         return asyncio.run(coro)
 
 
@@ -1203,10 +1200,7 @@ def _materialise_graph(
 def _offline(pac: bool | None) -> Iterator[None]:
     """Pin the extraction date, so fixture keys stay stable across calendar days, and set
     `seam_default` to `pac` when given."""
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        # Preserve real `date(*args)` construction during the patch.
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         if pac is None:
             yield
             return
