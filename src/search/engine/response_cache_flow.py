@@ -85,6 +85,7 @@ from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
+from search.engine.region.bound_options import counts_bound_options
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
@@ -457,6 +458,7 @@ class CacheScope:
                 bundle=trailing,
                 studio_routing=studio_routing,
                 party_totals_left_out=leaves_party_totals_out(),
+                counts_bound_options=counts_bound_options(),
             )
             if self.active or durable is not None
             else None
@@ -1211,6 +1213,7 @@ class PartMemoScope:
             un_system_enabled=self._un_system_enabled,
             today=self._today,
             party_totals_left_out=leaves_party_totals_out(),
+            counts_bound_options=counts_bound_options(),
         )
 
     def lookup(self, key: str) -> RegionResult | None:
