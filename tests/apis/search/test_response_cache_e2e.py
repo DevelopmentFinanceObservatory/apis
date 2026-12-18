@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -60,7 +59,7 @@ from tests.apis.search.support._harness import (
     offline_events,
 )
 from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -119,9 +118,7 @@ def _run(
     """Run `resolve_async` with offline fakes and a pinned date. The mint's member walk reads
     `graph` unless `materialise_graph` replaces it."""
     graph = graph if graph is not None else FakeGraph()
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         return asyncio.run(
             resolve_async(
                 request,
@@ -344,9 +341,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
             )
         ]
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         first = asyncio.run(_drain())
         second = asyncio.run(_drain())
     assert "observations" in first
@@ -619,9 +614,7 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
             )
         ]
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         events = asyncio.run(_drain())
     [response] = [event.response for event in events if event.kind == "response"]
     return [event.kind for event in events], response

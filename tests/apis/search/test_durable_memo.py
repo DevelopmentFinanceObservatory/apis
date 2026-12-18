@@ -372,6 +372,34 @@ def test_read_plan_uses_request_year():
         active_request.reset(token)
 
 
+@pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Pacific/Pago_Pago"])
+def test_latest_memberships_read_the_utc_day_on_a_host_far_from_utc(monkeypatch, zone):
+    """Without a memo, today is the request's day, else the UTC day now
+    (`durable_memo.today`). Hosts at UTC+14 and UTC-11, whose local days differ at every
+    hour, read the same day."""
+    import time
+    from datetime import UTC, date, datetime
+
+    from dfo_apis.search.runtime.durable_memo import request_day
+    from dfo_apis.search.scope.axes.provider import IdentityWindowLatest, window_days
+
+    with monkeypatch.context() as zoned:
+        zoned.setenv("TZ", zone)
+        time.tzset()
+        before = datetime.now(UTC).date()
+        first, last = window_days(IdentityWindowLatest())
+        after = datetime.now(UTC).date()
+        token = request_day.set(date(2040, 2, 29))
+        try:
+            held = window_days(IdentityWindowLatest())
+        finally:
+            request_day.reset(token)
+    time.tzset()
+    assert first == last
+    assert first in {before, after}
+    assert held == (date(2040, 2, 29),) * 2
+
+
 def test_mixer_advance_during_resolve_prevents_publication():
     generation = FakeGeneration(token="first")
 

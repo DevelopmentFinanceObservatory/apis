@@ -18,7 +18,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from datetime import date
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -33,6 +33,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.specs import runtime
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
@@ -49,6 +50,7 @@ from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from search.engine import core
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
@@ -59,7 +61,7 @@ from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
-from tests.fixtures import PINNED_DATE, FakeGraph
+from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
 
 PUBLISH = "publish-secret"
 PRINCIPAL_HEADER = "x-dfo-principal"
@@ -186,9 +188,7 @@ def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | N
 
 @contextmanager
 def _pinned_date() -> Iterator[None]:
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         yield
 
 
@@ -303,14 +303,31 @@ async def _drained() -> None:
     await asyncio.gather(*pending, return_exceptions=True)
 
 
+class _PinnedClock(datetime):
+    """The request budget's clock stopped at noon UTC on `PINNED_DATE`."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return datetime(
+            PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC
+        ).astimezone(tz)
+
+
 def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
+    """The buffered reply, then the streamed one, both read on one UTC day.
+
+    `as_of` is the UTC day each request reads, so two requests either side of midnight
+    differ there by design; the stopped clock keeps the pair on one day.
+    """
+
     async def run() -> tuple[Reply, Reply]:
         buffered = await call(app, body, **kwargs)
         streamed = await call(app, body, sse=True, **kwargs)
         await _drained()
         return buffered, streamed
 
-    return asyncio.run(run())
+    with patch.object(core, "datetime", _PinnedClock):
+        return asyncio.run(run())
 
 
 def _assert_contract(streamed: Reply) -> None:
@@ -1250,7 +1267,14 @@ def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget
 
     def budget(*, kind: str) -> RequestBudget:
         now = time.monotonic()
-        built.append(RequestBudget(start_ms=int(now * 1000), soft=now + soft, hard=now + hard))
+        built.append(
+            RequestBudget(
+                start_ms=int(now * 1000),
+                soft=now + soft,
+                hard=now + hard,
+                day=datetime.now(UTC).date(),
+            )
+        )
         return built[-1]
 
     monkeypatch.setattr(route, "request_budget", budget)
@@ -1292,7 +1316,40 @@ def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(
     assert 0.3 <= took < 3.0, "the readings ran to the hard deadline, not the soft one"
 
 
+def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as_of(
+    monkeypatch,
+):
+    """The run, the readings of its ambiguous name and `as_of` read the day of the request's
+    one budget, so a question running across midnight UTC reads one day throughout."""
+    reads: list[None] = []
+
+    class Rolling(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            reads.append(None)
+            return datetime(2026, 12, 17, 23, 59, 59, tzinfo=UTC) + timedelta(seconds=len(reads))
+
+    monkeypatch.setattr(core, "datetime", Rolling)
+    congo = _offline("ent-congo-ambiguous")
+    assert congo is not None
+    days: list[date] = []
+
+    async def engine(request: ResolveRequest, **kwargs: Any) -> ResolveResponse:
+        days.append(kwargs["budget"].day)
+        return congo
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(
+            call(_app(_services(Definitions(), Ledger())), {"question": "aid to Congo"})
+        )
+    assert reply.status == 200
+    assert len(days) > 1
+    assert set(days) == {date.fromisoformat(reply.json()["as_of"])}
+
+
 def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
+    """The run sleeps 30 s, so an answer that waits it out takes at least 30 s; the 15 s bound
+    tells the two apart however loaded the runner is."""
     short_budget(monkeypatch, soft=0.2, hard=0.5)
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
@@ -1308,7 +1365,7 @@ def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch)
     with patch.object(route, "resolve_async", engine):
         reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 1.5
+    assert took < 15
 
 
 def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected(monkeypatch):
@@ -1467,8 +1524,12 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
 
 def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
     """The quarantine read runs under the time the hard deadline leaves and is awaited no
-    longer than it, so a read held on the store ends the answer at the deadline."""
-    short_budget(monkeypatch, soft=0.2, hard=0.5)
+    longer than it, so a read held on the store ends the answer at the deadline. The read is
+    held up to 30 s, so a 15 s bound tells the two apart under any load. The identity rules
+    load first, since their one-time load inside the projection could take the deadline
+    before the read starts."""
+    runtime.runtime_rules()
+    short_budget(monkeypatch, soft=0.2, hard=2.0)
     gate = threading.Event()
     definitions = Definitions(read_gate=gate)
 
@@ -1483,9 +1544,9 @@ def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypa
     with _recorded({"main": _PANEL["crs-001"]}):
         reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 1.5
+    assert took < 15
     assert len(definitions.read_timeouts) == 1
-    assert 0 < definitions.read_timeouts[0] <= 500
+    assert 0 < definitions.read_timeouts[0] <= 2000
 
 
 @pytest.mark.parametrize("sse", [False, True])

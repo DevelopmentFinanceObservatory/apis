@@ -17,7 +17,7 @@ from collections.abc import AsyncGenerator, Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from typing import Protocol
 
@@ -67,7 +67,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     sum_usage,
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
-from dfo_apis.search.runtime.durable_memo import active_request
+from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -527,12 +527,15 @@ class RequestBudget:
     and answers with what it has. ``hard`` caps the whole request on both transports and
     bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
     partial answer has ``finalise_grace_s`` to land before it. Both are absolute
-    ``time.monotonic()`` values.
+    ``time.monotonic()`` values. ``day`` is the UTC day the request reads as today, read
+    once when the request starts, so every stage of a request that crosses midnight reads
+    the same day.
     """
 
     start_ms: int
     soft: float
     hard: float
+    day: date
 
 
 def request_budget(*, kind: str) -> RequestBudget:
@@ -549,7 +552,12 @@ def request_budget(*, kind: str) -> RequestBudget:
     last_read = soft
     if kind == "dataset_resubmit":
         last_read = origin + settings.resubmit_full_read_timeout_s
-    return RequestBudget(start_ms=start_ms, soft=soft, hard=last_read + settings.finalise_grace_s)
+    return RequestBudget(
+        start_ms=start_ms,
+        soft=soft,
+        hard=last_read + settings.finalise_grace_s,
+        day=datetime.now(UTC).date(),
+    )
 
 
 def _build_live_graph_client() -> LiveGraphClient:
@@ -694,6 +702,7 @@ async def resolve_events(
                     start_ms=start_ms,
                     deadline=budget.soft,
                     hard_deadline=budget.hard,
+                    day=budget.day,
                     stream_slot_options=stream_slot_options,
                     materialise_graph=materialise_graph,
                     materialise_sdmx=materialise_sdmx,
@@ -831,6 +840,7 @@ async def _resolve_pipeline_events(
     start_ms: int,
     deadline: float,
     hard_deadline: float,
+    day: date,
     stream_slot_options: bool = False,
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
@@ -863,6 +873,7 @@ async def _resolve_pipeline_events(
     Read ``shared_skills_index`` once. Every stage uses that request snapshot.
 
     ``deadline``, the request's soft deadline, governs every pipeline stage and thread hop.
+    ``day`` is the request's UTC day (``RequestBudget.day``), which both scopes key on.
     ``coverage_snapshot`` is the request's one coverage snapshot, shared by the cache key and every
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
@@ -906,7 +917,7 @@ async def _resolve_pipeline_events(
     # Parsed and raw-text doors use the same server-side PAC setting.
     pac: bool = config.settings().seam_default
 
-    today = datetime.now(UTC).date().isoformat()
+    today = day.isoformat()
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
@@ -962,11 +973,13 @@ async def _resolve_pipeline_events(
             place_options_pool=place_options_pool,
             memo=memo,
         )
+        day_token = request_day.set(day)
         try:
             async with aclosing(resubmitted):
                 async for ev in resubmitted:
                     yield _with_index_drift_warning(ev, warn=warn_index_drift)
         finally:
+            request_day.reset(day_token)
             if memo.active:
                 record.memo_hits, record.memo_misses = memo.hits, memo.misses
         return
@@ -1036,6 +1049,7 @@ async def _resolve_pipeline_events(
         if include_skills:
             scope.durable.scope["skills"] = scope.durable.memo.skills_digest(skills_index)
     token = active_request.set(scope.durable)
+    day_token = request_day.set(day)
     clock_token = membership_day.set(scope.durable.clock_day if scope.durable else None)
     try:
         if isinstance(inp, RawTextInput):
@@ -1117,6 +1131,7 @@ async def _resolve_pipeline_events(
                 yield ev
     finally:
         membership_day.reset(clock_token)
+        request_day.reset(day_token)
         active_request.reset(token)
         record.cache = scope.outcome
         record.extraction_agreed = scope.extraction_agreed

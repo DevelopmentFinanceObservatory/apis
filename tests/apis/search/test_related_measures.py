@@ -87,7 +87,7 @@ from tests.apis.search.test_first_answer_place_scenarios import (
     POOL_MODULES,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -906,7 +906,7 @@ def test_the_related_reads_add_no_serial_step(monkeypatch, search_settings, door
                 executors=EXECUTORS,
                 free=FREE_CALLS,
             )
-            patched.setattr("dfo_apis.search.reading.model_reads.extract.date", _PinnedDate)
+            patched.setattr("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime)
             requests.run(door())
         return requests.serial_depth(), [name for name, *_ in requests.spans]
 
@@ -991,19 +991,6 @@ def test_a_cancelled_pass_ends_without_waiting_for_its_related_read(monkeypatch)
         return time.monotonic() - cancelled_at
 
     assert asyncio.run(cancelled_after_the_read_starts()) < 0.3
-
-
-class _PinnedDate:
-    """`datetime.date` with today pinned, as `offline_resolve` pins extraction's clock."""
-
-    @staticmethod
-    def today():
-        return PINNED_DATE
-
-    def __new__(cls, *args, **kwargs):
-        from datetime import date
-
-        return date(*args, **kwargs)
 
 
 class _HeldTask:

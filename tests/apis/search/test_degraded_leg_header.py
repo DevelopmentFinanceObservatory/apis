@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterator
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -12,9 +11,9 @@ from fastapi.testclient import TestClient
 
 from search.engine import fanout
 from search.engine.app import DEGRADED_LEG_HEADER
-from tests.apis.search.support._harness import EMPTY_SDMX, PINNED_DATE, parse_sse
+from tests.apis.search.support._harness import EMPTY_SDMX, parse_sse
 from tests.apis.search.support._search_app import search_app
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -32,9 +31,7 @@ _REQUEST = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
 def client() -> Iterator[TestClient]:
     graph = FakeGraph()
     app = search_app(graph=graph, resolver=make_resolver(graph), llm=FakeLLM(), sdmx=EMPTY_SDMX)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         yield TestClient(app)
 
 

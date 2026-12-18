@@ -50,7 +50,6 @@ from dfo_apis.search.models.spec.observations import ServedLatest
 from dfo_apis.search.models.terms.grammar import TimeWindow, in_window
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
 from dfo_apis.search.models.terms.scope_window import role_read_years
-from dfo_apis.search.reading.model_reads import extract as _extract
 from dfo_apis.search.reading.model_reads.extracted import read_window
 from dfo_apis.search.render.observations import PreviewMode, preview_mode
 from dfo_apis.search.retrieval.plans.elected_dataset import (
@@ -105,8 +104,8 @@ if TYPE_CHECKING:
 
 
 def current_year() -> int:
-    """Read through `dfo_apis.search.reading.model_reads.extract.date` so tests share its pinned clock."""
-    return memo.year if (memo := durable_memo.current()) is not None else _extract.date.today().year
+    """The year of the request's UTC day (`durable_memo.today`)."""
+    return durable_memo.today().year
 
 
 class NoYearsToRead(Exception):

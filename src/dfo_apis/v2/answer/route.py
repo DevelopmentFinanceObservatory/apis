@@ -82,7 +82,6 @@ from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, 
 from concurrent import futures
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 import jsonschema
@@ -198,11 +197,11 @@ async def answer_events(
             `error` event after `accepted`.
         Exception: an unexpected failure, which the route answers `internal_error`.
     """
-    as_of = datetime.now(UTC).date()
     named = Named()
     budget = request_budget(
         kind="dataset_resubmit" if isinstance(request, BaseRequest) else request.input.kind
     )
+    as_of = budget.day
     emit = functools.partial(emitted, named=named, definitions=definitions, deadline=budget.hard)
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     if isinstance(request, BaseRequest):
@@ -433,7 +432,9 @@ async def _engine_answer(
     bound = pipeline_deps(deps, uncached=skip_cache)
 
     async def run(parsed: ParsedInput) -> ResolveResponse:
-        return await resolve_async(ResolveRequest(input=parsed, response_options=options), **bound)
+        return await resolve_async(
+            ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
+        )
 
     with spending(spend), leaving_party_totals_out():
         async with _within(budget):

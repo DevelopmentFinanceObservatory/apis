@@ -13,9 +13,8 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent import futures
 from contextlib import ExitStack
-from datetime import UTC, datetime, tzinfo
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import httpx
@@ -294,16 +293,6 @@ def _close_datasets_clients() -> Iterator[None]:
         factories.close_open_clients()
 
 
-class _PinnedDatetime(datetime):
-    """`datetime` whose `now` is noon UTC on `tests.fixtures.PINNED_DATE`."""
-
-    @classmethod
-    def now(cls, tz: tzinfo | None = None) -> Self:
-        from tests.fixtures import PINNED_DATE
-
-        return cls(PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC)
-
-
 @pytest.fixture(autouse=True)
 def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
     """Pin the day each search request runs on (`core._resolve_pipeline_events`), which the
@@ -314,7 +303,9 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
     if request.node.get_closest_marker("live") or "search.engine.core" not in sys.modules:
         yield
         return
-    with patch("search.engine.core.datetime", _PinnedDatetime):
+    from tests.fixtures import PinnedDatetime
+
+    with patch("search.engine.core.datetime", PinnedDatetime):
         yield
 
 
