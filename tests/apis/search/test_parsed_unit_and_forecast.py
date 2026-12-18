@@ -309,16 +309,32 @@ def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
             [Operation(verb="forecast", phrase="projected", target_year=2040)],
         ),
         (
+            {
+                "dates": [{"kind": "point", "start": 2040}],
+                "operations": [{"verb": "forecast", "phrase": "projected", "target_year": 2040}],
+            },
+            None,
+            [Operation(verb="forecast", phrase="projected", target_year=2040)],
+        ),
+        (
             {"time_text": "2035"},
             None,
             [Operation(verb="forecast", phrase="2035", target_year=2035)],
         ),
     ],
-    ids=["past-beside-future", "range-reaching-back", "current-year", "posted-forecast", "text"],
+    ids=[
+        "past-beside-future",
+        "range-reaching-back",
+        "current-year",
+        "posted-forecast",
+        "posted-forecast-target",
+        "text",
+    ],
 )
 def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations) -> None:
     """A date reaching back to the current year keeps the window, and a posted forecast is
-    taken as given with its dates."""
+    taken as given with its dates, less a date naming its own target year, which the
+    forecast projects to (`InterpretedPart`'s dates invariant)."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
     (reading,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(_READER_QUERY)

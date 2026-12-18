@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from contextlib import aclosing
 
 from pydantic import ValidationError
@@ -124,6 +124,7 @@ from search.engine.entry.operations import read_operations
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
     ParsedExclusions,
+    QualifierReading,
     UnitReading,
     extracted_dates,
     measure_text,
@@ -520,6 +521,12 @@ def interpret_parts(
         (*_unscoped(reading.dropped, intake), *unread)
         for reading, intake in zip(qualifier_readings, intakes, strict=True)
     ]
+    for part, pointer, reading, read, intake, bind in zip(
+        parts, pointer_prefixes, qualifier_readings, derived, intakes, dropped_phrases, strict=True
+    ):
+        _check_phrase_partition(
+            part, pointer=pointer, reading=reading, consumed=read.consumed, intake=intake, bind=bind
+        )
     operations = [(*p.operations, *read.operations) for p, read in zip(parts, derived, strict=True)]
     restatements = [
         _part_restatement(p, variable_text=v) for p, v in zip(posted, variable_texts, strict=True)
@@ -571,6 +578,41 @@ def interpret_parts(
         name_corrections=(),
         timing={},
     )
+
+
+def _check_phrase_partition(
+    part: ParsedPart,
+    *,
+    pointer: str,
+    reading: QualifierReading,
+    consumed: Collection[str],
+    intake: ScopeIntake,
+    bind: Sequence[str],
+) -> None:
+    """Refuse a part whose posted phrases (`parsed_fields.qualifier_phrases`) do not each
+    land in exactly one place: the coded qualifiers, the bind's phrases, the exclusions
+    (`QualifierReading.negated`), an operation (`PartOperations.consumed`), an open axis
+    (`QualifierReading.axis_phrases`) or the part's stated scope (`_unscoped`).
+
+    Raises:
+        AssertionError: A phrase lands in no place or in several, a fault of the reading.
+    """
+    places = {
+        "coded": {normalize(q.phrase) for q in reading.coded},
+        "bind": {normalize(phrase) for phrase in bind},
+        "exclusions": {normalize(phrase) for phrase in reading.negated},
+        "operations": {normalize(phrase) for phrase in consumed},
+        "open axes": {normalize(phrase) for phrase in reading.axis_phrases},
+        "scope": {
+            normalize(phrase)
+            for phrase in reading.dropped
+            if without_scope_phrases(phrase.strip(), intake) != phrase.strip()
+        },
+    }
+    for phrase in qualifier_phrases(part):
+        landed = [name for name, held in places.items() if normalize(phrase) in held]
+        if len(landed) != 1:
+            raise AssertionError(f"{pointer}: a posted phrase lands in {landed or 'no place'}")
 
 
 def _unscoped(phrases: Sequence[str], intake: ScopeIntake | None) -> tuple[str, ...]:

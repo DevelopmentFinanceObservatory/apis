@@ -234,6 +234,16 @@ def is_forecast_target(extracted: ExtractedDate, *, today_year: int) -> bool:
     return bool(bounds) and all(target_years(bound, today_year=today_year) for bound in bounds)
 
 
+def forecast_target_of(extracted: ExtractedDate, *, today_year: int) -> int | None:
+    """The year a forecast to `extracted` projects to: its target year
+    (`date_target_year`) when the date lies wholly in a forecast's reach
+    (`is_forecast_target`), else None, since a date reaching back to `today_year` stays
+    the window a forecast extends."""
+    if not is_forecast_target(extracted, today_year=today_year):
+        return None
+    return date_target_year(extracted, today_year=today_year)
+
+
 def without_forecast_targets(
     dates: Sequence[ExtractedDate], *, today_year: int
 ) -> list[ExtractedDate]:

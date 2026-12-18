@@ -460,7 +460,7 @@ class QualifierReading:
     `coded`, the phrases the code index reads as codes alone (`is_coded_only_phrase`),
     which ride beside the variable; `dropped`, every other phrase, which the bind reads;
     `open_axes`, the flow axes a breakdown phrase among them asks one value per member of
-    (`role_text.breakdown_axis`); and `negated`, the phrases that open with a negation cue
+    (`role_text.breakdown_axis`), and `axis_phrases` those phrases; and `negated`, the phrases that open with a negation cue
     (`negated_words`), which leave out what they name and so neither narrow the measure
     nor reach the bind (`parsed_exclusions`). Both leave `dropped`, as does each phrase an
     operation states (`operations.read_operations`)."""
@@ -468,6 +468,7 @@ class QualifierReading:
     coded: tuple[CodedQualifier, ...] = ()
     dropped: tuple[str, ...] = ()
     open_axes: frozenset[RoleAxis] = frozenset()
+    axis_phrases: tuple[str, ...] = ()
     negated: tuple[str, ...] = ()
 
 
@@ -522,6 +523,7 @@ def read_qualifiers(
     coded: list[CodedQualifier] = []
     dropped: list[str] = []
     axes: set[RoleAxis] = set()
+    axis_phrases: list[str] = []
     negated: list[str] = []
     for phrase in qualifier_phrases(part):
         if phrase in consumed:
@@ -533,6 +535,7 @@ def read_qualifiers(
             coded.append(CodedQualifier(phrase=phrase, spans=spans, matches=matches))
         elif (axis := breakdown_axis(phrase, query=query)) is not None and axis not in bound:
             axes.add(axis)
+            axis_phrases.append(phrase)
         else:
             dropped.append(phrase)
     for code in dict.fromkeys(part.purpose_codes):
@@ -544,5 +547,6 @@ def read_qualifiers(
         coded=tuple(coded),
         dropped=tuple(dropped),
         open_axes=frozenset(axes),
+        axis_phrases=tuple(axis_phrases),
         negated=tuple(negated),
     )

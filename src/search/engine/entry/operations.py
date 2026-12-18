@@ -24,6 +24,7 @@ from dfo_apis.search.reading.matches.qualifier_match import declared_measures_na
 from dfo_apis.search.reading.matches.quantity import SHARE_FORMS
 from dfo_apis.search.reading.words.dates import (
     date_target_year,
+    forecast_target_of,
     is_forecast_target,
     without_forecast_targets,
 )
@@ -275,6 +276,12 @@ class PartOperations:
     consumed: frozenset[str] = frozenset()
 
 
+def _forecast_targets(operations: Sequence[Operation]) -> frozenset[int]:
+    return frozenset(
+        op.target_year for op in operations if op.verb == "forecast" and op.target_year
+    )
+
+
 def read_operations(
     parts: Sequence[ParsedPart],
     dates: Sequence[Sequence[ExtractedDate]],
@@ -293,7 +300,10 @@ def read_operations(
     population in Kenya in 2050" forecasts grants to 2050 and leaves population its 2050
     window. When no part states one, each part whose dates lie wholly in the future asks
     for one. A client's posted time is the window it fetches, so a request no reader read
-    reads no forecast."""
+    reads no forecast. A posted forecast is taken as given, and a date it targets
+    (`dates.forecast_target_of`) leaves the part's `dates`, as a reader's forecast takes its
+    target years (`normal_form.with_operations`), so the part fetches the years with data
+    and the forecast projects to the target."""
     stated = [
         next((phrase for phrase in part.qualifiers if _states_forecast(phrase)), None)
         for part in parts
@@ -302,8 +312,14 @@ def read_operations(
     shares = sibling_share_operations(parts)
     out: list[PartOperations] = []
     for part, part_dates, phrase, share in zip(parts, dates, stated, shares, strict=True):
-        kept, forecast = list(part_dates), ()
         posted_forecast = any(op.verb == "forecast" for op in part.operations)
+        posted_targets = _forecast_targets(part.operations)
+        kept = [
+            date
+            for date in part_dates
+            if forecast_target_of(date, today_year=today_year) not in posted_targets
+        ]
+        forecast: tuple[Operation, ...] = ()
         if read and not posted_forecast and (phrase is not None or not owned):
             kept, forecast = forecast_reading(part_dates, stated=phrase, today_year=today_year)
         ranks, restated = _ranks(part, query=query)

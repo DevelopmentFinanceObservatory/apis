@@ -24,10 +24,11 @@ from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
-from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
@@ -141,6 +142,27 @@ class InterpretedPart:
     warnings: tuple[Warning, ...]
     restatement: ParsedPart | None
     table_words: str | None
+
+    def __post_init__(self) -> None:
+        """Refuse a part that breaks the reading's invariants: a flow axis both open and
+        bound by an entity's role, or a date a forecast of the part targets
+        (`dates.forecast_target_of`) left among its dates.
+        The builder checks the third, that each posted phrase lands in one place
+        (`parsed.interpret_parts`).
+
+        Raises:
+            AssertionError: The part breaks one, a fault of the code that built it.
+        """
+        bound = {role.axis for roles in self.entity_roles.values() for role in roles}
+        if both := sorted(self.open_axes & bound):
+            raise AssertionError(f"{self.pointer}: {both} both open and bound by an entity")
+        targets = {
+            op.target_year for op in self.operations if op.verb == "forecast" and op.target_year
+        }
+        if targets and any(
+            forecast_target_of(date, today_year=current_year()) in targets for date in self.dates
+        ):
+            raise AssertionError(f"{self.pointer}: a forecast keeps its target year")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
