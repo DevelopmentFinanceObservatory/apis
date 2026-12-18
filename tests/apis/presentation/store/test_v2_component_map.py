@@ -231,6 +231,40 @@ def test_legacy_store_deletion_updates_the_map_and_releases_the_page(presentatio
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_live_slot_import_indexes_all_drawings_under_the_share_revision(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    _share(presentation, "oldOneAb", revision=2, mode="live")
+    with presentation.transaction() as tx:
+        for version, since in [(_OTHER, "2026-03-01"), (_DERIVED, "2026-03-03")]:
+            tx.execute(
+                "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, first_served_at) "
+                "VALUES ('oldOneAb', 1, %s, 1, %s, %s, %s)",
+                (_CARD, _DATASET, version, since + "T00:00:00Z"),
+            )
+    assert _map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert slot
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT history FROM presentation.v2_component WHERE id = %s", (slot,))
+        indexed = tx.fetch_all(
+            "SELECT version_id FROM presentation.v2_component_version "
+            "WHERE comp_id = %s AND revision = 2 AND role = 'drawn_on'",
+            (slot,),
+        )
+    assert row["history"] == [
+        {"version": _DERIVED, "revision": 2, "since": "2026-03-03T00:00:00+00:00"},
+        {"version": _OTHER, "revision": 2, "since": "2026-03-01T00:00:00+00:00"},
+    ]
+    assert {entry["version_id"] for entry in indexed} == {_OTHER, _DERIVED}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_mapping_resumes_slot_withdrawal_after_deletion_was_recorded(
     presentation, store, copies, monkeypatch
 ):

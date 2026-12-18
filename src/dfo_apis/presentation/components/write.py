@@ -684,7 +684,7 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
         _update_component(tx, intent, revision=revision, drawn=drawn, since=since, history=history)
     if new_revision:
         _insert_revision(tx, intent, revision=revision, drawn=drawn)
-    _index_versions(tx, intent, revision=revision, drawn=drawn)
+    _index_versions(tx, intent, revision=revision, drawn=drawn, initial=current is None)
     if edit.legacy is not None and edit.legacy.withdraws:
         v2_components.record_withdrawal(
             tx,
@@ -807,13 +807,17 @@ def _insert_revision(tx: Transaction, intent: _Intent, *, revision: int, drawn: 
         )
 
 
-def _index_versions(tx: Transaction, intent: _Intent, *, revision: int, drawn: str | None) -> None:
+def _index_versions(
+    tx: Transaction, intent: _Intent, *, revision: int, drawn: str | None, initial: bool
+) -> None:
     edit = intent.edit
     indexed = {(version, "snapshot") for version in edit.versions}
     if edit.source_version is not None:
         indexed.add((edit.source_version, "source"))
     if drawn is not None:
         indexed.add((drawn, "drawn_on"))
+    if initial and edit.legacy is not None:
+        indexed.update((cast(str, entry["version"]), "drawn_on") for entry in edit.legacy.history)
     for version_id, role in sorted(indexed):
         tx.execute(
             "INSERT INTO presentation.v2_component_version (version_id, comp_id, revision, role) "
