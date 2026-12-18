@@ -392,8 +392,10 @@ def _dispatched_file_jobs(
 def _run_recover(
     store, jobs: LiveJobStore, tasks, monkeypatch, tmp_path
 ) -> tuple[int, list[dict[str, object]]]:
-    """`upkeep.run_recover` over an empty bucket. Returns its failure count and the lines it
-    emitted."""
+    """Run Dataset recovery over an empty bucket and capture its count and event lines."""
+    # This fixture provisions only the Dataset store, even if the caller configures Presentation.
+    monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
+    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "false")
     lines: list[dict[str, object]] = []
     monkeypatch.setattr(
         upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
