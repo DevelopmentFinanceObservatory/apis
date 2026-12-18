@@ -44,7 +44,13 @@ from dfo_apis.stores.database import component_live, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
-from dfo_data_tools.assembler.core.ports import DraftNotFound, FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.core.errors import AssemblerRefusal, BindingInvalid, ResourceExhausted
+from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
+    DraftNotFound,
+    FrameRef,
+    FrameUnavailable,
+)
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
@@ -171,6 +177,16 @@ def switch_component(*, deps: PassDeps, component_id: str, dataset_id: str, targ
             continue
         except (component_retention.ComponentWithdrawn, keeping.VersionWithdrawn, SubjectInactive):
             return "superseded"
+        except keeping.VersionExpired as exc:
+            if reason is None or exc.version_id == target:
+                raise
+            logger.info(
+                "component_pass component=%s target=%s outcome=expired version=%s",
+                component_id,
+                target,
+                exc.version_id,
+            )
+            return "expired"
         return "fallback" if reason is not None else "switched"
     raise EditConflict(component_id)
 
@@ -328,10 +344,16 @@ class LiveComponentPass:
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),
                 release_registry=BakedReleaseRegistry(),
             )
-        except (DraftNotFound, ComponentHoldsNoData, FrameUnavailable) as exc:
-            raise SelectionRejected("version_incompatible", str(exc)) from exc
-        except ComponentExportMismatch as exc:
+        except FrameUnavailable as exc:
+            if exc.reason in TRANSIENT_FRAME_REASONS:
+                raise
+            raise SelectionRejected("version_incompatible", exc.detail) from exc
+        except (BindingInvalid, ComponentExportMismatch) as exc:
             raise SelectionRejected("value_unmatched", str(exc)) from exc
+        except ResourceExhausted as exc:
+            raise SelectionRejected("limit_exceeded", exc.detail) from exc
+        except (AssemblerRefusal, DraftNotFound, ComponentHoldsNoData) as exc:
+            raise SelectionRejected("version_incompatible", str(exc)) from exc
         bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(export.data))))
 
     def close(self) -> None:
