@@ -1,88 +1,132 @@
-"""Find the places a parser reading names that its query does not: `unsupported_entities`.
+"""Find the countries a parser reading names that its query does not (`unsupported_entities`).
 
-The parser writes each place under its English name with the spelling fixed, so an entity's
+The parser writes every place under its English name with the spelling fixed, so an entity's
 text need not appear in the query. A badly misspelt name can then come back as a confident,
-wrong place: a GNI question with "Bangladesh" and two other words misspelt read as Canada. This
-module decides whether the query supports each entity text a reading names.
+wrong country: a GNI question with "Bangladesh" and two other words misspelt read as Canada.
+This module checks that hazard, a swapped country, and nothing else.
 
-An entity text is supported when one of these holds, checked in order:
+An entity text is checked only when resolvekit's geo modules (`shared.GEO_MODULE_IDS`, the
+modules the entity resolver reads its places from) resolve it to a country by an exact
+match. Regions, groups and organisations ("World", "Sub-Saharan Africa", "World Bank") pass
+unchecked. A country entity is supported when one of these rules matches:
 
 1. Its words appear in the query, casing, accents and punctuation aside.
-2. It is "World" and the query has a scope word the contract maps to it (`WORLD_WORDS`).
-3. Resolvekit's geo modules, the ones the entity resolver reads its places from
-   (`shared.GEO_MODULE_IDS`), resolve it to no place. Organisations, donor agencies and
-   groups of people are outside what this module can check, so they pass.
-4. A span of the query is one of the names those modules store for the place (any
-   language: "Kenia", "Allemagne", "Viet Nam"), or its ISO3 code in any case ("ken").
-   A stored name of three letters or fewer counts only in capitals and as written, so the
-   ISO2 alias "IN" is not the word "in", and a lowercase ISO3 code that is an everyday
-   English word ("can", "per") does not count.
-5. A span of the query resolves to the same place, or to a place sharing a stored name
-   with it, by any match but resolvekit's fuzzy tier: its spelling correction covers typos
-   ("bangladseh", "Keyna") and its name search the demonyms it stores ("Canadian",
-   "Swedish", "French"). The fuzzy tier and an ambiguous span do not count, since they
-   pair ordinary words with places ("loans" with Laos, "person" with Iran).
-6. A word of the query is a demonym of the place by suffix (`_DEMONYM_SUFFIXES`): its
-   stem, at least four letters, starts the place's name ("German" for Germany, "Chinese"
-   for China), for the demonyms resolvekit misses or maps to another place.
+2. A span of the query is one of the names those modules store for the country, in any
+   language ("Kenia", "Allemagne", "Viet Nam"). A stored name of three letters or fewer
+   counts only in capitals and as written, so the ISO2 alias "IN" is not the word "in".
+3. A span of the query is the country's ISO3 code in capitals ("KEN"). A lowercase code
+   counts only in a keyword query of at most `_KEYWORD_QUERY_TOKENS` words ("ken gdp"),
+   since "sur", "est", "com" and "cod" are ordinary words in a sentence.
+4. A span of the query resolves to the same country id, by an exact match or resolvekit's
+   name search. Its fuzzy tier does not count. Spelling correction covers typos
+   ("bangladseh"), and name search the demonyms it stores ("Canadian", "Swedish"). A code
+   match counts only for a span in capitals.
+5. A word of the query is the country's demonym by the whole-name rule (`_demonyms`): the
+   one-word name, or the name less a final vowel or "y", plus a demonym suffix ("German",
+   "Chinese", "Kenyan"). A word inside a span that resolves exactly to another country does
+   not count, so "Nigerian" (Nigeria) does not support Niger and "Dominican Republic" does
+   not support Dominica.
 
-Known misses, which send a correct reading to the fallback: demonyms that share no stem
-with the place ("Dutch", "British"), and a region named in another language when
-resolvekit files that name under another region id with no name in common ("Afrique de
-l'Est" for East Africa).
+Resolvekit's stores are thread-affine, so one dedicated worker thread opens the resolver
+and runs every check (`_executor`), as `shared.SharedResolver` runs its jobs. The app opens
+it at startup (`warm`). A check stops
+at `GUARD_BUDGET_S` or the request's deadline, whichever comes first, and raises
+`GuardTimeout`.
+
+Known misses, which send a correct reading to the fallback: demonyms resolvekit does not
+store and the whole-name rule cannot build ("Dutch", "British").
 """
 
 from __future__ import annotations
 
-import functools
+import asyncio
+import os
 import re
 import threading
+import time
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 
 from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
-from resolvekit.core.model.result import MatchTier
+from resolvekit.core.model.result import MatchTier, ResolutionResult
 
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
 
-WORLD = "World"
-WORLD_WORDS = frozenset({"global", "globally", "world", "worldwide"})
-"""The scope words the parser contract reads as World (`Target.entities`)."""
+GUARD_BUDGET_S = 0.15
+"""The most a check may take. Past it the read falls back, with time left for the fallback."""
 
+_COUNTRY = "geo.country"
+_EXACT = frozenset({MatchTier.EXACT_NAME, MatchTier.EXACT_CODE})
 _MAX_SPAN_TOKENS = 4
-"""The most query words a span joins: "the Democratic Republic of the Congo" aside, every
-place name the guard needs to see is this short or shorter."""
-
+"""The most query words a span joins: every country name the rules need to see but "the
+Democratic Republic of the Congo" is this short or shorter."""
 _SHORT_NAME = 3
-"""Stored names this long or shorter match only in capitals and as written, since many are
-codes ("IN", "KE") that equal an English word in lowercase."""
-
-_WORD_CODES = frozenset(
-    {"ago", "and", "are", "can", "col", "cub", "dom", "fin", "gin", "guy", "jam", "lie"}
-    | {"mac", "mar", "nor", "pan", "per", "ton"}
-)
-"""ISO3 codes that are everyday English words, which count as a code only in capitals."""
-
-_DEMONYM_SUFFIXES = ("ese", "ian", "ish", "an", "i")
-_MIN_STEM = 4
-
+_KEYWORD_QUERY_TOKENS = 3
+_DEMONYM_SUFFIXES = ("", "n", "an", "ian", "ese", "ish", "i")
+_MIN_DEMONYM = 5
 _TOKEN = re.compile(r"\w+")
-_resolver_lock = threading.Lock()
 
 
-@functools.cache
+class GuardTimeout(TimeoutError):
+    """The check ran out of its budget or the request's deadline."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Country:
+    entity_id: str
+    canonical: str
+    names: frozenset[str]
+    iso3: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Span:
+    text: str
+    first: int
+    last: int
+
+
+_executor_lock = threading.Lock()
+_pool: ThreadPoolExecutor | None = None
+_worker_resolver: Resolver | None = None
+"""Opened and read on the worker thread alone."""
+
+
+def _executor() -> ThreadPoolExecutor:
+    global _pool
+    with _executor_lock:
+        if _pool is None:
+            _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="entity-guard")
+        return _pool
+
+
+def warm() -> Future[Resolver]:
+    """Open the guard's resolver on its worker now, so no read pays for the open within its
+    budget. The app's lifespan calls it at startup."""
+    return _executor().submit(_resolver)
+
+
 def _resolver() -> Resolver:
-    """A resolver over the geo modules alone. Its query cache is off, and calls run under
-    `_resolver_lock`, since resolvekit's resolvers are not thread-safe."""
-    return Resolver.lite(
-        module_ids=list(GEO_MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, cache_size=0
-    )
+    """The worker's resolver over the geo modules, opened offline on first use as
+    `shared._build_memberships` opens the shared one."""
+    global _worker_resolver
+    if _worker_resolver is None:
+        os.environ["RESOLVEKIT_OFFLINE"] = "1"
+        _worker_resolver = Resolver.lite(
+            module_ids=list(GEO_MODULE_IDS),
+            routing_mode=RoutingMode.EXPLICIT,
+            cache_size=0,
+            warm=False,
+        )
+    return _worker_resolver
 
 
 def _fold(text: str) -> str:
-    """`text` casefolded, accents dropped and each punctuation mark read as a space."""
+    """`text` casefolded, accents dropped and punctuation marks read as spaces."""
     decomposed = unicodedata.normalize("NFKD", text.casefold())
     kept = (
         " " if unicodedata.category(char)[0] in "PZS" else char
@@ -92,91 +136,144 @@ def _fold(text: str) -> str:
     return " ".join("".join(kept).split())
 
 
-def _spans(query: str) -> Iterator[str]:
-    """Every run of one to `_MAX_SPAN_TOKENS` words of `query`, as the query writes it."""
+def _in_query(text: str, query: str) -> bool:
+    """Whether `text`'s words appear in `query` in order (rule 1)."""
+    return f" {_fold(text)} " in f" {_fold(query)} "
+
+
+def _spans(query: str) -> list[_Span]:
+    """Every run of one to `_MAX_SPAN_TOKENS` words of `query`, as the query writes it, once."""
     tokens = list(_TOKEN.finditer(query))
+    seen: dict[str, _Span] = {}
     for start, first in enumerate(tokens):
-        for last in tokens[start : start + _MAX_SPAN_TOKENS]:
-            yield query[first.start() : last.end()]
+        for offset, last in enumerate(tokens[start : start + _MAX_SPAN_TOKENS]):
+            text = query[first.start() : last.end()]
+            seen.setdefault(text, _Span(text, start, start + offset))
+    return list(seen.values())
 
 
-def _places(
-    text: str, *, strict: bool = False
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    """The ids of the places `text` resolves to (one, or each candidate when ambiguous), the
-    names stored for them and their ISO3 codes. Empty when it names no place. `strict`
-    counts only a resolved match outside the fuzzy tier."""
-    with _resolver_lock:
-        result = _resolver().resolve(text, as_result=True, include_entity=True)
-        if strict and (not result.is_resolved or result.match_tier == MatchTier.FUZZY):
-            entities = []
-        elif result.is_resolved and result.entity is not None:
-            entities = [result.entity]
-        elif result.is_ambiguous:
-            entities = [
-                entity
-                for candidate in result.candidates
-                if (entity := _resolver().entity(candidate.entity_id)) is not None
-            ]
-        else:
-            entities = []
-    ids = frozenset(entity.entity_id for entity in entities)
-    names = frozenset(name.value for entity in entities for name in entity.names)
-    codes = frozenset(
-        code.value_norm for entity in entities for code in entity.codes if code.system == "iso3"
-    )
-    return ids, names, codes
+def _demonyms(name: str) -> frozenset[str]:
+    """The demonyms the whole-name rule builds for a one-word country name (rule 5)."""
+    folded = _fold(name)
+    if not folded or " " in folded:
+        return frozenset()
+    stems = {folded} | ({folded[:-1]} if folded[-1] in "aeiouy" else set())
+    forms = {stem + suffix for stem in stems for suffix in _DEMONYM_SUFFIXES}
+    return frozenset(form for form in forms - {folded} if len(form) >= _MIN_DEMONYM)
 
 
-def _names_span(span: str, names: frozenset[str], codes: frozenset[str]) -> bool:
-    """Whether `span` is one of `names` or an ISO3 code in `codes` (module rule 4)."""
-    if len(span) <= _SHORT_NAME and span.isupper() and span in names:
-        return True
-    folded = _fold(span)
-    if any(len(name) > _SHORT_NAME and _fold(name) == folded for name in names):
-        return True
-    return folded in codes and (span.isupper() or folded not in _WORD_CODES)
+class _Check:
+    """One read's check, run on the worker: resolutions memoised per text, and a clock."""
 
+    def __init__(self, query: str, until: float) -> None:
+        self.query = query
+        self.until = until
+        self.spans = _spans(query)
+        self.words = _TOKEN.findall(query)
+        self._memo: dict[str, ResolutionResult] = {}
 
-def _is_demonym(word: str, place: str) -> bool:
-    """Whether `word` is a demonym of `place` by suffix (module rule 6)."""
-    folded = _fold(word)
-    for suffix in _DEMONYM_SUFFIXES:
-        stem = folded.removesuffix(suffix)
-        if stem != folded and len(stem) >= _MIN_STEM and _fold(place).startswith(stem):
+    def _resolve(self, text: str) -> ResolutionResult:
+        found = self._memo.get(text)
+        if found is None:
+            if time.monotonic() > self.until:
+                raise GuardTimeout
+            found = _resolver().resolve(text, as_result=True, include_entity=True)
+            self._memo[text] = found
+        return found
+
+    def country(self, text: str) -> _Country | None:
+        """The country `text` resolves to exactly, None when it names none."""
+        result = self._resolve(text)
+        entity = result.entity
+        if not result.is_resolved or result.match_tier not in _EXACT or entity is None:
+            return None
+        if entity.entity_type != _COUNTRY:
+            return None
+        iso3 = next((c.value_norm for c in entity.codes if c.system == "iso3"), None)
+        names = frozenset(name.value for name in entity.names)
+        return _Country(entity.entity_id, entity.canonical_name, names, iso3)
+
+    def _span_country(self, span: _Span, *, exact: bool) -> str | None:
+        """The country id `span` resolves to outside the fuzzy tier (only exactly when
+        `exact`). A code match counts only for a span in capitals."""
+        result = self._resolve(span.text)
+        entity = result.entity
+        if not result.is_resolved or entity is None or entity.entity_type != _COUNTRY:
+            return None
+        tier = result.match_tier
+        if tier == MatchTier.FUZZY or (exact and tier not in _EXACT):
+            return None
+        if tier == MatchTier.EXACT_CODE and not span.text.isupper():
+            return None
+        return entity.entity_id
+
+    def _named(self, span: _Span, country: _Country) -> bool:
+        """Whether `span` is a stored name or the ISO3 code of `country` (rules 2 and 3)."""
+        if len(span.text) <= _SHORT_NAME:
+            if span.text.isupper() and span.text in country.names:
+                return True
+        elif any(len(n) > _SHORT_NAME and _fold(n) == _fold(span.text) for n in country.names):
             return True
-    return False
+        if country.iso3 is None or _fold(span.text) != country.iso3:
+            return False
+        return span.text.isupper() or len(self.words) <= _KEYWORD_QUERY_TOKENS
 
-
-def supported(text: str, query: str) -> bool:
-    """Whether `query` supports the entity text `text` (the module's rules, in order)."""
-    folded_query = f" {_fold(query)} "
-    if f" {_fold(text)} " in folded_query:
-        return True
-    if text == WORLD and any(f" {word} " in folded_query for word in WORLD_WORDS):
-        return True
-    ids, names, codes = _places(text)
-    if not ids:
-        return True
-    spans = list(dict.fromkeys(_spans(query)))
-    if any(_names_span(span, names, codes) for span in spans):
-        return True
-    for span in spans:
-        span_ids, span_names, _ = _places(span, strict=True)
-        if span_ids & ids or span_names & names:
+    def supports(self, country: _Country) -> bool:
+        """Whether the query supports `country` by rules 2 to 5."""
+        if any(self._named(span, country) for span in self.spans):
             return True
-    return any(_is_demonym(word, text) for word in _TOKEN.findall(query))
-
-
-def unsupported_entities(target: Target, query: str) -> list[str]:
-    """Where `target` names a place `query` does not support (`supported`), as JSON-style
-    pointers into the reading: ``entities/0``, ``parts/1/entities/0``. Excluded entities are
-    checked too. The pointers carry no text, so a log line can name them."""
-    found = [f"entities/{i}" for i, e in enumerate(target.entities) if not supported(e.text, query)]
-    for p, part in enumerate(target.parts):
-        found.extend(
-            f"parts/{p}/entities/{i}"
-            for i, entity in enumerate(part.entities)
-            if not supported(entity.text, query)
+        if any(self._span_country(span, exact=False) == country.entity_id for span in self.spans):
+            return True
+        demonyms = _demonyms(country.canonical)
+        if not demonyms:
+            return False
+        claimed = {
+            index
+            for span in self.spans
+            if self._span_country(span, exact=True) not in (None, country.entity_id)
+            for index in range(span.first, span.last + 1)
+        }
+        return any(
+            _fold(word) in demonyms and index not in claimed
+            for index, word in enumerate(self.words)
         )
-    return found
+
+
+def _unsupported_texts(texts: Sequence[str], query: str, until: float) -> set[str]:
+    """The entity texts in `texts` that name a country `query` does not support. Runs on the
+    worker. Raises `GuardTimeout` past `until`."""
+    check = _Check(query, until)
+    unsupported: set[str] = set()
+    for text in texts:
+        country = check.country(text)
+        if country is not None and not check.supports(country):
+            unsupported.add(text)
+    return unsupported
+
+
+async def unsupported_entities(target: Target, query: str, *, deadline: float) -> list[str]:
+    """Where `target` names a country `query` does not support, as JSON-style pointers into
+    the reading: ``entities/0``, ``parts/1/entities/0``. Excluded entities are checked too,
+    every distinct text once. The pointers give only positions, so a log line can name them.
+
+    A reading whose entity texts all appear in the query does not call the resolver. The rest
+    run on the guard's worker within `GUARD_BUDGET_S` and `deadline`, a monotonic time.
+
+    Raises:
+        GuardTimeout: The check ran past its budget or the deadline.
+    """
+    entries = [(f"entities/{i}", e.text) for i, e in enumerate(target.entities)]
+    for p, part in enumerate(target.parts):
+        entries.extend((f"parts/{p}/entities/{i}", e.text) for i, e in enumerate(part.entities))
+    texts = list(dict.fromkeys(text for _, text in entries if not _in_query(text, query)))
+    if not texts:
+        return []
+    until = min(time.monotonic() + GUARD_BUDGET_S, deadline)
+    job = asyncio.get_running_loop().run_in_executor(
+        _executor(), _unsupported_texts, texts, query, until
+    )
+    try:
+        unsupported = await asyncio.wait_for(job, timeout=max(0.0, until - time.monotonic()))
+    except TimeoutError as exc:
+        raise GuardTimeout from exc
+    return [pointer for pointer, text in entries if text in unsupported]

@@ -400,8 +400,42 @@ _Y2021 = {"kind": "point", "start": "2021", "end": "2021"}
                 ],
             },
         ),
+        (
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "external debt", "entities": [_KENYA]},
+                    {"measure": "GDP", "entities": [_KENYA, {"text": "Chad"}]},
+                ],
+                "entities": [_KENYA],
+            },
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "external debt", "entities": [_KENYA]},
+                    {"measure": "GDP", "entities": [_KENYA, {"text": "Chad"}]},
+                ],
+            },
+        ),
+        (
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "GDP", "dates": [_Y2020]},
+                    {"measure": "external debt", "dates": [_Y2021]},
+                ],
+                "dates": [_Y2020],
+            },
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "GDP", "dates": [_Y2020]},
+                    {"measure": "external debt", "dates": [_Y2021]},
+                ],
+            },
+        ),
     ],
-    ids=["entity", "date"],
+    ids=["entity", "date", "entity-every-part-holds-it", "date-every-part-holds-it"],
 )
 def test_a_part_repeating_a_top_level_entry_reads_as_each_part_scoped(reading, canonical):
     """A reading in which a part repeats a top-level entity or date reads as the same scopes
@@ -443,7 +477,7 @@ def test_a_part_repeating_a_top_level_entry_reads_as_each_part_scoped(reading, c
 )
 def test_a_repeated_top_level_list_no_empty_part_can_take_is_refused(reading):
     """With every part holding its own list, a top-level list one part repeats has nowhere
-    to move, so the reading is refused: moving it would drop Chad or 2021 silently."""
+    to move, and dropping it would lose Chad or 2021, so the reading is refused."""
     with pytest.raises(ValidationError):
         Target.model_validate(reading)
 

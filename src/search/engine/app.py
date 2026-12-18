@@ -198,6 +198,7 @@ from search.engine.deps import (
     SearchDocuments,
     search_deps,
 )
+from search.engine.entry import entity_guard
 from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -1017,6 +1018,8 @@ async def _open_search_deps(
         await asyncio.to_thread(_warm_sources, served)
     owned.callback(release.before_serve(_warm_sources))
 
+    # The parser entity guard's resolver opens on a dedicated worker while startup goes on.
+    entity_guard.warm()
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
         # The resolver's entity pack has the served release's records, and follows each swap
