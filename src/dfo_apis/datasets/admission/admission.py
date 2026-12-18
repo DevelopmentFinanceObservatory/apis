@@ -411,8 +411,9 @@ class RebuildFlights:
 
     @property
     def ended(self) -> int:
-        """How many turns have ended, of any key. A caller takes it before it reads the head and
-        again inside its turn: the same count says no rebuild can have replaced that head."""
+        """How many turns in this process have ended, of any key, including a waiter's that ran
+        beside another after a failed rebuild. A caller takes the count before it reads the head
+        and compares it inside its turn. A rebuild here whose turn ended in between moved it."""
         with self._lock:
             return self._ended
 
@@ -491,10 +492,11 @@ class RebuildFlights:
             yield waited
         finally:
             try:
-                if running is None:
-                    with self._lock:
+                with self._lock:
+                    if running is None:
                         del self._running[key]
-                        self._ended += 1
+                    self._ended += 1
+                if running is None:
                     flight.finished.set()
             finally:
                 if token is not None:
