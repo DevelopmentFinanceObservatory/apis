@@ -16,6 +16,7 @@ Guinea") passes.
 from __future__ import annotations
 
 import os
+import re
 import unicodedata
 from collections import defaultdict
 from functools import cache
@@ -29,8 +30,13 @@ from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
 _SHORT_NAME = 3
 
 
+_DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
+
+
 def _fold(text: str, *, casefold: bool = True) -> str:
-    """`text` with accents dropped and punctuation read as spaces, casefolded if `casefold`."""
+    """`text` with dotted initials joined ("U.S." as "US"), accents dropped and punctuation
+    read as spaces, casefolded if `casefold`."""
+    text = _DOTTED.sub(lambda m: m[0].replace(".", ""), text)
     decomposed = unicodedata.normalize("NFKD", text.casefold() if casefold else text)
     kept = (
         " " if unicodedata.category(char)[0] in "PZS" else char

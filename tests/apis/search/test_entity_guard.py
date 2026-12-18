@@ -26,7 +26,7 @@ def _target(*texts: str) -> Target:
             "Canada",
             "gross natioanl income per captia in bangladseh 2020",  # codespell:ignore
             False,
-        ),  # codespell:ignore
+        ),
         ("United States", "tell us the GDP of Ghana", False),
         ("Burkina Faso", "which climate finance datasets does DFO hold (CRDF, BTR)?", False),
         ("Niger", "Nigerian health spending", False),
@@ -38,6 +38,7 @@ def _target(*texts: str) -> Target:
         ("Democratic Republic of the Congo", "ODA to the DRC", True),
         ("World Bank", "¿Cuánto prestó el Banco Mundial a Kenia en 2020?", True),
         ("Sub-Saharan Africa", "aid to sub-Saharan Africa", True),
+        ("United States", "U.S. ODA to Ghana 2020", True),
     ],
     ids=[
         "misspelt-place-read-as-another",
@@ -52,6 +53,7 @@ def _target(*texts: str) -> Target:
         "short-name-in-capitals",
         "organisation",
         "region",
+        "dotted-initials",
     ],
 )
 def test_a_country_passes_only_when_the_query_names_it(text, query, supported):
