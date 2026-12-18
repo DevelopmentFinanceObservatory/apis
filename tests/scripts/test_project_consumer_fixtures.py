@@ -156,6 +156,17 @@ def test_a_dirty_apis_tree_refuses_without_allow_dirty(
     assert re.fullmatch(r"[0-9a-f]{40}", written["apis_commit"])
 
 
+def test_pinned_producer_rejects_output_from_a_different_commit(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CI can have only one commit. Simulate a different producer while resolving HEAD in Git.
+    out = tmp_path / "out"
+    monkeypatch.setattr("scripts.project_consumer_fixtures.apis_commit", lambda **_: "ab" * 20)
+    assert _run(repo, out) == 0
+    assert _run(repo, out, "--check") == 0
+    assert _run(repo, out, "--check", "--check-producer", "contract=HEAD") == 1
+
+
 def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path: Path) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     assert _run(repo, first) == 0
@@ -165,6 +176,9 @@ def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path:
     assert all((first / p).read_bytes() == (second / p).read_bytes() for p in written)
 
     assert _run(repo, first, "--check") == 0
+    assert _run(repo, first, "--check", "--check-producer", "contract=HEAD") == 0
+    with pytest.raises(SystemExit):
+        _run(repo, first, "--check-producer", "contract=HEAD")
     scenario = repo / "answer-declined.json"
     document = json.loads(scenario.read_text(encoding="utf-8"))
     document["exchanges"][0]["response"]["json"]["query_echo"]["raw_query"] = "a new question"
@@ -412,4 +426,15 @@ def test_a_full_run_fails_on_a_surface_entry_no_consumer_fixture_applies(
     assert unused
     assert set(unused) <= set(named)
 
+    lines.clear()
+    assert main([*argv, "--check"], echo=lines.append) == 1
+    assert "new      " in lines[-2]
+    assert lines[-1].startswith("surface entries that licensed no key")
+    assert not out.exists()
+
     assert main([*argv, "--consumer", "contract"], echo=lambda _: None) == 0
+
+    lines.clear()
+    assert main([*argv, "--check"], echo=lines.append) == 3
+    assert lines[-2] == "All projected files match."
+    assert lines[-1].startswith("surface entries that licensed no key")

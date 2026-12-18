@@ -1,6 +1,7 @@
 """Allow warning assertions only where firing is deterministic for a case's door.
 
-A case's ``warnings`` lists codes the answer must include. The allowlist uses
+A case's ``warnings`` lists codes the answer must include, and its ``warnings_absent``
+codes it must not: an absence is as door-dependent as a presence. The allowlist uses
 ``(code, door)`` because the same warning can depend on model output for one door and on
 request or graph data for another. Tests check emission sites, and the registry check
 confirms each pair is registered for ``search.resolve`` on that door.
@@ -75,10 +76,10 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
 )
 
 
-def _required_codes(case: Case) -> Iterator[str]:
-    """Every warning code any status block of ``case`` requires, parts included: its
-    ``warnings``, and ``query_qualifier_dropped`` where its ``exclusions`` expects an
-    organisation warning."""
+def _asserted_codes(case: Case) -> Iterator[tuple[str, str]]:
+    """Every warning code any status block of ``case`` asserts, parts included, with the
+    field asserting it: its ``warnings`` and ``warnings_absent``, and
+    ``query_qualifier_dropped`` where its ``exclusions`` expects an organisation warning."""
     expectations = case.expect.parts or [case.expect]
     for expectation in expectations:
         for status in expectation.accepted_statuses:
@@ -87,17 +88,19 @@ def _required_codes(case: Case) -> Iterator[str]:
                 continue
             for code in block.warnings or []:
                 if isinstance(code, str):
-                    yield code
+                    yield "warnings", code
+            for code in block.warnings_absent or []:
+                yield "warnings_absent", code
             if block.exclusions is not None and block.exclusions.organisation_warnings:
-                yield "query_qualifier_dropped"
+                yield "warnings", "query_qualifier_dropped"
 
 
 def warning_violations(case: Case) -> list[str]:
-    """One message per required warning code outside the allowlist for the case's door."""
+    """One message per asserted warning code outside the allowlist for the case's door."""
     return [
-        f"{case.id}: warnings names {code!r} on door {case.door!r}, "
+        f"{case.id}: {field} names {code!r} on door {case.door!r}, "
         "which is not in ASSERTABLE_WARNINGS"
-        for code in dict.fromkeys(_required_codes(case))
+        for field, code in dict.fromkeys(_asserted_codes(case))
         if (code, case.door) not in ASSERTABLE_WARNINGS
     ]
 
