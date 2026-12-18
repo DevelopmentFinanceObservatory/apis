@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -32,7 +31,7 @@ from tests.apis.search.support._harness import (
     offline_resolve,
 )
 from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, AliasedLLM, CountingLLM
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -293,9 +292,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
     async def _run_both() -> tuple[ResolveResponse, ResolveResponse]:
         return await asyncio.gather(_run_one(QUERY_A), _run_one(QUERY_B))
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         r1, r2 = asyncio.run(asyncio.wait_for(_run_both(), timeout=10))
 
     assert llm.calls.count("_UniversalBindOutput") == 2
