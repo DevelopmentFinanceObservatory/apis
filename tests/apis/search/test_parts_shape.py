@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -37,7 +36,6 @@ from tests.apis.search.support._binders import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
-    PINNED_DATE,
     make_request,
     materialise_double_from_obs,
     offline_resolve,
@@ -47,7 +45,7 @@ from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_availability import TestMemberProbeRunsNearestReal
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 from tests.fixtures.keys import fixture_key
 
 pytestmark = pytest.mark.usefixtures(
@@ -303,9 +301,7 @@ def mixed_obs_app(graph, materialise_graph, materialise_sdmx):
 
 def post_mixed_sse(app) -> list[tuple[str, dict]]:
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         resp = client.post(
             "/api/search/resolve",
             json={

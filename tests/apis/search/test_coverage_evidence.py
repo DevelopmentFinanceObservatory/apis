@@ -4,7 +4,6 @@ SSE response events precede observation fetches; trailing events carry the serie
 
 from __future__ import annotations
 
-from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -19,7 +18,6 @@ from dfo_apis.search.retrieval.plans.read_plan import plan_standard, plan_years
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.core import resolve_async
 from tests.apis.search.support._harness import (
-    PINNED_DATE,
     materialise_double_from_obs,
     parse_sse,
     run_pinned,
@@ -27,7 +25,7 @@ from tests.apis.search.support._harness import (
 )
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_parts_shape import ETHIOPIA_POP_OBS, mixed_obs_app, post_mixed_sse
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -256,9 +254,7 @@ def test_sse_response_carries_facet_metadata_while_trailing_event_has_series():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         resp = client.post(
             "/api/search/resolve",
             json={

@@ -18,9 +18,9 @@ from tests.apis.search.support._base_identity import (
 )
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE, member_walk_reader
+from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.search.support._search_app import search_app
-from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -996,9 +996,7 @@ class TestInfraRefusals:
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = None
+        with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
             resp = client.post(
                 "/api/search/resolve",
                 json={
@@ -1025,9 +1023,7 @@ class TestInfraRefusals:
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = None
+        with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
             resp = client.post(
                 "/api/search/resolve",
                 json={

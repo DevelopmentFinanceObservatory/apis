@@ -61,7 +61,7 @@ from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
-from tests.fixtures import PINNED_DATE, FakeGraph
+from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
 
 PUBLISH = "publish-secret"
 PRINCIPAL_HEADER = "x-dfo-principal"
@@ -188,9 +188,7 @@ def _recorded(answers: Mapping[str, ResolveResponse], *, gate: asyncio.Event | N
 
 @contextmanager
 def _pinned_date() -> Iterator[None]:
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         yield
 
 
