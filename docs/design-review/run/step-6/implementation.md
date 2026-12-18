@@ -1,5 +1,7 @@
 # Step 6 implementation
 
+See the [integration handover](handover.md) for the current test branches, verified results, and remaining release checks.
+
 Jorge Rivera asked Codex to start a separate [draft stack](https://github.com/DevelopmentFinanceObservatory/apis/stack/957) while Steps 4, 5 and 5½ settle. The API base is [the shares branch](https://github.com/DevelopmentFinanceObservatory/apis/pull/954) at `0b3488410`. Verify the combined changes with the sibling branches before moving to `v2`. These amendments take precedence over the design of 17 December.
 
 ## Branches and dependencies
