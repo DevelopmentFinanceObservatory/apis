@@ -33,6 +33,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
     OwnerKind,
     component_revision,
+    external_legacy_slots,
     page_items,
 )
 from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, Owner, SubjectInactive
@@ -175,6 +176,7 @@ def _source(
 def _visible_members(
     tx: Transaction, caller: V2Caller, ids: list[str], *, component_id: str | None
 ) -> tuple[ComponentRevision, ...]:
+    external_slots = external_legacy_slots(tx, ids, page_id=component_id)
     items: list[ComponentRevision] = []
     for item_id in ids:
         if item_id == component_id:
@@ -182,7 +184,12 @@ def _visible_members(
                 "request_invalid", detail="A page cannot contain itself.", pointer="/items"
             )
         item = component_revision(tx, item_id)
-        if item is None or item.withdrawn_at or not (item.public or _owns(caller, item)):
+        if (
+            item_id in external_slots
+            or item is None
+            or item.withdrawn_at
+            or not (item.public or _owns(caller, item))
+        ):
             raise ProblemError("not_found", detail="A page item is unavailable.", pointer="/items")
         items.append(item)
     return tuple(items)
