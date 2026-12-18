@@ -6,7 +6,7 @@ import asyncio
 import re
 import time
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -38,8 +38,10 @@ from dfo_apis.v2.component_compatibility import legacy_card_projection
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
+    ComponentPreview,
     LegacyFrames,
     attach_drawing,
+    component_draw_scope,
     encoded,
     limited,
 )
@@ -304,12 +306,16 @@ def _get(
                 None if "legacy_component_id" in selected.editing_state else selected.drawn_version
             ),
         )
+    preview = ComponentPreview() if format_ == "png" else None
     if tag := attach_drawing(
-        body, selected, runtime=runtime, legacy_frames=legacy_frames, saved=saved
+        body, selected, runtime=runtime, legacy_frames=legacy_frames, saved=saved, preview=preview
     ):
         tags.append(tag)
     if format_ != "csv" and selected.public:
-        body.setdefault("links", {})["image"] = f"{component_href(selected.id)}?format=png"
+        image = f"{component_href(selected.id)}?format=png"
+        if not selected.current:
+            image += f"&revision={selected.revision}"
+        body.setdefault("links", {})["image"] = image
     if "payload" in body and selected.current:
         body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
     if expand and selected.kind == "page":
@@ -362,7 +368,16 @@ def _get(
                 raise ProblemError("not_found", detail="This component shows no rows.")
             raw_body, media_type = component_csv(body["payload"]["rows"]), "text/csv"
         case "png":
-            raw_body, media_type = component_png(body), "image/png"
+            if selected.kind not in {"note", "page", "source"} and not body.get("payload", {}).get(
+                "rows"
+            ):
+                raise ProblemError(
+                    "binding_invalid", detail="This component shows no rows.", pointer="/select"
+                )
+            raw_body = component_png(
+                body, continuation=preview.continuation if preview is not None else None
+            )
+            media_type = "image/png"
         case _:
             raw_body, media_type = encoded(body), "application/json"
     if len(raw_body) > ROW_ENVELOPE_BYTES:
@@ -375,14 +390,11 @@ def _get(
     return result
 
 
-async def _run_read(
-    fn: Callable[..., Response],
-    *,
-    request_scope: Callable[[], AbstractContextManager[object]] = nullcontext,
-    **kwargs: Any,
-) -> Response:
+async def _run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
     def read() -> Response:
-        with request_scope():
+        runtime = kwargs.get("runtime")
+        scope = nullcontext() if runtime is None else runtime.request_scope()
+        with scope, component_draw_scope():
             return fn(**kwargs)
 
     timeout = PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
@@ -446,7 +458,6 @@ def components_router(
             raise ProblemError("request_invalid", detail="expand=items requires format=json.")
         return await _run_read(
             _get,
-            request_scope=runtime.request_scope,
             store=presentation(),
             request=request,
             caller=admitted.caller,

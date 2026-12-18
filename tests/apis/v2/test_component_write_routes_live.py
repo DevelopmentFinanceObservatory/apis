@@ -208,6 +208,61 @@ def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revi
     assert owner_rows == [(4,)]
 
 
+def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    url = f"/v2/datasets/{rig.dataset}/versions/{version}"
+    plain = rig.client.get(url)
+    view = rig.client.get(url, params={"view": "presentation"})
+    assert view.status_code == 200, view.text
+    assert "presentation" not in plain.json()
+    assert view.headers["etag"] != plain.headers["etag"]
+    assert view.json()["presentation"]["dimensions"]
+    assert not schema_errors("StoredVersionFacts", view.json())
+    assert rig.client.get(url, params={"q": "x"}).status_code == 400
+    assert (
+        rig.client.get(url, params={"view": "presentation", "dimension": "missing"}).status_code
+        == 400
+    )
+    body = {
+        "kind": "table",
+        "source": {"dataset": rig.dataset, "version": version},
+        "title": "Annual totals",
+    }
+    for selection in (
+        {"intent": {}, "limit": 1},
+        {"intent": {"type": "stat_card"}},
+        {"intent": {"title": "conflict"}},
+    ):
+        refused = client.post(_PATH, json={**body, "select": selection}, headers=headers)
+        assert refused.status_code == 400
+    assert _sql("SELECT count(*) FROM datasets.daily_count WHERE class = 'component'") == [(0,)]
+    response = client.post(_PATH, json={**body, "select": {"intent": {}}}, headers=headers)
+    assert response.status_code == 201, response.text
+    card = response.json()
+    assert not schema_errors("Component", card)
+    chart = card["payload"]["chart"]
+    assert chart["stored_intent"]["frame_ref"] == {
+        "spec_id": rig.dataset,
+        "content_version": version,
+    }
+    assert chart["stored_intent"]["title"] == "Annual totals"
+    assert chart["resolved_payload"]["component_id"] == card["id"]
+    assert chart["resolved_payload"]["revision"] == 1
+    assert card["payload"]["rows"]
+    path = response.headers["location"]
+    assert client.get(path).json() == card
+    assert client.get(path + "?format=csv").status_code == 200
+    updated = _patch(client, path, {"title": None}, headers, etag=response.headers["etag"])
+    assert updated.status_code == 200, updated.text
+    next_chart = updated.json()["payload"]["chart"]
+    assert next_chart["resolved_payload"]["revision"] == 2
+    assert "title" not in next_chart["stored_intent"]
+
+
 def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused(
     store, presentation, tmp_path, monkeypatch
 ):

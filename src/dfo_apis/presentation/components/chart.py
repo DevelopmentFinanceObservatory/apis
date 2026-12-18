@@ -141,6 +141,15 @@ class _ChartFrameStore:
         raise RuntimeError("The chart selector has no write access.")
 
 
+def chart_intent(state: Mapping[str, object]) -> dict[str, object]:
+    """Use one authored title for both the editing state and its drawing."""
+    selection = cast(Mapping[str, object], state["select"])
+    intent = dict(cast(Mapping[str, object], selection["intent"]))
+    if "title" in state:
+        intent["title"] = state["title"]
+    return intent
+
+
 def draw_chart(
     stream: BinaryIO,
     *,
