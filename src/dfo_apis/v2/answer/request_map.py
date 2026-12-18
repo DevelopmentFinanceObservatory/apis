@@ -39,10 +39,9 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
-from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_base, unwritten_phrases
+from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_phrases
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
@@ -206,24 +205,6 @@ def query_text(parts: Sequence[Mapping[str, Any]]) -> str:
     return PART_TEXT_SEPARATOR.join(
         " ".join([part["text"], *unwritten_phrases(part)]) for part in parts
     )
-
-
-def part_warnings(parts: Sequence[Mapping[str, Any]]) -> dict[int, tuple[dict[str, str], ...]]:
-    """The warnings of a `parts` body's parts that the engine does not state, by part
-    index, in the engine's wire form: `query_qualifier_dropped` naming a `quantity.base`
-    the part's `text` does not write (`part_ask.unwritten_base`), which the engine reads as
-    no base. The v1 parsed door reads such a base the same way and states nothing."""
-    return {
-        index: (
-            {
-                "code": QUERY_QUALIFIER_DROPPED,
-                "severity": "degraded",
-                "message": f'The requested qualifier "{base}" was not applied.',
-            },
-        )
-        for index, part in enumerate(parts)
-        if (base := unwritten_base(part)) is not None
-    }
 
 
 def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
@@ -478,7 +459,6 @@ __all__ = [
     "NotAskable",
     "RequestInvalid",
     "ask_body",
-    "part_warnings",
     "query_text",
     "question_text",
     "to_resolve_request",

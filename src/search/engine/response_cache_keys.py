@@ -133,6 +133,7 @@ def scope_document(
     studio_routing: bool = False,
     party_totals_left_out: bool = False,
     row_identities: bool = False,
+    unread_base_warned: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -167,7 +168,10 @@ def scope_document(
     appears only when it is true, so a version 1 request keys as it did without it.
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
-    member appears only when it is true.
+    member appears only when it is true. `unread_base_warned` is whether the request warns
+    of a posted base it reads no base from (`unread_base.warns_unread_bases`), as route 4's
+    do, so a warned answer never serves a version 1 request. The member appears only when it
+    is true.
     """
     document = {
         "schema_version": schema_version,
@@ -194,6 +198,8 @@ def scope_document(
         document["party_totals_left_out"] = True
     if row_identities:
         document["row_identities"] = True
+    if unread_base_warned:
+        document["unread_base_warned"] = True
     return document
 
 

@@ -1,7 +1,6 @@
 """Route 4 bodies to the engine's `ResolveRequest` and back, over the eval corpus's
 parsed-door cases and the re-asks the contract's recorded client scenarios hold."""
 
-import dataclasses
 import json
 import random
 from collections.abc import Iterator, Mapping
@@ -27,7 +26,6 @@ from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.v2 import contract
-from dfo_apis.v2.answer.projection import project
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
     INPUT_FIELDS,
@@ -36,7 +34,6 @@ from dfo_apis.v2.answer.request_map import (
     NotAskable,
     RequestInvalid,
     ask_body,
-    part_warnings,
     query_text,
     to_resolve_request,
 )
@@ -45,8 +42,6 @@ from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import extracted_dates
 from search.eval.cases import load_cases
 from tests.apis.search.test_reader_closure import _misses, _read, _readings
-from tests.apis.v2.answer.conftest import CONTEXT as ANSWER_CONTEXT
-from tests.apis.v2.answer.test_projection import _definite_wire
 
 SCENARIOS = Path(__file__).resolve().parents[3] / "contract" / "client" / "scenarios"
 CORPUS_PARSED = [case for case in load_cases() if case.door == "parsed"]
@@ -371,26 +366,6 @@ def _interpreted(body: dict[str, Any]):
     return interpret_parts(
         request.input.parts, pointer_prefixes=prefixes, query=request.input.raw_query or ""
     ).parts
-
-
-@pytest.mark.parametrize(
-    ("text", "warned"), [("debt as a share of exports", True), ("debt as a share of GDP", False)]
-)
-def test_a_base_the_text_does_not_write_warns_it_was_not_applied(text: str, warned: bool) -> None:
-    """The v2 answer warns on the part; the v1 parsed door reads the same part with no
-    such warning, so a v1 caller reads what it read before."""
-    parts = [{"text": text, "quantity": {"form": "share", "base": "GDP"}}]
-    _, response = _definite_wire()
-    context = dataclasses.replace(ANSWER_CONTEXT, part_warnings=part_warnings(parts))
-    (answered,) = project(response, context=context)["parts"]
-    dropped = [
-        w
-        for w in answered.get("warnings", ())
-        if w["code"] == "query_qualifier_dropped" and '"GDP"' in w.get("detail", "")
-    ]
-    assert bool(dropped) is warned
-    (v1_part,) = _interpreted({"parts": parts})
-    assert not any('"GDP"' in w.message for w in v1_part.warnings)
 
 
 def test_two_parts_that_leave_out_one_place_each_keep_their_exclusion() -> None:

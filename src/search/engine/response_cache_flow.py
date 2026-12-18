@@ -54,6 +54,7 @@ from search.engine.memo_keys import memo_scope
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
+from search.engine.region.unread_base import warns_unread_bases
 from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
@@ -293,6 +294,7 @@ class CacheScope:
                 studio_routing=studio_routing,
                 party_totals_left_out=leaves_party_totals_out(),
                 row_identities=self._row_identities,
+                unread_base_warned=warns_unread_bases(),
             )
             if self.active or durable is not None
             else None

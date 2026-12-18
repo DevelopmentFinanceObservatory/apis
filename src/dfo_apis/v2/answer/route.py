@@ -112,7 +112,6 @@ from dfo_apis.v2.answer.projection import (
 from dfo_apis.v2.answer.request_map import (
     BaseRequest,
     RequestInvalid,
-    part_warnings,
     question_text,
     to_resolve_request,
 )
@@ -146,6 +145,7 @@ from search.engine.core import (
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
 from search.engine.region.observations.party_totals import leaving_party_totals_out
+from search.engine.region.unread_base import warning_unread_bases
 
 logger = logging.getLogger(__name__)
 
@@ -230,12 +230,7 @@ async def answer_events(
         early = None
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
-        context = projection_context(
-            release=release,
-            as_of=as_of,
-            question=question,
-            part_warnings=part_warnings(body.get("parts", ())),
-        )
+        context = projection_context(release=release, as_of=as_of, question=question)
         read = _EarlyInterpretation(question=question)
         run = asyncio.ensure_future(
             _engine_answer(
@@ -436,7 +431,8 @@ async def _engine_answer(
     caught it, since every model call runs under a reservation. Every definition the answer
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
-    (`party_totals.leaving_party_totals_out`).
+    (`party_totals.leaving_party_totals_out`). A part's posted base that no base is read
+    from warns that it was not applied (`unread_base.warning_unread_bases`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -447,7 +443,7 @@ async def _engine_answer(
             ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
         )
 
-    with spending(spend), leaving_party_totals_out():
+    with spending(spend), leaving_party_totals_out(), warning_unread_bases():
         async with _within(budget):
             response = await resolve_async(
                 request, budget=budget, record=record, on_interpretation=on_interpretation, **bound

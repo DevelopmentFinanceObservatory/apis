@@ -17,8 +17,11 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
+from dfo_apis.v2.answer.projection import project
+from dfo_apis.v2.answer.request_map import to_resolve_request
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import resolve_async
+from search.engine.region.unread_base import warning_unread_bases
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_per_capita_guard_unresolved_denominator import (
     _GDP_REAL,
@@ -28,6 +31,7 @@ from tests.apis.search.test_per_capita_guard_unresolved_denominator import (
     _ReadingLLM,
     _sv_node,
 )
+from tests.apis.v2.answer.conftest import CONTEXT
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -109,6 +113,32 @@ def _resolve(monkeypatch, query: str, part: dict, *, elect: str) -> ResolveRespo
     )
 
 
+def _materialise_every_shape(monkeypatch) -> None:
+    def materialise(shape, *args, **kwargs) -> Materialised:
+        return Materialised(
+            sv_dcids=list(shape.sv_arc_facts),
+            has_data=True,
+            coverage=CoverageBare(has_data=True, window=None),
+            available_at_place=None,
+            member_facts={
+                sv: ArcsMemberFacts(arcs=_NODES[sv]["arcs"]) for sv in shape.sv_arc_facts
+            },
+        )
+
+    monkeypatch.setattr("search.engine.region.materialise_step.materialise", materialise)
+
+
+def _resolve_parts(parts: list[dict], *, elect: str) -> ResolveResponse:
+    """Resolve a route 4 `parts` body about Ghana on the parsed door, bind electing the
+    shape labelled `elect`."""
+    request = to_resolve_request({"parts": parts})
+    assert isinstance(request, ResolveRequest)
+    graph = _AnyQueryGraph(nodes=_NODES, resolve={"Ghana": "country/GHA"}, obs={})
+    return asyncio.run(
+        resolve_async(request, graph=graph, llm=_ReadingLLM(elect), sdmx=FakeSdmxClient())
+    )
+
+
 _IN_THE_MEASURE = (
     "Ghana debt to GDP ratio",
     {"measure": "debt to GDP ratio", "quantity": {"form": "rate", "base": "GDP"}},
@@ -162,3 +192,51 @@ def test_a_named_base_holds_the_bind_to_the_series_dividing_by_it(
     shape = answer.model_dump()["entry"]["identity"]["shape"]
     assert shape["measurement_denominator"] == {"ref": denominator}
     assert "denominator_unverified" not in [warning.code for warning in answer.warnings]
+
+
+_GHANA = [{"text": "Ghana"}]
+_SHARE_OF_GDP_PART = {
+    "text": "debt as a share of GDP",
+    "entities": _GHANA,
+    "quantity": {"form": "share", "base": "GDP"},
+}
+_UNWRITTEN_BASE = {
+    "text": "debt as a share of exports",
+    "entities": _GHANA,
+    "quantity": {"form": "share", "base": "GDP"},
+}
+_HYPHENATED_BASE = {
+    "text": "debt-to-GDP ratio",
+    "entities": _GHANA,
+    "quantity": {"form": "rate", "base": "GDP"},
+}
+
+
+def _gdp_warnings(warnings) -> list:
+    return [
+        w
+        for w in warnings
+        if w["code"] == "query_qualifier_dropped" and '"GDP"' in w.get("detail", "")
+    ]
+
+
+def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkeypatch) -> None:
+    """Under route 4's switch (`warning_unread_bases`) the part whose words do not ground its
+    posted base GDP carries `query_qualifier_dropped` naming it, on its own part after the
+    engine collapses the duplicate first part, and the parts whose words ground it ("share
+    of GDP", "debt-to-GDP ratio") carry none. The same request outside the switch, as the
+    version 1 parsed door runs it, carries no such warning."""
+    _materialise_every_shape(monkeypatch)
+    parts = [_SHARE_OF_GDP_PART, _SHARE_OF_GDP_PART, _UNWRITTEN_BASE, _HYPHENATED_BASE]
+    with warning_unread_bases():
+        warned = _resolve_parts(parts, elect=_SHARE_OF_GDP)
+    answer = project(warned, context=CONTEXT)
+    by_question = {part["question"]: part for part in answer["parts"]}
+    assert set(by_question) == {part["text"] for part in parts}
+    assert _gdp_warnings(by_question["debt as a share of exports"].get("warnings", ()))
+    for text in ("debt as a share of GDP", "debt-to-GDP ratio"):
+        assert not _gdp_warnings(by_question[text].get("warnings", ())), text
+
+    v1 = _resolve_parts(parts, elect=_SHARE_OF_GDP)
+    assert isinstance(v1, Resolution)
+    assert not any('"GDP"' in w.message for part in v1.parts for w in part.warnings)

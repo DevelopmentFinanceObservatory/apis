@@ -315,11 +315,13 @@ from search.engine.region.state import (
     ValueRule,
     for_shape,
     merge_lists,
+    qualifier_dropped_warning,
     shape_vocabulary,
     unapplied_departure,
     with_requirement,
 )
 from search.engine.region.undirected import settle_undirected_axis
+from search.engine.region.unread_base import warns_unread_bases
 from search.engine.region.value_labels import (
     draft_value_labels,
     named_values,
@@ -640,6 +642,14 @@ def _read_quantity_answer(
                 "quantity read set aside under a share_of spanning the variable: %s", set_aside
             )
     if not _names_base(state, quantity.base_words, shapes):
+        posted = state.posted_quantity
+        if (
+            warns_unread_bases()
+            and posted is not None
+            and posted.base is not None
+            and not state.share_spans_variable
+        ):
+            state.warnings.append(qualifier_dropped_warning(posted.base))
         if index is not None:
             logger.info(
                 "quantity read names denominator_index %d on ungrounded words %r; no base read",

@@ -7,10 +7,6 @@ measure (`parsed_fields.read_qualifiers`): a qualifier as written, a breakdown a
 reads as "except <place>". The engine finds a left-out phrase or place in the request's
 query (`parsed_fields.parsed_exclusions`), so the query writes each phrase the part's
 `text` does not already write, and none twice.
-
-A `quantity.base` counts only where the part's `text` writes its words
-(`ParsedQuantity.base`), so a base the text does not write is a qualifier left unapplied
-(`unwritten_base`), which the v2 answer warns of on that part.
 """
 
 from collections.abc import Mapping
@@ -30,16 +26,9 @@ def unwritten_phrases(part: Mapping[str, Any]) -> list[str]:
     each once."""
     text = part["text"]
     phrases = [
-        *part.get("qualifiers", ()),
-        *(f"by {breakdown}" for breakdown in part.get("breakdowns", ())),
-        *(f"{PURPOSE_PHRASE} {code}" for code in part.get("purpose_codes", ())),
-        *(f"except {row['text']}" for row in part.get("entities", ()) if row.get("exclude")),
+        *(part.get("qualifiers") or ()),
+        *(f"by {breakdown}" for breakdown in part.get("breakdowns") or ()),
+        *(f"{PURPOSE_PHRASE} {code}" for code in part.get("purpose_codes") or ()),
+        *(f"except {row['text']}" for row in part.get("entities") or () if row.get("exclude")),
     ]
     return [phrase for phrase in dict.fromkeys(phrases) if not writes_words(text, phrase)]
-
-
-def unwritten_base(part: Mapping[str, Any]) -> str | None:
-    """The `quantity.base` of the route 4 `part` whose words its `text` does not write, or
-    `None`."""
-    base = (part.get("quantity") or {}).get("base")
-    return base if base is not None and not writes_words(part["text"], base) else None
