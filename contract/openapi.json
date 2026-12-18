@@ -26959,7 +26959,7 @@
           "parts"
         ],
         "title": "SearchAnswerBody",
-        "description": "The v2 answer a search share stores: its query and its parts. The door reads each\ndataset's definition and latest version and writes the share's payload from them."
+        "description": "The v2 answer a search share stores, with its query and its parts. The door reads every\ndataset's definition and latest version and writes the share's payload from them."
       },
       "SearchAnswerPart": {
         "properties": {
