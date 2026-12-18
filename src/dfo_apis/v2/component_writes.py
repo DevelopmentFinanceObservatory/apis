@@ -535,7 +535,7 @@ def _creation_items(
         old_dataset = member.editing_state.get("legacy_frame_spec_id")
         old_version = member.editing_state.get("legacy_frame_content_version")
         if isinstance(old_dataset, str) and isinstance(old_version, str):
-            with datasets.transaction() as tx:
+            with datasets.transaction(deadline=bounded_deadline(None)) as tx:
                 if _saved_version(tx, old_dataset, old_version) == version:
                     dataset, version = old_dataset, old_version
         items.append(
@@ -947,7 +947,7 @@ def _edit_batch(
             key=key,
         )
         if require_snapshot:
-            with presentation.transaction() as tx:
+            with presentation.transaction(deadline=bounded_deadline(None)) as tx:
                 live = live_pages(tx, {component.id: [(item.id, item.revision) for item in refs]})
             if live:
                 raise ProblemError(

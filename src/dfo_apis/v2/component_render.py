@@ -321,7 +321,9 @@ def attach_drawing(
                 from dfo_data_tools.assembler.core.frame_view import frame_continuation
 
                 preview.continuation = frame_continuation(
-                    manifest=chart_manifest(version, datasets=runtime.store)
+                    manifest=chart_manifest(
+                        version, datasets=runtime.store, deadline=bounded_deadline(None)
+                    )
                 )
     if frozen:
         body.pop("drawn_on", None)

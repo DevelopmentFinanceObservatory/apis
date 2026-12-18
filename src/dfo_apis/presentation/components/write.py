@@ -1008,14 +1008,16 @@ def _close_batch(
     return [_close_intent(presentation, datasets, intent, deadline=deadline) for intent in intents]
 
 
-def _page_roots(presentation: DatasetStore, intent: _Intent) -> tuple[str, ...] | None:
+def _page_roots(
+    presentation: DatasetStore, intent: _Intent, *, deadline: float | None = None
+) -> tuple[str, ...] | None:
     edit = intent.edit
     if not edit.versions or any((edit.source_dataset, edit.source_version, edit.drawn_on)):
         return None
     if edit.operation != "move":
         return edit.versions if edit.editing_state.get("kind") == "page" else None
     # Guest moves preserve the revision and older intents did not store its kind.
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=deadline) as tx:
         page = tx.fetch_one(
             "SELECT 1 FROM presentation.v2_component_revision "
             "WHERE component_id = %s AND revision = %s AND editing_state->>'kind' = 'page'",
@@ -1043,7 +1045,7 @@ def _close_intent(
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
-        page_roots=_page_roots(presentation, intent) if committed else None,
+        page_roots=_page_roots(presentation, intent, deadline=deadline) if committed else None,
     )
     if result.withdrawal is not None:
         withdraw_component(

@@ -11,10 +11,12 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import date
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from dfo_apis.presentation.components.chart import chart_manifest
 from dfo_apis.presentation.components.write import Edit, write_component
 from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -23,7 +25,7 @@ from dfo_apis.v2 import components
 from dfo_apis.v2.answer.described import described_identity, described_part
 from dfo_apis.v2.builds import stored_dataset
 from dfo_apis.v2.problems import ProblemError
-from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.core import RequestBudget
 from tests.apis.stores.database.conftest import RecordingConnection
 
@@ -103,6 +105,13 @@ def _component_write(store: LiveDatasetStore) -> Any:
     )
 
 
+def _chart_lineage(store: LiveDatasetStore) -> Any:
+    """A chart's lineage read for a derived version (`chart.chart_manifest`), which route 18's
+    drawing hands the deadline it runs under."""
+    derived = cast(Any, SimpleNamespace(manifest=None, inputs=("cv_" + "d" * 26,)))
+    return chart_manifest(derived, datasets=store, deadline=bounded_deadline(None))
+
+
 def _component_read(store: LiveDatasetStore) -> Any:
     """Routes 17 and 18 run their reads under `_run_read`'s timeout, bound as the deadline."""
     return asyncio.run(
@@ -141,6 +150,7 @@ def _component_read(store: LiveDatasetStore) -> Any:
         ),
         pytest.param(_component_read, PoolTimeoutError, id="component-read"),
         pytest.param(_component_write, PoolTimeoutError, id="component-write-batch"),
+        pytest.param(_bound(_chart_lineage), PoolTimeoutError, id="chart-lineage"),
     ],
 )
 def test_a_v2_read_under_a_bound_deadline_borrows_no_longer_than_it_leaves(
