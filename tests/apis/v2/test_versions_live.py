@@ -1377,6 +1377,26 @@ def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
 # Routes 10 and 11
 
 
+def test_version_tags_survive_build_reuse_and_conditional_reads(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    built = rig.post()
+    assert built.status_code == 201
+    cv = built.json()["id"]
+    assert built.headers["cache-tag"] == cv
+    reused = rig.post()
+    assert reused.status_code == 200
+    assert reused.headers["cache-tag"] == cv
+
+    base = f"/v2/datasets/{rig.dataset}"
+    for path in ("", "/versions", f"/versions/{cv}", f"/versions/{cv}/data?format=json"):
+        read = rig.client.get(base + path)
+        assert read.status_code == 200
+        assert read.headers["cache-tag"] == cv
+        again = rig.client.get(base + path, headers={"If-None-Match": read.headers["etag"]})
+        assert again.status_code == 304
+        assert again.headers["cache-tag"] == cv
+
+
 def test_route_10_serves_the_stored_facts_with_a_strong_etag_and_cache_tag(store, tmp_path):
     rig = _rig(store, tmp_path)
     live = _built(rig)
@@ -2008,6 +2028,34 @@ def test_a_post_to_the_data_link_is_not_allowed(store, tmp_path):
 
 
 # Route 9
+
+
+def test_route_9_large_pages_fit_the_purge_header_without_losing_versions(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+        "release_read_at, facts, files, expires_at) "
+        "SELECT 'cv_' || md5(n::text), dataset_id, built_at - make_interval(days => n), "
+        "read_at, release, release_read_at, facts, files, expires_at "
+        "FROM datasets.v2_version CROSS JOIN generate_series(1, 500) AS n WHERE id = %s",
+        cv,
+    )
+    href = f"/v2/datasets/{rig.dataset}/versions?page_size=500"
+    versions = []
+    for _ in range(10):
+        page = rig.client.get(href)
+        assert page.status_code == 200
+        tags = page.headers["cache-tag"]
+        assert len(tags) < 8192
+        assert tags.split(",") == [item["version"] for item in page.json()["items"]]
+        versions.extend(tags.split(","))
+        if "next" not in page.links:
+            break
+        href = page.links["next"]["url"]
+    assert "next" not in page.links
+    assert versions[0] == cv
+    assert len(versions) == len(set(versions)) == 501
 
 
 def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
