@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +19,7 @@ from dfo_apis.datasets.serving.builds.component_retention import Write
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects, grant_for
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -202,7 +204,14 @@ def test_one_failed_citation_spares_another_attempt_and_the_winner_cites_once(
     assert _settle(store, winner).state == "settled"
     total = sum(_version(store, version).files["csv"].bytes for version in (_DERIVED, _INPUT))
     assert _permanent_bytes(store) == total
-    assert "permanent_bytes_over_budget" in caplog.messages
+    (warning,) = [
+        record for record in caplog.records if record.getMessage() == "permanent_bytes_over_budget"
+    ]
+    entry = json.loads(JsonFormatter(project=None).format(warning))
+    assert entry["event"] == "permanent_bytes_over_budget"
+    assert entry["severity"] == "WARNING"
+    assert entry["total"] == total
+    assert entry["budget"] == 1
     assert _counts(store) == {("account", "component"): 1, ("account", "cite"): 1}
     component_retention.release_withdrawn(store, component_id=winner.component_id, state_seq=2)
     for version in (_DERIVED, _INPUT):

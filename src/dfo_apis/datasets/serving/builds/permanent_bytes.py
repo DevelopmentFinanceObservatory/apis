@@ -9,6 +9,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,12 @@ def reconcile(store: DatasetStore) -> int | None:
 def report(total: int) -> None:
     """Log the total and produce the budget alert when it reaches the threshold."""
     budget = PermanentBytesSettings().permanent_bytes_budget
-    logger.info("permanent_bytes", extra={"total": total, "budget": budget})
+    log_event(logger, logging.INFO, "permanent_bytes", total=total, budget=budget)
     if total >= budget:
-        logger.warning("permanent_bytes_over_budget", extra={"total": total, "budget": budget})
+        log_event(
+            logger,
+            logging.WARNING,
+            "permanent_bytes_over_budget",
+            total=total,
+            budget=budget,
+        )
