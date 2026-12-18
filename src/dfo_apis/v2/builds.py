@@ -134,6 +134,7 @@ from dfo_apis.stores.specs.registry import (
 )
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
@@ -197,7 +198,11 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     if (refused := limit_problem(estimate, tier=tier.value)) is not None:
         raise stored_problem(refused)
     if tier is Tier.ANONYMOUS and priority == "background":
-        raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
+        raise ProblemError(
+            "unauthenticated",
+            detail="A background build needs a signed-in caller.",
+            headers=scope_challenge("builds"),
+        )
 
 
 def _build_tier(caller: V2Caller) -> Tier:
@@ -372,6 +377,7 @@ def _joined_only(runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget
         detail="A build past the synchronous budget runs on the worker and needs a signed-in "
         "caller. Sign in, or post a narrower definition.",
         next_requests=[DEFINITION_POST],
+        headers=scope_challenge("builds"),
     )
 
 

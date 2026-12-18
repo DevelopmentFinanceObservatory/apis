@@ -124,8 +124,8 @@ _EVERYWHERE = {
     "expired-token": _REFUSED,
     "malformed-token": _REFUSED,
     "api-key": _REFUSED,
-    "api-key-header": _REFUSED,
-    "unprefixed-api-key-header": _REFUSED,
+    "api-key-header": _INVALID,
+    "unprefixed-api-key-header": _INVALID,
     "signed-in-token": Credential.USER_TOKEN,
     "guest-token": Credential.GUEST_TOKEN,
     "website-first-party-token": Credential.FIRST_PARTY_TOKEN,
@@ -226,7 +226,7 @@ def test_a_resolving_group_refuses_a_failed_credential(tmp_path, monkeypatch, na
         client = TestClient(_app(_services(Definitions(), Ledger())))
     else:
         client = _client(Store())
-    assert _send(group, client, headers).status_code == 401
+    assert _send(group, client, headers).status_code == _EVERYWHERE[name]
 
 
 @pytest.mark.parametrize("name", [f"{name}-falls-back" for name in _FAILED])
@@ -264,7 +264,10 @@ _ROUTES = {
 caller: the public reads, which serve a failed credential as anyone, and the private routes,
 which admit by a Datasets grant alone."""
 
-_ENTRY = {Site.ROUTE: {"v2_caller", "admission"}, Site.COMPONENT_WRITE: {"component_caller"}}
+_ENTRY = {
+    Site.ROUTE: {"v2_caller", "admission", "admit_operation"},
+    Site.COMPONENT_WRITE: {"component_caller"},
+}
 """The names through which a module reaches each site's resolver."""
 
 

@@ -23,6 +23,10 @@ anonymous and ownerless, even when its relay has a Datasets grant.
 At the `RATE_WINDOW` site (`address_caller`), a refused request is counted for its rate headers
 under the address a relay names, else the client address. It names no caller to serve.
 
+A first-party operation under `/internal/presentation/` or `/internal/graph/` admits its
+caller by `admit_operation`: a Datasets principal proof holding the `refresh` grant. The
+component drawing alone then reads a visitor token, through `resolve` at the `ROUTE` site.
+
 The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under.
 It is a first-party principal's label, else the resolved caller key, with an anonymous caller's
 IPv6 address keyed by its /56 (`IPV6_PREFIX`). Otherwise it is `unresolved` for a caller the
@@ -51,6 +55,7 @@ from fastapi import Request
 
 from dfo_apis.datasets.admission.ledger import Tier
 from dfo_apis.datasets.admission.principals import Grant, Principal, Principals
+from dfo_apis.datasets.runtime.config import PrincipalSource
 from dfo_apis.v2.access import ADDRESS_KEY, Visitor, relayed, token_verifier, verify_bearer
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -464,6 +469,65 @@ def address_caller(
     return _memoised(request, Site.RATE_WINDOW, _Inputs(caller=settings, given_grants=grants))
 
 
+def resolved_caller(state: Mapping[str, object]) -> V2Caller | None:
+    """The caller a request resolved, read from its scope's `state`: the route's, else the
+    component writer's, else the address window's, or `None` when no site resolved one."""
+    memo = state.get(_STATE)
+    if not isinstance(memo, dict):
+        return None
+    for site in (Site.ROUTE, Site.COMPONENT_WRITE, Site.RATE_WINDOW):
+        if (found := memo.get(site)) is not None:
+            return found
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class Admitted:
+    """A first-party operation's caller: the visitor its token names, when the operation
+    reads one and the request carries it, else `None`."""
+
+    visitor: V2Caller | None = None
+
+
+def admit_operation(
+    request: Request,
+    *,
+    principals: Principals,
+    caller: CallerSettings,
+    reads_visitor: bool = False,
+) -> Admitted:
+    """Admit `request` to a first-party operation under `/internal/presentation/` or
+    `/internal/graph/`: the Datasets principal proof `principals` reads by
+    `DATASETS_PRINCIPAL_SOURCE`, the `x-dfo-principal` secret or the `x-dfo-service-token`, must
+    hold the `refresh` grant. No relay header or visitor token admits. An operation that
+    `reads_visitor`, the component drawing alone, then reads the visitor token through
+    `resolve` at `Site.ROUTE`, so an owner reads an unpublished card.
+
+    Raises:
+        ProblemError: `401 unauthenticated` for a request with no principal proof that
+            checks: no secret that matches a configured one, or no verified service account;
+            `403 forbidden` for a proof without the `refresh` grant.
+        access.BearerRefused: `401` for a visitor token that fails its check, where the
+            operation reads one.
+    """
+    principal = principals.parse(request)
+    proved = (
+        principal.service_account is not None
+        if principal.source is PrincipalSource.ACCOUNT
+        else bool(principal.grants)
+    )
+    if not proved:
+        raise ProblemError(
+            "unauthenticated", detail="This operation needs a first-party principal proof."
+        )
+    if Grant.refresh not in principal.grants:
+        raise ProblemError("forbidden", detail="This operation needs the refresh grant.")
+    if not reads_visitor:
+        return Admitted()
+    resolved = resolve(request, Site.ROUTE, principals=principals, caller=caller)
+    return Admitted(resolved if resolved.token else None)
+
+
 def publishes(request: Request, caller: V2Caller, *, principals: Principals) -> bool:
     """Whether `caller` may use the first-party answer options: a first-party token, or a
     tokenless request with the `publish` grant."""
@@ -478,6 +542,7 @@ __all__ = [
     "SITE_RULES",
     "TRUST_RULES",
     "UNRESOLVED_CALLER",
+    "Admitted",
     "Credential",
     "Proof",
     "Site",
@@ -486,8 +551,10 @@ __all__ = [
     "TrustRule",
     "V2Caller",
     "address_caller",
+    "admit_operation",
     "component_caller",
     "publishes",
     "resolve",
+    "resolved_caller",
     "v2_caller",
 ]

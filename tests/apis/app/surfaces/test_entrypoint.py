@@ -112,7 +112,7 @@ def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serv
         assert "authorization" in read.headers["access-control-allow-headers"].lower().split(", ")
         for method, headers in (
             ("POST", "content-type, authorization"),
-            ("PATCH", "content-type, x-api-key, if-match"),
+            ("PATCH", "content-type, authorization, if-match"),
             ("DELETE", "authorization, if-match"),
         ):
             path = "/v2/components" if method == "POST" else "/v2/components/comp_" + "0" * 26
@@ -125,6 +125,15 @@ def test_component_write_cors_is_enabled_with_the_write_routes(monkeypatch, serv
                 },
             )
             assert response.status_code == (200 if enabled == "true" else 400)
+        api_key = client.options(
+            "/v2/components",
+            headers={
+                **origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-api-key",
+            },
+        )
+        assert api_key.status_code == 400
         exposed = client.get("/codes/service_unavailable", headers=origin)
         names = {
             header.strip().lower()

@@ -24,6 +24,9 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO, Protocol
 
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 from dfo_apis.datasets.admission.classes import (
     PAGE_LIMIT,
     WAIT_CALLER_LIMIT,
@@ -48,6 +51,7 @@ from dfo_apis.v2.limits.ledger import SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -152,6 +156,12 @@ class OpenWaits:
                     if not self._open[caller]:
                         del self._open[caller]
 
+    @property
+    def total(self) -> int:
+        """The waits open in this process."""
+        with self._lock:
+            return self._open.total()
+
 
 class PageReads:
     """The JSON row pages this process reads at once: at most `limit`."""
@@ -214,6 +224,44 @@ class DatasetsRuntime:
             buckets=self.buckets,
             ledger=self.ledger,
         )
+
+
+class _IdleSettings(BaseSettings):
+    """The settings `idle_settings` reads. Only `1` and `true` turn one on."""
+
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+
+    v2_component_writes: bool = False
+    v2_live_slot_pass: bool = False
+    v2_keeping: bool = False
+
+    @field_validator("v2_component_writes", "v2_live_slot_pass", "v2_keeping", mode="before")
+    @classmethod
+    def _parse_flag(cls, value: object) -> object:
+        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
+
+
+def idle_settings(*, components_mounted: bool) -> list[str]:
+    """The settings of a service process that are on and do nothing, each with the setting it
+    needs: `DFO_V2_COMPONENT_WRITES` without the components group mounted
+    (`DFO_V2_MOUNT_COMPONENTS`), and `DFO_V2_LIVE_SLOT_PASS` without `DFO_V2_KEEPING`."""
+    settings = _IdleSettings()
+    idle = []
+    if settings.v2_component_writes and not components_mounted:
+        idle.append("DFO_V2_COMPONENT_WRITES is on without DFO_V2_MOUNT_COMPONENTS")
+    if settings.v2_live_slot_pass and not settings.v2_keeping:
+        idle.append("DFO_V2_LIVE_SLOT_PASS is on without DFO_V2_KEEPING")
+    return idle
+
+
+def refuse_idle_settings(*, components_mounted: bool) -> None:
+    """Refuse to start a service process with a setting that does nothing (`idle_settings`).
+
+    Raises:
+        RuntimeError: a setting is on and does nothing, naming each.
+    """
+    if idle := idle_settings(components_mounted=components_mounted):
+        raise RuntimeError("; ".join(idle))
 
 
 class RuntimeNotStarted(Exception):
@@ -365,6 +413,8 @@ __all__ = [
     "RuntimeCell",
     "RuntimeNotStarted",
     "VersionFiles",
+    "idle_settings",
     "instance_vcpus",
     "open_live_runtime",
+    "refuse_idle_settings",
 ]

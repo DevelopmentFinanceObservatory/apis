@@ -83,6 +83,7 @@ from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.timings import timed
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
@@ -609,14 +610,15 @@ class SpendLedger:
         instant, leaves. The request's bound deadline narrows `deadline`. A `cleanup`
         transaction binds `CLEANUP_BOUND_S` from now in its place. A store fault, a timeout or
         a deadline passed before the first statement raises `_StoreFailed` after the
-        transaction rolls back."""
+        transaction rolls back. The borrow and the block count to the request's `ledger`
+        phase (`timings`)."""
         failed = False
         if cleanup:
             deadline = narrowed = time.monotonic() + CLEANUP_BOUND_S
         else:
             narrowed = bounded_deadline(deadline)
         try:
-            with self._store.transaction(deadline=narrowed) as tx:
+            with timed("ledger"), self._store.transaction(deadline=narrowed) as tx:
                 lock_timeout, statement_timeout = LOCK_TIMEOUT, STATEMENT_TIMEOUT
                 if deadline is not None:
                     left_ms = int((deadline - time.monotonic()) * 1000)

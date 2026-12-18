@@ -184,8 +184,8 @@ def test_an_empty_issuer_or_key_set_fails_closed(signer, issuer, key_file):
     ("headers", "code"),
     [
         ([_authorization("dfo_k_example")], "invalid_api_key"),
-        ([(b"x-api-key", b"dfo_k_example")], "invalid_api_key"),
-        ([_authorization("dfo_k_example"), (b"x-api-key", b"dfo_k_example")], "invalid_api_key"),
+        ([(b"x-api-key", b"dfo_k_example")], "request_invalid"),
+        ([_authorization("dfo_k_example"), (b"x-api-key", b"dfo_k_example")], "request_invalid"),
         ([_authorization("a"), _authorization("a")], "request_invalid"),
         ([_authorization("a"), (b"x-api-key", b"b")], "request_invalid"),
         ([_authorization("a..b")], "unauthenticated"),
