@@ -343,11 +343,11 @@ class TestRawTextRestatementRoundTrip:
         population, fertility = result.parts
         assert population.restatement == ParsedPart(
             variable_text="population",
-            entities=[ParsedEntity(text="Brazil")],
+            entities=[ParsedEntity(text="Brazil", members=False)],
         )
         assert fertility.restatement == ParsedPart(
             variable_text="fertility rate",
-            entities=[ParsedEntity(text="Brazil")],
+            entities=[ParsedEntity(text="Brazil", members=False)],
         )
 
     def test_restatement_round_trips_through_the_parsed_door(self):

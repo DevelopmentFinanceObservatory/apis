@@ -507,11 +507,39 @@ class Target(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _repeated_scopes_move_to_the_parts(self) -> Self:
+        """State a resolution's scopes part by part when a part repeats a top-level entry.
+
+        A part that repeats a top-level entity (by text) or date has a non-empty list, which
+        replaces the top-level one for that part. The top-level list then applies only to
+        the parts with an empty list, so it moves to each of them and the top level empties.
+        Every part keeps the scope `part_scopes` gives it, and `_scopes_are_unambiguous`
+        then refuses only what this cannot read.
+        """
+        if self.kind != "resolution":
+            return self
+        places = {entity.text for entity in self.entities}
+        if any(places & {entity.text for entity in part.entities} for part in self.parts):
+            self.parts = [
+                part if part.entities else part.model_copy(update={"entities": self.entities})
+                for part in self.parts
+            ]
+            self.entities = []
+        if any(date in self.dates for part in self.parts for date in part.dates):
+            self.parts = [
+                part if part.dates else part.model_copy(update={"dates": self.dates})
+                for part in self.parts
+            ]
+            self.dates = []
+        return self
+
+    @model_validator(mode="after")
     def _scopes_are_unambiguous(self) -> Self:
-        """Refuse a part entry that repeats a top-level one, and unused top entries.
+        """Refuse a catalogue part entry that repeats a top-level one, and unused top entries.
 
         A part's entities or dates replace the top-level ones for that part, so a
-        top-level list that every part replaces applies to nothing.
+        top-level list that every part replaces applies to nothing. A resolution's repeats
+        have moved to its parts by now (`_repeated_scopes_move_to_the_parts`).
         """
         places = {entity.text for entity in self.entities}
         for part in self.parts:

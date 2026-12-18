@@ -18,8 +18,10 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     TargetQuantity,
     TargetUnit,
     door_date,
+    door_request,
     exported_schema,
     fallback_message,
+    part_scopes,
     to_parsed,
 )
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
@@ -338,6 +340,74 @@ def test_a_reading_recorded_under_schema_5_lifts_its_entity_members_onto_the_par
     target = Target.model_validate(reading)
     assert [part.members for part in target.parts] == members
     assert [entity.text for entity in target.entities] == entities
+
+
+_KENYA = {"text": "Kenya"}
+_KENYA_AID = {"text": "Kenya", "role": "destination"}
+_Y2020 = {"kind": "point", "start": "2020", "end": "2020"}
+_Y2021 = {"kind": "point", "start": "2021", "end": "2021"}
+
+
+@pytest.mark.parametrize(
+    ("reading", "canonical"),
+    [
+        (
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "education aid", "entities": [_KENYA_AID]},
+                    {"measure": "primary completion rate"},
+                ],
+                "entities": [_KENYA],
+            },
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "education aid", "entities": [_KENYA_AID]},
+                    {"measure": "primary completion rate", "entities": [_KENYA]},
+                ],
+            },
+        ),
+        (
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "GDP", "dates": [_Y2020, _Y2021]},
+                    {"measure": "inflation"},
+                ],
+                "dates": [_Y2020],
+            },
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "GDP", "dates": [_Y2020, _Y2021]},
+                    {"measure": "inflation", "dates": [_Y2020]},
+                ],
+            },
+        ),
+    ],
+    ids=["entity", "date"],
+)
+def test_a_part_repeating_a_top_level_entry_reads_as_each_part_scoped(reading, canonical):
+    """A reading in which a part repeats a top-level entity or date reads as the same scopes
+    stated part by part: the top-level list moves to every part without its own, so each
+    part keeps the scope it had (`part_scopes`), and the door posts what the canonical form
+    posts. dq-ext-039's fallback reply has this shape, Kenya as the aid's destination in one
+    part and Kenya with no role at the top for the other."""
+    query = "education aid to Kenya and the primary completion rate"
+    as_written = Target.model_construct(
+        kind="resolution",
+        parts=[TargetPart.model_validate(part) for part in reading["parts"]],
+        entities=[TargetEntity.model_validate(e) for e in reading.get("entities", [])],
+        dates=[TargetDate.model_validate(d) for d in reading.get("dates", [])],
+        analysis="none",
+    )
+    target = Target.model_validate(reading)
+    assert target == Target.model_validate(canonical)
+    assert part_scopes(target) == part_scopes(as_written)
+    assert door_request(target, query=query) == door_request(
+        Target.model_validate(canonical), query=query
+    )
 
 
 @pytest.mark.parametrize(

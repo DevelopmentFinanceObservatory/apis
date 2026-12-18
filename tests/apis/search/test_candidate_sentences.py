@@ -7,6 +7,7 @@ import pytest
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.doors.response import CandidatesPart
 from tests.apis.search.render._helpers import assert_round_trip
+from tests.apis.search.support._binders import REMITTANCES_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -20,13 +21,14 @@ pytestmark = pytest.mark.usefixtures(
 
 def test_candidate_sentences_index_aligned_and_distinct():
     """The query returns distinct candidate sentences. Each plan round-trips, marks its `what`
-    token as distinguishing, and leaves the place both readings share unmarked.
+    token as distinguishing, and leaves the place both readings share unmarked. The bind
+    reply is the hand-built `REMITTANCES_CANDIDATES`, since the sampled one answers definite.
     """
     req = ResolveRequest(
         input=RawTextInput(query="remittances as percentage of GDP in Nigeria"),
         response_options=ResolveOptions(),
     )
-    result = offline_resolve(req).parts[0]
+    result = offline_resolve(req, llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES)).parts[0]
 
     assert isinstance(result, CandidatesPart)
     specs = result.candidates.specs

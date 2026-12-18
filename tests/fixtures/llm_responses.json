@@ -26551,5 +26551,51 @@
         "rating": 0.8
       }
     ]
+  },
+  "Target@cfa546e7984d:5ec88a9dc33f83e95892fba252902230bc9a23cb": {
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "education aid",
+        "code": null,
+        "unit": null,
+        "quantity": null,
+        "sources": [],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [
+          {
+            "text": "Kenya",
+            "role": "destination",
+            "excluded": false
+          }
+        ],
+        "dates": []
+      },
+      {
+        "measure": "primary completion rate",
+        "code": null,
+        "unit": null,
+        "quantity": null,
+        "sources": [],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [
+          {
+            "text": "Kenya",
+            "role": null,
+            "excluded": false
+          }
+        ],
+        "dates": []
+      }
+    ],
+    "entities": [],
+    "dates": [],
+    "analysis": "none"
   }
 }
