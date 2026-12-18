@@ -12,6 +12,6 @@ permissions:
 
 jobs:
   prose:
-    uses: ONEcampaign/ci-tools/.github/workflows/prose.yml@abcbb7fc60062afc7aebaa6bdd0571b603043310 # frozen: prose-v0.3.2
+    uses: ONEcampaign/ci-tools/.github/workflows/prose.yml@64d9da1b8f5453f676ad4df4a4b3c989cc6dc35b # frozen: prose-v0.3.2
     with:
       mode: ${{ github.event_name == 'workflow_dispatch' && 'report' || 'review' }}
