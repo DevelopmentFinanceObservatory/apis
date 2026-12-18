@@ -8,6 +8,9 @@ from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -19,6 +22,7 @@ from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import encode_page_token
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -143,10 +147,19 @@ class Store:
         ]
 
 
-def _client(store, *, request_scope=nullcontext, gzip=False):
+def _client(
+    store,
+    *,
+    request_scope=nullcontext,
+    gzip=False,
+    legacy_frames=None,
+    raise_server_exceptions=True,
+):
     principals = Principals(header="x-dfo-principal", secrets=())
     settings = CallerSettings()
     runtime = SimpleNamespace(
+        store=store,
+        page_reads=PageReads(),
         request_scope=request_scope,
         admission=Admission(
             caller_of=lambda request: v2_caller(request, principals=principals, caller=settings),
@@ -155,13 +168,18 @@ def _client(store, *, request_scope=nullcontext, gzip=False):
             ledger=lambda: SimpleNamespace(count=lambda *_, **__: None),
         ),
     )
-    inner = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime, component_store=store)
+    inner = build_v2_app(
+        [RouteGroup.COMPONENTS],
+        datasets=runtime,
+        component_store=store,
+        legacy_frames=legacy_frames,
+    )
     if gzip:
         app = FastAPI()
         app.add_middleware(BufferedGzipMiddleware)
         mount_v2(app, inner)
-        return TestClient(app)
-    return TestClient(inner)
+        return TestClient(app, raise_server_exceptions=raise_server_exceptions)
+    return TestClient(inner, raise_server_exceptions=raise_server_exceptions)
 
 
 def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_validator(
@@ -322,6 +340,158 @@ def test_the_old_component_id_redirects_to_the_visible_canonical_id():
     response = client.get(f"/v2/components/{OLD}", follow_redirects=False)
     assert response.status_code == 308
     assert response.headers["location"] == f"/v2/components/{NOTE}"
+
+
+@pytest.fixture
+def mapped_component(monkeypatch):
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.v2 import component_render
+
+    store = Store()
+    frame = {"spec_id": "spec_example", "content_version": "version_example"}
+    store.heads[NOTE]["kind"] = "table"
+    store.revisions[(NOTE, 2)].update(
+        legacy_component_id=OLD,
+        legacy_revision=2,
+        legacy_frame_spec_id=frame["spec_id"],
+        legacy_frame_content_version=frame["content_version"],
+    )
+    monkeypatch.setattr(component_render, "pinned_version_under", lambda *_: None)
+    monkeypatch.setattr(component_render, "get_version", lambda *_: None)
+    monkeypatch.setattr(
+        LivePresentationStore,
+        "read_revision",
+        lambda *_args, **_kwargs: SimpleNamespace(stored_intent={"frame_ref": frame}),
+    )
+    legacy = component_render.LegacyFrames(
+        store=SimpleNamespace(),
+        presentation=store,
+        site=SimpleNamespace(public_site_url="https://example.test"),
+    )
+    return store, legacy
+
+
+def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_component, monkeypatch):
+    from dfo_apis.v2 import component_render
+
+    store, legacy = mapped_component
+    catalogue = object()
+    parquet = pa.BufferOutputStream()
+    expected = [{"time_period": "2024", "value": 2}]
+    pq.write_table(pa.Table.from_pylist(expected), parquet)
+    data = parquet.getvalue().to_pybytes()
+
+    def export(**kwargs):
+        assert current_catalogue() is catalogue
+        assert kwargs["component_id"] == OLD and kwargs["revision"] == 2
+        return SimpleNamespace(data=data)
+
+    monkeypatch.setattr(component_render, "export_component_data", export)
+    client = _client(store, request_scope=lambda: bound_catalogue(catalogue), legacy_frames=legacy)
+    response = client.get(f"/v2/components/{NOTE}")
+    assert response.status_code == 200, response.text
+    assert response.json()["payload"]["rows"] == expected
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        ("io", 503, "service_unavailable"),
+        ("missing", 410, "version_expired"),
+        ("presentation_busy", 503, "service_unavailable"),
+        ("presentation_invalid", 500, "internal_error"),
+        ("binding", 422, "binding_invalid"),
+        ("release", 422, "binding_invalid"),
+    ],
+)
+def test_mapped_read_preserves_transient_and_permanent_refusals(
+    mapped_component, monkeypatch, failure, status, code
+):
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
+    from dfo_apis.v2 import component_render
+    from dfo_data_tools.assembler.core.errors import BindingInvalid, ReleaseMismatch
+    from dfo_data_tools.assembler.core.ports import FrameUnavailable
+
+    store, legacy = mapped_component
+    issue = {
+        "io": FrameUnavailable(reason="io", detail="Transient storage fault"),
+        "missing": FrameUnavailable(reason="unknown", detail="Missing frame"),
+        "presentation_busy": PresentationStoreUnavailable("Busy", sqlstate="53300"),
+        "presentation_invalid": PresentationStoreUnavailable("Bad query", sqlstate="42601"),
+        "binding": BindingInvalid(
+            detail="Absent selected series",
+            pointer="/select",
+            dimension="series",
+            legal_values=(),
+            truncated=False,
+        ),
+        "release": ReleaseMismatch(catalog_version="old", detail="Old release"),
+    }[failure]
+
+    reached = False
+
+    def refuse(*args, **kwargs):
+        nonlocal reached
+        reached = True
+        raise issue
+
+    if failure.startswith("presentation_"):
+        monkeypatch.setattr(LivePresentationStore, "read_revision", refuse)
+    else:
+        monkeypatch.setattr(component_render, "export_component_data", refuse)
+    response = _client(store, legacy_frames=legacy, raise_server_exceptions=False).get(
+        f"/v2/components/{NOTE}"
+    )
+    assert reached
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    if status == 503:
+        assert response.headers["retry-after"] == "1"
+
+
+def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
+    from dfo_apis.v2 import component_render
+
+    parquet = io.BytesIO()
+    early = {"time_period": "2010", "value": 10, "status": None}
+    latest = {"time_period": "2024", "value": 30, "status": None}
+    missing = {"time_period": "2025", "value": None, "status": "missing"}
+    pq.write_table(pa.Table.from_pylist([early, latest, missing]), parquet, row_group_size=1)
+    parquet.seek(0)
+    monkeypatch.setattr(component_render, "file_location", lambda *_: ("working", "example"))
+    runtime = SimpleNamespace(
+        page_reads=PageReads(),
+        files=SimpleNamespace(open=lambda *_: nullcontext(parquet)),
+    )
+    version = SimpleNamespace(files={"parquet": 1})
+    payload = component_render.version_payload(runtime, version, kind="key_number", state={})
+    assert payload == {"rows": [latest]}
+
+
+def test_stored_component_cache_limits_browser_reuse_and_revalidates():
+    client = _client(Store())
+    path = f"/v2/components/{NOTE}"
+    stored = client.get(path, params={"revision": 1})
+    assert stored.status_code == 200
+    assert stored.headers["cache-control"] == "public, max-age=60, s-maxage=86400, no-transform"
+    checked = client.get(
+        path, params={"revision": 1}, headers={"If-None-Match": stored.headers["etag"]}
+    )
+    assert (
+        checked.status_code == 304
+        and checked.headers["cache-control"] == stored.headers["cache-control"]
+    )
+    current = client.get(path, params={"revision": 2})
+    assert current.headers["cache-control"] == client.get(path).headers["cache-control"]
+
+
+def test_a_cursor_with_an_unrepresentable_utc_instant_is_refused():
+    client = _client(Store())
+    token = encode_page_token(
+        {"mode": "listed", "created": "0001-01-01T00:00:00+01:00", "id": PAGE}
+    )
+    response = client.get("/v2/components", params={"listed": "true", "page_token": token})
+    assert (response.status_code, response.json()["code"]) == (400, "request_invalid")
 
 
 def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
