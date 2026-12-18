@@ -2161,25 +2161,22 @@ def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, c
     assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
 
 
-def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
-    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
-    paid nothing and so carry no charge, and a later paying holder of the kept version pays
-    nothing either."""
-    published = _publish(store, working)
-    in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
-
-    kept = keeping.keep_in_place(
-        store,
-        version=in_place,
-        holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
-    )
-    keeping.keep(
-        store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
+def test_migration_holds_and_a_later_payer_keep_the_same_version_for_free(store, working, copies):
+    """Migrated pins and cited frames use keep without a spend callback. A paying
+    holder arriving after that first copy must never be charged either."""
+    _publish(store, working)
+    pin = Holder(kind="pin", id="migrated")
+    cited = Holder(kind="component", id="cmp_cited")
+    migrated = keeping.keep(store, copies, version_id=_VERSION, holder=pin)
+    frame = keeping.keep(store, copies, version_id=_VERSION, holder=cited)
+    payer = keeping.keep(
+        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store)
     )
 
-    assert (kept.written, kept.placed) == (True, 2)
+    assert migrated.placed and frame.placed and payer.placed
+    assert (migrated.copied, frame.copied, payer.copied) == (len(_FILES), 0, 0)
     with store.transaction() as tx:
-        charges = [hold.charge for hold in v2.live_holds(tx, in_place.version_id)]
+        charges = [hold.charge for hold in v2.live_holds(tx, _VERSION)]
     assert charges == [None, None, None]
     assert _spent(store) == {}
 
