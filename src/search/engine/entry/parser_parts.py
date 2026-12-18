@@ -101,7 +101,7 @@ def _read_part(
 
 def _unplaced(entity: ParsedEntity, resolution: Resolution) -> bool:
     """Whether `entity` names a class of parties and no place: the resolver finds nothing
-    for its words, offers no near match a misspelt place would have, and the words name no
+    for its words, lacks the near match a misspelt place would have, and the words name no
     whole population of a side (`whole_totals.named_whole`, "official donors")."""
     return (
         isinstance(resolution, NotFound)
@@ -189,7 +189,7 @@ async def parser_name_corrections(
     corrects the one stretch of words no
     part claims (`unclaimed`, `ParserQueryReading.unclaimed`) that resolves to nothing but
     offers the name's entity as a near match: "Germany" corrects "Germny". A translated or
-    national name ("Deutschland", "Italian") that the resolver lists as the entity's own
+    national name ("Deutschland", "Italian") that the resolver lists as the entity's
     name, and a name two stretches could stand for, correct nothing. Every text resolves in
     one resolver call bounded by `deadline`. When that call is lost to a read failure or its
     deadline (`degraded_reads.LOST_READ_ERRORS`) nothing is corrected, and the lost read is

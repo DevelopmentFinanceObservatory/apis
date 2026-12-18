@@ -77,7 +77,7 @@ class EntryParams:
     # How a raw_text query the parsed door answers was read (`entry.parser_read`), None for
     # every other request. Set, the parsed door answers as the raw_text door: its echo names
     # raw_text with the extraction run, it books the read as `extract` and under the
-    # reader's step, keys layer 2 on the reader, carries the reading's warnings and token
+    # reader's step, keys layer 2 on the reader, includes the reading's warnings and token
     # usage, and reads a part posting no quantity as a plain amount or count without a
     # model call.
     read_by: ReadRecord | None = None

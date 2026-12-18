@@ -87,7 +87,7 @@ async def _no_variables_response(
     extract_usage: dict | None,
     timing: dict[str, int],
 ) -> AsyncGenerator[Event]:
-    """Terminal response when the read ran but gave no request the parsed door answers:
+    """Terminal response when the read ran but yielded no request the parsed door answers:
     reports variable_not_resolved with the query's stripped text.
     """
     echo = make_query_echo(query, extract_skipped=False)

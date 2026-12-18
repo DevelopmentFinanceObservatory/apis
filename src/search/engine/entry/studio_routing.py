@@ -35,7 +35,7 @@ class RouteRecord:
 
     `decision` is the route's mode, ``none`` when it routed nothing. `extract_kind` is the
     reading's kind, None on a cache hit or before the read returned. `served` is ``read`` for
-    a route the request's own reading decided, ``cached`` on a layer-1 hit on a stored answer,
+    a route the request's reading decided, ``cached`` on a layer-1 hit on a stored answer,
     ``shared`` on a layer-1 follower given a leader's answer it did not store, ``off`` on a
     request that set `studio_routing` while `Settings.studio_router` is ``off``, and None
     before the read returned.

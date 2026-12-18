@@ -1,8 +1,8 @@
-"""Apply the stretches a query asks to leave out (`exclusion_admission.LeftOut`), read from a
+"""Apply the stretches a query leaves out (`exclusion_admission.LeftOut`), read from a
 parsed request's negated qualifiers and excluded entities (`parsed_fields.parsed_exclusions`).
 
 `judged_exclusions` gives each part the stretches it discloses and the requirements its
-answers are judged on for them; `organisation_exclusions` gives the stretches that leave out
+answers are judged on for them. `organisation_exclusions` gives the stretches that leave out
 an organisation by its bare name, which warn where a reading still counts it as a party. A
 part whose answer does not leave a stretch out warns with `exclusion_warning` and departs
 with `exclusion_fact`.

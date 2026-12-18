@@ -233,7 +233,7 @@ def finished_region(
     for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
         if (fact := dropped_phrase_fact(phrase)) is not None:
             facts[warning_key(warning)] = fact
-    # A stretch the part already reports as not applied raises no organisation warning.
+    # A stretch the part already reports as not applied does not get an organisation warning.
     stated = [
         exclusion for exclusion in part.organisation_exclusions if exclusion.stretch not in unmet
     ]

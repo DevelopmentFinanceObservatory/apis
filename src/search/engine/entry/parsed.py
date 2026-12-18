@@ -231,7 +231,7 @@ def _entity_roles_for_part(
     A client's role text states its direction. A part a reader read from `parser_query`
     states it only where the query has a direction word beside the entity's
     words (`role_text.states_direction`); otherwise the direction is inferred, as the
-    raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles carry
+    raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles come from
     the word before each occurrence of the entity's words in `parser_query`
     (`role_text.uncued_veto_words`), which the direction veto reads
     (`role_text.role_contradicted`), as the raw-text door's roles do.
@@ -380,19 +380,19 @@ def interpret_parts(
     reads its exclusions (`exclusions`, `parsed_fields.parsed_exclusions` when None): a part
     discloses each stretch qualifying it that its answer does not leave out
     (`interpreted.finished_region`), its source scope leaves out the sources a stretch
-    names, and a negated qualifier a label of the query holds with the measure joins the
-    measure's words. A request with no query reads each part's own words in its place
+    names, and a negated qualifier a label of the query that contains the measure joins the
+    measure's words. A request with no query reads each part's words in its place
     (`parsed_fields.part_words`), so a resubmit leaves out what the part posts.
     `reader` is the reader on the parser contract that read the parts from its query
     (`ReaderContext`), `None` for a client's post, a dataset resubmit or a replay. A
     reader's parts are read in their normal form (`normal_form.normalise_read`), which is
     each part's restatement, so a client posting the restatements back reads what the
-    reader's request read, apart from what only its query says: its parts state a role only
+    reader's request read, apart from what only its query states: its parts state a role only
     where the query words one (`_entity_roles_for_part`), its sources are soft, no part
     warns `time_window_defaulted`, and each part takes, among its dropped phrases, the
     words of each source the query, with each admitted stretch blanked, writes that no part
     reads (`_unread_sources`), which its answer warns for as not applied. `scope_intakes`, each
-    part's stated scope, read from each part's own words when None, as a client's post with no
+    part's stated scope, read from each part's words when None, as a client's post with no
     message reads it (`stated_scope.part_scope_intakes`), takes the phrases stating a
     provider scope out of the words judged as narrowing its measure
     (`InterpretedPart.measure_qualifiers`). `pins` are each part's
@@ -400,7 +400,7 @@ def interpret_parts(
     the parts, the query's words for the tables each covers when it names sources alone
     (`parser_parts.parsed_sources_alone`). `door` is the door the parts were posted on.
 
-    A request of one part a reader read carries the query, each admitted stretch blanked,
+    A request of one part a reader read includes the query, each admitted stretch blanked,
     and its unclaimed stretches (`InterpretedRequest.query_text`). Every part of a request
     that posts a unit as `ParsedPart.unit` reads its unit best effort.
     """
@@ -636,9 +636,9 @@ def _unread_sources(
     index: CodeIndex,
 ) -> tuple[str, ...]:
     """The words of each source `query` writes that no part reads: no part posts it, none of
-    the parts' mentions resolved to it, and no entity, measure or code label holds its words
-    (`source_scan.unread_posted_sources`). A phrase a part already drops that holds the
-    words as whole words (`word_runs.writes_words`) reports them, so "AIDS" holds no "IDS". "Kenya census 2019" read as the population of Kenya with no source
+    the parts' mentions resolved to it, and no entity, measure or code label contains its words
+    (`source_scan.unread_posted_sources`). A phrase a part already drops that contains the
+    words as whole words (`word_runs.writes_words`) reports them, so "AIDS" does not contain "IDS". "Kenya census 2019" read as the population of Kenya with no source
     gives "Kenya census", as the raw-text door's scan does (`SourceScan.unread`)."""
     posted = [
         (mention.text, reference)
@@ -892,7 +892,7 @@ def _echo(inp: ParsedInput, *, params: EntryParams) -> QueryEcho:
 
 
 def _read_timing(params: EntryParams) -> dict[str, int]:
-    """The steps a raw_text request read by a reader books before the door's own: the read
+    """The steps a raw_text request read by a reader books before the door's steps: the read
     as `extract`, as the raw_text door books its extraction, and under the reader's step,
     `parser_read` or `fallback_read`. Empty for every other request."""
     read_by = params.read_by
@@ -916,7 +916,7 @@ def refuse_unanswerable(inp: ParsedInput) -> None:
     """Run the checks a resolution request meets in the door before any read, in the
     door's order: the entity count over the deduplicated parts (`check_entity_count`), then
     each part's entities once its excluded ones are left out (`part_entities`) and its open
-    roles (`_open_axes_for_part`). Checks needing the graph (pins) are not run; the parser
+    roles (`_open_axes_for_part`). Checks needing the graph (pins) are not run, and the parser
     service posts none.
 
     Raises:
@@ -934,12 +934,12 @@ def refuse_unanswerable(inp: ParsedInput) -> None:
 
 
 def studio_route(inp: ParsedInput) -> StudioRoute | None:
-    """The Studio route a parsed request's answer carries, read from `inp.analysis`.
+    """The Studio route a parsed request's answer has, read from `inp.analysis`.
 
-    A request that moves to Studio (`moves_to_studio`) carries mode auto: a
+    A request that moves to Studio (`moves_to_studio`) gets mode auto: a
     requires-analysis request at offer or auto, and a resolution at auto. A resolution at
     offer answers its parts and offers Studio beside them (mode offer). A catalogue or
-    out-of-scope request, and any request at none, carries no route. The parser gives no
+    out-of-scope request, and any request at none, has no route. The parser supplies no
     probability."""
     if moves_to_studio(inp):
         return StudioRoute(mode="auto", probability=None)
@@ -979,7 +979,7 @@ async def handle(
     scope: CacheScope | None = None,
     reader: ReaderContext | None = None,
 ) -> AsyncGenerator[Event]:
-    """Answer a parsed request (`_answer`), its response carrying the Studio route its
+    """Answer a parsed request (`_answer`), its response giving the Studio route its
     `analysis` reads as (`studio_route`), whatever a layer-2 entry stored.
 
     A raw_text query a reader read on the parser contract passes its `reader`, so the
@@ -1085,7 +1085,7 @@ async def read_request(
     A reader's parts are read as the raw-text door's extraction read the query
     (`parser_parts.read_parser_query`, `read_parser_parts`), which names the stretches no
     field claims (`ReaderContext.unclaimed`) and corrects a name the query writes
-    otherwise (`parser_name_corrections`); `exclusions` and `scope_intakes` are read again
+    otherwise (`parser_name_corrections`). `exclusions` and `scope_intakes` are read again
     when that changes the parts (`query_reads`). Then the entity count is checked, pins
     confirmed and every part interpreted (`confirm_and_interpret`)."""
     name_corrections: tuple[NameCorrection, ...] = ()
@@ -1096,7 +1096,7 @@ async def read_request(
         query_reading = read_parser_query(parts, query=exclusions.text)
         parts = query_reading.parts
         reader = dataclasses.replace(reader, unclaimed=tuple(query_reading.unclaimed))
-        # Two independent resolver reads; gather raises a fault in either as itself. A part
+        # Two independent resolver reads. Gather raises a fault in either as itself. A part
         # whose posted sources leave it none answers before any step (`fanout`
         # `empty_scope_result`), so neither read resolves its places.
         sourced = [i for i, part in enumerate(parts) if _leaves_a_source(part)]
@@ -1179,7 +1179,7 @@ async def _answer(
     it posts as `ParsedPart.quantity`, and one that posts none reads as a plain amount or
     count (`quantity.posted_quantity_answer`)."""
     if inp.target_kind != "resolution" or moves_to_studio(inp):
-        # A resolution that moves to Studio answers as a requires-analysis request; its
+        # A resolution that moves to Studio answers as a requires-analysis request. Its
         # parts still name the measures and places the declined answer's scope reads.
         disposed = (
             inp

@@ -1,6 +1,6 @@
 """Judge the phrases a part's answer may leave unapplied, on either door.
 
-A part's measure can hold a word that narrows it (`narrowing_words`), and a phrase the
+A part's measure can contain a word that narrows it (`narrowing_words`), and a phrase the
 read dropped can name a request the answer could apply (`dropped_phrase_fact`). The answer
 applies a narrowing word when every Spec it answers with binds a value or a party the word
 names (`binds_value_named`). Both doors judge them in

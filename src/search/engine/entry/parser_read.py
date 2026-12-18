@@ -89,7 +89,7 @@ def fallback_reader_id() -> str:
 
 
 def expected_reader() -> tuple[str, str | None]:
-    """The reader a query asked now would go to, with the reason when it is the fallback:
+    """The reader a query sent now would go to, with the reason when it is the fallback:
     the fallback when no service is configured or the breaker admits no call, the parser
     otherwise. Layer 1 is looked up under it (`CacheScope.lookup_raw`)."""
     if not settings().parser_service_url:
@@ -148,7 +148,7 @@ def _request(
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
     clamped (`clamped`), with the clamp's warnings. Without `routing` the request's
-    `analysis` is dropped, so the answer carries no route. With it, `route_record` notes the
+    `analysis` is dropped, so the answer has no route. With it, `route_record` notes the
     route the analysis reads as.
 
     Raises:
@@ -180,7 +180,7 @@ async def read_query(
     `ReadRecord.ms` is the read's wall time, a failed parser call before the fallback included.
 
     A fallback reading the contract's rules refuse (`LLMOutputRefused`) or the parsed door
-    refuses gives no request, and the door answers it as naming no measure.
+    refuses yields no request, and the door answers it as naming no measure.
 
     Raises:
         LLMInfraError: The fallback's call failed, or its answer does not fit the `Target`

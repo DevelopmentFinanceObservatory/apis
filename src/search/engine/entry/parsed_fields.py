@@ -136,7 +136,7 @@ def unit_text(unit: ParsedUnit) -> UnitReading:
     Each member is written as a phrase (a currency, then "constant 2015 prices" or "current
     prices") and split as `unit_text.split_unit_phrases` splits unit phrases. The text names each member it claims and nothing else,
     so completion fills the rest from the deployment's defaults as it fills an unnamed
-    member of typed unit text; None when it claims none. A local currency is claimed
+    member of typed unit text, and None when it claims none. A local currency is claimed
     without the split, since the grammar binds it only once the answer's roles are bound.
     A member left over that names a measure family ("PPP", `_MEASURE_UNIT_WORDS`) stays with
     the measure's words:
@@ -214,10 +214,10 @@ def _labelled_measure(
     measure: str, phrase: str, *, query: str, runs: Sequence[tuple[int, int]]
 ) -> str | None:
     """The words of the run of `query` one code, measure or party label names
-    (`qualifier_match.label_runs`) that hold both `measure` and the negated qualifier
-    `phrase`, which exclusion admission leaves unblanked as the label's own words: "official
+    (`qualifier_match.label_runs`) that contain both `measure` and the negated qualifier
+    `phrase`, which exclusion admission leaves unblanked as words of the label: "official
     development assistance excluding debt relief" (DAC2a aid type 250) for the measure
-    "official development assistance" and "excluding debt relief". None where no run holds
+    "official development assistance" and "excluding debt relief". None where no run contains
     both."""
     measure_words, phrase_words = folded_words(measure), folded_words(phrase)
     for start, end in runs:
@@ -231,7 +231,7 @@ def _entity_exclusions(entities: Sequence[ParsedEntity], *, query: str) -> list[
     """One exclusion per negation cue before the entities `query` leaves out: its phrase
     runs from the cue before an entity's first occurrence (`stated_scope.negation_start`)
     to the end of the last entity it leads, so "except Ghana and Togo" leaves out both. An
-    entity the query writes with no cue before it is its own phrase, and one it does not
+    entity the query writes with no cue before it is a phrase by itself, and one it does not
     write is a phrase admission keeps unblanked and discloses. Each item is an organisation
     where the entity pack stores the entity's name as one (`pack.organisations_named`),
     which the source scope can leave out, else other."""
@@ -282,7 +282,7 @@ class ParsedExclusions:
 
 
 def part_words(part: ParsedPart) -> str:
-    """`part` written as one query of its own: its measure, then its qualifiers, then
+    """`part` written as one query: its measure, then its qualifiers, then
     "except" before each entity it leaves out, so a label the measure writes with a negated
     qualifier ("official development assistance excluding debt relief") stays one run."""
     excluded = [f"except {entity.text}" for entity in part.entities or () if entity.excluded]
@@ -291,7 +291,7 @@ def part_words(part: ParsedPart) -> str:
 
 def _own_exclusions(parts: Sequence[ParsedPart]) -> ParsedExclusions:
     """What each of `parts` leaves out, read with no query: each part alone, as
-    `parsed_exclusions` reads a query of the part's own words (`part_words`). Every stretch
+    `parsed_exclusions` reads a query of the part's words (`part_words`). Every stretch
     a part's negated qualifiers and excluded entities name qualifies that part, so a
     resubmit of a restatement reads what the reader's request read. `text` is empty, since
     there is no query to blank."""
@@ -329,11 +329,11 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
     (`_entity_exclusions`) are the exclusions of one `ExclusionRead`, which
     `admit_exclusions` admits and blanks in `query` unchanged. The source scan of the blanked
     text (`source_scan.scan_sources`, over the parts' measures and kept entities) attaches
-    each stretch to the parts it qualifies and gives the sources it leaves out;
+    each stretch to the parts it qualifies and gives the sources it leaves out.
     `exclusions.judged_exclusions` and `exclusions.organisation_exclusions` read the rest.
-    A negated qualifier whose words a label of the query holds together with its part's
+    A negated qualifier whose words a label of the query contains together with its part's
     measure is no exclusion: it joins the measure (`_labelled_measure`). With no query,
-    each part is read alone against its own words (`_own_exclusions`)."""
+    each part is read alone against its words (`_own_exclusions`)."""
     count = len(parts)
     if not query.strip():
         return _own_exclusions(parts)
@@ -399,7 +399,7 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
 
 def with_excluded_sources(part: ParsedPart, mentions: Sequence[SourceMention]) -> ParsedPart:
     """`part` with each of `mentions` it does not already post, by its normalised words and
-    polarity (`sources.normalise_source_text`), after its own."""
+    polarity (`sources.normalise_source_text`), after those it has."""
     posted = {(normalise_source_text(m.text or ""), m.polarity) for m in part.sources}
     added = [m for m in mentions if (normalise_source_text(m.text or ""), m.polarity) not in posted]
     if not added:
@@ -473,7 +473,7 @@ class QualifierReading:
 
 
 # The code system a posted purpose code (`ParsedPart.purpose_codes`) reads in, and the
-# words a code it does not hold is reported under.
+# words a code it does not contain is reported under.
 PURPOSE_SYSTEM = "crsPurpose"
 PURPOSE_PHRASE = "purpose code"
 
@@ -482,7 +482,7 @@ def purpose_qualifier(code: str, index: CodeIndex) -> CodedQualifier | None:
     """`code`, a posted purpose code, as the coded qualifier the raw-text door reads from
     "purpose code <code>": the `crsPurpose` row whose code is `code`, matched by its code.
     The phrase is the code itself, the text the bind admits when it binds the row, so an
-    applied code raises no warning. None when crsPurpose holds no such code."""
+    applied code does not warn. None when crsPurpose lacks such a code."""
     row = index.code_by_code(PURPOSE_SYSTEM, code)
     if row is None:
         return None
@@ -517,7 +517,7 @@ def read_qualifiers(
     operation's wording and none of these. A breakdown phrase opens its axis where no
     entity of the part binds that side through role text, as `open_roles` may not. A
     negated phrase is none of these (`QualifierReading.negated`). Each posted purpose code
-    reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose does not hold
+    reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose lacks
     as the dropped phrase "purpose code <number>", which warns."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     coded: list[CodedQualifier] = []

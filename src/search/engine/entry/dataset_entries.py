@@ -458,7 +458,7 @@ async def resolve_parsed_entries(
     """
     parts = [entry.part for _, entry in entries]
 
-    # Confirm pins per part; the fan-out resolves unpinned names once and overlays each
+    # Confirm pins per part. The fan-out resolves unpinned names once and overlays each
     # part's pins. Identity and candidate entries resolve their dcids.
     pointer_prefixes = [f"/input/entries/{entry_index}/part" for entry_index, _ in entries]
     request = await confirm_and_interpret(

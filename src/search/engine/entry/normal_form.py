@@ -1,10 +1,10 @@
-"""Write what a reader's query says into its parts, so the parts alone say it.
+"""Write what a reader's query states into its parts, so the parts alone say it.
 
 A reader on the parser contract posts parts that leave some of the query's reading
 implicit: a currency the query writes as the measure's qualifier, a constant-prices unit
 that names the price basis, a source mention that names no source, and the operations
 the door derives (`operations.read_operations`). `normalise_read` writes each into the
-part's own fields. Its output is the normal form: `parsed.interpret_parts` reads it, and
+part's fields. Its output is the normal form: `parsed.interpret_parts` reads it, and
 it is the part's restatement, so a client posting the restatement back reads what the
 reader's request read (`tests/apis/search/test_reader_closure.py`).
 """
@@ -80,7 +80,7 @@ def _dates(part: ParsedPart, *, year: int) -> list[ExtractedDate]:
 
 
 def with_operations(part: ParsedPart, operations: Sequence[Operation]) -> ParsedPart:
-    """`part` posting `operations` after its own. A forecast among them takes the dates it
+    """`part` posting `operations` after those it has. A forecast among them takes the dates it
     targets out of the part's dates and time text, so the part posted back reads the
     forecast as given over the years with data. `part` itself when `operations` is
     empty."""

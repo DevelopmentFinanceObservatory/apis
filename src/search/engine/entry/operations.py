@@ -60,7 +60,7 @@ RANK_CUES: frozenset[str] = _folded_set(
     # Swahili
     "wakuu", "wakubwa",
 )  # fmt: skip
-# Words a ranked phrase may hold beside its cue, count and nouns: articles, the
+# Words a ranked phrase may contain beside its cue, count and nouns: articles, the
 # comparative words of a superlative ("les plus grands", "los más grandes"), the question
 # words of a which-question ("which sectors get the most") and the verbs it asks with.
 _RANK_FILLERS: frozenset[str] = _folded_set(
@@ -97,7 +97,7 @@ _THRESHOLD_CUES: frozenset[str] = _folded_set(
     "abaixo", "über", "unter", "mindestens", "höchstens", "zaidi", "chini", "angalau",  # codespell:ignore unter
 )  # fmt: skip
 # The words that state a forecast ("forecast", "pronóstico"). Projection words stay out:
-# "debt service projections" names the series a publisher projects, which a forecast
+# "debt service projections" names the indicator a publisher projects, which a forecast
 # does not compute.
 FORECAST_CUES: frozenset[str] = _folded_set(
     "forecast", "forecasts", "forecasted", "prediction", "predictions", "predicted",
@@ -183,9 +183,9 @@ def _rank_over(
 ) -> OperationAxis | None:
     """The axis `phrase`, one of `part`'s qualifiers, ranks, or None.
 
-    A ranked party phrase ranks its side unless an entity binds that side (`bound`); one
-    naming places as a class ("top 10 countries") ranks over places; one naming a category
-    slot ("which sectors get the most") over that category. A rank cue alone ("the most",
+    A ranked party phrase ranks its side unless an entity binds that side (`bound`). A phrase
+    naming places as a class ("top 10 countries") ranks over places. A phrase naming a category
+    slot ("which sectors get the most") ranks over that category. A rank cue alone ("the most",
     "rank") ranks the one set the part lists (`_set_axis`), else its one breakdown that
     names no flow party, a category. A threshold ("above 1 billion") ranks the set the part
     lists and nothing else."""
@@ -295,8 +295,8 @@ def read_operations(
     Every part reads its ranks (`_ranks`) and the share of another part it asks for
     (`sibling_share_operations`). Under `read`, a part a reader read on the parser
     contract, a part also reads its forecast (`forecast_reading`): a part whose qualifier
-    states one owns it, and when any part states one or posts one, a future year makes no
-    forecast on the others, which keep their `dates`. "forecast standard grants and
+    states one owns it, and when any part states one or posts one, a future year does not add
+    a forecast to the others, which keep their `dates`. "forecast standard grants and
     population in Kenya in 2050" forecasts grants to 2050 and leaves population its 2050
     window. When no part states one, each part whose dates lie wholly in the future asks
     for one. A client's posted time is the window it fetches, so a request no reader read
@@ -337,7 +337,7 @@ def read_operations(
 
 def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
     """For each of `parts`, the `share_of` its posted share or rate asks for when no
-    published series has that form and the base is another part over the same scope:
+    published indicator has that form and the base is another part over the same scope:
     "health aid" posted as a share of "total aid" beside a part "aid" with the qualifier
     "total", both about Kenya. Search computes no such share, so the operation spans the
     part's variable (`quantity.share_spans_variable`): the part binds as its plain amount,
@@ -345,7 +345,7 @@ def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operatio
     (`operation_not_applied`).
 
     A base naming a declared measure (`declared_measures_named`: "GDP", "GNI") is one
-    published ratios divide by, so the published series wins and "debt to GDP" beside
+    published ratios divide by, so the published indicator wins and "debt to GDP" beside
     "GDP" asks for none. The base names a sibling by its measure, alone or with its
     qualifiers (`scope_text`), casefolded. The sibling must have the share's places,
     dates and sources (`_part_scope`), since a share of an amount about another place or

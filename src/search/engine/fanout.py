@@ -173,11 +173,11 @@ class FanOutDeps:
 @dataclass(frozen=True, slots=True)
 class RunPolicy:
     """How a request's legs run. `deadline` is the request's soft deadline. Under
-    `degrade_on_error` a leg's application error becomes a `no_data` part; without it any
+    `degrade_on_error` a leg's application error becomes a `no_data` part, and without it any
     error fails the response. `use_semaphore` makes the legs draw on the request's shared
     semaphore (`concurrency.bounded_semaphore`). Under `resolve_entities_first` the names
     every part leaves unpinned resolve in one batch before any leg starts
-    (`_pre_resolved`); without it each leg resolves its own. `max_candidates` is how many
+    (`_pre_resolved`). Without it each leg resolves its names. `max_candidates` is how many
     readings of a candidates part are shown, the setting's when None
     (`interpreted.finished_region`). `pac` enables place-as-constraint, and the remaining
     flags are the response's options (`EngineOptions`)."""
@@ -219,10 +219,10 @@ def _leg_recall_text(part: InterpretedPart) -> str:
 def _unanswered_leg(
     part: InterpretedPart, index: int, *, reason: NoDataReason, degraded: bool = False
 ) -> RegionResult:
-    """The `no_data` result of `part`'s leg when it has no answer of its own: `timed_out`
+    """The `no_data` result of `part`'s leg when it has no answer: `timed_out`
     for one the soft deadline cut short, `variable_not_resolved` for one whose error was
-    swallowed, which `degraded` marks, since it reads as a real miss. It carries the part's
-    recall text and operations; its restatement is the part's (`finished_region`)."""
+    swallowed, which `degraded` marks, since it reads as a real miss. It has the part's
+    recall text and operations. Its restatement is the part's (`finished_region`)."""
     return RegionResult(
         variable_text=_leg_recall_text(part),
         status="no_data",
@@ -254,15 +254,15 @@ async def _stream_one_variable(
     """Run the leg of `part`, the request's part `i`, queue its events, then send one
     terminal marker.
 
-    Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`;
-    without it any error fails the response. `EngineInfraError` and the conversion-table
+    Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`,
+    and without it any error fails the response. `EngineInfraError` and the conversion-table
     failures in `RATE_TABLE_REFUSALS` always fail the response. The part's coded
     qualifiers' phrases join its measure as its recall and restatement text, while the
     measure stays bare for structured resolution. A source scope is what the leg answers
     under, and its source words leave the measure (`_measure_words`). Resolution reads the
     measure, its recall text, its role query and the request's `query_text` without the
-    provider-scope phrases of the part's scope intake (`stated_scope.without_scope_phrases`);
-    the restatement keeps them. A source refusal, or a scope allowing nothing, makes the
+    provider-scope phrases of the part's scope intake (`stated_scope.without_scope_phrases`).
+    The restatement keeps them. A source refusal, or a scope allowing nothing, makes the
     leg answer no_data and run no step (`source_refusal_result`, `empty_scope_result`). The
     part's publisher code supplies the statistical variables for recall, its words leave
     the measure, and its refusal yields `no_data` after the source refusals
@@ -482,9 +482,9 @@ async def run_parts(
     (`interpreted.finished_region`): its warnings, entity words and restatement. Under
     `policy.resolve_entities_first` the names every part leaves unpinned resolve in one
     batch first, timed in `request.timing` as ``resolve_entities``, and each leg starts
-    from its part's resolutions and pins; otherwise each leg starts from its pins alone.
+    from its part's resolutions and pins. Otherwise each leg starts from its pins only.
     When a part has table words,
-    the request's text names sources and nothing else, and each leg holds its `frame` and
+    the request's text names sources and nothing else, and each leg withholds its `frame` and
     `shape` events until its final region shows those words name its elected measure. Once
     every leg has finished or been cancelled at the deadline, the unreleased events go into
     `out.withheld` (`_stream_one_variable`).

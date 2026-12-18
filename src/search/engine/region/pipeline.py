@@ -346,7 +346,7 @@ async def resolve_variable(
     request's text names sources and nothing else (`ResolveState.sources_alone`). Each
     pass's result records whether those words name a measure it rests on
     (`RegionResult.elected_measure_unnamed`). `posted_quantity` is the quantity the part
-    posts (`ResolveState.posted_quantity`); None reads as a plain amount or count.
+    posts (`ResolveState.posted_quantity`), and None reads as a plain amount or count.
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
