@@ -182,3 +182,29 @@ def listing_details(
         ):
             details[str(row["page_id"])].items.append(ReadPageItem.model_validate(row))
     return details
+
+
+def sample_components(
+    tx: Transaction, *, limit: int, created_after: datetime | None, created_before: datetime | None
+) -> list[dict[str, Any]]:
+    """Draw a bounded random sample of published current components."""
+    return [
+        dict(row)
+        for row in tx.fetch_all(
+            """
+            SELECT c.id, c.kind, c.created_at,
+                   CASE WHEN c.source_dataset IS NOT NULL AND c.source_version IS NULL
+                        THEN 'live' ELSE 'fixed' END AS mode,
+                   ARRAY(SELECT item_id FROM presentation.v2_page_item
+                         WHERE page_id = c.id AND page_revision = c.current_revision
+                         ORDER BY position) AS items
+            FROM presentation.v2_component AS c
+            WHERE c.published AND c.withdrawn_at IS NULL
+              AND (%s::timestamptz IS NULL OR c.created_at >= %s)
+              AND (%s::timestamptz IS NULL OR c.created_at < %s)
+            ORDER BY random()
+            LIMIT %s
+            """,
+            (created_after, created_after, created_before, created_before, limit),
+        )
+    ]

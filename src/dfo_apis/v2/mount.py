@@ -244,8 +244,10 @@ def build_v2_app(
 
         include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
     if serves_components:
-        from dfo_apis.v2.components import components_router
+        from dfo_apis.v2.components import SAMPLE_PATH, component_sample_router, components_router
 
+        app.state.private_paths = frozenset({SAMPLE_PATH})
+        include_routes(app, component_sample_router(presentation=presentation, datasets=cell.get))
         include_routes(
             app,
             components_router(
@@ -294,7 +296,9 @@ def public_read_paths(app: FastAPI) -> tuple[str, ...]:
     return tuple(
         route.path
         for route in app.state.offered_routes
-        if isinstance(route, APIRoute) and "GET" in route.methods
+        if isinstance(route, APIRoute)
+        and "GET" in route.methods
+        and within_prefix(route.path, PREFIX)
     )
 
 
@@ -315,12 +319,15 @@ def _check_identity_rules() -> None:
 class _Dispatch:
     """Send HTTP requests under `PREFIX` to the `/v2` app and every other scope onwards."""
 
-    def __init__(self, app: ASGIApp, *, v2: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, v2: ASGIApp, private_paths: frozenset[str]) -> None:
         self.app = app
         self.v2 = v2
+        self.private_paths = private_paths
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and within_prefix(scope["path"], PREFIX):
+        if scope["type"] == "http" and (
+            within_prefix(scope["path"], PREFIX) or scope["path"] in self.private_paths
+        ):
             # A copy, so the `/v2` app's `scope["app"]` stays out of the outer layers' scope.
             await self.v2(dict(scope), receive, send)
         else:
@@ -330,7 +337,8 @@ class _Dispatch:
 def mount_v2(app: FastAPI, v2: FastAPI) -> None:
     """Serve `v2` for `/v2` on `app`, and run `v2`'s lifespan inside `app`'s. Call before
     `app` serves its first request."""
-    app.user_middleware.append(Middleware(_Dispatch, v2=v2))
+    private_paths = getattr(v2.state, "private_paths", frozenset())
+    app.user_middleware.append(Middleware(_Dispatch, v2=v2, private_paths=private_paths))
     outer = app.router.lifespan_context
 
     @asynccontextmanager

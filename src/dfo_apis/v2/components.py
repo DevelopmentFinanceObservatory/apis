@@ -12,8 +12,10 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
+from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
+from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
@@ -26,6 +28,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     mapped_id,
     page_items,
     revision_entries,
+    sample_components,
 )
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass, cached_response
@@ -38,11 +41,14 @@ from dfo_apis.v2.component_render import (
     encoded,
     limited,
 )
+from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+
+SAMPLE_PATH = "/internal/components/sample"
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
@@ -422,6 +428,62 @@ def components_router(
             window=admitted.window,
             runtime=runtime,
             legacy_frames=legacy_frames,
+        )
+
+    return router
+
+
+def _sample(
+    store: DatasetStore,
+    *,
+    limit: int,
+    created_after: datetime | None,
+    created_before: datetime | None,
+) -> Response:
+    with store.transaction() as tx:
+        sampled = sample_components(
+            tx, limit=limit, created_after=created_after, created_before=created_before
+        )
+    return json_response(
+        {"items": [{**row, "created_at": wire_time(row["created_at"])} for row in sampled]}
+    )
+
+
+def component_sample_router(
+    *, presentation: Callable[[], DatasetStore], datasets: Callable[[], DatasetsRuntime]
+) -> APIRouter:
+    """The replay job's private component sample, outside the public contract."""
+
+    def verify(request: Request) -> Principal:
+        principal = datasets().principals.parse(request)
+        if Grant.verify not in principal.grants:
+            raise ProblemError(
+                "forbidden", detail="The component sample requires the verify grant."
+            )
+        return principal
+
+    router = APIRouter(route_class=granted_route_class(verify))
+
+    @router.get(SAMPLE_PATH, include_in_schema=False)
+    async def get_component_sample(
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        created_after: AwareDatetime | None = None,
+        created_before: AwareDatetime | None = None,
+    ) -> Response:
+        if (
+            created_after is not None
+            and created_before is not None
+            and created_after >= created_before
+        ):
+            raise ProblemError(
+                "request_invalid", detail="created_after must precede created_before."
+            )
+        return await _run_read(
+            _sample,
+            store=presentation(),
+            limit=limit,
+            created_after=created_after,
+            created_before=created_before,
         )
 
     return router

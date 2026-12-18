@@ -11,14 +11,16 @@ from types import SimpleNamespace
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.v2.callers import address_caller, v2_caller
+from dfo_apis.v2.components import SAMPLE_PATH
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
-from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.v2.token_support import install_signer
 
@@ -459,3 +461,37 @@ def test_a_published_component_has_a_real_png_preview():
     with Image.open(io.BytesIO(response.content)) as raster:
         assert raster.format == "PNG" and raster.size == (800, 420)
     assert response.headers["cache-tag"] == NOTE
+
+
+def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
+    class SampleStore(Store):
+        def fetch_all(self, sql, args=()):
+            assert "ORDER BY random()" in sql and "c.published AND c.withdrawn_at IS NULL" in sql
+            assert args == (None, None, None, None, 2)
+            return [
+                {"id": PAGE, "kind": "page", "mode": "fixed", "created_at": NOW, "items": [NOTE]}
+            ]
+
+    principals = Principals(header="x-dfo-principal", secrets=(("verify", Grant.verify),))
+    inner = build_v2_app(
+        [RouteGroup.COMPONENTS],
+        datasets=SimpleNamespace(principals=principals),
+        component_store=SampleStore(),
+    )
+    outer = FastAPI()
+    mount_v2(outer, inner)
+    client = TestClient(outer)
+    assert SAMPLE_PATH not in inner.openapi()["paths"]
+    assert SAMPLE_PATH not in public_read_paths(inner)
+    assert client.get(SAMPLE_PATH + "?limit=invalid").status_code == 403
+    response = client.get(SAMPLE_PATH + "?limit=2", headers={"x-dfo-principal": "verify"})
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json()["items"] == [
+        {
+            "id": PAGE,
+            "kind": "page",
+            "mode": "fixed",
+            "created_at": "2026-12-17T00:00:00Z",
+            "items": [NOTE],
+        }
+    ]
