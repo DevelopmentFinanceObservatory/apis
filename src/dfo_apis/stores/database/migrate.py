@@ -31,6 +31,7 @@ from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStor
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "datasets"
 _BOOKKEEPING_TABLE = "datasets.dataset_store_schema_migrations"
+_PRESENTATION_TABLE = "presentation.presentation_store_schema_migrations"
 _VALID_SUBSTITUTION = re.compile(r"^[A-Za-z0-9@._-]+$")
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 _VALID_BOOKKEEPING_SCHEMA = re.compile(r"^[a-z_][a-z0-9_]*$")
@@ -269,6 +270,56 @@ _ROLLBACK_SAFE = {
     # A new table of ids. The prior image reads no object it touches.
     (_BOOKKEEPING_TABLE, "1019_held_id.sql"): RollbackApproval(
         "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e"
+    ),
+    # Finish or refund each reservation before removing the worker that repairs it.
+    (_BOOKKEEPING_TABLE, "1020_v2_component_settlement.sql"): RollbackApproval(
+        "b4aaf8319fc34a258014f0fbd4609c277b40e8924e63cf473cf9ac22060a00d7",
+        precondition="SELECT intent_key FROM datasets.component_settlement WHERE state = 'reserved' LIMIT 1",
+    ),
+    # Stop publishing and drain the component queue. A v1 slot pass cannot process it.
+    (_BOOKKEEPING_TABLE, "1021_v2_live_components.sql"): RollbackApproval(
+        "a04515486471845848b7ab1f9f8808e252539d82b3fa4579d546730517fc4f1a",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind = 'component_pass' AND state IN ('pending', 'running')",
+    ),
+    # Only new tables and indexes. The mapping check below protects v2 readers.
+    (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
+        "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
+    ),
+    # An earlier image cannot repair an intent or honour an account fence.
+    (_PRESENTATION_TABLE, "1001_component_write.sql"): RollbackApproval(
+        "0c38a4d0ea3d679392c4bef269d5ae59b2ab75bef38d7639a4636d4a8213365b",
+        precondition="SELECT 1 FROM presentation.component_write "
+        "WHERE state IN ('pending', 'committed', 'lost', 'abandoned') "
+        "UNION ALL SELECT 1 FROM presentation.component_subject WHERE state <> 'active' LIMIT 1",
+    ),
+    # Refilling an empty v1 slot moves its map to the replacement. Its old tombstone
+    # can be unmapped. Verify the release separately once 1003 has created the outbox.
+    (_PRESENTATION_TABLE, "1002_v2_component_map.sql"): RollbackApproval(
+        "888fc68c0e04def436e327d1b2aa65ab4baf0f370c85daaf33ce16df5da07e77",
+        precondition=(
+            "SELECT comp_id FROM presentation.v2_component_map WHERE authority <> 'v1' "
+            "UNION ALL SELECT c.id FROM presentation.v2_component c WHERE c.withdrawn_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id) LIMIT 1"
+        ),
+    ),
+    # Reject unreleased and v2 withdrawals. Only a refilled legacy slot can lose its map.
+    (_PRESENTATION_TABLE, "1003_component_withdrawal.sql"): RollbackApproval(
+        "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
+        precondition=(
+            "SELECT component_id FROM presentation.component_withdrawal WHERE released_at IS NULL "
+            "OR NOT (withdrawn_by = 'v1' "
+            "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty', "
+            "'legacy_share_snapshotted')) "
+            "UNION ALL SELECT c.id FROM presentation.v2_component c WHERE c.withdrawn_at IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id) "
+            "AND NOT EXISTS (SELECT 1 FROM presentation.component_withdrawal w "
+            "WHERE w.component_id = c.id AND w.cause = 'legacy_slot_empty') LIMIT 1"
+        ),
+    ),
+    # Only the scheduled mapper reads the independent scan position and lease.
+    (_PRESENTATION_TABLE, "1004_component_mapping_cursor.sql"): RollbackApproval(
+        "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
     ),
 }
 
