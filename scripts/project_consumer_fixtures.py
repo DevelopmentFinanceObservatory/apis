@@ -281,6 +281,7 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
                 "packages/common/tests/**/*.json",
                 "packages/testkit/**/*.json",
                 "services/data-mcp/tests/fixtures/**/*.json",
+                "services/data-mcp/tests/fixtures-v2/v1/*.json",
                 "services/harness/tests/**/*.json",
             ],
             "sources": [
