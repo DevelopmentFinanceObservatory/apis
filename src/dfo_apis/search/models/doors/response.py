@@ -334,7 +334,8 @@ class _PartBase(StrictModel):
             "group_read_as_members, whole_total_read, whole_total_unpublished, "
             "direction_discarded, organisation_read_as_source, "
             "direction_inferred, organisation_read_as_party, core_contribution_read, "
-            "dataset_defaulted, scope_limited. [] when the answer is what was asked. A "
+            "dataset_defaulted, scope_limited. Search no longer emits organisation_read_as_source "
+            "or organisation_read_as_party. [] when the answer is what was asked. A "
             "client that renders its own sentence reads them here; each one's text "
             "also closes the sentence that carries this part (see Departure.text). "
             "A warning on the same part reports run health and stays separate"
@@ -649,8 +650,9 @@ class StudioRoute(StrictModel):
         ge=0.0,
         le=1.0,
         description=(
-            "the router's probability that the question belongs in Studio, null when the "
-            "first parse itself read the question as requiring analysis"
+            "the router's probability that the question belongs in Studio, present only "
+            "when one exists; a route read by the parser service or its fallback, offer or "
+            "auto, carries none"
         ),
     )
 
@@ -671,7 +673,8 @@ class _AnswerBase(BaseModel):
         default=None,
         description=(
             "where the engine routed the question, present only on a raw_text request that "
-            "set `studio_routing` and whose question the router sent to Studio"
+            "set `studio_routing` and whose question the router sent to Studio, and on a "
+            "parsed request whose `analysis` routes it (`ParsedInput.analysis`)"
         ),
     )
 

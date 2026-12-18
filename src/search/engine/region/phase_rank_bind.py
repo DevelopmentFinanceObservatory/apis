@@ -36,7 +36,6 @@ from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
     PolicyContractError,
-    QuantityRequest,
 )
 from dfo_apis.search.binding.binders.code_pinned import binds_on_code, code_pinned_bind
 from dfo_apis.search.binding.binders.election import (
@@ -156,7 +155,6 @@ from dfo_apis.search.reading.matches.qualifier_lookup import (
     ranges_overlap,
     row_system,
     slot_noun_named,
-    with_role_preposition,
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
@@ -179,13 +177,14 @@ from dfo_apis.search.reading.matches.quantity import (
     DenominatorKind,
     DenominatorRead,
     NamedDenominator,
+    QuantityOutput,
     names_only_form,
     normalisation_class,
+    posted_quantity_answer,
     read_denominators,
     statvar_denominators,
     with_stated_form,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
     COUNT_WORDS,
@@ -387,7 +386,7 @@ def _role_bearing_outranks(eligible_shapes: Sequence[ShapeDraft]) -> bool:
     measured score clears ``SEARCH_UNKNOWN_SCORE_THRESHOLD``. A role-bearing shape the index includes passes
     the floor whatever its score, so its presence alone says nothing of the query: two
     flows recalled at 0.61 for "GDP of Ethiopia" do not outrank GDP shapes above them. The
-    rule is `flow_governance.governs`, which the raw-text door's organisation reading shares."""
+    rule is `flow_governance.governs`."""
     if not eligible_shapes:
         return False
     top = min(eligible_shapes, key=_rank_key)
@@ -402,8 +401,8 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
     ``state.denominator_reads``, in one batch, and have their kinds in
     ``state.denominator_kinds`` when the leg names a form.
 
-    The quantity read lists the denominators by name, so the model can say which one a
-    question names ("debt to GDP"). Materialise and the alternate guard read the kinds.
+    The quantity read matches the base a part states to a denominator by name ("debt to
+    GDP"). Materialise and the alternate guard read the kinds.
     Dividing by `Count_Person_15OrMoreYears` gives a per-person measure. Dividing by GNI
     gives a different kind. Skip the read if no shape has a `StatVar` denominator. Keep
     every shape so an off-topic per-capita measure cannot displace the requested one ("teacher count per
@@ -445,7 +444,7 @@ def _kinds_of(reads: Mapping[str, DenominatorRead]) -> dict[str, DenominatorKind
 def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) -> list[GraphRef]:
     """The `StatVar` denominators `shapes` divide by and the graph was read for
     (`_read_denominators`), in shape order, each under its graph name, else its dcid.
-    The quantity read lists them (`quantity_read.read_stated_quantity`)."""
+    The quantity read matches a stated base among them (`quantity.posted_quantity_answer`)."""
     reads = state.denominator_reads
     return [
         GraphRef(ref=dcid, label=reads[dcid].name or dcid)
@@ -454,89 +453,22 @@ def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) ->
     ]
 
 
-def _quantity_request(
-    state: ResolveState, *, denominators: Sequence[GraphRef], bind_variable: str
-) -> QuantityRequest:
-    """The part's quantity read over `denominators`, with `bind_variable` the phrase the
-    bind call reads (`_bind_variable`)."""
-    return QuantityRequest(
-        variable=_quantity_phrase(state),
-        denominators=denominators,
-        bind_variable=bind_variable,
-        query_text=state.query_text or state.role_query,
-        part=state.variable_index,
-        pool=state.pool,
-    )
+def _read_stated_quantity(state: ResolveState, shapes: Sequence[ShapeDraft]) -> None:
+    """Read the form and the base the part states (`ResolveState.posted_quantity`) over
+    the denominators `shapes` divide by (`quantity.posted_quantity_answer`), and record
+    them (`_read_quantity_answer`). A part stating none reads as a plain amount or count.
 
-
-def start_quantity_read(state: ResolveState) -> None:
-    """Send the part's Jev quantity read before recall (`FallbackBinder.start_quantity`),
-    over no denominators, as the part reads its quantity when its admissible shapes divide
-    by none. Every field the request reads is fixed before recall, save the denominators
-    and, for a part whose text is only its publisher code (`_only_code`), the phrase the bind
-    reads, so such a part sends none. The part's read takes the answer only when its
-    request is equal (`_read_stated_quantity`). A binder with no Jev path sends none."""
-    binder = state.binder
-    if isinstance(binder, FallbackBinder) and _only_code(state) is None:
-        binder.start_quantity(
-            _quantity_request(state, denominators=[], bind_variable=state.variable)
-        )
-
-
-async def drop_quantity_read(state: ResolveState) -> dict | None:
-    """Drop the part's early quantity read (`start_quantity_read`) when no read took it,
-    and return its usage when Jev answered it, which the part's answer books."""
-    binder = state.binder
-    if isinstance(binder, FallbackBinder):
-        return await binder.drop_quantity(state.variable_index)
-    return None
-
-
-async def _read_stated_quantity(
-    state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
-) -> RegionResult | None:
-    """Read the form and the base the variable phrase states, from its words, over the
-    denominators `shapes` divide by (`binders.base.Binder.read_quantity`), and record them
-    (`_read_quantity_answer`). Return a terminal result for a malformed reading.
-
-    The read runs after the measure and role rules and before the form rule, so a form
-    only the model reads refuses a shape as one a wording pattern names does
-    (`admissibility.judge_pinned_parts`), and the bind call elects among what is left. Its
-    usage opens the part's LLM usage (`ResolveState.var_usage`).
+    The read runs after the measure and role rules and before the form rule, so a stated
+    form refuses a shape as one a wording pattern names does
+    (`admissibility.judge_pinned_parts`), and the bind call elects among what is left.
 
     A code-pinned part (`ResolveState.code_pinned`) reads nothing. The code fixes the
-    measure, and the one shape is the only reading a form could keep or refuse.
-
-    `reads` has the reads of the phase's earlier runs (`_phase_prune_and_rank`), and the
-    read joins them. A run after the first reuses an earlier answer to an equal request,
-    and adds a new read's usage to the part's, so each read counts once. Each read records
-    what it swallowed apart, and every run that answers on it includes that record
-    (`degraded_reads.carry`), so a reused answer of a failed read marks the part degraded
-    as the read itself did."""
+    measure, and the one shape is the only reading a form could keep or refuse."""
     if state.code_pinned:
-        return None
+        return
     denominators = _quantity_denominators(state, shapes)
-    request = _quantity_request(
-        state, denominators=denominators, bind_variable=_bind_variable(state, shapes)
-    )
-    earlier = next((read for read in reads or () if read.request == request), None)
-    if earlier is not None:
-        quantity = earlier.quantity
-        carry(earlier.lost)
-    else:
-        lost = DegradedReads()
-        try:
-            with recording_degraded_reads(into=lost):
-                quantity, usage = await state.binder.read_quantity(request, llm=state.llm)
-        finally:
-            carry(lost)
-        state.var_usage = sum_usage(state.var_usage, usage) if reads else usage
-        if reads is not None:
-            reads.append(_QuantityRead(request, quantity, usage, lost))
-    if _read_quantity_answer(state, quantity, denominators, shapes):
-        return None
-    await _record_shape_step(state)
-    return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
+    quantity = posted_quantity_answer(state.posted_quantity, denominators, variable=state.variable)
+    _read_quantity_answer(state, quantity, denominators, shapes)
 
 
 def _entity_spans(state: ResolveState, tokens: Sequence[Token]) -> list[tuple[int, int]]:
@@ -554,24 +486,6 @@ def _entity_spans(state: ResolveState, tokens: Sequence[Token]) -> list[tuple[in
         )
         for occurrence in token_occurrences(tokens, text)
     ]
-
-
-def _quantity_phrase(state: ResolveState) -> str:
-    """The phrase for the quantity read, excluding entity spans (`_entity_spans`)
-    and any role preposition immediately before each span
-    (`role_text.ROLE_PREPOSITIONS`), so a place named inside the phrase is never read as a
-    base. The preposition goes with its place: "debt service to China" reads as "debt
-    service", since "debt service to" reads as a ratio to a missing base, as "debt to GDP"
-    is one."""
-    variable = state.variable
-    tokens = tokenize(variable)
-    words: list[str] = []
-    at = 0
-    for start, end in sorted(with_role_preposition(_entity_spans(state, tokens), tokens)):
-        words.append(variable[at:start] if start > at else "")
-        at = max(at, end)
-    words.append(variable[at:])
-    return " ".join("".join(words).split())
 
 
 def _named_measure_nouns(
@@ -612,28 +526,43 @@ def _named_measure_nouns(
 
 def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDraft]) -> bool:
     """Whether `words`, the quantity read's quote of the base its denominator names, occur
-    in the variable phrase with a word left beyond form wording and function words
-    (`quantity.names_only_form`) once the spans the part's belonging to entities (`_entity_spans`)
-    and the spans occupied by labels of `shapes`' values (`_value_label_spans`) are taken
-    out. `shapes` are the shapes the read lists the denominators of. A base the
-    model names without quoting the phrase is one the phrase does not name: "maternal
-    mortality ratio" names a form, and no base. A quote of form words alone, "ratio" in
-    "poverty headcount ratio" or "share" in "debt as a share of GDP", names no base
-    either, while "share of GDP" names GDP. Nor does a quote of a qualifier and function
-    words: "private creditors" and "to private creditors" in "debt service to private
-    creditors" leave nothing or "to" outside the span of the creditor type in a shape's slot.
-    "total government spending" leaves "total spending" outside the value
-    "Government", and "GDP of private creditors" leaves "GDP of", so both name a base. The
-    quote matches with hyphens read as spaces in both, so "GDP" grounds in "debt-to-GDP
-    ratio", which the tokeniser treats as one word. The swap keeps every offset, so the
-    owned spans still apply."""
+    in the variable phrase, or in one of the part's qualifier phrases
+    (`ResolveState.dropped_qualifier_phrases`), with a word left beyond form wording and
+    function words (`quantity.names_only_form`) once the spans the part's belonging to
+    entities (`_entity_spans`, in the variable phrase) and the spans occupied by labels of
+    `shapes`' values (`_value_label_spans`) are taken out. `shapes` are the shapes the read
+    lists the denominators of. A base the model names without quoting the phrase is one
+    the phrase does not name: "maternal mortality ratio" names a form, and no base. A quote
+    of form words alone, "ratio" in "poverty headcount ratio" or "share" in "debt as a
+    share of GDP", names no base either, while "share of GDP" names GDP. Nor does a quote of
+    a qualifier and function words: "private creditors" and "to private creditors" in "debt
+    service to private creditors" leave nothing or "to" outside the span of the creditor
+    type in a shape's slot. "total government spending" leaves "total spending" outside the
+    value "Government", and "GDP of private creditors" leaves "GDP of", so both name a
+    base. A filter on the value states its base in a qualifier: "GDP" grounds in the
+    qualifier "above 60% of GDP" of the measure "debt". The quote matches with hyphens read
+    as spaces in both, so "GDP" grounds in "debt-to-GDP ratio", which the tokeniser treats
+    as one word. The swap keeps every offset, so the owned spans still apply."""
     if not words:
         return False
-    tokens = tokenize(state.variable.replace("-", " "))
-    owned = [
-        *_entity_spans(state, tokenize(state.variable)),
-        *_value_label_spans(shapes, tokens),
-    ]
+    entity_spans = _entity_spans(state, tokenize(state.variable))
+    return any(
+        _grounds_base(text, words, shapes, owned=owned)
+        for text, owned in (
+            (state.variable, entity_spans),
+            *((phrase, []) for phrase in state.dropped_qualifier_phrases),
+        )
+    )
+
+
+def _grounds_base(
+    text: str, words: str, shapes: Sequence[ShapeDraft], *, owned: list[tuple[int, int]]
+) -> bool:
+    """Whether `words` occur in `text` with a word left beyond form wording and function
+    words outside `owned` and the spans of `shapes`' value labels, as `_names_base` reads
+    each phrase."""
+    tokens = tokenize(text.replace("-", " "))
+    owned = [*owned, *_value_label_spans(shapes, tokens)]
     return any(
         not names_only_form(
             " ".join(
@@ -676,7 +605,7 @@ def _read_quantity_answer(
     quantity: QuantityOutput,
     denominators: list[GraphRef],
     shapes: Sequence[ShapeDraft],
-) -> bool:
+) -> None:
     """Record what the quantity read found the question asks for: the form it states,
     joined to the requirement when no phrase named one (`quantity.with_stated_form`), and
     the denominator it chose from ``denominators``, the last index meaning "none of these".
@@ -689,24 +618,14 @@ def _read_quantity_answer(
     women" reads as a share), as does a per-person, per-head or per-area form. A part whose
     `share_of` spans the whole variable (`ResolveState.share_spans_variable`) reads as the
     share's numerator measure, so the read's share or rate and any base it quotes are the
-    operation's and are not read. Return whether the output is well formed: an index
-    outside the list is malformed, with or without a spanning `share_of`, as an
-    out-of-range shape index is, and the part refuses ``variable_not_resolved``. Outside
-    a spanning `share_of`, an index on no quoted base is dropped before that check. When
-    the denominator read failed (``state.denominator_read_failure``), a stated form or any
+    operation's and are not read. The index is one `quantity._denominator_index` returns,
+    so it lies within the list or is "none of these". When the denominator read failed (``state.denominator_read_failure``), a stated form or any
     grounded index, "none of these" included, would be judged on reads that are missing, so
     the read's error is raised.
     """
     index = quantity.denominator_index
     stated_form = quantity.stated_form
     if state.share_spans_variable:
-        if index is not None and not 0 <= index <= len(denominators):
-            logger.warning(
-                "quantity read returned denominator_index %d outside %d entries",
-                index,
-                len(denominators) + 1,
-            )
-            return False
         set_aside: dict[str, object] = {}
         if index is not None:
             set_aside |= {"denominator_index": index, "base_words": quantity.base_words}
@@ -742,20 +661,9 @@ def _read_quantity_answer(
         state.stated_form = stated_form
         state.denominator_kinds = _kinds_of(state.denominator_reads)
     if index is None:
-        return True
-    base_words = quantity.base_words or ""
-    if 0 <= index < len(denominators):
-        state.named_denominator = NamedDenominator(ref=denominators[index], base_words=base_words)
-    elif index == len(denominators):
-        state.named_denominator = NamedDenominator(ref=None, base_words=base_words)
-    else:
-        logger.warning(
-            "quantity read returned denominator_index %d outside %d entries",
-            index,
-            len(denominators) + 1,
-        )
-        return False
-    return True
+        return
+    ref = denominators[index] if index < len(denominators) else None
+    state.named_denominator = NamedDenominator(ref=ref, base_words=quantity.base_words or "")
 
 
 def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) -> list[SlotDefault]:
@@ -1025,7 +933,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     asks, every form it names, and every code it names on a slot the shape contains. Between
     the role and form rules the denominators the shapes divide by are read
     (`_read_denominators`), and the quantity read states the form and base the phrase
-    names (`_read_stated_quantity`), so the form rule judges a form only the model reads. Every judged shape is recorded in `ResolveState.interpretations`.
+    names (`_read_stated_quantity`), so the form rule judges a form only the part posts. Every judged shape is recorded in `ResolveState.interpretations`.
     When none is admissible and some are refused only on a pinned part, the menu is empty
     and those readings are its not-electable list (`_refused_menu`): bind runs so the model
     can name the nearest of them, which the part refuses with as its flagged match. When
@@ -1106,9 +1014,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     answer stands on its run or on a shape it derived, and as its lost, cut and words reads
     alone where the answer passes over it, so a read any of them lost marks the answer
     degraded and no cache stores it. A second run that seats no menu leaves the part with
-    the first run's refusal and events. The second run reuses the first run's quantity
-    read where its request is unchanged, and the part's usage counts each read once
-    (`_read_stated_quantity`).
+    the first run's refusal and events.
     """
     query_text = state.query_text
     # Only a part whose recall leads with a house default dataset's shape can run again
@@ -1116,13 +1022,10 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     # a part keeps the state the first run starts from.
     saved = _saved(state) if _house_picks(state) else None
     held = _HeldEvents(state)
-    quantity_reads: list[_QuantityRead] = []
     first = DegradedReads()
     try:
         with recording_degraded_reads(into=first):
-            result = await _prune_and_rank(
-                state, query_text=query_text, held=held, quantity_reads=quantity_reads
-            )
+            result = await _prune_and_rank(state, query_text=query_text, held=held)
         seated = (
             ([], DegradedReads())
             if state.capped_shapes or saved is None
@@ -1150,9 +1053,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     second = DegradedReads()
     try:
         with recording_degraded_reads(into=second):
-            result = await _prune_and_rank(
-                state, query_text=query_text, held=again, quantity_reads=quantity_reads
-            )
+            result = await _prune_and_rank(state, query_text=query_text, held=again)
     except BaseException:
         carry(first, consulted=False)
         carry(derived, consulted=False)
@@ -1210,17 +1111,6 @@ class _HeldEvents:
         self.events = []
 
 
-@dataclass(frozen=True, slots=True)
-class _QuantityRead:
-    """A quantity read a run of `_phase_prune_and_rank` made: its request, answer and
-    usage, and the reads it swallowed, in a separate record (`_read_stated_quantity`)."""
-
-    request: QuantityRequest
-    quantity: QuantityOutput
-    usage: dict | None
-    lost: DegradedReads
-
-
 _UNSET = object()
 
 _SHARED_FIELDS = frozenset(
@@ -1244,9 +1134,10 @@ _SHARED_FIELDS = frozenset(
         "request_catalogue",
         "measure_words",
         "opposite_labels",
-        # The door's detection, recall's result and the UN leg's reads, which have their
-        # clients and running reads.
-        "detected",
+        # The quantity the part posts, which no run changes.
+        "posted_quantity",
+        # Recall's result and the UN leg's reads, which have their clients and running
+        # reads.
         "rcl",
         "un_leg",
         "un_pool",
@@ -1282,6 +1173,7 @@ _COPIED_FIELDS = frozenset(
         "role_query",
         "entity_roles",
         "member_entities",
+        "whole_entities",
         "dropped_qualifier_phrases",
         "operations",
         "open_axes",
@@ -1609,12 +1501,10 @@ async def _prune_and_rank(
     *,
     query_text: str | None,
     held: _HeldEvents | None,
-    quantity_reads: list[_QuantityRead],
 ) -> RegionResult | None:
     """One run of `_phase_prune_and_rank` over `ResolveState.shapes_found`, `query_text`
     the raw query (`ResolveState.query_text`). `held` has the events of a first run,
-    released once it seats a menu, and `quantity_reads` the quantity reads of the
-    phase's runs (`_read_stated_quantity`)."""
+    released once it seats a menu."""
     # A shape below the score floor ranks nothing, so leaving it out removes nothing.
     state.scope = with_idle_exclusions(
         state.scope, [s for s in state.shapes_found if _clears_floor(s)]
@@ -1673,13 +1563,8 @@ async def _prune_and_rank(
         await _read_denominators(state, admissible)
     state.code_pinned = _pins_on_code(state, admissible)
     with timed_step(state, "shape_quantity"):
-        malformed = (
-            await _read_stated_quantity(state, admissible, reads=quantity_reads)
-            if admissible
-            else None
-        )
-    if malformed is not None:
-        return malformed
+        if admissible:
+            _read_stated_quantity(state, admissible)
     # The question's codes read in each vocabulary the pinned parts are judged in. A reading
     # refused on a pinned part keeps its vocabulary's matches, which settle it when it
     # stands in for a declined election (`_stand_in_declined`).
@@ -2955,7 +2840,7 @@ def _default_reading(
     A price basis is named by a free-axis match, or by a two-reading span ("PPP") whose
     measure reading one of `eligible_shapes` includes alone (`reading_for_shape`).
     `price_basis_order` ignores values of other axes. A trailing span's years are those its
-    newest year may lie in (`extracted.DateRequest.judged`), as every judgement checks whether data falls within it.
+    newest year may lie in (`dates.DateRequest.judged`), as every judgement checks whether data falls within it.
     """
     named = [match.code_dcid for match in free_matches]
     named += [
@@ -5922,7 +5807,7 @@ def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> li
     private sector", "all sectors combined") is none, and nor is a negated span ("not by
     sector").
 
-    Spans follow the rule role breakdowns follow (`entry.raw_text._breakdown_under`): an
+    Spans follow the rule role breakdowns follow: an
     each or every span ("for each sector") asks for the breakdown under any operation, and
     a "by", "across" or "per" span only where no operation of the part but a rank runs and
     not over "all" members, since a total over every sector meets "total aid to Uganda
@@ -6156,7 +6041,7 @@ class _HousePolicyStep:
     axis (`house_policy` `declared_basis`) decides between the two whatever the binder
     scored them. `named_values` are the measure values the part's words name
     (`qualifier_match.measure_values_named`), which that policy reads. The part's words and the query's unclaimed stretches (`ResolveState.unclaimed`) name
-    values that the policy reads. This also counts measure words the extraction leaves
+    values that the policy reads. This also counts measure words the reading leaves
     outside the variable. `breakdowns` maps menu indices to, the slot properties the
     part asks for as a breakdown of that shape (`_asked_breakdown_properties`), which the
     context reads as code systems the part names, so "ODA to Kenya by sector" is a sector
@@ -6548,8 +6433,8 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
     (`_unelected_qualifiers`), and otherwise as `_declined_terminal` refuses, flagging
     nothing.
 
-    The quantity read ran before admissibility (`_read_stated_quantity`), so the election
-    never includes it, and the call's usage adds to the read's.
+    The part's posted quantity was read before admissibility (`_read_stated_quantity`),
+    so the election never includes it.
 
     A code-pinned part (`ResolveState.code_pinned`), with no basis sibling beside the
     menu, binds without a model call when the request leaves the model nothing to decide

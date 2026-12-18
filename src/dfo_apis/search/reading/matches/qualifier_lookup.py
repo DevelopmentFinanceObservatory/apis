@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal, Protocol
 
+from dfo_apis.search.reading.words.normalise import casefolded_words
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS_WITHIN_VOCABULARY
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import per_index
@@ -26,7 +27,6 @@ from dfo_data_tools.indexes.code_index.tokens import (
     tokenize,
 )
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
-from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS
 
 MatchSource = Literal["code", "label", "synonym"]
 
@@ -107,8 +107,7 @@ JoinKind = Literal["union", "exclusion", "comparison", "other"]
 
 class Located(Protocol):
     """A span of a text by its character offsets, such as a `QualifierMatch` in its
-    variable or an extracted variable in the raw query (`source_spans.VariableSpan`).
-    `None` offsets locate nothing."""
+    variable. `None` offsets locate nothing."""
 
     @property
     def start(self) -> int | None: ...
@@ -233,76 +232,6 @@ def plural_forms(noun: str) -> frozenset[str]:
 
 # A possessive ending stays within a word token ("France's").
 POSSESSIVE_RE = re.compile(r"['\u2019]s$", re.IGNORECASE)
-
-
-# The articles that may stand between a role preposition and its place ("to the
-# United States").
-_ARTICLES = frozenset({"the", "a", "an"})
-
-
-_APOSTROPHES = frozenset({"'", "\u2019"})
-
-
-def with_role_preposition(
-    spans: Sequence[tuple[int, int]], tokens: Sequence[Token]
-) -> list[tuple[int, int]]:
-    """Each of `spans` widened to the start of the role preposition
-    (`role_text.ROLE_PREPOSITIONS`) before it, read as `tokens`, with any article between
-    them, when only spaces separate those words: "debt service to the United States"
-    reads as "debt service". A span in the possessive keeps its preposition, since the
-    place owns the noun after it and is not the preposition's object. The span takes the
-    article before it and a trailing apostrophe with it (`_past_apostrophe`), so "debt
-    relative to Ghana's GDP" and "debt relative to the United States' GDP" both read as
-    "debt relative to GDP"."""
-    words = [token for token in tokens if token.kind == "word"]
-    widened: list[tuple[int, int]] = []
-    for start, end in spans:
-        before = [token for token in words if token.end <= start]
-        article = None
-        while before and before[-1].text.casefold() in _ARTICLES:
-            article = before.pop()
-        if _possessive_at(end, tokens):
-            if article is not None:
-                start = article.start
-            widened.append((start, _past_apostrophe(end, tokens)))
-            continue
-        if (
-            before
-            and before[-1].text.casefold() in ROLE_PREPOSITIONS
-            and not any(
-                t.kind == "sep" and t.text.strip()
-                for t in tokens
-                if before[-1].end <= t.start < start
-            )
-        ):
-            start = before[-1].start
-        widened.append((start, end))
-    return widened
-
-
-def _past_apostrophe(end: int, tokens: Sequence[Token]) -> int:
-    """`end`, moved past an apostrophe that follows it straight after, so a possessive
-    place takes its marker with it: "United States'" in "the United States' GDP"."""
-    return next(
-        (
-            token.end
-            for token in tokens
-            if token.start == end and token.kind == "sep" and token.text in _APOSTROPHES
-        ),
-        end,
-    )
-
-
-def _possessive_at(end: int, tokens: Sequence[Token]) -> bool:
-    """Whether the span of `tokens` ending at character `end` is in the possessive: its
-    last word ends in "'s" ("Ghana's"), or an apostrophe follows it straight after
-    ("United States'")."""
-    for token in tokens:
-        if token.end == end and token.kind == "word" and POSSESSIVE_RE.search(token.text):
-            return True
-        if token.start == end and token.kind == "sep" and token.text in _APOSTROPHES:
-            return True
-    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -903,3 +832,23 @@ def party_lookup(index: CodeIndex) -> tuple[TokenLookup[str], int]:
 
 def row_key(row: MatchableRow) -> list[str]:
     return [row_system(row), row.dcid]
+
+
+# Words that leave a slot noun meaning the slot itself: "the flows", "flows of aid".
+_SLOT_NOUN_FILLER_WORDS = frozenset({"a", "an", "the", "of"})
+
+
+def slot_default_answers(qualifier: str, *, plain_name: str, variable: str) -> bool:
+    """Whether a declared default on the slot named `plain_name` answers all of
+    `qualifier`.
+
+    It does when the qualifier names the slot, singular or plural (`names_plain_name`),
+    and each other word is an article, "of", or a word of `variable`: "flows", "the
+    flows", or "flows of aid" beside the variable "aid". A qualifier containing any other
+    word asked for more than the default gives: a breakdown ("by flow", "across flows")
+    or a narrower question ("flows got the most aid").
+    """
+    variable_words = set(casefolded_words(variable))
+    words = [word for word in casefolded_words(qualifier) if word not in _SLOT_NOUN_FILLER_WORDS]
+    named = [word for word in words if names_plain_name(word, plain_name)]
+    return bool(named) and all(word in variable_words or word in named for word in words)

@@ -55,23 +55,16 @@ from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
-from dfo_apis.search.reading.model_reads import exclusion_read
-from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-    ExtractedOperation,
-)
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
-from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
 from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
+    EngineInputError,
     GraphInfraError,
 )
+from dfo_apis.search.scope import sources as source_scope
+from dfo_apis.search.scope.sources import SourceRefusal
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -86,12 +79,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.entry import raw_text
+from search.engine.entry.parsed import interpret_parts
 from search.engine.region import phase_rank_bind as rank_bind_module
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.decisions import PartyReadingWithdrawn
@@ -104,8 +98,10 @@ from tests.apis.search.support._binders import FakeAsk, RatingBinder, ReplyBinde
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._reading import entity, reader_of, target
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.support._source_scopes import part_scope
+from tests.apis.search.test_raw_text_parser_service import _ok, _serve
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -127,7 +123,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
     "_coverage",
-    "_read_recorded_exclusions",
 )
 
 
@@ -265,21 +260,6 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
             "imputed": FacetMetadata(provenance_id=IMPUTED_PROVENANCE, unit="USD"),
         },
     )
-
-
-@pytest.fixture
-def _read_recorded_exclusions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Read what each question leaves out from the recorded reads, through this module's
-    doubles; any other double reads nothing left out."""
-
-    async def read(
-        query: str, *, llm: object, sources: object = None
-    ) -> tuple[ExclusionRead, dict | None, AnyAgreement]:
-        if isinstance(llm, _RecordedLLM | ScriptedLLM):
-            return await exclusion_read.read_exclusions(query, llm=llm, sources=sources)
-        return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
-
-    monkeypatch.setattr(raw_text, "read_exclusions", read)
 
 
 class _RecordedLLM:
@@ -421,12 +401,7 @@ def test_a_question_naming_no_dataset_answers_the_crs(
     response, llm = _resolve(query, variable)
 
     (spec,) = response_specs(response)
-    assert llm.calls == {
-        "ExclusionRead": 2,
-        "Extraction": 2,
-        "_UniversalBindOutput": 1,
-        "QuantityOutput": 1,
-    }
+    assert llm.calls == {"Target": 1, "_UniversalBindOutput": 1}
     assert spec.resolved.shape.member_count == member_count
     assert AID_TYPE not in bound_slots(spec)
     assert "source" not in bound_slots(spec)
@@ -552,6 +527,16 @@ def source_catalogue(bind_catalogue: Callable[[Catalogue], None]) -> None:
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
 
 
+@pytest.fixture
+def second_table_alias(monkeypatch: pytest.MonkeyPatch, source_catalogue: None) -> None:
+    """Give the second table the names the origin registry gives OECD DAC Table 2a, so a
+    reader's "DAC2a" names it as it names that table in production."""
+    alias = Alias(refs=(_SECOND,), names=("DAC2a", "DAC 2a", _SECOND_LABEL))
+    registry = source_scope.aliases()
+    monkeypatch.setattr(source_scope, "aliases", lambda: (*registry, alias))
+    source_scope.clear_source_dictionaries()
+
+
 def _naming(text: str) -> SourceMention:
     return SourceMention(text=text)
 
@@ -607,9 +592,10 @@ def test_a_second_table_on_the_family_leaves_the_bind_prompt_as_it_was(
 
 @pytest.mark.parametrize("opt_in", [False, True], ids=["default", "opt-in"])
 def test_a_question_naming_the_second_table_answers_from_it(
-    monkeypatch: pytest.MonkeyPatch, source_catalogue: None, opt_in: bool
+    monkeypatch: pytest.MonkeyPatch, second_table_alias: None, opt_in: bool
 ):
-    """The question's words name the second table, opt-in or not, so the part mints the
+    """The reader posts the table the question names as its registry name, "DAC2a", which
+    names the second table, opt-in or not, so the part mints the
     identity of every aid to Kenya naming that table: the plain aid identity with its
     provenance facet bound to the table, in canonical form."""
     _use_second_table(monkeypatch, opt_in=opt_in)
@@ -693,23 +679,12 @@ def test_a_question_excluding_the_crs_answers_from_dac2a_in_its_menu(
 
     response = resolve_scripted(
         _query("ODA", sources),
-        ScriptedLLM("ODA"),
+        ScriptedLLM("ODA", sources=sources),
         graph=aid_graph("ODA", members=(DAC2A_MEMBER, CRS_MEMBER)),
     )
 
     (spec,) = response_specs(response)
     assert spec_sources(spec) == [DAC2A]
-
-
-class _LeavingNothingOut:
-    """`llm`'s answers under a double `_read_recorded_exclusions` does not know, so the
-    question reads as leaving nothing out."""
-
-    def __init__(self, llm: ScriptedLLM) -> None:
-        self._llm = llm
-
-    async def generate_structured(self, *, prompt, system, schema):
-        return await self._llm.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
 _EVERY_AID_TYPE = SlotBindingDraft(
@@ -722,29 +697,24 @@ _EVERY_AID_TYPE = SlotBindingDraft(
 
 
 @pytest.mark.parametrize(
-    ("query", "drafted", "answer"),
+    ("sources", "drafted", "answer"),
     [
         pytest.param(
-            "aid to Kenya",
-            (),
-            {"dac2aAidType": "DAC2aAidType206"},
-            id="no-source-named-moves-to-dac2a",
+            (), (), {"dac2aAidType": "DAC2aAidType206"}, id="no-source-named-moves-to-dac2a"
         ),
         pytest.param(
-            _query("aid", (_naming("CRS"), _naming("DAC2A"))),
+            (_naming("CRS"), _naming("DAC2A")),
             (),
             {"dac2aAidType": "DAC2aAidType206"},
             id="when-open-default-its-dataset-named",
         ),
-        pytest.param(
-            "aid to Kenya by aid type", (_EVERY_AID_TYPE,), {}, id="every-aid-type-asked-for"
-        ),
+        pytest.param((), (_EVERY_AID_TYPE,), {}, id="every-aid-type-asked-for"),
     ],
 )
 def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
     monkeypatch: pytest.MonkeyPatch,
     bind_catalogue: Callable[[Catalogue], None],
-    query: str,
+    sources: tuple[SourceMention, ...],
     drafted: tuple[SlotBindingDraft, ...],
     answer: dict[str, str],
 ):
@@ -780,11 +750,14 @@ def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
         drafted=drafted,
         dropped=tuple(d.requested_all_phrase for d in drafted if d.requested_all_phrase),
         also_plausible=[1],
+        sources=sources,
     )
+    phrases = [d.requested_all_phrase for d in drafted if d.requested_all_phrase]
+    query = _query("aid", sources) if sources else " ".join(["aid to Kenya", *phrases])
 
     response = resolve_scripted(
         query,
-        llm if query == "aid to Kenya" else _LeavingNothingOut(llm),
+        llm,
         graph=aid_graph("aid", members=(CRS_MEMBER, DAC2A_MEMBER)),
         binder=ReplyBinder(),
     )
@@ -927,11 +900,13 @@ def test_a_party_word_that_binds_no_party_leaves_the_reply_as_without_the_rule(
     party words, and none holds the party."""
     _party_coverage(monkeypatch, from_the_party=from_the_party)
     without_word = variable.removeprefix("multilateral ")
-    query = _query(variable, tuple(_naming(text) for text in named))
+    sources = tuple(_naming(text) for text in named)
+    query = _query(variable, sources)
 
     def resolve() -> dict:
         graph = _party_graph(variable, without_word, typed=typed, dac2a_first=dac2a_first)
-        return _reply(resolve_scripted(query, ScriptedLLM(variable), graph=graph))
+        llm = ScriptedLLM(variable, sources=sources)
+        return _reply(resolve_scripted(query, llm, graph=graph))
 
     reply = resolve()
     with monkeypatch.context() as patched:
@@ -1156,7 +1131,7 @@ _CONTRIBUTION_WORDS = ("contributions", "multilateral", "organisations")
     [
         pytest.param(
             "contributions to multilateral organisations",
-            (ExtractedEntity(text="Germany", span="Germany", role="source", cue="from"),),
+            (entity("Germany", "origin"),),
             (
                 SlotBindingDraft(
                     axis="how",
@@ -1170,13 +1145,8 @@ _CONTRIBUTION_WORDS = ("contributions", "multilateral", "organisations")
         pytest.param(
             "contributions",
             (
-                ExtractedEntity(
-                    text="multilateral organisations",
-                    span="multilateral organisations",
-                    role="recipient",
-                    cue="to",
-                ),
-                ExtractedEntity(text="Germany", span="Germany", role="source", cue="from"),
+                entity("multilateral organisations", "destination"),
+                entity("Germany", "origin"),
             ),
             (),
             id="the-phrase-as-a-recipient",
@@ -1381,8 +1351,8 @@ def test_an_alias_of_the_party_reads_as_its_name_does(
         llm = ScriptedLLM(
             "ODA",
             entities=(
-                ExtractedEntity(text="Germany", span="Germany", role="source", cue="'s"),
-                ExtractedEntity(text=text, span=text, role="recipient", cue="to"),
+                entity("Germany", "origin"),
+                entity(text, "destination"),
             ),
         )
         graph = _party_graph("ODA", "ODA")
@@ -1406,19 +1376,29 @@ def test_an_alias_of_the_party_reads_as_its_name_does(
 def test_a_party_word_keeps_its_party_under_an_operation_search_does_not_run(
     party_coverage: None,
 ):
-    """ "Multilateral ODA as a share of total ODA to Kenya" asks a share of two amounts.
-    The share runs across no axis, so the first part still answers the multilaterals total
-    and departs the operation, and the second answers every provider."""
+    """A parsed request posting "multilateral ODA" with a share_of operation beside "total
+    ODA", both to Kenya, asks a share of two amounts. The share runs across no axis, so the
+    first part still answers the multilaterals total and departs the operation, and the
+    second answers every provider."""
     graph = _party_graph("multilateral ODA", "ODA")
     graph._detect["total ODA"] = graph._detect["ODA"]
-    llm = ScriptedLLM(
-        "multilateral ODA",
-        "total ODA",
-        operations=(ExtractedOperation(verb="share_of", variable=0, phrase="as a share of"),),
+    kenya = {"text": "Kenya", "role_text": "to"}
+    request = ParsedInput(
+        parts=[
+            ParsedPart(
+                variable_text="multilateral ODA",
+                entities=[kenya],
+                operations=[Operation(verb="share_of", phrase="as a share of")],
+            ),
+            ParsedPart(variable_text="total ODA", entities=[kenya]),
+        ]
     )
 
-    response = resolve_scripted(
-        "multilateral ODA as a share of total ODA to Kenya", llm, graph=graph
+    response = offline_resolve(
+        ResolveRequest(input=request),
+        graph=graph,
+        llm=ScriptedLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 
     share, total = response_specs(response)
@@ -1439,7 +1419,7 @@ def test_an_included_table_that_serves_nothing_of_the_answer_warns(source_catalo
 
     response = resolve_scripted(
         _query(E, sources),
-        ScriptedLLM(E),
+        ScriptedLLM(E, sources=sources),
         graph=aid_graph(E, members=(CRS_MEMBER,)),
     )
 
@@ -1463,7 +1443,7 @@ def test_a_source_the_query_names_is_no_dropped_phrase(
     """The query names the second table beside a phrase the extraction drops. The part
     answers from the table, and only the dropped phrase raises a warning or a departure."""
     _use_second_table(monkeypatch, opt_in=False)
-    llm = ScriptedLLM("aid", dropped=(_OTHER_PHRASE,))
+    llm = ScriptedLLM("aid", dropped=(_OTHER_PHRASE,), sources=(_naming(_SECOND_LABEL),))
 
     response = resolve_scripted(
         f"aid to Kenya from {_SECOND_LABEL} {_OTHER_PHRASE}",
@@ -1478,14 +1458,14 @@ def test_a_source_the_query_names_is_no_dropped_phrase(
     assert all(_OTHER_PHRASE in phrase for phrase in reported)
 
 
-_TO_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")
+_TO_KENYA = entity("Kenya", "destination")
 
 
 class ScriptedLLM:
-    """Extract the given variables to Kenya, or among `entities`, and elect the first
-    shape with every slot open but those `drafted` binds, nominating the shapes
-    `also_plausible` indexes beside it, or ask `ask` and elect none. What the question leaves
-    out is read from the recorded reads. Each bind prompt is kept in call order."""
+    """Read the given variables to Kenya, or among `entities`, from `sources` and with the
+    `dropped` qualifiers on each, or as the `parts` given, and elect the first shape with every slot open but those
+    `drafted` binds, nominating the shapes `also_plausible` indexes beside it, or ask `ask`
+    and elect none. Each bind prompt is kept in call order."""
 
     def __init__(
         self,
@@ -1494,15 +1474,22 @@ class ScriptedLLM:
         drafted: tuple[SlotBindingDraft, ...] = (),
         also_plausible: list[int] | None = None,
         ask: str | None = None,
-        operations: tuple[ExtractedOperation, ...] = (),
-        entities: tuple[ExtractedEntity, ...] = (_TO_KENYA,),
+        entities: tuple[dict, ...] = (_TO_KENYA,),
+        sources: tuple[SourceMention, ...] = (),
+        parts: list[dict] | None = None,
     ) -> None:
-        self._variables = list(variables)
-        self._entities = list(entities)
-        self._operations = list(operations)
+        part = {
+            "qualifiers": list(dropped),
+            "sources": [{"name": s.text, "exclude": s.polarity == "exclude"} for s in sources],
+        }
+        self._reading = target(
+            measures=parts
+            if parts is not None
+            else [{"measure": variable, **part} for variable in variables],
+            entities=entities,
+        )
         self._ask = ask
         self._also_plausible = also_plausible
-        self._dropped = list(dropped)
         self._drafted = list(drafted)
         self.bind_prompts: list[str] = []
         self.calls: Counter[str] = Counter()
@@ -1511,20 +1498,10 @@ class ScriptedLLM:
         self.calls[schema.__name__] += 1
         # A live call waits on I/O, so concurrent calls interleave as they do in production.
         await asyncio.sleep(0)
-        if schema is ExclusionRead:
-            return await FakeLLM().generate_structured(prompt=prompt, system=system, schema=schema)
-        if schema is Extraction:
-            return Extraction(
-                kind="resolution",
-                variables=self._variables,
-                entities=self._entities,
-                dropped_qualifiers=self._dropped,
-                operations=self._operations,
-            ), None
+        if schema is Target:
+            return Target.model_validate(self._reading), None
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         self.bind_prompts.append(prompt)
         return schema(
             chosen_shape_index=0,
@@ -1743,17 +1720,11 @@ def test_a_cue_before_a_list_puts_every_place_of_it_on_its_end(monkeypatch: pyte
     """The model gives each listed place the "to" before the list as its cue, so the part
     answers both on the recipient end. The question leaves nothing out."""
 
-    async def nothing_left_out(
-        query: str, *, llm: object, sources: object = None
-    ) -> tuple[ExclusionRead, None, AnyAgreement]:
-        return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
-
-    monkeypatch.setattr(raw_text, "read_exclusions", nothing_left_out)
     llm = ScriptedLLM(
         "aid",
         entities=(
-            ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to"),
-            ExtractedEntity(text="Uganda", span="Uganda", role="recipient", cue="to"),
+            entity("Kenya", "destination"),
+            entity("Uganda", "destination"),
         ),
     )
     graph = aid_graph("aid", members=(CRS_MEMBER,), countries={"Uganda": _UGA})
@@ -1932,9 +1903,7 @@ def imputed_lines_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-_RANK_SECTORS = ExtractedOperation(
-    verb="rank", variable=0, phrase="which sectors get the most", over="category"
-)
+_RANK_SECTORS = Operation(verb="rank", phrase="which sectors get the most", over="category")
 
 
 @pytest.mark.parametrize(
@@ -1962,20 +1931,26 @@ def test_an_unnamed_imputed_question_answers_from_dac2a_unless_it_asks_a_sector(
     monkeypatch: pytest.MonkeyPatch,
     variable: str,
     members: tuple[str, ...],
-    operations: tuple[ExtractedOperation, ...],
+    operations: tuple[Operation, ...],
     source: str,
 ):
-    """The scripted bind elects the first shape it is offered. A question naming no table
+    """The scripted bind elects the first shape it is offered. A part naming no table
     answers from DAC2a's own imputed line, whichever line recall finds first, so the bind
-    is offered no imputed table. A question naming a sector, or ranking the sectors, a
-    breakdown only the imputed table holds, answers from it."""
+    is offered no imputed table. A part naming a sector, or ranking the sectors, a
+    breakdown only the imputed table holds, answers from it. The ranking is a parsed
+    part's operation."""
     imputed_lines_coverage(monkeypatch)
-    llm = ScriptedLLM(variable, operations=operations)
-    prefix = f"{operations[0].phrase} " if operations else ""
-
-    response = resolve_scripted(
-        f"{prefix}{variable} to Kenya", llm, graph=aid_graph(variable, members=members)
-    )
+    llm = ScriptedLLM(variable)
+    graph = aid_graph(variable, members=members)
+    if operations:
+        part = ParsedPart(
+            variable_text=variable,
+            entities=[{"text": "Kenya", "role_text": "to"}],
+            operations=list(operations),
+        )
+        response = _resolve_parsed(part, llm, graph=graph)
+    else:
+        response = resolve_scripted(f"{variable} to Kenya", llm, graph=graph)
 
     (spec,) = response_specs(response)
     assert identity_dataset(spec.definition.identity) == source
@@ -2017,7 +1992,7 @@ def test_a_parsed_part_naming_no_dataset_answers_the_crs():
     (spec,) = response_specs(response)
     assert AID_TYPE not in bound_slots(spec)
     assert spec_sources(spec) == [CRS_PROVENANCE]
-    assert llm.calls == {"_UniversalBindOutput": 1, "QuantityOutput": 1}
+    assert llm.calls == {"_UniversalBindOutput": 1}
 
 
 def _resolve_parsed(part: ParsedPart, llm: ScriptedLLM, *, graph: FakeGraph) -> ResolveResponse:
@@ -2125,25 +2100,14 @@ def test_an_excluded_code_leaves_its_slot_to_the_binder():
     assert provenance["crsTypeOfFlow"] == "text_recognized"
 
 
-def test_raw_text_words_that_name_no_source_scope_nothing(source_catalogue: None):
-    """Raw-text source words that match no admitted name are no source mention: the part
-    answers unscoped and restates no source."""
-    response = resolve_scripted(
-        "aid to Kenya from XYZ statistics", ScriptedLLM("aid"), graph=aid_graph("aid")
-    )
-
-    (part,) = response.parts
-    assert not isinstance(part, NoDataPart) or part.no_data.reason != "source_not_resolved"
-    assert part.restatement is not None and part.restatement.sources == []
-
-
 def test_raw_text_source_words_qualify_only_the_variable_they_attach_to(
     source_catalogue: None,
 ):
     """A source the query names after one variable reaches that variable's part alone: the
     first part restates the CRS with its ref, and the second restates no source."""
+    llm = ScriptedLLM(parts=[{"measure": "aid", "sources": [{"name": "CRS"}]}, {"measure": E}])
     response = resolve_scripted(
-        f"aid from the CRS and {E} to Kenya", ScriptedLLM("aid", E), graph=aid_graph("aid", E)
+        f"aid from the CRS and {E} to Kenya", llm, graph=aid_graph("aid", E)
     )
 
     first, second = response.parts
@@ -2161,7 +2125,12 @@ def test_raw_text_source_words_that_leave_a_part_no_source_refuse_that_part_alon
     from the OECD, whose tables hold the CRS. The second part's words leave it nothing to
     answer from, so it answers `qualifier_not_bound` naming the CRS, which it named, and
     runs no bind, while the first part answers from the OECD's tables."""
-    llm = ScriptedLLM("aid", E)
+    llm = ScriptedLLM(
+        parts=[
+            {"measure": "aid", "sources": [{"name": "OECD"}]},
+            {"measure": E, "sources": [{"name": "OECD", "exclude": True}, {"name": "CRS"}]},
+        ]
+    )
 
     response = resolve_scripted(
         f"aid to Kenya from the OECD and {E} to Kenya, not from the OECD but from the CRS",
@@ -2176,7 +2145,7 @@ def test_raw_text_source_words_that_leave_a_part_no_source_refuse_that_part_alon
     assert [
         [ref.ref for ref in unbound.named] for unbound in second.no_data.unbound_qualifiers
     ] == [[CRS_PROVENANCE]]
-    assert llm.calls["Extraction"] == 4
+    assert llm.calls["Target"] == 1
     assert len(llm.bind_prompts) == 1
 
 
@@ -2197,7 +2166,7 @@ def test_a_raw_text_part_its_source_words_leave_no_source_calls_no_resolver(
             "dfo_data_tools.indexes.entity_resolution.resolver.EntityResolver.resolve",
             _resolver_down,
         )
-    llm = ScriptedLLM("aid")
+    llm = ScriptedLLM("aid", sources=(_excluding("OECD"), _naming("CRS")))
 
     response = resolve_scripted(
         "aid to Kenya, not from the OECD but from the CRS", llm, graph=aid_graph("aid")
@@ -2210,6 +2179,104 @@ def test_a_raw_text_part_its_source_words_leave_no_source_calls_no_resolver(
         [CRS_PROVENANCE]
     ]
     assert llm.bind_prompts == []
+
+
+_NOT_OECD_BUT_CRS = "aid to Kenya, not from the OECD but from the CRS"
+
+
+def _posted_sources(*sources: dict) -> ParsedPart:
+    """The part a reader posts for aid to Kenya with `sources`."""
+    return ParsedPart.model_validate(
+        {
+            "variable_text": "aid",
+            "entities": [{"text": "Kenya", "role_text": "destination"}],
+            "sources": list(sources),
+        }
+    )
+
+
+_OECD_OUT_CRS_IN = (
+    {"text": "OECD", "polarity": "exclude"},
+    {"text": "CRS", "polarity": "include"},
+)
+
+
+# The parser contract's reading of `_NOT_OECD_BUT_CRS`: the OECD left out, the CRS named.
+_OECD_OUT_CRS_IN_TARGET = {
+    "kind": "resolution",
+    "parts": [{"measure": "aid", "sources": [{"name": "OECD", "exclude": True}, {"name": "CRS"}]}],
+    "entities": [{"text": "Kenya", "role": "destination"}],
+}
+
+
+class _FallbackScriptedLLM(ScriptedLLM):
+    """`ScriptedLLM`, with the Gemini fallback's contract read answered by `target`."""
+
+    def __init__(self, *variables: str, target: dict) -> None:
+        super().__init__(*variables)
+        self._target = target
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is Target:
+            self.calls[schema.__name__] += 1
+            return Target.model_validate(self._target), None
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.parametrize("reader", ["parser", "fallback"])
+def test_a_reader_posted_source_that_leaves_a_part_no_source_refuses_that_part_alone(
+    monkeypatch: pytest.MonkeyPatch, source_catalogue: None, reader: str
+):
+    """The parser service, or its Gemini fallback, reads "not from the OECD but from the
+    CRS" as the OECD excluded and the CRS included. A reader's sources are soft, as the
+    raw-text door's scan is, so the part answers `qualifier_not_bound` naming the CRS and
+    runs no bind, and the request stands."""
+    if reader == "parser":
+        _serve(monkeypatch, _ok(_OECD_OUT_CRS_IN_TARGET))
+        llm = ScriptedLLM("aid")
+    else:
+        _serve(monkeypatch, url="")
+        llm = _FallbackScriptedLLM("aid", target=_OECD_OUT_CRS_IN_TARGET)
+
+    response = resolve_scripted(_NOT_OECD_BUT_CRS, llm, graph=aid_graph("aid"))
+
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    assert part.no_data.reason == "qualifier_not_bound"
+    assert [[ref.ref for ref in unbound.named] for unbound in part.no_data.unbound_qualifiers] == [
+        [CRS_PROVENANCE]
+    ]
+    assert llm.bind_prompts == []
+
+
+def test_a_client_posted_source_that_leaves_a_part_no_source_refuses_the_request(
+    source_catalogue: None,
+):
+    """A client can correct its post, so the same sources posted by a client refuse
+    `request_invalid` at the excluded mention."""
+    with pytest.raises(EngineInputError) as refused:
+        interpret_parts([_posted_sources(*_OECD_OUT_CRS_IN)], pointer_prefixes=["/input/parts/0"])
+    assert refused.value.code == "request_invalid"
+
+
+@pytest.mark.parametrize("reader", [True, False], ids=["reader", "client"])
+def test_posted_source_words_that_name_no_source(source_catalogue: None, reader: bool):
+    """Words that name no admitted source are no mention for a reader's post: the part
+    answers unscoped and warns for them as a dropped phrase, as the raw-text door's scan
+    reads them. A client's post refuses the part `source_not_resolved`."""
+    part = _posted_sources({"text": "XYZ statistics", "polarity": "include"})
+    (reading,) = interpret_parts(
+        [part],
+        pointer_prefixes=["/input/parts/0"],
+        reader=reader_of("aid to Kenya from XYZ statistics" if reader else None),
+    ).parts
+    scope = reading.source_scope
+    if reader:
+        assert scope is None
+        assert "XYZ statistics" in reading.bind_phrases
+    else:
+        assert isinstance(scope, SourceRefusal)
+        assert scope.reason == "source_not_resolved"
 
 
 # The UN System Data Commons' official development assistance series, derived from the CRS.
@@ -2227,7 +2294,9 @@ def test_an_exclusion_refusal_stands_though_the_un_system_has_a_candidate(
     graph = aid_graph("aid", members=(CRS_MEMBER,), un_members=(_UN_ODA,))
     excluding = (_excluding("CRS"),)
 
-    response = resolve_scripted(_query("aid", excluding), ScriptedLLM("aid"), graph=graph)
+    response = resolve_scripted(
+        _query("aid", excluding), ScriptedLLM("aid", sources=excluding), graph=graph
+    )
 
     (part,) = response.parts
     assert isinstance(part, NoDataPart)
@@ -2304,7 +2373,9 @@ def test_a_parsed_part_naming_a_table_mints_the_raw_text_answer_from_it(
     if opt_in is not None:
         _use_second_table(monkeypatch, opt_in=opt_in)
     graph = aid_graph(variable, members=members)
-    raw = resolve_scripted(_query(variable, sources), ScriptedLLM(variable), graph=graph)
+    raw = resolve_scripted(
+        _query(variable, sources), ScriptedLLM(variable, sources=sources), graph=graph
+    )
     part = ParsedPart(
         variable_text=variable, entities=[{"text": "Kenya", "role_text": "to"}], provenance=table
     )
@@ -2373,7 +2444,9 @@ def test_a_restated_part_names_the_table_its_identity_binds(
     if not has_data:
         _hold_series_only_away_from_kenya(monkeypatch)
     graph = aid_graph(variable, members=members)
-    raw = resolve_scripted(_query(variable, sources), ScriptedLLM(variable), graph=graph)
+    raw = resolve_scripted(
+        _query(variable, sources), ScriptedLLM(variable, sources=sources), graph=graph
+    )
     (raw_part,) = raw.parts
     assert raw_part.restatement is not None
     excludes = any(source.polarity == "exclude" for source in sources)
@@ -3058,7 +3131,7 @@ def test_the_aid_type_default_binds_a_slot_the_reply_leaves_out(
         resolve={"Germany": _DEU, "Kenya": _KEN},
         obs={},
     )
-    germany = ExtractedEntity(text="Germany", span="German", role="source", cue="German")
+    germany = entity("Germany", "origin")
 
     response = offline_resolve(
         ResolveRequest(input=RawTextInput(query="German aid to Kenya")),
@@ -3102,15 +3175,11 @@ def _dac1_aid_type_siblings(*aid_types: str) -> list[str]:
     return [members[aid_type] for aid_type in aid_types]
 
 
-class _JevReadingNoQuantity(JevBinder):
-    """The Jev binder over `FakeAsk`, whose quantity read finds no form, so a question
-    for a plain amount reads as one."""
+class _JevOverFakeAsk(JevBinder):
+    """The Jev binder over `FakeAsk`."""
 
     def __init__(self) -> None:
         super().__init__(ask=FakeAsk())
-
-    async def read_quantity(self, request: Any, *, llm: Any):
-        return NO_QUANTITY
 
 
 def _reply_binds_the_root(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3138,12 +3207,6 @@ def test_the_aid_type_default_binds_where_the_reply_bound_its_unnamed_root(
     official and private flows, matches no label or synonym of the code, so the same
     override applies and the warning shows it. The question leaves nothing out."""
 
-    async def nothing_left_out(
-        query: str, *, llm: object, sources: object = None
-    ) -> tuple[ExclusionRead, None, AnyAgreement]:
-        return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
-
-    monkeypatch.setattr(raw_text, "read_exclusions", nothing_left_out)
     members = _dac1_aid_type_siblings("DAC1AidType1010", "DAC1AidType5", "DAC1AidType1015")
     patch_coverage(
         monkeypatch,
@@ -3161,7 +3224,7 @@ def test_the_aid_type_default_binds_where_the_reply_bound_its_unnamed_root(
         resolve={"France": _FRA},
         obs={},
     )
-    france = ExtractedEntity(text="France", span="France", role="source", cue="from")
+    france = entity("France", "origin")
     llm = ScriptedLLM(variable, entities=(france,), drafted=(_ROOT_FLOWS_DRAFT,))
     if binder == "jev":
         _reply_binds_the_root(monkeypatch)
@@ -3171,7 +3234,7 @@ def test_the_aid_type_default_binds_where_the_reply_bound_its_unnamed_root(
         graph=graph,
         llm=llm,
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        binder=_JevReadingNoQuantity() if binder == "jev" else None,
+        binder=_JevOverFakeAsk() if binder == "jev" else None,
     )
 
     (part,) = response.parts

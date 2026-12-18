@@ -1,8 +1,8 @@
 """Golden items of the Jev binder: stored Jev answers and the output they give.
 
 Each file under tests/fixtures/jev/golden is one dev item of the evaluation set: the
-arguments of its bind call and its quantity read, the answers Jev gave to the questions of
-both requests, and the expected output (`expected`). Values the JSON cannot hold carry a
+arguments of its bind call, the answers Jev gave to its questions, and the expected output
+(`expected`). Values the JSON cannot hold carry a
 tag (`decode`): ``$tuple``, ``$frozenset``, ``$dataclass``, ``$namedtuple``, ``$pydantic``
 and ``$dict``, each naming its class by module and qualified name.
 
@@ -11,7 +11,8 @@ round calls for a second. An item whose shapes the readers leave words unread on
 them as ``nominated_words`` (`BindRequest.nominated_words`) with Jev's ``unread|`` answers;
 an item without them nominates none.
 
-`replay` runs an item through the Jev request builders and `jev_assemble`, then through the
+`replay` runs an item through the Jev request builders and `jev_assemble`, reading the form
+the frame states (`jev_assemble.frame_stated_form`) as the engine does, then through the
 steps the engine applies after a binder returns (`bind.split_stray_bindings`, the menu-rank
 election among the house policies' survivors `phase_rank_bind._elected_index`, and the
 settlement of the elected shape's bindings `phase_election._settle_reply`), and reads
@@ -32,7 +33,6 @@ import json
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 from dfo_apis.search.binding.bind import (
@@ -43,17 +43,15 @@ from dfo_apis.search.binding.binders.base import BindRequest, BindResult
 from dfo_apis.search.binding.binders.jev.assemble import (
     Confidence,
     JevAnswers,
-    assemble_quantity,
     bind_result,
+    frame_stated_form,
     span_round,
 )
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
-from dfo_apis.search.binding.binders.jev.request import bind_request, quantity_request
-from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -62,7 +60,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.region.phase_election import _install_reply, _settle_reply
-from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
+from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
@@ -140,14 +138,12 @@ def answers_of(stored: dict[str, Any]) -> JevAnswers:
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class GoldenItem:
-    """One golden item: the bind request, the quantity read's phrase and denominators, the
-    stored answers, and the stored expected output."""
+    """One golden item: the bind request, the stored answers, and the stored expected
+    output."""
 
     item: str
     request: BindRequest
     policies: _HousePolicyStep
-    quantity_variable: str
-    denominators: list[Any]
     stored: dict[str, Any]
     expected: dict[str, Any]
 
@@ -174,49 +170,22 @@ def load_item(path: Path) -> GoldenItem:
         apply_policies=step,
         policy_chooses_on=step.chooses_on,
     )
-    quantity = {k: decode(v) for k, v in record["quantity_args"].items()}
     return GoldenItem(
         item=record["item"],
         request=request,
         policies=step,
-        quantity_variable=quantity["variable"],
-        denominators=list(quantity["denominators"]),
         stored=record["answers"],
         expected=record["expected"],
     )
 
 
-def ground(output: QuantityOutput, variable: str, shapes: Sequence[ShapeDraft]) -> QuantityOutput:
-    """`output` as the engine keeps it (`_read_quantity_answer`): the index, and a rate or
-    share on the quote, drop when the quote names no base in `variable` (`_names_base`)."""
-    state = SimpleNamespace(variable=variable, entity_texts=(), entity_roles={})
-    # The stub holds the three fields `_names_base` reads.
-    if _names_base(state, output.base_words, shapes):  # ty: ignore[invalid-argument-type]
-        return output
-    stated_form = output.stated_form
-    if output.base_words and stated_form in ("rate", "share"):
-        stated_form = None
-    return output.model_copy(update={"denominator_index": None, "stated_form": stated_form})
-
-
-def asked_ids(item: GoldenItem) -> tuple[list[str], list[str], list[str]]:
-    """The question ids of the bind request, of the span round its stored answers call for,
-    and of the quantity request."""
+def asked_ids(item: GoldenItem) -> tuple[list[str], list[str]]:
+    """The question ids of the bind request and of the span round its stored answers call
+    for."""
     menu = jev_menu(item.request)
     _state, bind = bind_request(menu)
-    _qstate, quantity = quantity_request(
-        item.quantity_variable,
-        item.denominators,
-        bind_variable=item.request.variable,
-        query=item.request.query_text,
-    )
-    stated_form = ground(
-        assemble_quantity(item.answers, item.denominators),
-        item.quantity_variable,
-        item.request.shapes,
-    ).stated_form
-    spans = span_round(menu, item.answers, stated_form=stated_form)
-    return list(bind), list(spans.questions), list(quantity)
+    spans = span_round(menu, item.answers, stated_form=frame_stated_form(item.request.frame))
+    return list(bind), list(spans.questions)
 
 
 def stored_ids(item: GoldenItem) -> list[str]:
@@ -309,16 +278,12 @@ def replay(
     item: GoldenItem, *, answers: JevAnswers | None = None
 ) -> tuple[dict[str, Any], Confidence]:
     """The item's output from its stored answers, or from `answers` when given, in the form
-    `expected` holds: the bind output, the quantity read and the election rules."""
+    `expected` holds: the bind output and the election rules."""
     answers = answers or item.answers
-    shapes = item.request.shapes
-    quantity = ground(assemble_quantity(answers, item.denominators), item.quantity_variable, shapes)
-    result, conf = bind_result(jev_menu(item.request), answers, stated_form=quantity.stated_form)
-    out = {
-        "bind": after_bind(result, item.request),
-        "quantity": quantity.model_dump(mode="json"),
-        "rules": conf.rules,
-    }
+    result, conf = bind_result(
+        jev_menu(item.request), answers, stated_form=frame_stated_form(item.request.frame)
+    )
+    out = {"bind": after_bind(result, item.request), "rules": conf.rules}
     return out, conf
 
 

@@ -20,7 +20,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.plans.plan_series import plan_window
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -64,7 +63,6 @@ from tests.apis.search.support._harness import (
     walk_options,
     with_member_arcs,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -80,8 +78,6 @@ class _SoleShapeLLM:
     """Elects the sole (unconstrained) candidate shape, no bindings needed."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, bindings=[], also_plausible=None),

@@ -189,7 +189,7 @@ class RegionResult:
     # Contains one Spec and differs from `nearest_real`.
     flagged_match: tuple[Spec, ...] | None = None
     # The dataset a no-data outcome's run settled on (`ResolveState.settled_dataset`),
-    # which the restatement of a part that names no source names (`fanout.answered_provenance`).
+    # which the restatement of a part that names no source names (`interpreted.answered_provenance`).
     # `None` when the run settled on none, and on every other outcome.
     settled_dataset: str | None = None
     # Failed quality-gate code, independent of which near-match field is populated.
@@ -259,7 +259,7 @@ class RegionResult:
     # rests on them, so one reading the words name clears it; a refusal rests on the
     # election its pass settled or the stand-in it adopted. The entry door reads it with
     # `no_measure_matched` to answer such a text as a catalogue question
-    # (`raw_text._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
+    # (`read_as_catalogue`). Set by `pipeline._run_phases` from the result the
     # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
     # clears `no_measure_matched`.
     elected_measure_unnamed: bool = False
@@ -295,8 +295,8 @@ class RegionResult:
     # (`requirements.Judgement.met_exclusions`), as the request wrote them. The entry door
     # drops a phrase's warning on the parts whose regions contain it.
     met_exclusions: frozenset[str] = frozenset()
-    # The raw-text door's request-wide `QUERY_QUALIFIER_DROPPED` warnings whose phrase this
-    # region leaves unapplied (`raw_text._ExtractionPrep.onto`). The envelope states such a
+    # The request-wide `QUERY_QUALIFIER_DROPPED` warnings whose phrase this region leaves
+    # unapplied (`dataset_entries`, `dataset_resubmit`). The envelope states such a
     # warning only while no region admits its phrase. The part's departures read these
     # alongside region and envelope warnings, so a phrase a sibling part applied still
     # departs on this one. No part states them.
@@ -305,11 +305,11 @@ class RegionResult:
     # which the part's assumptions read as asked (`render.assumptions.assumptions_for`).
     # Outside the identity and its hash. Same-shape merges union the sets.
     every_member_axes: frozenset[RoleAxis] = frozenset()
-    # The entity names the raw-text door read in place of the words the request typed for
-    # them (`raw_text._name_corrections`), request-wide; the part states those its Spec
+    # The entity names the query's reader wrote in place of the words the request typed for
+    # them (`parser_parts.parser_name_corrections`), request-wide; the part states those its Spec
     # binds (`render.assumptions.assumptions_for`). Outside the identity and its hash. A
-    # same-shape merge keeps the first member's, which every member shares. Empty on every
-    # other door.
+    # same-shape merge keeps the first member's, which every member shares. Empty unless a
+    # raw_text query was read.
     name_corrections: tuple[NameCorrection, ...] = ()
     # Why a no_data outcome fired (models.NoData's `cause`), populated
     # only for no_data_reason=="rate_coverage_gap".
@@ -412,8 +412,9 @@ class RegionResult:
     # (`CandidatesPart.reading_entries`). Empty on every other result.
     reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
     # The exclusions of the question that left organisations out as a source only, which
-    # the raw-text door read for this part (`raw_text._OrganisationExclusion.asked`) and its
-    # `asked.exclusions` records. Empty on every other door, whose parts keep their echo's.
+    # the raw-text door, or the parsed door from a request's query, read for this part
+    # (`exclusions.OrganisationExclusion.asked`) and its `asked.exclusions` records. Empty
+    # on every other door, whose parts keep their echo's.
     asked_exclusions: tuple[AskedExclusion, ...] = ()
     # The words of each excluding mention of the part's scope that removed nothing from its
     # answer (`source_choice.idle_exclusion_words`), which its `asked.exclusions` records
@@ -612,9 +613,9 @@ class RegionResult:
     # an ambiguous name's row with these words as its text, so the parsed door settles it
     # as this region did. A name absent here resolved as itself.
     entity_surfaces: Mapping[str, str] = field(default_factory=dict)
-    # Whether the part's door asks for a flow side's members in the question's words
-    # (`"by donor"`), as raw text does (`raw_text._ExtractionPrep.onto`). Other doors
-    # post `open_roles`. A side read whole states its way back to the members in that form.
+    # Whether the part was read from a question, which asks for a flow side's members in
+    # its words (`"by donor"`), where a client posts `open_roles`. A side read whole states
+    # its way back to the members in that form.
     members_in_words: bool = False
     # The places the answer binds for each entity text of the part, by that text
     # (`place_roles.bound_entity_refs`), read once the part's places have settled. A text
@@ -699,6 +700,22 @@ def any_degraded(regions: Iterable[RegionResult]) -> bool:
     """Whether any of `regions` stands on less than a later request may read, the
     `DoneEvent.degraded_leg` of every door."""
     return any(region.degraded for region in regions)
+
+
+def read_as_catalogue(regions: Iterable[RegionResult]) -> bool:
+    """Whether every one of `regions`, the parts of a request whose text names sources
+    alone, reads as a catalogue question: it refused `no_data` finding no measure in its
+    words (`RegionResult.no_measure_matched`) or rests only on measures the request's words
+    for its tables do not name (`RegionResult.elected_measure_unnamed`), on a leg that read
+    all it meant to (`RegionResult.degraded` unset)."""
+    return all(
+        (
+            (region.status == "no_data" and region.no_measure_matched)
+            or region.elected_measure_unnamed
+        )
+        and not region.degraded
+        for region in regions
+    )
 
 
 def source_refusal_result(

@@ -52,8 +52,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.exclusion_admission import ExcludedSource, LeftOut
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import provenance_facet_ref
 from dfo_apis.search.retrieval.clients.graph import (
@@ -85,9 +84,9 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_wording
 from search.engine.conjoin import _build_part, _unbound_terms
 from search.engine.core import resolve_async
-from search.engine.entry import raw_text
+from search.engine.entry import exclusions
+from search.engine.entry.interpreted import restated_sources
 from search.engine.entry.parsed import _dedupe_parts_with_indices
-from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.region import source_choice as source_choice_module
@@ -109,7 +108,7 @@ from tests.apis.search import test_pool_election as pools
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_admissibility_table import FACETS, GDP_SOLE_OPTION, SoleOptionLLM, node
 from tests.apis.search.test_ids_index_sourcing import crs_arcs, derive_one, ids_shape_draft
 from tests.apis.search.test_parsed_pipeline import fertility_kenya_part
@@ -1109,7 +1108,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
         publisher=False,
         parties=parties,
     )
-    excluded = raw_text._OrganisationExclusion(stretch, (world_bank,), (0,))
+    excluded = exclusions.OrganisationExclusion(stretch, (world_bank,), (0,))
     scope = _excluding_scope("World Bank")
 
     warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
@@ -1171,7 +1170,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         for name in axes
     )
     phrase = "excluding the World Bank and IMF"
-    excluded = raw_text._OrganisationExclusion(
+    excluded = exclusions.OrganisationExclusion(
         LeftOut(phrase, tuple(axes), (15,), phrase), sources, (0,)
     )
     scope = SourceScope(
@@ -1218,7 +1217,7 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         parties=frozenset({"IMF"}),
     )
     phrase = "excluding the IMF"
-    excluded = raw_text._OrganisationExclusion(
+    excluded = exclusions.OrganisationExclusion(
         LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
     )
 
@@ -1279,8 +1278,6 @@ class _NominatingLLM(pools.ElectLLM):
     """Elects the literacy rate and nominates the numeracy rate beside it."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         output, usage = await super().generate_structured(
@@ -1432,8 +1429,6 @@ class _MenuLLM:
         self.prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         self.prompts.append(prompt)
@@ -1598,8 +1593,6 @@ class _AskLLM(_MenuLLM):
     """A bind model that declines its menu."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         self.prompts.append(prompt)

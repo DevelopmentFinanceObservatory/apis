@@ -10,7 +10,6 @@ import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -23,7 +22,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING, QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NO_RATING, NoCallLLM
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -39,8 +38,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -268,7 +265,7 @@ def pruning_state(place_sets: dict[str, PlaceSet]) -> ResolveState:
         graph=graph,
         resolver=make_resolver(graph),
         admission=Admission(graph=graph),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,

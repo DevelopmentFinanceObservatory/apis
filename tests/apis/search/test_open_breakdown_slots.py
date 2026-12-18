@@ -12,12 +12,10 @@ from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.phase_rank_bind import _open_breakdown_slots
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -293,8 +291,6 @@ def _resolve_mortality(
 
     class _BindLLM:
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(0, bindings=[open_wealth], also_plausible=None), None
 
     return asyncio.run(

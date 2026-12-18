@@ -55,8 +55,7 @@ from dfo_apis.search.reading.matches.quantity import (
     NamedDenominator,
     quantity_requirement,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -93,7 +92,7 @@ from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve, ref_dcid
-from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -1725,8 +1724,6 @@ class SoleOptionLLM:
         self._bindings = list(bindings)
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=self._bindings, also_plausible=self._also_plausible), None
 
@@ -2662,7 +2659,7 @@ def _part(
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,

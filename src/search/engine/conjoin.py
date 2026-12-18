@@ -95,12 +95,21 @@ BINDING_FOLDED = "binding_folded"
 VARIABLES_CLAMPED = "variables_clamped"
 
 # The steps every leg's timing_by_step seeds from the shared, once-per-request stages
-# ahead of the fan-out. A raw_text request runs extraction and the exclusion read. A parsed
-# one runs pin confirmation, part interpretation and, with several parts, the batched entity
-# resolve (`entry.parsed.ConfirmedParts`, fanout.py's base_timing). Each
+# ahead of the fan-out. A raw_text request runs its read, the parser service's or the Gemini
+# fallback's, booked as extract and as parser_read or fallback_read
+# (`entry.parsed._read_timing`).
+# A parsed one runs pin confirmation, part interpretation and, with several parts, the batched
+# entity resolve (`entry.parsed.confirm_and_interpret`, `InterpretedRequest.timing`). Each
 # is reported once, on the envelope's timing_ms.by_step.
 _SHARED_TIMING_STEPS = frozenset(
-    {"extract", "exclusion_read", "confirm_pins", "interpret_parts", "resolve_entities"}
+    {
+        "extract",
+        "parser_read",
+        "fallback_read",
+        "confirm_pins",
+        "interpret_parts",
+        "resolve_entities",
+    }
 )
 
 # The steps that time stages inside `shape` (`phase_intake._phase_derive_shapes`). A part's

@@ -27,8 +27,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
@@ -53,7 +52,7 @@ from tests.apis.search.support._harness import (
     member_walk_reader,
     with_member_arcs,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
@@ -93,8 +92,6 @@ class FixedBindLLM:
     """Elects the sole candidate shape with no constraint bindings, unconditionally."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
@@ -107,8 +104,6 @@ class OpenSlotsBindLLM:
         self.properties = properties
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -382,8 +377,6 @@ class _CandidatesBindLLM:
     """Elect the first shape and mark the second as plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
 
@@ -584,8 +577,6 @@ class _BindFemaleLLM:
     """Bind `testSex=Female`, which the bare aggregate does not assert."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 
@@ -608,8 +599,6 @@ class _BindFemaleOldLLM:
     together."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -896,8 +885,6 @@ class _BindFemaleAdultLLM:
     """Bind `gender=Female` and `age=Years15Onwards`."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,

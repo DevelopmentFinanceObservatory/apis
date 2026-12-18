@@ -27,13 +27,12 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.asked import (
     AskedMeasure,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.scope.state import ScopeState
 from search.engine.asked import named_measure_values
 from tests.apis.search.scope._axes import carried
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._reading import date, entity
 from tests.apis.search.test_iati_dataset import (
     DAC2A_NET_ODA,
     IATI_DISBURSEMENTS,
@@ -56,12 +55,12 @@ pytestmark = pytest.mark.usefixtures(
     "listing",
 )
 
-_TO_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")
-_IN_2024 = ExtractedDate(kind="point", start="2024")
-_LATEST = ExtractedDate(kind="latest")
+_TO_KENYA = entity("Kenya", "destination")
+_IN_2024 = date("point", "2024")
+_LATEST = date("latest")
 
 
-def _answer(variable: str, date: ExtractedDate) -> DefinitePart:
+def _answer(variable: str, date: dict) -> DefinitePart:
     """The one part answering "`variable` to Kenya" over `date`."""
     llm = DefaultSeatLLM(variable, date=date, entities=(_TO_KENYA,))
     response = resolve(
@@ -89,7 +88,7 @@ def _netting(part: DefinitePart) -> AskedMeasure:
     ids=["in-2024", "latest"],
 )
 def test_a_part_records_whether_its_measure_and_window_were_named(
-    variable: str, kind: str, date: ExtractedDate, window: str, years: tuple[int, int]
+    variable: str, kind: str, date: dict, window: str, years: tuple[int, int]
 ):
     """Both questions answer DAC2a's net ODA with one identity. "net" names the netting
     basis; with no word for it the election chose it. A latest answer's identity holds the

@@ -4,7 +4,7 @@ Labelled cases measuring flow-direction recovery (which named place is the donor
 
 ## Why a separate set
 
-Flow direction is recovered structurally. The raw-text door's extraction stage fills each `ExtractedEntity.role` (source, recipient, creditor or debtor) and the `cue` that states it from the query's own wording, schema fields the model fills directly, and maps the role to an axis through `dfo_apis.search.reading.words.role_text.role_axis_for_text`. The parsed door reads the caller's own `role_text` through `dfo_apis.search.reading.words.role_text.role_axis_for_text`. The direction functions in `role_text.py`, `contradicts` and `role_contradicted`, are cross-checks that veto a door-supplied axis the query's own wording denies. The few two-place role-bearing cases in `corpus/*.yaml` carry explicit prepositions on both places ("aid from Germany to Kenya"), so they exercise nothing harder. This set's categories (coordinated lists, possessives, passive voice, substring collisions, non-English wording, world-knowledge bait) are the adversarial slice the main cases miss. Scoring them offline against fixed hand-labelled entities needs no graph or model call, so the result is reproducible for any pure function shaped like a direction recoverer. The frozen scanner scored below is such a function, and its numbers are the baseline for the current extraction path.
+Flow direction is recovered structurally. The raw-text door's reader, the parser service or its Gemini fallback on the parser contract, states each entity's role from the query's own wording, which the door maps to an axis through `dfo_apis.search.reading.words.role_text.role_axis_for_text`. The parsed door reads the caller's own `role_text` through `dfo_apis.search.reading.words.role_text.role_axis_for_text`. The direction functions in `role_text.py`, `contradicts` and `role_contradicted`, are cross-checks that veto a door-supplied axis the query's own wording denies. The few two-place role-bearing cases in `corpus/*.yaml` carry explicit prepositions on both places ("aid from Germany to Kenya"), so they exercise nothing harder. This set's categories (coordinated lists, possessives, passive voice, substring collisions, non-English wording, world-knowledge bait) are the adversarial slice the main cases miss. Scoring them offline against fixed hand-labelled entities needs no graph or model call, so the result is reproducible for any pure function shaped like a direction recoverer. The frozen scanner scored below is such a function, and its numbers are the baseline for any scanner the set scores.
 
 ## Record format
 
@@ -18,7 +18,7 @@ Flow direction is recovered structurally. The raw-text door's extraction stage f
 
 ## The labelling rule
 
-`expected_axis` is `origin`/`destination` only when the query's own wording states the direction for that entity: a preposition, a verb whose semantics fix a direction ("funds", "received support from"), a possessive ("Taiwan's ODA to X"), an idiomatic juxtaposition ("Kenya aid from Norway" states Kenya as recipient), or passive voice. It is `unspecified` whenever the query states no direction for that entity, even where world knowledge would supply an answer: "ODA Kenya Uganda" and "aid between Norway and Kenya" are `unspecified` for every entity. This mirrors `Extraction`'s own field-description ban. A direction supplied from world knowledge instead of the query's own wording is the silent-wrong-answer class this evaluation exists to catch, so the ground truth does not reward it.
+`expected_axis` is `origin`/`destination` only when the query's own wording states the direction for that entity: a preposition, a verb whose semantics fix a direction ("funds", "received support from"), a possessive ("Taiwan's ODA to X"), an idiomatic juxtaposition ("Kenya aid from Norway" states Kenya as recipient), or passive voice. It is `unspecified` whenever the query states no direction for that entity, even where world knowledge would supply an answer: "ODA Kenya Uganda" and "aid between Norway and Kenya" are `unspecified` for every entity. The parser contract reads differently: it gives a place no side word names its usual side (`parser_contract.TargetEntity.role`). A direction supplied from world knowledge instead of the query's own wording is the silent-wrong-answer class this evaluation exists to catch, so the ground truth does not reward it.
 
 `world_knowledge_bait` and `prior_contradicting` exercise this rule directly. `bare_comparison` and `between_x_and_y` cover only a symmetric pair (Kenya/Uganda, both plausible recipients) or the word "between", which signals bidirectionality on its own. `world_knowledge_bait` pairs bare, preposition-free queries with countries carrying an asymmetric real-world donor/recipient prior (e.g. Norway/Kenya), and every entity is `unspecified` because the query states nothing. `prior_contradicting` is the sharper test. The wording states a direction that runs against the prior ("aid from Kenya to Norway"), and the correct label is the stated direction. A system that "corrects" explicit wording toward its prior overrides the query.
 
@@ -66,27 +66,3 @@ confidently-wrong rate:     8.8%
 Both runs have the same 5 confidently-wrong case ids: the four `substring_collision` pairs `dir-substring-sudan-01`, `dir-substring-korea-01`, `dir-substring-guinea-01`, `dir-substring-congo-01`, plus `dir-possessive-03`. Each collision case names a place whose short form is a token subsequence of a longer place named earlier in the same query ("aid to South Sudan from Sudan"), and the scanner reports `destination` for the short form, anchored on the "to" before the longer name, when the query's own wording states `origin` for it. `score()` computes the count and rate directly; `tests/scripts/test_role_text_pinned_baseline.py` pins the 5 case ids, since a count alone would miss a change in which labels are wrong, and asserts the full-set numbers above so the baseline cannot drift.
 
 `detect_directions` is a pure function, so its verdict over these fixed inputs depends only on the revision.
-
-### The production extraction path, scored on recorded output
-
-`corpus/direction/recorded_extraction.py` scores the production path against this set: the raw-text door's extraction stage, which fills `ExtractedEntity.role` and `ExtractedEntity.cue` from the query's own wording, and `dfo_apis.search.reading.model_reads.extracted.ground_roles`, the offline guard that drops a role the model cites no cue for before a caller sees it. A role whose cue the query does not hold stays, read off the measure, so it scores like any other.
-
-The module replays recorded output and makes no model call. Each of the 39 distinct queries in `role_direction_cases.yaml` has an `Extraction` fixture in `tests/fixtures/llm_responses.json`, recorded by `scripts/harvest_llm_fixtures.py`, whose direction-corpus collector replays this file's queries through the extraction stage. The module exposes two scanners matching `detect_directions`'s shape, so both score through the same `eval_role_direction.py:score()` as the frozen scanner:
-
-```
-uv run scripts/eval_role_direction.py \
-    --scanner corpus.direction.recorded_extraction:raw_extraction
-uv run scripts/eval_role_direction.py \
-    --scanner corpus.direction.recorded_extraction:guarded_extraction
-```
-
-`raw_extraction` reads `Extraction.entities` as the model returned them. `guarded_extraction` reads the same recorded entities after `ground_roles`, which is what the pipeline answers. Over the same 88-entity set as the frozen scanner:
-
-```
-                       accuracy         false-confident   confidently-wrong
-raw model output       97.7%  (86/88)   0.0%  (0/23)      1  (1.5% of 65)
-after the guard        97.7%  (86/88)   0.0%  (0/23)      1  (1.5% of 65)
-frozen scanner         67.0%            0.0%              5  (7.7%)
-```
-
-The guard costs no label: every role the model gives cites a cue the query holds. The same two labels are wrong in both runs. `dir-priorcontra-03`'s "Sweden" ("Ethiopia funds Sweden") is the object of a bare verb, and the model gives Ethiopia the cue "funds" and Sweden no cue and so no role, which scores as `"unspecified"`. `dir-possessive-03`'s second "Kenya" ("aid from Kenya to Kenya") is a scorer limitation: `_axis_for` matches an entity by its exact surface and returns the first match, the source Kenya, so the model's recipient occurrence scores against the `origin` label. `dir-leading-unevidenced-01` ("Kenya aid from Norway") and `dir-leading-unevidenced-02` ("Ethiopia support from the United States") score right, though the model cites the other place's "from" as the leading recipient's cue, which the guard keeps because the query holds it. `tests/scripts/test_recorded_extraction_baseline.py` pins both scanners' exact counts and the exact wrong labels, as `tests/scripts/test_role_text_pinned_baseline.py` does for the frozen scanner, so a change to the case file or the recorded fixtures fails the test.

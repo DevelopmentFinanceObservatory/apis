@@ -198,6 +198,7 @@
 
 - id: dq-ids-025
   query: growth in Zambia's external debt since 2000
+  studio_routing: true
   why: Growth in the debt stock since 2000 is a growth operation on the series from 2000.
   tier: core
   reuse: panel/ids-029

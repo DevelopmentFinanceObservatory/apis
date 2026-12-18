@@ -82,7 +82,6 @@ from dfo_apis.search.retrieval.units.departures import (
 )
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.assemble import build_no_data_part, part_departure_facts
-from search.engine.entry.raw_text import _dropped_phrase_fact
 from search.engine.spec_build import with_members_left_out
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -1221,36 +1220,6 @@ def test_a_limit_with_no_name_is_left_out():
 
 def _asks(phrase: str) -> DepartureFact:
     return measure_not_applied(asked=phrase, property_dcid=None)
-
-
-@pytest.mark.parametrize(
-    ("phrase", "fact"),
-    [
-        # Operation wording: mls-016, weo-021, ids-026.
-        ("Trend in", None),
-        ("compare the", None),
-        ("countries have the highest external debt stocks", None),
-        # Requests the answer could apply: mls-030, mls-033, weo-045, and "IMF" (weo-013),
-        # which the part drops when its byline names the IMF.
-        ("through regional development banks", _asks("through regional development banks")),
-        (
-            "not counting what goes through multilaterals",
-            _asks("not counting what goes through multilaterals"),
-        ),
-        (
-            "from the April 2025 World Economic Outlook",
-            _asks("from the April 2025 World Economic Outlook"),
-        ),
-        ("IMF", _asks("IMF")),
-        # mls-022: a price basis, cleared by the unit token.
-        (
-            "in constant 2022 dollars",
-            price_basis_not_applied(asked="in constant 2022 dollars", shown=None),
-        ),
-    ],
-)
-def test_a_dropped_phrase_departs_unless_it_is_operation_wording(phrase, fact):
-    assert _dropped_phrase_fact(phrase) == fact
 
 
 _GROSS = measure_not_applied(asked="gross", property_dcid="nettingBasis")

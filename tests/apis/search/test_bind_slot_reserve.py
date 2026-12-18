@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from search.engine.region.phase_rank_bind import _phase_prune_and_rank
 from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -62,7 +62,7 @@ def reserve_state(shapes_found: list[ShapeDraft]) -> ResolveState:
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,

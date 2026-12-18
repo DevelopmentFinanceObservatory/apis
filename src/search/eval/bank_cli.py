@@ -65,8 +65,7 @@ def fixed_day(day: date) -> Generator[None]:
 
     with ExitStack() as stack:
         for module in (
-            "dfo_apis.search.reading.model_reads.extract",
-            "dfo_apis.search.reading.model_reads.exclusion_read",
+            "dfo_apis.search.retrieval.plans.read_plan",
             "search.engine.region.phase_rank_bind",
             "dfo_apis.search.scope.axes.provider",
             "dfo_data_tools.materialise.vocabulary.window",
@@ -262,10 +261,16 @@ def run(
     resolver_cache.mkdir(exist_ok=True)
     os.environ["RESOLVEKIT_CACHE_DIR"] = str(resolver_cache.resolve())
     os.environ["SEARCH_GRAPH_BASE"] = metadata["base"]
+    if not recording:
+        # A replay reads the parser from the bank alone, for the recorded model. The URL
+        # only turns the parser path on.
+        os.environ.pop("SEARCH_PARSER_SERVICE_URL", None)
+        if metadata.get("parser") is not None:
+            os.environ["SEARCH_PARSER_SERVICE_URL"] = "http://parser.invalid"
+            os.environ["SEARCH_PARSER_SERVICE_MODEL"] = metadata["parser"]
     os.environ["SEARCH_BINDER"] = "gemini"
     os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
     os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
-    os.environ["SEARCH_EXTRACT_STORE"] = "off"
     # Join auxiliary reads within the run's external watchdog instead of
     # timing them out on a busy runner. Keep ordinary transport timeouts.
     os.environ["SEARCH_REQUEST_TIMEOUT_S"] = str(READ_SECONDS)
@@ -297,7 +302,11 @@ def run(
             get_release_service,
             release_release_service,
         )
-        from search.eval.bank_model import decision_reads, finish_samples, stage_versions
+        from search.eval.bank_model import (
+            decision_reads,
+            parser_reads,
+            stage_versions,
+        )
 
         async def wait_for_rates(service: ConversionCatalogueService) -> None:
             if not await asyncio.to_thread(service.wait_first_load, 600):
@@ -307,9 +316,15 @@ def run(
             patch("search.engine.app._wait_for_conversion_catalogue", wait_for_rates)
         )
         stack.enter_context(decision_reads(bank))
-        stack.enter_context(finish_samples(bank))
+        stack.enter_context(parser_reads(bank))
+
+        from dfo_apis.search.runtime.config import settings
 
         versions = stage_versions()
+        if recording:
+            # A recording with a parser service reads raw_text through it, as the app does.
+            config = settings()
+            metadata["parser"] = config.parser_service_model if config.parser_service_url else None
         if not recording and metadata["stages"] != versions:
             raise BankError("model contract changed, re-record the bank")
         # A dataset resubmission builds its identity against the code index

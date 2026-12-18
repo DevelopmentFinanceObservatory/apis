@@ -3,24 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-    ExtractionResult,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-)
 from search.engine.core import resolve_async
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._reading import READ_WITH_GEMINI, ReadingLLM, fallback_read, target
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -60,7 +54,12 @@ def test_kenya_resolves_to_country_ken_and_the_response_carries_it():
     """The pipeline resolves Kenya to `country/KEN`."""
     req = ResolveRequest(input=RawTextInput(query="fertility rate in Kenya"))
     result = asyncio.run(
-        resolve_async(req, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+        resolve_async(
+            req,
+            graph=FakeGraph(),
+            llm=ReadingLLM(target(measures=["fertility rate"], entities=["Kenya"])),
+            sdmx=FakeSdmxClient(),
+        )
     )
     inner = result.parts[0]
     assert inner.status == "definite"
@@ -190,9 +189,11 @@ def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
 
     _original_resolve = resolver.resolve
 
-    async def _tracked_resolve(texts):
-        resolve_calls.append(list(texts))
-        return await _original_resolve(texts)
+    async def _tracked_resolve(texts, **kwargs):
+        # The parser path's name-correction read (`near_matches`) is a read of its own.
+        if not kwargs.get("near_matches"):
+            resolve_calls.append(list(texts))
+        return await _original_resolve(texts, **kwargs)
 
     resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 
@@ -206,23 +207,12 @@ def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
             timing_by_step={},
         )
 
-    fake_extraction = AsyncMock(
-        return_value=(
-            ExtractionResult(
-                extraction=Extraction(
-                    kind="resolution",
-                    variables=["v1", "v2"],
-                    entities=[ExtractedEntity(text=t) for t in ("Kenya", "Uganda", "Tanzania")],
-                    dates=[],
-                ),
-                qualifiers={},
-            ),
-            None,
-        )
-    )
     req = ResolveRequest(input=RawTextInput(query="test"))
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch(
+            READ_WITH_GEMINI,
+            fallback_read(target(measures=["v1", "v2"], entities=["Kenya", "Uganda", "Tanzania"])),
+        ),
         patch("search.engine.fanout.resolve_variable", new=_stub_resolve),
     ):
         asyncio.run(

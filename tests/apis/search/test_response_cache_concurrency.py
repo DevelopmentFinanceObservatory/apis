@@ -11,9 +11,13 @@ import pytest
 
 import search.engine.fanout as fanout_module
 from dfo_apis.search.binding.binders.fallback import Fallbacks
-from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
+from dfo_apis.search.models.doors.request import (
+    ParsedInput,
+    ParsedPart,
+    RawTextInput,
+    ResolveRequest,
+)
 from dfo_apis.search.models.doors.response import ResolveResponse
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.core import resolve_async, resolve_events
@@ -31,8 +35,18 @@ from tests.apis.search.support._harness import (
     observe_answer,
     offline_resolve,
 )
-from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, AliasedLLM, CountingLLM
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.apis.search.support._reading import READ_WITH_GEMINI, fallback_read, target
+from tests.apis.search.test_response_cache_e2e import (
+    QUERY_A,
+    QUERY_B,
+    AliasedLLM,
+    CountingLLM,
+    reader,
+)
+from tests.fixtures import PINNED_DATE, FakeGraph
+
+# The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
+READER = "parser:test-model"
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -53,7 +67,7 @@ _DEADLINE_HORIZON_S = 60.0
 
 
 def _base_response() -> ResolveResponse:
-    return offline_resolve(make_request("total population India"))
+    return offline_resolve(make_request("total population India"), llm=reader())
 
 
 def _new_cache() -> ResponseCache:
@@ -91,7 +105,7 @@ async def _test_leader_raising_lets_exactly_one_follower_become_the_new_leader(
     async def _run_one() -> ResolveResponse | None:
         nonlocal pipeline_runs, raised_once
         scope = _make_scope(cache)
-        hit = await scope.lookup_raw(query)
+        hit = await scope.lookup_raw(query, reader=READER)
         if hit is not None:
             return hit
         if scope._layer1_lease is None:
@@ -122,11 +136,11 @@ async def _test_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_
     cache = _new_cache()
     query = "q-short-deadline"
     leader = _make_scope(cache, deadline=time.monotonic() + 60)
-    assert await leader.lookup_raw(query) is None
+    assert await leader.lookup_raw(query, reader=READER) is None
 
     follower = _make_scope(cache, deadline=time.monotonic() + 0.05)
     started = time.monotonic()
-    result = await asyncio.wait_for(follower.lookup_raw(query), timeout=5)
+    result = await asyncio.wait_for(follower.lookup_raw(query, reader=READER), timeout=5)
     elapsed = time.monotonic() - started
 
     assert result is None
@@ -145,21 +159,6 @@ def _no_data_region(variable: str) -> RegionResult:
         warnings=(),
         timing_by_step={},
     )
-
-
-def _mock_extract(variables: list[str]):
-    async def _inner(query: str, *, llm=None):
-        return (
-            ExtractionResult(
-                extraction=Extraction(
-                    kind="resolution", variables=variables, entities=[], dates=[]
-                ),
-                qualifiers={},
-            ),
-            None,
-        )
-
-    return _inner
 
 
 async def _collect(gen) -> list[Event]:
@@ -208,7 +207,7 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
     """
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["only"]))
+    monkeypatch.setattr(READ_WITH_GEMINI, fallback_read(target(measures=["only"])))
 
     cache = ResponseCache()
     query = "test leader timeout wakes every follower"
@@ -224,7 +223,7 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
                 resolve_events(
                     make_request(query),
                     graph=FakeGraph(),
-                    llm=FakeLLM(),
+                    llm=reader(),
                     sdmx=EMPTY_SDMX,
                     response_cache=cache,
                 )
@@ -238,7 +237,7 @@ def test_leader_timeout_wakes_every_follower_with_timed_out_done(monkeypatch, se
                     resolve_events(
                         make_request(query),
                         graph=FakeGraph(),
-                        llm=FakeLLM(),
+                        llm=reader(),
                         sdmx=EMPTY_SDMX,
                         response_cache=cache,
                     )
@@ -292,7 +291,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
     async def _run_both() -> tuple[ResolveResponse, ResolveResponse]:
         return await asyncio.gather(_run_one(QUERY_A), _run_one(QUERY_B))
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         r1, r2 = asyncio.run(asyncio.wait_for(_run_both(), timeout=10))
@@ -308,7 +307,6 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
 ):
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _mock_extract(["only", "also"]))
 
     cache = ResponseCache()
     stub, fan_out_calls = _stall_leader_past_deadline_once_followers_wait(
@@ -316,16 +314,21 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
     )
     monkeypatch.setattr("search.engine.fanout.resolve_variable", stub)
 
-    query_a = "layer two timeout alpha wording"
-    query_b = "layer two timeout beta wording"
+    # Two posts of one parsed request of two parts share the layer-2 key. A raw_text query's
+    # key holds its wording (`parsed_key`), so two wordings never share one.
+    request = ResolveRequest(
+        input=ParsedInput(
+            parts=[ParsedPart(variable_text="only"), ParsedPart(variable_text="also")]
+        )
+    )
 
     async def _run() -> tuple[list[Event], list[Event]]:
         leader_task = asyncio.ensure_future(
             _collect(
                 resolve_events(
-                    make_request(query_a),
+                    request,
                     graph=FakeGraph(),
-                    llm=FakeLLM(),
+                    llm=reader(),
                     sdmx=EMPTY_SDMX,
                     response_cache=cache,
                 )
@@ -336,9 +339,9 @@ def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_d
         follower_task = asyncio.ensure_future(
             _collect(
                 resolve_events(
-                    make_request(query_b),
+                    request,
                     graph=FakeGraph(),
-                    llm=FakeLLM(),
+                    llm=reader(),
                     sdmx=EMPTY_SDMX,
                     response_cache=cache,
                 )
@@ -367,24 +370,14 @@ async def _test_layer2_leader_raising_lets_exactly_one_follower_become_the_new_l
     base: ResolveResponse,
 ):
     cache = _new_cache()
-    extraction = {
-        "variables": ["population"],
-        "entities": [],
-        "dates": [],
-        "dropped_qualifiers": [],
-        "variable_qualifiers": [()],
-        "operations": [()],
-        "entity_roles": (),
-        "sources": [()],
-        "query_text": None,
-    }
+    parsed = ParsedInput(parts=[ParsedPart(variable_text="population")])
     pipeline_runs = 0
     raised_once = False
 
     async def _run_one() -> ResolveResponse | None:
         nonlocal pipeline_runs, raised_once
         scope = _make_scope(cache)
-        hit = await scope.lookup_parsed(query="q-layer2-stampede", **extraction)
+        hit = await scope.lookup_parsed_input(parsed)
         if hit is not None:
             return hit
         if scope._layer2_lease is None:

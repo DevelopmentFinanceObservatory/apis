@@ -366,6 +366,11 @@ def _build_pack(
                 alias_index,
                 shared_memberships().groups,
                 curated=load_query_aliases(),
+                regions=tuple(
+                    membership.entity_id
+                    for membership in shared_memberships().policy
+                    if membership.kind == "region"
+                ),
             )
 
             submitted: float | None = None

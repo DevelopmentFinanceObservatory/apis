@@ -26,8 +26,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.frame import Frame, door_frame, with_recall
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, ExtractedEntity
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import resolve_events
 from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse
@@ -40,6 +39,7 @@ from tests.apis.search.support._place_set_world import (
     members,
     origin,
 )
+from tests.apis.search.support._reading import entity, target
 from tests.apis.search.test_operations_e2e import OpenFlowAndSectorBindLLM
 from tests.apis.search.test_qualifier_suppression_and_provenance import e2e_graph_for
 
@@ -58,11 +58,7 @@ _EMPTY_SDMX = FakeSdmxClient(observations={}, availability={})
 
 def _llm() -> OpenFlowAndSectorBindLLM:
     return OpenFlowAndSectorBindLLM(
-        Extraction(
-            kind="resolution",
-            variables=[_VARIABLE],
-            entities=[ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")],
-        )
+        target(measures=[_VARIABLE], entities=[entity("Kenya", "destination")])
     )
 
 
@@ -108,33 +104,39 @@ _FLOW = (
     "aid from France to Kenya",
     AID,
     (
-        ExtractedEntity(text="France", span="France", role="source", cue="from"),
-        ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to"),
+        entity("France", "origin"),
+        entity("Kenya", "destination"),
     ),
+    (),
     (origin("France"), destination("Kenya")),
 )
 _MEMBERS = (
     "how much do African countries spend on their own health care?",
     WHO,
-    (ExtractedEntity(text="Africa", span="African", members=True),),
+    (entity("Africa"),),
+    ("place",),
     (members("Africa"),),
 )
 
 
 @pytest.mark.parametrize(
-    ("query", "stat_var", "extracted", "posted"), [_FLOW, _MEMBERS], ids=["flow", "members"]
+    ("query", "stat_var", "extracted", "listed", "posted"),
+    [_FLOW, _MEMBERS],
+    ids=["flow", "members"],
 )
 def test_one_selection_gives_one_frame_through_both_text_doors(
     doors: Doors,
     query: str,
     stat_var: str,
-    extracted: tuple[ExtractedEntity, ...],
+    extracted: tuple[dict, ...],
+    listed: tuple[str, ...],
     posted: tuple[ParsedEntity, ...],
 ):
     """A selection asked through raw_text and its parsed form builds one frame after
-    recall. Extraction states the raw_text door's fields and the caller the parsed door's."""
+    recall. The reading states the raw_text door's fields, its part listing the `listed`
+    member axes, and the caller the parsed door's."""
     with _built_frames() as frames:
-        doors.raw_text(query, stat_var, *extracted)
+        doors.raw_text(query, stat_var, *extracted, members=listed)
         doors.first_answer(stat_var, *posted)
     raw, parsed = frames
 

@@ -13,7 +13,7 @@ import threading
 import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import force_full_facets_var
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from search.engine.region.phase_intake import _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
@@ -22,7 +22,7 @@ from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import FixedBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -168,7 +168,7 @@ def _run(
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=QuantityReadOnlyLLM(),
+            llm=NoCallLLM(),
             binder=FixedBinder(
                 _UniversalBindOutput(chosen_shape_index=0, bindings=[], also_plausible=None)
             ),

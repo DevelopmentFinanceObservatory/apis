@@ -1,4 +1,4 @@
-"""The ``binder_part`` line: one per quantity read and per bind call, naming the binder the
+"""The ``binder_part`` line: one per bind call, naming the binder the
 request was routed to, the one that served the call, why it fell back when it did, and the
 Jev request's time, questions, chunks and tokens when one was sent. A Jev bind also states
 the questions of its span round (``span_questions``, ``-`` when none ran) and the values the
@@ -22,19 +22,17 @@ from typing import TYPE_CHECKING, Literal
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.base import Binder
     from dfo_apis.search.binding.binders.jev.binder import JevCall, JevFailure
-    from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 logger = logging.getLogger(__name__)
 
-type Call = Literal["quantity", "bind", "stated"]
+type Call = Literal["bind", "stated"]
 
 
 def elapsed_ms(started: float) -> int:
@@ -109,16 +107,6 @@ class DirectBinder:
     @property
     def reads_query_text(self) -> bool:
         return self.binder.reads_query_text
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        started = time.perf_counter()
-        answer = await self.binder.read_quantity(request, llm=llm)
-        log_binder_part(
-            call="quantity", binder=self.name, served_by=self.name, ms=elapsed_ms(started)
-        )
-        return answer
 
     async def bind(
         self, request: BindRequest, *, llm: SupportsLLM

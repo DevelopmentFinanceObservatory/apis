@@ -23,7 +23,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import force_full_facets
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from search.engine.assemble import build_no_data_part
@@ -42,7 +41,7 @@ from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve, walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -173,8 +172,6 @@ class _NoAmbiguityBindLLM:
         self._also_plausible = also_plausible
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -835,8 +832,6 @@ class _BindsActivityLLM:
     """Elects shape 0 and binds its activity source, as the model does for a named measure."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"
@@ -1354,8 +1349,6 @@ class _StrayFemaleBindLLM:
     """Elects the first shape and drafts `gender` Female on it."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         draft = SlotBindingDraft(
@@ -1435,8 +1428,6 @@ class _StrayFemaleNominatingLLM:
     """Elects the first shape, drafts `gender` Female on it and nominates the second."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         draft = SlotBindingDraft(
@@ -1518,8 +1509,6 @@ class _StrayGenderNominatingTwoLLM:
         self.values = values
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         draft = SlotBindingDraft(
@@ -1894,8 +1883,6 @@ class _NoDraftNominatingTwoLLM:
     """Elects the first shape, drafts nothing and nominates the next two."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         return elected_reply(0, also_plausible=[1, 2]), None

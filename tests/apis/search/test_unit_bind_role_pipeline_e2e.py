@@ -14,7 +14,6 @@ import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.pipeline import resolve_variable
@@ -30,7 +29,6 @@ from tests.apis.search.support._harness import (
     door_roles_for_test_query,
     facet_from_fixture,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
@@ -118,8 +116,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
@@ -254,8 +250,6 @@ class _StrayBindLLM:
     """Elects shape index 0 and drafts `gender` Female, a property it has no slot for."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         stray = SlotBindingDraft(
             axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]

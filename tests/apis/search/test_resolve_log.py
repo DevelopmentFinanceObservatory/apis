@@ -751,7 +751,7 @@ def test_a_request_cancelled_in_the_cache_lookup_reports_its_cache(monkeypatch, 
     search_settings(response_cache_enabled=True)
     in_lookup = asyncio.Event()
 
-    async def _stalled_lookup(self, query):
+    async def _stalled_lookup(self, query, *, reader):
         in_lookup.set()
         await asyncio.Event().wait()
 
