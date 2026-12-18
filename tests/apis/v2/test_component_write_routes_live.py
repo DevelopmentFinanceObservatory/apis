@@ -388,7 +388,7 @@ def test_a_citation_requires_a_fixed_public_source_and_an_eligible_owner(
 
 
 def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
-    store, presentation, tmp_path
+    store, presentation, tmp_path, monkeypatch
 ):
     from dfo_apis.presentation.components.mapping import map_components, mapped_component_id
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -401,6 +401,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
+    owner = install_signer(tmp_path, monkeypatch)()
     fixture_copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
     reads: list[FrameRef] = []
 
@@ -452,6 +453,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
             datasets=rig.runtime,
             component_store=presentation,
             legacy_frames=legacy,
+            component_writes=True,
         )
     )
     initial = client.get(f"{_PATH}/{old_page}?expand=items")
@@ -575,8 +577,54 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert live_after.json()["items"][0]["drawn_on"]["version"] == second_ref.content_version
     assert reads[-1] == second_ref
     assert client.get(legacy_path).status_code == 404
+    live_path = f"{_PATH}/{live_page}"
+    fixed = _patch(
+        client, live_path, {"fix": True}, owner, etag=client.get(live_path).headers["etag"]
+    )
+    assert fixed.status_code == 200, fixed.text
+    frozen = client.get(live_path + "?expand=items").json()["items"][0]
+    assert frozen["drawn_on"]["version"] == second_ref.content_version
+    assert frozen["payload"]["rows"] == live_after.json()["items"][0]["payload"]["rows"]
+    assert reads[-1] == second_ref
+    csv = client.get(f"{_PATH}/{live_before['id']}?format=csv")
+    assert csv.status_code == 200 and reads[-1] == second_ref, csv.text
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET published = false WHERE id = %s", (item["id"],)
         )
     assert client.get(f"{_PATH}/{item['id']}?view=legacy").status_code == 404
+
+
+def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
+    store, presentation, tmp_path, monkeypatch
+):
+    from dfo_apis.stores.database import pinned_map
+    from tests.apis.datasets import test_component_retention_live as dataset
+    from tests.apis.presentation.store import test_v2_component_map as legacy
+
+    copies = dataset.copies.__wrapped__(store, tmp_path)
+    old = "cv_" + "d" * 32
+    with store.transaction() as tx:
+        assert pinned_map.insert_pinned_mapping(
+            tx,
+            pinned_map.PinnedMapping(
+                dataset._DATASET, old, dataset._DATASET, dataset._DERIVED, "rows_equal"
+            ),
+        )
+    legacy._card_revision(presentation, 1, old)
+    legacy._share(presentation, "oldOneAb", version=old, owner="website-user")
+    assert legacy._map(presentation, store, copies).deferred == 0
+    page = legacy.mapping.mapped_component_id(presentation, "oldOneAb")
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    for patch in ({"title": "Saved"}, {"fix": True}):
+        path = f"{_PATH}/{page}"
+        updated = _patch(client, path, patch, owner, etag=client.get(path).headers["etag"])
+        assert updated.status_code == 200, updated.text
+    with presentation.transaction() as tx:
+        frames = tx.fetch_all(
+            "SELECT frame_content_version FROM presentation.v2_page_item WHERE page_id = %s",
+            (page,),
+        )
+    assert len(frames) == 3 and all(row["frame_content_version"] == old for row in frames)
+    assert ("component", page) in dataset._holders(store, dataset._DERIVED)
