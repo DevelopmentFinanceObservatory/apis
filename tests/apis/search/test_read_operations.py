@@ -230,6 +230,8 @@ def test_the_cue_lists_on_the_recorded_reader_bank():
     stated = matched = readings = 0
     for line in (_CORPUS / "readers.jsonl").read_text().splitlines():
         row = json.loads(line)
+        if row["stage"] != "parser":
+            continue
         target = Target.model_validate(row["value"]["target"])
         if target.kind != "resolution" or not target.parts:
             continue

@@ -83,8 +83,10 @@ def _readings() -> Iterator[tuple[str, str, dict]]:
             yield "fallback", query, bank[key]
     for line in (_ROOT / "corpus/readers.jsonl").read_text().splitlines():
         row = json.loads(line)
+        if row.get("stage") != "parser":
+            continue
         target = (row.get("value") or {}).get("target")
-        if row.get("stage") == "parser" and target is not None:
+        if target is not None:
             yield "parser", row["query"], target
 
 
