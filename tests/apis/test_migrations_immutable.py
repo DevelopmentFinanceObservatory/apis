@@ -237,6 +237,10 @@ _PRESENTATION_STORE = {
     "0021_reference_gate_reader.sql": (
         "c6d72c8a20d25769e10b9d02fcb3661cb871550c535760eb72e344c0f0fc0549"
     ),
+    "1000_v2_component.sql": "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a",
+    "1001_component_write.sql": "0c38a4d0ea3d679392c4bef269d5ae59b2ab75bef38d7639a4636d4a8213365b",
+    "1002_v2_component_map.sql": "888fc68c0e04def436e327d1b2aa65ab4baf0f370c85daaf33ce16df5da07e77",
+    "1003_component_withdrawal.sql": "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
 }
 
 
