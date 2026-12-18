@@ -310,6 +310,10 @@ _ROLLBACK_SAFE = {
             "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty')) LIMIT 1"
         ),
     ),
+    # Only the scheduled mapper reads the independent scan position and lease.
+    (_PRESENTATION_TABLE, "1004_component_mapping_cursor.sql"): RollbackApproval(
+        "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
+    ),
 }
 
 

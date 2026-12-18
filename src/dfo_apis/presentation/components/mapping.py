@@ -6,8 +6,9 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
+from uuid import uuid4
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -29,6 +30,8 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 
 logger = logging.getLogger(__name__)
 _MAP_BATCH = 500
+# The scheduled Cloud Run Job stops after one hour. Reclaim a cursor whose runner died.
+_MAP_LEASE = timedelta(hours=1)
 _CARD_KINDS = {
     "line_chart": "line",
     "bar_chart": "bar",
@@ -174,6 +177,50 @@ def map_components(
             mapped += 1
     next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
     return Mapped(mapped, deferred, next_after)
+
+
+def map_scheduled_components(
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    copies: NamedCopies,
+) -> Mapped:
+    """Claim the periodic cursor and scan the next batch without blocking an overlapping run."""
+    lease = uuid4()
+    with presentation.transaction() as tx:
+        if (
+            tx.fetch_one(
+                "SELECT 1 WHERE to_regclass('presentation.component_mapping_cursor') IS NOT NULL"
+            )
+            is None
+        ):
+            return Mapped(0, 0, None)
+        row = tx.fetch_one(
+            """
+            UPDATE presentation.component_mapping_cursor
+            SET lease_id = %s, lease_until = now() + %s::interval
+            WHERE singleton AND (lease_until IS NULL OR lease_until <= now())
+            RETURNING resume_after
+            """,
+            (lease, _MAP_LEASE),
+        )
+    if row is None:
+        return Mapped(0, 0, None)
+    after = cast(str, row["resume_after"])
+    try:
+        result = map_components(
+            presentation=presentation, datasets=datasets, copies=copies, after=after
+        )
+        after = result.next_after or ""
+        return result
+    finally:
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.component_mapping_cursor "
+                "SET resume_after = %s, lease_id = NULL, lease_until = NULL "
+                "WHERE singleton AND lease_id = %s",
+                (after, lease),
+            )
 
 
 def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
