@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import DefiniteExpect, StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -20,7 +21,6 @@ from search.eval.checks.base import (
     Result,
     ScoreContext,
     fail,
-    read_path,
     register_part,
     response_parts,
 )
@@ -31,11 +31,11 @@ _SKILLS_INDEX_WARNING_CODES = frozenset({"skills_index_unavailable", "skills_ind
 
 
 def _warning_codes(response: Mapping[str, Any], ctx: ScoreContext) -> set[str]:
-    warnings = read_path(response, "diagnostics.warnings", ctx) or []
-    codes = {read_path(w, "code", ctx, at="diagnostics.warnings[]") for w in warnings}
+    warnings = answer_view.diagnostics_warnings(response, ctx) or []
+    codes = {answer_view.code(w, ctx, at="diagnostics.warnings[]") for w in warnings}
     for part in response_parts(response, ctx):
-        for w in read_path(part.body, "warnings", ctx, at=PartView.path) or []:
-            codes.add(read_path(w, "code", ctx, at=f"{PartView.path}.warnings[]"))
+        for w in answer_view.warnings(part.body, ctx, at=PartView.path) or []:
+            codes.add(answer_view.code(w, ctx, at=f"{PartView.path}.warnings[]"))
     return codes
 
 
@@ -52,7 +52,7 @@ def skills(
     if index_warnings:
         return fail(f"skills index warning: {', '.join(index_warnings)}")
 
-    found = read_path(part.body, "spec.resolved.skills", ctx, at=PartView.path)
+    found = answer_view.spec_resolved_skills(part.body, ctx, at=PartView.path)
     if found is None:
         return fail("definite spec omitted resolved.skills")
     if expected.present != bool(found):
@@ -67,7 +67,7 @@ def skills(
         for spec in response_specs(response, ctx)
         for skill_id in spec.read("resolved.skills", ctx) or ()
     }
-    orphans = sorted(named - set(read_path(response, "skills", ctx) or {}))
+    orphans = sorted(named - set(answer_view.skills(response, ctx) or {}))
     if orphans:
         return fail(f"skills named by a spec but missing from the response skills map: {orphans}")
     return PASS

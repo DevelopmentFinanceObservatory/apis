@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import Case, NoDataExpect, StatusExpect, UnsupportedExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -56,7 +57,7 @@ def part_refusal(
     if isinstance(block, UnsupportedExpect) and part.status == "unsupported":
         if block.code is None:
             return NA
-        code = read_path(part.body, "unsupported.code", ctx, at=PartView.path)
+        code = answer_view.unsupported_code(part.body, ctx, at=PartView.path)
         return (
             PASS
             if code == block.code
@@ -73,7 +74,7 @@ def _declined(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Res
     if expected is None:
         return NA
     if answer_kind(response, ctx) == "declined":
-        reason = read_path(response, "reason", ctx)
+        reason = answer_view.reason(response, ctx)
         if reason != expected.reason:
             return fail(f"declined reason: got {reason!r}, expected {expected.reason!r}")
         return PASS

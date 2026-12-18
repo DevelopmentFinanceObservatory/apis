@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import BoundValue, Gl, MeasureForm, StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.answers import Answer, answers
 from search.eval.checks.base import (
     NA,
@@ -29,7 +30,6 @@ from search.eval.checks.base import (
     fail,
     infra_error,
     pairs_one_to_one,
-    read_path,
     register_part,
     served_stat_vars,
     unconfirmed,
@@ -76,12 +76,12 @@ def _bindings(answer: Answer, ctx: ScoreContext) -> dict[str, frozenset[str] | N
     bound: dict[str, frozenset[str] | None] = {}
     for slot in answer.identity("slots", ctx) or []:
         refs = None
-        match read_path(slot, "binding.state", ctx, at=at):
+        match answer_view.binding_state(slot, ctx, at=at):
             case "value" | "exact":
-                refs = frozenset([read_path(slot, "binding.ref", ctx, at=at)])
+                refs = frozenset([answer_view.binding_ref(slot, ctx, at=at)])
             case "set":
-                refs = frozenset(read_path(slot, "binding.refs", ctx, at=at) or ())
-        bound[read_path(slot, "property", ctx, at=at)] = refs
+                refs = frozenset(answer_view.binding_refs(slot, ctx, at=at) or ())
+        bound[answer_view.property_(slot, ctx, at=at)] = refs
     return bound
 
 

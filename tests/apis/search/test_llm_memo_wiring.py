@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 import logging
-from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -18,7 +17,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, parse_sse
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -173,11 +172,11 @@ def wired(monkeypatch):
     # The app's own LLM symbol, restored to the real class.
     monkeypatch.setattr(app_module, "LLM", llm_module.LLM)
     try:
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
-            with TestClient(app, raise_server_exceptions=False) as test_client:
-                yield test_client, replay_client, graph, materialise_graph, sdmx, capture
+        with (
+            patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+            TestClient(app, raise_server_exceptions=False) as test_client,
+        ):
+            yield test_client, replay_client, graph, materialise_graph, sdmx, capture
     finally:
         for search_logger, previous_level in zip(search_loggers, previous_levels, strict=True):
             search_logger.removeHandler(capture)
@@ -317,18 +316,16 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
             generation=FakeGeneration(),
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
-        with TestClient(_unmemoised_app(), raise_server_exceptions=False) as plain_client:
-            # The lifespan skips warm() for an injected LLM, which is the only
-            # call that resolves _get_client at startup; every later call
-            # resolves it through the patched module attribute.
-            monkeypatch.setattr(
-                "dfo_apis.search.runtime.clients.llm.get_client", lambda: replay_client
-            )
-            _body(_resolve(plain_client, sse=False))
-            _body(_resolve(plain_client, sse=False))
+    with (
+        patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime),
+        TestClient(_unmemoised_app(), raise_server_exceptions=False) as plain_client,
+    ):
+        # The lifespan skips warm() for an injected LLM, which is the only
+        # call that resolves _get_client at startup; every later call
+        # resolves it through the patched module attribute.
+        monkeypatch.setattr("dfo_apis.search.runtime.clients.llm.get_client", lambda: replay_client)
+        _body(_resolve(plain_client, sse=False))
+        _body(_resolve(plain_client, sse=False))
 
     assert (
         replay_client.models.calls

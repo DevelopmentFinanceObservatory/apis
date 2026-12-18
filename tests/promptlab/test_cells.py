@@ -43,7 +43,7 @@ from promptlab.store import (
 )
 from search.eval.cases import Case, load_cases, validate_case
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, PinnedDatetime
 from tests.fixtures.keys import fixture_key
 
 _CASE_IDS = ("sdg-03", "life-expectancy", "conj-01")
@@ -93,9 +93,7 @@ async def _run_capture(
     tmp_path: Path, cases: list[Case], *, name: str = "capture", llm: SupportsLLM | None = None
 ) -> CaptureStore:
     store = CaptureStore.create(tmp_path / name, manifest=_capture_manifest())
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = None
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         await run_capture(
             cases,
             out=store,
@@ -505,9 +503,7 @@ def test_run_capture_resume_has_no_duplicates_and_matches_a_fresh_run(tmp_path: 
     # Close after one case to simulate an interrupted capture.
     partial_root = tmp_path / "partial"
     partial = CaptureStore.create(partial_root, manifest=_capture_manifest())
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = None
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         asyncio.run(
             run_capture(
                 cases[:1],
@@ -522,9 +518,7 @@ def test_run_capture_resume_has_no_duplicates_and_matches_a_fresh_run(tmp_path: 
 
     # Resume with all cases; the stored key must not be duplicated.
     resumed = CaptureStore.open(partial_root)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = None
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         asyncio.run(
             run_capture(
                 cases,
@@ -570,9 +564,7 @@ def test_run_capture_resume_drops_stale_bind_before_a_different_split_lands(tmp_
     resumed = CaptureStore.open(root)
     assert resumed.done_bind_keys() == set()
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-        mock_date.today.return_value = PINNED_DATE
-        mock_date.side_effect = None
+    with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
         asyncio.run(
             run_capture(
                 cases,

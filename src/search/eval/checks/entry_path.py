@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import Case
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -17,7 +18,6 @@ from search.eval.checks.base import (
     ScoreContext,
     fail,
     problem_code,
-    read_path,
     register,
 )
 
@@ -27,6 +27,6 @@ def entry_path(case: Case, response: Mapping[str, Any], ctx: ScoreContext) -> Re
     """The echo reports skipped extraction."""
     if case.door not in ("parsed", "dataset_resubmit") or problem_code(response) is not None:
         return NA
-    if read_path(response, "query_echo.extract_skipped", ctx) is not True:
+    if answer_view.query_echo_extract_skipped(response, ctx) is not True:
         return fail(f"query_echo.extract_skipped is not true for door {case.door}")
     return PASS
