@@ -237,6 +237,17 @@ def test_a_dirty_apis_tree_refuses_without_allow_dirty(
     assert re.fullmatch(r"[0-9a-f]{40}", written["apis_commit"])
 
 
+def test_pinned_producer_rejects_output_from_a_different_commit(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CI can have only one commit. Simulate a different producer while resolving HEAD in Git.
+    out = tmp_path / "out"
+    monkeypatch.setattr("scripts.project_consumer_fixtures.apis_commit", lambda **_: "ab" * 20)
+    assert _run(repo, out) == 0
+    assert _run(repo, out, "--check") == 0
+    assert _run(repo, out, "--check", "--check-producer", "contract=HEAD") == 1
+
+
 def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path: Path) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     assert _run(repo, first) == 0
@@ -247,7 +258,6 @@ def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path:
 
     assert _run(repo, first, "--check") == 0
     assert _run(repo, first, "--check", "--check-producer", "contract=HEAD") == 0
-    assert _run(repo, first, "--check", "--check-producer", "contract=HEAD^") == 1
     with pytest.raises(SystemExit):
         _run(repo, first, "--check-producer", "contract=HEAD")
     scenario = repo / "answer-declined.json"
