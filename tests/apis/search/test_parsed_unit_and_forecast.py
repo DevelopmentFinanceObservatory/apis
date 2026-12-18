@@ -20,6 +20,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import unit_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -168,18 +169,17 @@ def _fan_out_inputs(
     body: dict,
     *,
     reader: Literal["parser", "fallback"] | None = None,
-) -> dict:
-    """The keyword inputs the parsed door hands the fan-out for `body`, with the measures
-    as `variables`: posted by a client, or read from a raw_text query on the parser
-    contract by `reader`, the parser service or the Gemini fallback. The fan-out does not
-    run."""
-    seen: list[dict] = []
+) -> InterpretedRequest:
+    """The request the parsed door hands the fan-out for `body`: posted by a client, or
+    read from a raw_text query on the parser contract by `reader`, the parser service or
+    the Gemini fallback. The fan-out does not run."""
+    seen: list[InterpretedRequest] = []
 
-    def spy(variables, *args, **kwargs):
-        seen.append({"variables": list(variables), **kwargs})
+    def spy(request, **kwargs):
+        seen.append(request)
         raise _Captured
 
-    monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+    monkeypatch.setattr(parsed_entry, "run_parts", spy)
     llm = FakeLLM()
     if reader == "parser":
         _serve(monkeypatch, _ok(_target_of(body)))
@@ -202,8 +202,8 @@ def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
     capita PPP"), with no unit request and no dropped-qualifier warning; the restatement
     keeps the posted measure and unit."""
     inputs = _fan_out_inputs(monkeypatch, body)
-    assert inputs["variables"] == ["GDP per capita PPP"]
-    assert inputs["per_variable_unit_texts"] == [None]
+    assert [part.variable_text for part in inputs.parts] == ["GDP per capita PPP"]
+    assert [part.unit_text for part in inputs.parts] == [None]
 
     (part,) = ParsedInput.model_validate(body).parts
     (reading,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
@@ -265,8 +265,8 @@ def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
         },
     )
     inputs = _fan_out_inputs(monkeypatch, body, reader="parser")
-    assert inputs["per_variable_unit_texts"] == unit_texts
-    assert inputs["per_variable_dropped_qualifier_phrases"] == dropped
+    assert [part.unit_text for part in inputs.parts] == unit_texts
+    assert [list(part.bind_phrases) for part in inputs.parts] == dropped
 
 
 @pytest.mark.parametrize("reader", ["parser", "fallback"])
@@ -277,15 +277,16 @@ def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
     """Read on the parser contract, by the parser service or its Gemini fallback, a future
     year leaves the window and becomes a forecast to it, which the part echoes. Posted by a
     client, the same year is the window the part fetches."""
-    read = _fan_out_inputs(monkeypatch, body, reader=reader)
-    assert read["date_request"] is None
-    forecasts = [op for op in read["per_variable_operations"][0] if op.verb == "forecast"]
+    (read,) = _fan_out_inputs(monkeypatch, body, reader=reader).parts
+    assert read.date_request is None
+    forecasts = [op for op in read.operations if op.verb == "forecast"]
     assert [(op.target_year, op.over) for op in forecasts] == [(target, None)]
 
-    posted = _fan_out_inputs(monkeypatch, body)
-    window = posted["date_request"].window
+    (posted,) = _fan_out_inputs(monkeypatch, body).parts
+    assert posted.date_request is not None
+    window = posted.date_request.window
     assert (window.start_year, window.end_year) == (target, target)
-    assert not any(op.verb == "forecast" for op in posted["per_variable_operations"][0])
+    assert not any(op.verb == "forecast" for op in posted.operations)
 
 
 @pytest.mark.parametrize(

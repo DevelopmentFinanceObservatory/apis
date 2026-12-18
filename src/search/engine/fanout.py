@@ -27,15 +27,13 @@ from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
-    ParsedQuantity,
     SourceMention,
     asked_open_axes,
 )
 from dfo_apis.search.models.terms.vocab import (
-    EntryPath,
     NoDataReason,
 )
-from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, recall_text
+from dfo_apis.search.reading.matches.qualifier_match import recall_text
 from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.words.dates import DateRequest
@@ -54,7 +52,6 @@ from dfo_apis.search.runtime.errors import (
     graph_read_cut,
 )
 from dfo_apis.search.scope.sources import SourceRefusal, SourceScope, without_source_words
-from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -65,7 +62,12 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.entry.interpreted import answered_provenance, restated_sources
+from search.engine.entry.interpreted import (
+    InterpretedPart,
+    InterpretedRequest,
+    answered_provenance,
+    restated_sources,
+)
 from search.engine.events import Event, HeldEvents
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.pipeline import resolve_variable
@@ -81,7 +83,7 @@ from search.engine.region.result import (
 from search.engine.region.state import EngineOptions
 
 if TYPE_CHECKING:
-    from search.engine.region.state import PartExclusions
+    pass
 
 
 logger = logging.getLogger(__name__)
@@ -418,127 +420,153 @@ def _bind_phrases(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FanOutDeps:
+    """The clients and caches every leg of a request reads through: the graph, entity
+    resolver and admission, the model client and binder, the SDMX client, the request's
+    coverage snapshot, and the optional materialisation readers, rate tables, population
+    memo and place-options pool (`EngineOptions`)."""
+
+    graph: EngineGraphClient
+    resolver: EntityResolver
+    admission: Admission
+    llm: SupportsLLM
+    binder: Binder
+    sdmx: EngineSdmxClient
+    coverage: CoverageSnapshot
+    materialise_graph: GraphReader | None = None
+    materialise_sdmx: MaterialiseSdmxClient | None = None
+    rate_cache: RateTableCache | None = None
+    population_memo: OptionsPopulationMemo | None = None
+    place_options_pool: PlaceOptionsPool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RunPolicy:
+    """How a request's legs run. `deadline` is the request's soft deadline. Under
+    `degrade_on_error` a leg's application error becomes a `no_data` part; without it any
+    error fails the response. `use_semaphore` makes the legs draw on the request's shared
+    semaphore (`concurrency.bounded_semaphore`). `pac` enables place-as-constraint, and the
+    remaining flags are the response's options (`EngineOptions`)."""
+
+    deadline: float
+    degrade_on_error: bool
+    use_semaphore: bool
+    pac: bool = False
+    include_option_coverage: bool = False
+    stream_slot_options: bool = False
+    include_observations: bool = False
+    stream_observations: bool = False
+
+
+def _leg_reading(part: InterpretedPart) -> LegReading:
+    """What `part`'s leg reads its names as."""
+    return LegReading(
+        entities=list(part.entities),
+        entity_roles=dict(part.entity_roles),
+        member_entities=part.member_entities,
+        whole_entities=part.whole_entities,
+        source_scope=part.source_scope,
+        source_code=part.source_code,
+    )
+
+
+def _leg_recall_text(part: InterpretedPart) -> str:
+    """`part`'s measure less the words its sources and code state, then every coded
+    qualifier's phrase, verbatim (`recall_text`), which every user-visible surface of its
+    leg reads."""
+    return recall_text(
+        _measure_words(part.variable_text, part.source_scope, part.source_code),
+        part.coded_qualifiers,
+    )
+
+
+def _unanswered_leg(
+    part: InterpretedPart, index: int, *, reason: NoDataReason, degraded: bool = False
+) -> RegionResult:
+    """The `no_data` result of `part`'s leg when it has no answer of its own
+    (`_placeholder_no_data`)."""
+    return _placeholder_no_data(
+        _leg_recall_text(part),
+        index,
+        reason=reason,
+        entities=list(part.entities),
+        date_request=part.date_request,
+        unit_text=part.unit_text,
+        sources=restated_sources(part.source_scope, None),
+        source_code=_code_text(part.source_code),
+        role_query=part.role_query,
+        entity_roles=dict(part.entity_roles),
+        member_entities=part.member_entities,
+        whole_entities=part.whole_entities,
+        operations=part.operations,
+        open_axes=part.open_axes,
+        separate=part.separate,
+        degraded=degraded,
+    )
+
+
 async def _stream_one_variable(
-    v: str,
+    part: InterpretedPart,
     i: int,
     *,
-    entities: list[str],
-    date_request: DateRequest | None,
-    query: str,
-    pac: bool,
-    graph: EngineGraphClient,
-    resolver: EntityResolver,
-    admission: Admission,
-    llm: SupportsLLM,
-    binder: Binder,
-    sdmx: EngineSdmxClient,
-    base_timing: dict[str, int],
+    request: InterpretedRequest,
+    deps: FanOutDeps,
+    policy: RunPolicy,
     pre_resolved: dict[str, Resolution] | None,
-    deadline: float,
     queue: asyncio.Queue[Event | _RegionDone | _TaskFailed],
     landed: list[RegionResult],
     sem: asyncio.Semaphore | None,
-    degrade_on_error: bool,
-    entity_surfaces: dict[str, str] | None = None,
-    entity_words: dict[str, str] | None = None,
-    include_option_coverage: bool = False,
-    stream_slot_options: bool = False,
-    include_observations: bool = False,
-    stream_observations: bool = False,
-    role_query: str | None = None,
-    entity_roles: dict[str, list[DoorRole]] | None = None,
-    member_entities: frozenset[str] = frozenset(),
-    whole_entities: frozenset[str] = frozenset(),
-    unit_text: str | None = None,
-    unit_text_best_effort: bool = False,
-    source_scope: SourceScope | SourceRefusal | None = None,
-    source_code: PartCode | None = None,
-    dropped_qualifier_phrases: list[str] | None = None,
-    exclusions: PartExclusions | None = None,
-    operations: tuple[Operation, ...] = (),
-    open_axes: frozenset[RoleAxis] = frozenset(),
-    separate: bool = False,
-    query_text: str | None = None,
-    unclaimed: tuple[str, ...] = (),
-    qualifiers: tuple[CodedQualifier, ...] | None = None,
-    materialise_graph: GraphReader | None = None,
-    materialise_sdmx: MaterialiseSdmxClient | None = None,
-    rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
-    coverage: CoverageSnapshot,
     phase: LegPhase,
-    door: EntryPath = "parsed",
-    scope_intake: ScopeIntake | None = None,
-    table_words: str | None = None,
-    posted_quantity: ParsedQuantity | None = None,
     hold: HeldEvents | None = None,
 ) -> None:
-    """Run one variable leg, queue its events, then send one terminal marker.
+    """Run the leg of `part`, the request's part `i`, queue its events, then send one
+    terminal marker.
 
-    With `degrade_on_error=False`, any error fails the response. With it enabled,
-    non-infrastructure errors become `no_data`. `EngineInfraError` and the conversion-table
-    failures in `RATE_TABLE_REFUSALS` always fail the response. The qualifier sidecar is appended to the
-    recall/restatement text while `v` stays bare for structured resolution. `source_scope`
-    is the leg's compiled source mentions. A scope is what the leg answers under, and its
-    source words leave `v` (`_measure_words`). Resolution reads `v`, its recall text, its
-    role query and `query_text` without the provider-scope phrases in `scope_intake`
-    (`stated_scope.without_scope_phrases`). The restatement keeps those phrases. A refusal, or a
-    scope allowing nothing, makes the leg answer no_data and run no step
-    (`source_refusal_result`, `empty_scope_result`). `source_code` is the leg's compiled
-    publisher code. It supplies the statistical variables for recall, its words are
-    removed from `v`, and its refusal yields `no_data` after checking source refusals
+    Under `policy.degrade_on_error` a non-infrastructure error becomes `no_data`;
+    without it any error fails the response. `EngineInfraError` and the conversion-table
+    failures in `RATE_TABLE_REFUSALS` always fail the response. The part's coded
+    qualifiers' phrases join its measure as its recall and restatement text, while the
+    measure stays bare for structured resolution. A source scope is what the leg answers
+    under, and its source words leave the measure (`_measure_words`). Resolution reads the
+    measure, its recall text, its role query and the request's `query_text` without the
+    provider-scope phrases of the part's scope intake (`stated_scope.without_scope_phrases`);
+    the restatement keeps them. A source refusal, or a scope allowing nothing, makes the
+    leg answer no_data and run no step (`source_refusal_result`, `empty_scope_result`). The
+    part's publisher code supplies the statistical variables for recall, its words leave
+    the measure, and its refusal yields `no_data` after the source refusals
     (`source_code_refusal_result`).
-    `entity_surfaces` maps an entity name to the query words its recall resolves it through.
-    `entity_words` maps an entity name to the request's words for it, which bind masks
-    in the variable phrase (`ResolveState.entity_texts`).
-    `member_entities` are the entities asked for as their members
-    (`ResolveState.member_entities`), and `whole_entities` those the door states are read
-    whole (`ResolveState.whole_entities`), which the restatement states.
-    `entity_roles` also supplies the axes written into the leg's restatement, which includes
-    its source mentions (`restated_sources`). `operations` ride on the final
-    region and its restatement, their phrases join `dropped_qualifier_phrases` for this leg's
-    bind alone, and the region opens the slots they run over. `open_axes` are the leg's
-    open roles. Together with the flow axes its operations run over they are the axes
-    resolution leaves open (`asked_open_axes`). Place binding drops an axis a place binds,
-    and the part warns for each, and each a whole population asked member by
-    member opens (`RegionResult.listed_axes`), that the answer drops
-    (`with_dropped_open_roles`). `separate` marks a leg compared with the
-    others (`RegionResult.separate`). The final region is appended to `landed` before
-    its terminal marker is queued. `phase` records the step the leg is in
-    (`dfo_apis.search.runtime.budgets.leg_phase`). `door` is the door the leg was posted on
-    (`resolve_variable`). `scope_intake` is the leg's posted scope entries and total
-    intent (`resolve_variable`). `table_words` are the request's words for the tables
-    the part covers (`source_scan.SourcesAlone.table_words`), set when the request's text
-    names sources and nothing else (`resolve_variable`). `posted_quantity` is the quantity
-    the leg's part posts (`resolve_variable`). `hold` buffers the leg's first
-    `frame` or `shape` event and all events that follow (`HeldEvents`). Release them before
-    the completion marker if the final region has a matching measure and an
-    elected measure appears in its wording (`RegionResult.no_measure_matched`,
-    `RegionResult.elected_measure_unnamed`). Otherwise the fan-out collects the unreleased
+
+    The part's operations ride on the final region and its restatement, and their phrases
+    join its bind phrases for this leg's bind alone (`_bind_phrases`). Its open axes and
+    the flow axes its operations run over are the axes resolution leaves open
+    (`asked_open_axes`); place binding drops an axis a place binds, and the part warns for
+    each axis the answer drops, including each a whole population asked member by member
+    opens (`RegionResult.listed_axes`, `with_dropped_open_roles`). `pre_resolved` are the
+    leg's resolved entities, pins included. The final region is appended to `landed`
+    before its terminal marker is queued. `phase` records the step the leg is in
+    (`dfo_apis.search.runtime.budgets.leg_phase`). `hold` buffers the leg's first `frame`
+    or `shape` event and all events that follow (`HeldEvents`), released before the
+    completion marker if the final region has a matching measure and an elected measure
+    appears in its wording (`RegionResult.no_measure_matched`,
+    `RegionResult.elected_measure_unnamed`); otherwise the fan-out collects the unreleased
     events by leg index, including from legs cancelled at the deadline.
     """
     track_leg_phase(phase)
-    code = _code_text(source_code)
-    own = LegReading(
-        entities=entities,
-        entity_roles=entity_roles or {},
-        member_entities=member_entities,
-        whole_entities=whole_entities,
-        source_scope=source_scope,
-        source_code=source_code,
-    )
+    v = part.variable_text
+    scope_intake = part.scope_intake
+    operations = part.operations
+    open_axes = part.open_axes
+    separate = part.separate
+    code = _code_text(part.source_code)
+    own = _leg_reading(part)
 
     def texts(reading: LegReading) -> tuple[str, str]:
         """The leg's variable less the words its reading's sources and its code state, and
         that variable plus every sidecar CodedQualifier's phrase, verbatim, which every
         user-visible surface below reads."""
         words = _measure_words(v, reading.source_scope, reading.source_code)
-        return words, recall_text(words, qualifiers)
-
-    def pass_variable(reading: LegReading) -> str:
-        """The variable the pass of `reading` resolves (`measure_text`)."""
-        return measure_text(v, reading)
+        return words, recall_text(words, part.coded_qualifiers)
 
     def measure_text(text: str, reading: LegReading) -> str:
         """`text` less the words `reading`'s sources and code state (`_measure_words`) and
@@ -562,66 +590,66 @@ async def _stream_one_variable(
         part_code = reading.source_code
         words = texts(reading)[0]
         if isinstance(scope, SourceRefusal):
-            return source_refusal_result(words, scope, timing_by_step=base_timing)
+            return source_refusal_result(words, scope, timing_by_step=request.timing)
         if scope is not None and not scope.allowed:
-            return empty_scope_result(words, scope, timing_by_step=base_timing)
+            return empty_scope_result(words, scope, timing_by_step=request.timing)
         if isinstance(part_code, SourceCodeRefusal):
-            return source_code_refusal_result(words, part_code, timing_by_step=base_timing)
+            return source_code_refusal_result(words, part_code, timing_by_step=request.timing)
         # The words a scope phrase states are the scope entry's alone, so the leg's
         # binders and qualifier matching read the texts without them. Its restatement
         # keeps them, so posting it states the same scope. A text the phrases fill whole
         # is read as it is.
-        asked_roles = role_query if role_query is not None else query
+        query_text = request.query_text
         return await resolve_variable(
-            pass_variable(reading),
+            measure_text(v, reading),
             entities=reading.entities,
-            date_request=date_request,
+            date_request=part.date_request,
             detect_query=detect_text(reading),
-            role_query=without_scope_phrases(asked_roles, scope_intake) or asked_roles,
+            role_query=without_scope_phrases(part.role_query, scope_intake) or part.role_query,
             entity_roles=reading.entity_roles,
             member_entities=reading.member_entities,
             whole_entities=reading.whole_entities,
-            unit_text=unit_text,
-            unit_text_best_effort=unit_text_best_effort,
+            unit_text=part.unit_text,
+            unit_text_best_effort=part.unit_best_effort,
             source_scope=scope,
             source_code=part_code if isinstance(part_code, SeriesCodeMembers) else None,
-            dropped_qualifier_phrases=_bind_phrases(dropped_qualifier_phrases, operations),
-            exclusions=exclusions,
+            dropped_qualifier_phrases=_bind_phrases(list(part.bind_phrases), operations),
+            exclusions=part.exclusions,
             operations=operations,
             measure_words=lambda text: measure_text(text, reading),
             open_axes=asked_open_axes(open_axes, operations),
             query_text=query_text and (without_scope_phrases(query_text, scope_intake) or None),
-            unclaimed=unclaimed,
-            qualifiers=qualifiers,
-            pac=pac,
-            graph=graph,
-            resolver=resolver,
-            admission=admission,
-            llm=llm,
-            binder=binder,
-            sdmx=sdmx,
-            base_timing=base_timing,
+            unclaimed=request.unclaimed,
+            qualifiers=part.coded_qualifiers,
+            pac=policy.pac,
+            graph=deps.graph,
+            resolver=deps.resolver,
+            admission=deps.admission,
+            llm=deps.llm,
+            binder=deps.binder,
+            sdmx=deps.sdmx,
+            base_timing=request.timing,
             pre_resolved=pre_resolved,
-            entity_surfaces=entity_surfaces,
-            entity_words=entity_words,
+            entity_surfaces=dict(part.entity_surfaces),
+            entity_words=dict(part.entity_words),
             variable_index=i,
             emit=emit,
-            coverage=coverage,
-            door=door,
+            coverage=deps.coverage,
+            door=request.door,
             scope_intake=scope_intake,
-            sources_alone=table_words,
-            posted_quantity=posted_quantity,
+            sources_alone=part.table_words,
+            posted_quantity=part.quantity,
             options=EngineOptions(
-                deadline=deadline,
-                include_option_coverage=include_option_coverage,
-                stream_slot_options=stream_slot_options,
-                include_observations=include_observations,
-                stream_observations=stream_observations,
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
+                deadline=policy.deadline,
+                include_option_coverage=policy.include_option_coverage,
+                stream_slot_options=policy.stream_slot_options,
+                include_observations=policy.include_observations,
+                stream_observations=policy.stream_observations,
+                materialise_graph=deps.materialise_graph,
+                materialise_sdmx=deps.materialise_sdmx,
+                rate_cache=deps.rate_cache,
+                population_memo=deps.population_memo,
+                place_options_pool=deps.place_options_pool,
             ),
         )
 
@@ -641,27 +669,10 @@ async def _stream_one_variable(
             return
         # Infrastructure and conversion-table failures refuse the request. A placeholder
         # no_data would read as real missing data.
-        if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not degrade_on_error:
+        if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not policy.degrade_on_error:
             await queue.put(_TaskFailed(index=i, exc=exc))
             return
-        region = _placeholder_no_data(
-            texts(own)[1],
-            i,
-            reason="variable_not_resolved",
-            entities=entities,
-            date_request=date_request,
-            unit_text=unit_text,
-            sources=restated_sources(source_scope, None),
-            source_code=code,
-            role_query=role_query if role_query is not None else query,
-            entity_roles=entity_roles,
-            member_entities=member_entities,
-            whole_entities=whole_entities,
-            operations=operations,
-            open_axes=open_axes,
-            separate=separate,
-            degraded=True,
-        )
+        region = _unanswered_leg(part, i, reason="variable_not_resolved", degraded=True)
     else:
         # See RegionResult.restatement -- resolve_variable itself builds no
         # restatement (it has no ParsedPart dependency), so the leg's
@@ -671,13 +682,13 @@ async def _stream_one_variable(
         restatement = _leg_restatement(
             variable_text,
             entities=own.entities,
-            date_request=date_request,
-            unit_text=unit_text,
+            date_request=part.date_request,
+            unit_text=part.unit_text,
             sources=sources,
             source_code=code,
             directional=_success_directional(
                 region,
-                role_query=role_query if role_query is not None else query,
+                role_query=part.role_query,
                 entities=own.entities,
                 entity_roles=own.entity_roles,
             ),
@@ -696,8 +707,8 @@ async def _stream_one_variable(
             parsed_form=_leg_parsed_form(
                 variable_text,
                 entities=own.entities,
-                date_request=date_request,
-                unit_text=unit_text,
+                date_request=part.date_request,
+                unit_text=part.unit_text,
                 sources=sources,
                 source_code=code,
                 entity_roles=own.entity_roles,
@@ -720,162 +731,9 @@ async def _stream_one_variable(
     await queue.put(_RegionDone(index=i, region=region))
 
 
-@dataclass(frozen=True, slots=True)
-class _LegOverrides:
-    """The broadcast values and per-index overrides every leg-lookup helper
-    below reads, bundled so `_run_variables_streaming` and
-    `_launch_variable_tasks` pass one object instead of nine separate
-    parameters. See `_run_variables_streaming` for the `per_variable_*` overrides
-    and their broadcast defaults.
-    """
-
-    unique: list[str]
-    entities: list[str]
-    date_request: DateRequest | None
-    query: str
-    pre_resolved: dict[str, Resolution] | None
-    entity_surfaces: dict[str, str] | None
-    entity_words: dict[str, str] | None
-    entity_roles: dict[str, list[DoorRole]] | None
-    member_entities: frozenset[str]
-    per_variable_entities: list[list[str]] | None
-    per_variable_date_requests: list[DateRequest | None] | None
-    per_variable_role_queries: list[str] | None
-    per_variable_entity_roles: list[dict[str, list[DoorRole]]] | None
-    per_variable_member_entities: list[frozenset[str]] | None
-    per_variable_whole_entities: list[frozenset[str]] | None
-    per_variable_entity_surfaces: list[dict[str, str]] | None
-    per_variable_entity_words: list[dict[str, str]] | None
-    per_variable_unit_texts: list[str | None] | None
-    unit_text_best_effort: bool
-    per_variable_source_scopes: list[SourceScope | SourceRefusal | None] | None
-    per_variable_source_codes: list[PartCode | None] | None
-    per_variable_qualifiers: list[tuple[CodedQualifier, ...]] | None
-    per_variable_pre_resolved: list[dict[str, Resolution]] | None
-    per_variable_operations: list[tuple[Operation, ...]] | None
-    per_variable_open_axes: list[frozenset[RoleAxis]] | None
-    per_variable_separate: list[bool] | None
-    per_variable_dropped_qualifier_phrases: list[list[str]] | None
-    per_variable_exclusions: list[PartExclusions] | None
-    per_variable_scope_intakes: list[ScopeIntake | None] | None
-    door: EntryPath
-    per_variable_table_words: Sequence[str] | None = None
-    per_variable_quantities: Sequence[ParsedQuantity | None] | None = None
-
-
-def _leg_entities(overrides: _LegOverrides, i: int) -> list[str]:
-    return (
-        overrides.per_variable_entities[i]
-        if overrides.per_variable_entities is not None
-        else overrides.entities
-    )
-
-
-def _leg_date_request(overrides: _LegOverrides, i: int) -> DateRequest | None:
-    return (
-        overrides.per_variable_date_requests[i]
-        if overrides.per_variable_date_requests is not None
-        else overrides.date_request
-    )
-
-
-def _leg_unit_text(overrides: _LegOverrides, i: int) -> str | None:
-    return (
-        overrides.per_variable_unit_texts[i]
-        if overrides.per_variable_unit_texts is not None
-        else None
-    )
-
-
-def _leg_source_scope(overrides: _LegOverrides, i: int) -> SourceScope | SourceRefusal | None:
-    return (
-        overrides.per_variable_source_scopes[i]
-        if overrides.per_variable_source_scopes is not None
-        else None
-    )
-
-
-def _leg_source_code(overrides: _LegOverrides, i: int) -> PartCode | None:
-    return (
-        overrides.per_variable_source_codes[i]
-        if overrides.per_variable_source_codes is not None
-        else None
-    )
-
-
 def _code_text(code: PartCode | None) -> str | None:
     """The publisher code to echo in the leg's restatement."""
     return None if code is None else code.code
-
-
-def _leg_qualifiers(overrides: _LegOverrides, i: int) -> tuple[CodedQualifier, ...] | None:
-    return (
-        overrides.per_variable_qualifiers[i]
-        if overrides.per_variable_qualifiers is not None
-        else None
-    )
-
-
-def _leg_operations(overrides: _LegOverrides, i: int) -> tuple[Operation, ...]:
-    return (
-        overrides.per_variable_operations[i]
-        if overrides.per_variable_operations is not None
-        else ()
-    )
-
-
-def _leg_dropped_qualifier_phrases(
-    overrides: _LegOverrides, i: int, broadcast: list[str] | None
-) -> list[str] | None:
-    return (
-        overrides.per_variable_dropped_qualifier_phrases[i]
-        if overrides.per_variable_dropped_qualifier_phrases is not None
-        else broadcast
-    )
-
-
-def _leg_open_axes(overrides: _LegOverrides, i: int) -> frozenset[RoleAxis]:
-    return (
-        overrides.per_variable_open_axes[i]
-        if overrides.per_variable_open_axes is not None
-        else frozenset()
-    )
-
-
-def _leg_scope_intake(overrides: _LegOverrides, i: int) -> ScopeIntake | None:
-    return (
-        overrides.per_variable_scope_intakes[i]
-        if overrides.per_variable_scope_intakes is not None
-        else None
-    )
-
-
-def _leg_separate(overrides: _LegOverrides, i: int) -> bool:
-    return (
-        overrides.per_variable_separate[i] if overrides.per_variable_separate is not None else False
-    )
-
-
-def _leg_pre_resolved(overrides: _LegOverrides, i: int) -> dict[str, Resolution] | None:
-    return (
-        overrides.per_variable_pre_resolved[i]
-        if overrides.per_variable_pre_resolved is not None
-        else overrides.pre_resolved
-    )
-
-
-def _leg_variable_text(overrides: _LegOverrides, i: int) -> str:
-    """`unique[i]` composed with this leg's sidecar phrases (see
-    `_stream_one_variable`'s `qualifiers=` comment) -- used for the
-    soft-deadline backfill, the one `_placeholder_no_data` caller that never
-    reaches `_stream_one_variable`'s composition.
-    """
-    return recall_text(
-        _measure_words(
-            overrides.unique[i], _leg_source_scope(overrides, i), _leg_source_code(overrides, i)
-        ),
-        _leg_qualifiers(overrides, i),
-    )
 
 
 def _measure_words(
@@ -889,172 +747,9 @@ def _measure_words(
     return variable if code is None else without_code_words(variable, code.code)
 
 
-def _leg_role_query(overrides: _LegOverrides, i: int) -> str:
-    override = (
-        overrides.per_variable_role_queries[i]
-        if overrides.per_variable_role_queries is not None
-        else None
-    )
-    return override if override is not None else overrides.query
-
-
-def _leg_entity_roles(overrides: _LegOverrides, i: int) -> dict[str, list[DoorRole]] | None:
-    if overrides.per_variable_entity_roles is not None:
-        return overrides.per_variable_entity_roles[i]
-    return overrides.entity_roles
-
-
-def _leg_entity_surfaces(overrides: _LegOverrides, i: int) -> dict[str, str] | None:
-    if overrides.per_variable_entity_surfaces is not None:
-        return overrides.per_variable_entity_surfaces[i]
-    return overrides.entity_surfaces
-
-
-def _leg_entity_words(overrides: _LegOverrides, i: int) -> dict[str, str] | None:
-    if overrides.per_variable_entity_words is not None:
-        return overrides.per_variable_entity_words[i]
-    return overrides.entity_words
-
-
-def _leg_member_entities(overrides: _LegOverrides, i: int) -> frozenset[str]:
-    if overrides.per_variable_member_entities is not None:
-        return overrides.per_variable_member_entities[i]
-    return overrides.member_entities
-
-
-def _leg_whole_entities(overrides: _LegOverrides, i: int) -> frozenset[str]:
-    if overrides.per_variable_whole_entities is not None:
-        return overrides.per_variable_whole_entities[i]
-    return frozenset()
-
-
-def _launch_variable_tasks(
-    unique: list[str],
-    overrides: _LegOverrides,
-    *,
-    pac: bool,
-    graph: EngineGraphClient,
-    resolver: EntityResolver,
-    admission: Admission,
-    llm: SupportsLLM,
-    binder: Binder,
-    sdmx: EngineSdmxClient,
-    base_timing: dict[str, int],
-    deadline: float,
-    queue: asyncio.Queue,
-    landed: list[RegionResult],
-    sem: asyncio.Semaphore | None,
-    degrade_on_error: bool,
-    include_option_coverage: bool,
-    stream_slot_options: bool,
-    include_observations: bool,
-    stream_observations: bool,
-    dropped_qualifier_phrases: list[str] | None,
-    query_text: str | None,
-    unclaimed: tuple[str, ...],
-    materialise_graph: GraphReader | None,
-    materialise_sdmx: MaterialiseSdmxClient | None,
-    rate_cache: RateTableCache | None,
-    population_memo: OptionsPopulationMemo | None,
-    place_options_pool: PlaceOptionsPool | None,
-    coverage: CoverageSnapshot,
-    phases: Sequence[LegPhase],
-    holds: Mapping[int, HeldEvents],
-) -> list[asyncio.Task]:
-    """Launch one `_stream_one_variable` task per `unique[i]`, applying every
-    per-index override `overrides` includes (see `_LegOverrides` and the
-    `_leg_*` lookup helpers above), with the have `holds` keeps for it, if any.
-
-    `role_query` is passed as the raw per-index override (None when
-    unnamed), distinct from `_leg_role_query`'s fallback to
-    `overrides.query`: `_stream_one_variable` applies that identical
-    fallback itself when `role_query` is None (see its docstring), so
-    passing the raw override here is not a divergence from the
-    soft-deadline backfill's `_leg_role_query` call.
-    """
-    return [
-        asyncio.create_task(
-            _stream_one_variable(
-                v,
-                i,
-                entities=_leg_entities(overrides, i),
-                date_request=_leg_date_request(overrides, i),
-                query=overrides.query,
-                pac=pac,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=llm,
-                binder=binder,
-                sdmx=sdmx,
-                deadline=deadline,
-                base_timing=base_timing,
-                pre_resolved=_leg_pre_resolved(overrides, i),
-                entity_surfaces=_leg_entity_surfaces(overrides, i),
-                entity_words=_leg_entity_words(overrides, i),
-                queue=queue,
-                landed=landed,
-                sem=sem,
-                degrade_on_error=degrade_on_error,
-                include_option_coverage=include_option_coverage,
-                stream_slot_options=stream_slot_options,
-                include_observations=include_observations,
-                stream_observations=stream_observations,
-                role_query=(
-                    overrides.per_variable_role_queries[i]
-                    if overrides.per_variable_role_queries is not None
-                    else None
-                ),
-                entity_roles=_leg_entity_roles(overrides, i),
-                member_entities=_leg_member_entities(overrides, i),
-                whole_entities=_leg_whole_entities(overrides, i),
-                unit_text=_leg_unit_text(overrides, i),
-                unit_text_best_effort=overrides.unit_text_best_effort,
-                source_scope=_leg_source_scope(overrides, i),
-                source_code=_leg_source_code(overrides, i),
-                qualifiers=_leg_qualifiers(overrides, i),
-                dropped_qualifier_phrases=_leg_dropped_qualifier_phrases(
-                    overrides, i, dropped_qualifier_phrases
-                ),
-                exclusions=(
-                    overrides.per_variable_exclusions[i]
-                    if overrides.per_variable_exclusions is not None
-                    else None
-                ),
-                operations=_leg_operations(overrides, i),
-                open_axes=_leg_open_axes(overrides, i),
-                separate=_leg_separate(overrides, i),
-                query_text=query_text,
-                unclaimed=unclaimed,
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
-                coverage=coverage,
-                phase=phases[i],
-                door=overrides.door,
-                scope_intake=_leg_scope_intake(overrides, i),
-                table_words=(
-                    overrides.per_variable_table_words[i]
-                    if overrides.per_variable_table_words is not None
-                    else None
-                ),
-                posted_quantity=(
-                    overrides.per_variable_quantities[i]
-                    if overrides.per_variable_quantities is not None
-                    else None
-                ),
-                hold=holds.get(i),
-            )
-        )
-        for i, v in enumerate(unique)
-    ]
-
-
 @dataclass(slots=True)
 class _FanOutProgress:
-    """Mutable fold state `_run_variables_streaming`'s queue-draining loop
+    """Mutable fold state `run_parts`'s queue-draining loop
     threads through `_handle_fanout_item`: which leg indices have landed so
     far and the first hard failure any leg raised.
     """
@@ -1070,7 +765,7 @@ def _handle_fanout_item(
     """Fold one queue item into `progress`, or pass an Event through
     unchanged. `_stream_one_variable` has already appended a `_RegionDone`'s
     region to `landed`, so this fold feeds only the terminal
-    `out.regions` assembly at the end of `_run_variables_streaming`.
+    `out.regions` assembly at the end of `run_parts`.
     """
     if isinstance(item, _RegionDone):
         progress.results[item.index] = item.region
@@ -1084,148 +779,32 @@ def _handle_fanout_item(
     return item
 
 
-async def _run_variables_streaming(
-    unique: list[str],
+async def run_parts(
+    request: InterpretedRequest,
     *,
-    entities: list[str],
-    date_request: DateRequest | None,
-    query: str,
-    pac: bool,
-    graph: EngineGraphClient,
-    resolver: EntityResolver,
-    admission: Admission,
-    llm: SupportsLLM,
-    binder: Binder,
-    sdmx: EngineSdmxClient,
-    base_timing: dict[str, int],
-    pre_resolved: dict[str, Resolution] | None,
-    deadline: float,
-    degrade_on_error: bool,
-    use_semaphore: bool,
+    deps: FanOutDeps,
+    policy: RunPolicy,
     out: _FanOutResult,
-    include_option_coverage: bool = False,
-    stream_slot_options: bool = False,
-    include_observations: bool = False,
-    stream_observations: bool = False,
-    entity_surfaces: dict[str, str] | None = None,
-    entity_words: dict[str, str] | None = None,
-    entity_roles: dict[str, list[DoorRole]] | None = None,
-    member_entities: frozenset[str] = frozenset(),
-    per_variable_entities: list[list[str]] | None = None,
-    per_variable_date_requests: list[DateRequest | None] | None = None,
-    per_variable_role_queries: list[str] | None = None,
-    per_variable_entity_roles: list[dict[str, list[DoorRole]]] | None = None,
-    per_variable_member_entities: list[frozenset[str]] | None = None,
-    per_variable_whole_entities: list[frozenset[str]] | None = None,
-    per_variable_entity_surfaces: list[dict[str, str]] | None = None,
-    per_variable_entity_words: list[dict[str, str]] | None = None,
-    per_variable_unit_texts: list[str | None] | None = None,
-    unit_text_best_effort: bool = False,
-    per_variable_source_scopes: list[SourceScope | SourceRefusal | None] | None = None,
-    per_variable_source_codes: list[PartCode | None] | None = None,
-    per_variable_qualifiers: list[tuple[CodedQualifier, ...]] | None = None,
-    per_variable_pre_resolved: list[dict[str, Resolution]] | None = None,
-    per_variable_operations: list[tuple[Operation, ...]] | None = None,
-    per_variable_open_axes: list[frozenset[RoleAxis]] | None = None,
-    per_variable_separate: list[bool] | None = None,
-    dropped_qualifier_phrases: list[str] | None = None,
-    per_variable_dropped_qualifier_phrases: list[list[str]] | None = None,
-    per_variable_exclusions: list[PartExclusions] | None = None,
-    per_variable_scope_intakes: list[ScopeIntake | None] | None = None,
-    query_text: str | None = None,
-    unclaimed: tuple[str, ...] = (),
-    materialise_graph: GraphReader | None = None,
-    materialise_sdmx: MaterialiseSdmxClient | None = None,
-    rate_cache: RateTableCache | None = None,
-    population_memo: OptionsPopulationMemo | None = None,
-    place_options_pool: PlaceOptionsPool | None = None,
-    coverage: CoverageSnapshot,
-    door: EntryPath = "parsed",
-    per_variable_table_words: Sequence[str] | None = None,
-    per_variable_quantities: Sequence[ParsedQuantity | None] | None = None,
+    pre_resolved: Sequence[Mapping[str, Resolution]] | None = None,
 ) -> AsyncGenerator[Event]:
-    """Run one task per variable and yield each leg's events as they arrive.
+    """Run one leg per part of `request` and yield each leg's events as they arrive.
 
     The deadline and caller-initiated close cancel unfinished legs. Any
     abnormal exit also cancels and awaits every trailing task owned by landed
     regions. Cancellation runs in two passes so a pending cancellation during
     the awaits cannot leave later handles running. Normal completion, including
-    a soft timeout, returns live handles through `out.regions`.
+    a soft timeout, returns live handles through `out.regions`, one per part in posted
+    order, a part the deadline cut answering `timed_out`.
 
-    Per-variable entity, date, role-query, role, unit, source, qualifier, and
-    pre-resolution values override their broadcast counterparts by index.
-    `None` broadcasts the shared value. `per_variable_pre_resolved` replaces
-    the shared map. Parsed-door callers merge pins before passing it. `entity_surfaces`
-    maps an entity name to the query words every leg's recall resolves it through, and
-    `entity_words` to the request's words for it, which every leg's bind masks in its
-    variable phrase.
-    Request-level dependencies are broadcast unchanged.
-    `per_variable_operations` gives each leg its operations, which ride on its
-    region and restatement and join its bind's dropped phrases. `None` gives every
-    leg none. `per_variable_source_scopes` gives each leg its compiled source mentions.
-    `None` gives every leg none. `per_variable_source_codes` gives each leg its compiled
-    publisher code, and `None` gives every leg none. `per_variable_open_axes` gives each leg its open
-    roles, and `None` gives every leg none. `per_variable_separate` marks each leg compared
-    with the others (`RegionResult.separate`), and `None` marks none.
-    `per_variable_dropped_qualifier_phrases` gives each leg its dropped phrases in place
-    of the broadcast `dropped_qualifier_phrases`. `None` broadcasts them.
-    `per_variable_exclusions` gives each leg the stretches of the request that leave something
-    out and qualify its measure, with the requirements it judges them on; `None` gives every
-    leg none. `member_entities`
-    are the entities every leg is asked the members of, and `per_variable_member_entities`
-    supplies the override by leg. `per_variable_whole_entities` gives each leg the entities
-    its door states are read whole (`ResolveState.whole_entities`); `None` gives every leg
-    none. `per_variable_entity_surfaces` and `per_variable_entity_words`
-    give each leg its `entity_surfaces` and `entity_words`.
-    `per_variable_scope_intakes` gives each leg its posted scope entries and total intent,
-    and `None` gives every leg none.
-    `query_text` is supplied only for a single-variable request, and so are `unclaimed`, the
-    stretches of it no field of the reading claims (`source_spans.unclaimed_stretches`).
-    `unit_text_best_effort` marks every leg's unit text as the raw-text door's typed phrase.
-    `door` is the door every leg was posted on (`resolve_variable`).
-    `per_variable_table_words`, set when the request's text names sources and nothing else,
-    gives each leg the request's words for the tables its part covers
-    (`source_scan.SourcesAlone.table_words`), and each leg has its `frame` and `shape`
-    events until its final region shows those words name its elected measure. Once every leg
-    has finished or been cancelled at the deadline, the unreleased events go into
-    `out.withheld` (`_stream_one_variable`). `per_variable_quantities` gives each leg the
-    quantity its part posts; None, or a None entry, reads as a plain amount or count.
+    Each leg reads its part whole (`InterpretedPart`) and the request's door, query text
+    and unclaimed stretches. `pre_resolved` gives each leg its resolved entities, pins
+    included; None gives each leg its part's pins, or none. When a part has table words,
+    the request's text names sources and nothing else, and each leg holds its `frame` and
+    `shape` events until its final region shows those words name its elected measure. Once
+    every leg has finished or been cancelled at the deadline, the unreleased events go into
+    `out.withheld` (`_stream_one_variable`).
     """
-    overrides = _LegOverrides(
-        unique=unique,
-        entities=entities,
-        date_request=date_request,
-        query=query,
-        pre_resolved=pre_resolved,
-        entity_surfaces=entity_surfaces,
-        entity_words=entity_words,
-        entity_roles=entity_roles,
-        member_entities=member_entities,
-        per_variable_entities=per_variable_entities,
-        per_variable_date_requests=per_variable_date_requests,
-        per_variable_role_queries=per_variable_role_queries,
-        per_variable_entity_roles=per_variable_entity_roles,
-        per_variable_member_entities=per_variable_member_entities,
-        per_variable_whole_entities=per_variable_whole_entities,
-        per_variable_entity_surfaces=per_variable_entity_surfaces,
-        per_variable_entity_words=per_variable_entity_words,
-        per_variable_unit_texts=per_variable_unit_texts,
-        unit_text_best_effort=unit_text_best_effort,
-        per_variable_source_scopes=per_variable_source_scopes,
-        per_variable_source_codes=per_variable_source_codes,
-        per_variable_qualifiers=per_variable_qualifiers,
-        per_variable_pre_resolved=per_variable_pre_resolved,
-        per_variable_operations=per_variable_operations,
-        per_variable_open_axes=per_variable_open_axes,
-        per_variable_separate=per_variable_separate,
-        per_variable_dropped_qualifier_phrases=per_variable_dropped_qualifier_phrases,
-        per_variable_exclusions=per_variable_exclusions,
-        per_variable_scope_intakes=per_variable_scope_intakes,
-        door=door,
-        per_variable_table_words=per_variable_table_words,
-        per_variable_quantities=per_variable_quantities,
-    )
-
+    parts = request.parts
     queue: asyncio.Queue = asyncio.Queue()
     landed: list[RegionResult] = []
     # The request's single shared semaphore (dfo_apis.search.runtime.budgets.concurrency),
@@ -1235,49 +814,41 @@ async def _run_variables_streaming(
     # independently. Fail-closed -- bounded_semaphore() raises when called
     # outside core.resolve_events' scope, rather than silently running
     # this fan-out unbounded.
-    sem = bounded_semaphore() if use_semaphore else None
-    phases = [LegPhase() for _ in unique]
+    sem = bounded_semaphore() if policy.use_semaphore else None
+    phases = [LegPhase() for _ in parts]
     # Keep each leg's buffered events by index so they can be collected after cancellation.
     holds = (
-        {i: HeldEvents(queue.put) for i in range(len(unique))}
-        if per_variable_table_words is not None
+        {i: HeldEvents(queue.put) for i in range(len(parts))}
+        if any(part.table_words is not None for part in parts)
         else {}
     )
-    tasks = _launch_variable_tasks(
-        unique,
-        overrides,
-        pac=pac,
-        graph=graph,
-        resolver=resolver,
-        admission=admission,
-        llm=llm,
-        binder=binder,
-        sdmx=sdmx,
-        base_timing=base_timing,
-        deadline=deadline,
-        queue=queue,
-        landed=landed,
-        sem=sem,
-        degrade_on_error=degrade_on_error,
-        include_option_coverage=include_option_coverage,
-        stream_slot_options=stream_slot_options,
-        include_observations=include_observations,
-        stream_observations=stream_observations,
-        dropped_qualifier_phrases=dropped_qualifier_phrases,
-        query_text=query_text,
-        unclaimed=unclaimed,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-        rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
-        coverage=coverage,
-        phases=phases,
-        holds=holds,
+    resolved = (
+        [dict(resolutions) for resolutions in pre_resolved]
+        if pre_resolved is not None
+        else [dict(part.pins) or None for part in parts]
     )
+    tasks = [
+        asyncio.create_task(
+            _stream_one_variable(
+                part,
+                i,
+                request=request,
+                deps=deps,
+                policy=policy,
+                pre_resolved=resolved[i],
+                queue=queue,
+                landed=landed,
+                sem=sem,
+                phase=phases[i],
+                hold=holds.get(i),
+            )
+        )
+        for i, part in enumerate(parts)
+    ]
 
     progress = _FanOutProgress(results={}, n_pending=len(tasks))
     timed_out = False
+    deadline = policy.deadline
 
     try:
         try:
@@ -1327,26 +898,10 @@ async def _run_variables_streaming(
         await cancel_trailing_tasks(landed)
         raise
 
-    for i in range(len(unique)):
+    for i, part in enumerate(parts):
         if i not in progress.results:
-            progress.results[i] = _placeholder_no_data(
-                _leg_variable_text(overrides, i),
-                i,
-                reason="timed_out",
-                entities=_leg_entities(overrides, i),
-                date_request=_leg_date_request(overrides, i),
-                unit_text=_leg_unit_text(overrides, i),
-                sources=restated_sources(_leg_source_scope(overrides, i), None),
-                source_code=_code_text(_leg_source_code(overrides, i)),
-                role_query=_leg_role_query(overrides, i),
-                entity_roles=_leg_entity_roles(overrides, i),
-                member_entities=_leg_member_entities(overrides, i),
-                whole_entities=_leg_whole_entities(overrides, i),
-                operations=_leg_operations(overrides, i),
-                open_axes=_leg_open_axes(overrides, i),
-                separate=_leg_separate(overrides, i),
-            )
-    out.regions = [progress.results[i] for i in range(len(unique))]
+            progress.results[i] = _unanswered_leg(part, i, reason="timed_out")
+    out.regions = [progress.results[i] for i in range(len(parts))]
     out.withheld = [event for i in sorted(holds) for event in holds[i].withheld]
     out.timed_out = timed_out
 

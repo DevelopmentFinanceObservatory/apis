@@ -60,7 +60,7 @@ from search.engine.asked import (
 )
 from search.engine.entry.interpreted import finished_region
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
-from search.engine.fanout import _FanOutResult, _run_variables_streaming
+from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -471,50 +471,34 @@ async def resolve_parsed_entries(
     )
 
     out = _FanOutResult()
-    async for _ev in _run_variables_streaming(
-        [leg.variable_text for leg in legs],
-        entities=[],
-        date_request=None,
-        query="",
-        pac=pac,
-        graph=graph,
-        resolver=resolver,
-        admission=admission,
-        llm=llm,
-        binder=binder,
-        sdmx=sdmx,
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-        rate_cache=rate_cache,
-        population_memo=population_memo,
-        place_options_pool=place_options_pool,
-        base_timing=request.timing,
-        pre_resolved=None,
-        deadline=deadline,
-        degrade_on_error=True,
-        use_semaphore=True,
+    async for _ev in run_parts(
+        request,
+        deps=FanOutDeps(
+            graph=graph,
+            resolver=resolver,
+            admission=admission,
+            llm=llm,
+            binder=binder,
+            sdmx=sdmx,
+            coverage=coverage,
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            rate_cache=rate_cache,
+            population_memo=population_memo,
+            place_options_pool=place_options_pool,
+        ),
+        policy=RunPolicy(
+            deadline=deadline,
+            degrade_on_error=True,
+            use_semaphore=True,
+            pac=pac,
+            include_option_coverage=include_option_coverage,
+            stream_slot_options=stream_slot_options,
+            include_observations=include_observations,
+            stream_observations=stream_observations,
+        ),
         out=out,
-        include_option_coverage=include_option_coverage,
-        stream_slot_options=stream_slot_options,
-        include_observations=include_observations,
-        stream_observations=stream_observations,
-        per_variable_entities=[list(leg.entities) for leg in legs],
-        per_variable_date_requests=[leg.date_request for leg in legs],
-        per_variable_role_queries=[leg.role_query for leg in legs],
-        per_variable_entity_roles=[dict(leg.entity_roles) for leg in legs],
-        per_variable_member_entities=[leg.member_entities for leg in legs],
-        per_variable_whole_entities=[leg.whole_entities for leg in legs],
-        per_variable_entity_surfaces=[dict(leg.entity_surfaces) for leg in legs],
-        per_variable_entity_words=[dict(leg.entity_words) for leg in legs],
-        per_variable_unit_texts=[leg.unit_text for leg in legs],
-        per_variable_source_scopes=[leg.source_scope for leg in legs],
-        per_variable_source_codes=[leg.source_code for leg in legs],
-        per_variable_pre_resolved=per_variable_pre_resolved,
-        per_variable_operations=[leg.operations for leg in legs],
-        per_variable_open_axes=[leg.open_axes for leg in legs],
-        per_variable_separate=[leg.separate for leg in legs],
-        per_variable_quantities=[leg.quantity for leg in legs],
-        coverage=coverage,
+        pre_resolved=per_variable_pre_resolved,
     ):
         # Drain local-index progress events. The fan-out cleans up its regions
         # before propagating infrastructure errors or cancellation.

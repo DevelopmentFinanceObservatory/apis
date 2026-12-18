@@ -32,6 +32,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.interpreted import InterpretedRequest
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs
 from tests.apis.search.support._refusal_detail import assert_names_plainly
@@ -458,22 +459,20 @@ class TestQueryEchoShape:
 
     def test_a_posted_request_reaches_the_fan_out_as_the_parsed_door(self, monkeypatch):
         """A client's post keeps door "parsed" and no query, whatever its `raw_query`."""
-        seen: list[dict] = []
-        original = parsed_entry._run_variables_streaming
+        seen: list[InterpretedRequest] = []
+        original = parsed_entry.run_parts
 
-        def spy(*args, **kwargs):
-            seen.append(kwargs)
-            return original(*args, **kwargs)
+        def spy(request, **kwargs):
+            seen.append(request)
+            return original(request, **kwargs)
 
-        monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+        monkeypatch.setattr(parsed_entry, "run_parts", spy)
         resp = make_client().post(
             "/api/search/resolve",
             json=_fertility_kenya_payload(raw_query="fertility rate in Kenya"),
         )
         assert resp.status_code == 200
-        assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
-            ("parsed", "", None)
-        ]
+        assert [(r.door, r.query_text) for r in seen] == [("parsed", None)]
 
 
 class TestRefusalStatusParityWithRawText:

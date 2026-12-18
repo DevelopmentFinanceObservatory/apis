@@ -90,7 +90,7 @@ class InterpretedPart:
     `organisation_exclusions` those leaving out an organisation by its bare name
     (`parsed_fields.parsed_exclusions`). `operations` are its posted ones, then those its
     reading derives (`parsed.interpret_parts`). `scope_intake` is its stated scope and
-    total intent (`stated_scope.part_scope_intakes`), None where the door read none.
+    total intent (`stated_scope.part_scope_intakes`).
 
     `separate` marks a part compared with the others, `warnings` are the warnings its
     reading raised, `restatement` the part as a client posts it back, None when its text
@@ -122,7 +122,7 @@ class InterpretedPart:
     exclusions: PartExclusions
     organisation_exclusions: tuple[OrganisationExclusion, ...]
     operations: tuple[Operation, ...]
-    scope_intake: ScopeIntake | None
+    scope_intake: ScopeIntake
     separate: bool
     warnings: tuple[Warning, ...]
     restatement: ParsedPart | None

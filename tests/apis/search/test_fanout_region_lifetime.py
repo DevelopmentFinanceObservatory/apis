@@ -13,10 +13,11 @@ import pytest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.fanout import _FanOutResult, _RegionDone, _run_variables_streaming
+from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, _RegionDone, run_parts
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._interpreted import interpreted_part, interpreted_request
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -76,25 +77,25 @@ async def _run_cancellation_scenario() -> tuple[_FanOutResult, asyncio.Task]:
         patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable),
         patch("search.engine.fanout.asyncio.Queue", new=_SignalingQueue),
     ):
-        agen = _run_variables_streaming(
-            ["v0", "v1"],
-            entities=[],
-            date_request=None,
-            query="",
-            pac=False,
-            graph=graph,
-            resolver=resolver,
-            admission=admission,
-            llm=llm,
-            binder=GeminiBinder(),
-            sdmx=sdmx,
-            base_timing={},
-            pre_resolved=None,
-            deadline=time.monotonic() + 3600,
-            degrade_on_error=True,
-            use_semaphore=False,
+        agen = run_parts(
+            interpreted_request(
+                interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
+            ),
+            deps=FanOutDeps(
+                graph=graph,
+                resolver=resolver,
+                admission=admission,
+                llm=llm,
+                binder=GeminiBinder(),
+                sdmx=sdmx,
+                coverage=empty_coverage_snapshot(),
+            ),
+            policy=RunPolicy(
+                deadline=time.monotonic() + 3600,
+                degrade_on_error=True,
+                use_semaphore=False,
+            ),
             out=out,
-            coverage=empty_coverage_snapshot(),
         )
         driver = asyncio.create_task(_drain(agen))
         await marker_queued.wait()
@@ -153,25 +154,25 @@ def test_infra_error_cancels_a_completed_siblings_live_task_unread():
         raised: BaseException | None = None
         try:
             with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-                async for _ev in _run_variables_streaming(
-                    ["v0", "v1"],
-                    entities=[],
-                    date_request=None,
-                    query="",
-                    pac=False,
-                    graph=graph,
-                    resolver=resolver,
-                    admission=admission,
-                    llm=llm,
-                    binder=GeminiBinder(),
-                    sdmx=sdmx,
-                    base_timing={},
-                    pre_resolved=None,
-                    deadline=time.monotonic() + 3600,
-                    degrade_on_error=True,
-                    use_semaphore=False,
+                async for _ev in run_parts(
+                    interpreted_request(
+                        interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
+                    ),
+                    deps=FanOutDeps(
+                        graph=graph,
+                        resolver=resolver,
+                        admission=admission,
+                        llm=llm,
+                        binder=GeminiBinder(),
+                        sdmx=sdmx,
+                        coverage=empty_coverage_snapshot(),
+                    ),
+                    policy=RunPolicy(
+                        deadline=time.monotonic() + 3600,
+                        degrade_on_error=True,
+                        use_semaphore=False,
+                    ),
                     out=out,
-                    coverage=empty_coverage_snapshot(),
                 ):
                     pass
         except GraphInfraError as exc:

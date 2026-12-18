@@ -21,6 +21,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.events import serialize_sse
 from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -346,19 +347,17 @@ def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
     """The fan-out of a parser-read query gets the query, its text for a one-part request,
     and door "raw_text", so the binder frames fields as extraction's and qualifiers read
     the query."""
-    seen: list[dict] = []
-    original = parsed_entry._run_variables_streaming
+    seen: list[InterpretedRequest] = []
+    original = parsed_entry.run_parts
 
-    def spy(*args, **kwargs):
-        seen.append(kwargs)
-        return original(*args, **kwargs)
+    def spy(request, **kwargs):
+        seen.append(request)
+        return original(request, **kwargs)
 
-    monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+    monkeypatch.setattr(parsed_entry, "run_parts", spy)
     _serve(monkeypatch, _ok(_target()))
     _resolve()
-    assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
-        ("raw_text", _QUERY, _QUERY)
-    ]
+    assert [(r.door, r.query_text) for r in seen] == [("raw_text", _QUERY)]
 
 
 def _reply(variable: str, entity: dict, qualifier: str) -> dict:
@@ -369,16 +368,19 @@ def _reply(variable: str, entity: dict, qualifier: str) -> dict:
     }
 
 
-def _resolve_query(monkeypatch, query: str, reply: dict) -> tuple[ResolveResponse, list[dict]]:
-    """Resolve `query` with the service answering `reply`, and the fan-out's keywords."""
-    seen: list[dict] = []
-    original = parsed_entry._run_variables_streaming
+def _resolve_query(
+    monkeypatch, query: str, reply: dict
+) -> tuple[ResolveResponse, list[InterpretedRequest]]:
+    """Resolve `query` with the service answering `reply`, and the requests the fan-out
+    ran."""
+    seen: list[InterpretedRequest] = []
+    original = parsed_entry.run_parts
 
-    def spy(*args, **kwargs):
-        seen.append(kwargs)
-        return original(*args, **kwargs)
+    def spy(request, **kwargs):
+        seen.append(request)
+        return original(request, **kwargs)
 
-    monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+    monkeypatch.setattr(parsed_entry, "run_parts", spy)
     _serve(monkeypatch, _ok(reply))
     request = ResolveRequest(input=RawTextInput(query=query))
     response = asyncio.run(
@@ -402,13 +404,12 @@ def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
             "excluding multilateral donors",
         ),
     )
-    (kwargs,) = seen
-    assert (kwargs["query"], kwargs["query_text"]) == ("education aid to Kenya ;",) * 2
-    assert kwargs["per_variable_dropped_qualifier_phrases"] == [[]]
-    (exclusions,) = kwargs["per_variable_exclusions"]
-    assert [s.phrase for s in exclusions.stretches] == ["excluding multilateral donors"]
-    (intake,) = kwargs["per_variable_scope_intakes"]
-    assert intake.entries == ()
+    (request,) = seen
+    assert request.query_text == "education aid to Kenya ;"
+    (part,) = request.parts
+    assert part.bind_phrases == ()
+    assert [s.phrase for s in part.exclusions.stretches] == ["excluding multilateral donors"]
+    assert part.scope_intake.entries == ()
 
 
 def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch) -> None:
@@ -445,7 +446,7 @@ def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separ
         "entities": [{"text": "Kenya", "role": "destination"}],
     }
     _, seen = _resolve_query(monkeypatch, query, reply)
-    assert [kwargs["per_variable_separate"] for kwargs in seen] == [separate]
+    assert [[part.separate for part in request.parts] for request in seen] == [separate]
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
@@ -459,7 +460,7 @@ def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatc
         "entities": [{"text": "Kenya"}],
     }
     _, seen = _resolve_query(monkeypatch, query, reply)
-    assert [kwargs.get("unclaimed") for kwargs in seen] == [("excluding arrears",)]
+    assert [request.unclaimed for request in seen] == [("excluding arrears",)]
 
 
 def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:

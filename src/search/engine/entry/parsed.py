@@ -162,9 +162,11 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.fanout import (
+    FanOutDeps,
+    RunPolicy,
     _FanOutResult,
     _resolve_entities_bounded,
-    _run_variables_streaming,
+    run_parts,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
@@ -406,8 +408,10 @@ def interpret_parts(
     writes as the measure's qualifier joins its part's qualifiers
     (`parsed_fields.with_currency_qualifier`). A reader's wholly future year reads as a
     forecast, as the raw-text door reads it (`_time_for_part`). `scope_intakes`, each
-    part's stated scope, takes the phrases stating a provider scope out of the words judged
-    as narrowing its measure (`InterpretedPart.measure_qualifiers`). `pins` are each part's
+    part's stated scope, read from each part's own words when None, as a client's post with no
+    message reads it (`stated_scope.part_scope_intakes`), takes the phrases stating a
+    provider scope out of the words judged as narrowing its measure
+    (`InterpretedPart.measure_qualifiers`). `pins` are each part's
     confirmed pins (`confirm_part_pins`), none when None. `table_words` are, parallel to
     the parts, the query's words for the tables each covers when it names sources alone
     (`parser_parts.parsed_sources_alone`). `door` is the door the parts were posted on.
@@ -416,6 +420,10 @@ def interpret_parts(
     and its unclaimed stretches (`InterpretedRequest.query_text`). Every part of a request
     that posts a unit as `ParsedPart.unit` reads its unit best effort.
     """
+    if scope_intakes is None:
+        scope_intakes = part_scope_intakes(
+            message=None, part_texts=[scope_text(part) for part in posted]
+        )
     if parser_query is not None:
         # A reader's currency the query writes as a measure's qualifier is that qualifier,
         # and its constant prices alone the price basis "real" names, in the answer and in
@@ -518,7 +526,7 @@ def interpret_parts(
         measure_text(text, unit.measure_words)
         for text, unit in zip(variable_texts, unit_readings, strict=True)
     ]
-    intakes = scope_intakes if scope_intakes is not None else [None] * len(parts)
+    intakes = scope_intakes
     measure_qualifiers = [
         tuple(
             word
@@ -1081,6 +1089,22 @@ async def handle(
             yield ev
 
 
+def _run_policy(params: EntryParams, *, several: bool) -> RunPolicy:
+    """How the parsed door runs its legs: a request of `several` parts degrades a failing
+    leg to `no_data` and draws on the request's semaphore, and a request of one part fails
+    whole on any error."""
+    return RunPolicy(
+        deadline=params.deadline,
+        degrade_on_error=several,
+        use_semaphore=several,
+        pac=params.pac,
+        include_option_coverage=params.include_option_coverage,
+        stream_slot_options=params.stream_option_coverage,
+        include_observations=params.include_observations,
+        stream_observations=params.stream_observations,
+    )
+
+
 def _intake_message(inp: ParsedInput, exclusions: ParsedExclusions) -> str | None:
     """The message the stated scope reads: the query with each stretch `exclusions`
     admitted blanked where the message is the query, as the raw-text door reads the
@@ -1233,7 +1257,6 @@ async def _answer(
     request = dataclasses.replace(request, name_corrections=name_corrections)
     request.timing.update(_read_timing(params))
     legs = request.parts
-    table_words = [leg.table_words or "" for leg in legs] if alone is not None else None
 
     entities_flat = list(
         dict.fromkeys(
@@ -1248,60 +1271,29 @@ async def _answer(
         expected_results=len(legs),
     )
 
+    deps = FanOutDeps(
+        graph=graph,
+        resolver=resolver,
+        admission=admission,
+        llm=llm,
+        binder=params.binder,
+        sdmx=sdmx,
+        coverage=params.coverage,
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+        rate_cache=rate_cache,
+        population_memo=population_memo,
+        place_options_pool=place_options_pool,
+    )
     if len(legs) == 1:
         (leg,) = legs
         out = _FanOutResult()
         async with aclosing(
-            _run_variables_streaming(
-                [leg.variable_text],
-                entities=list(leg.entities),
-                date_request=leg.date_request,
-                query=request.query_text or "",
-                query_text=request.query_text,
-                unclaimed=request.unclaimed,
-                door=request.door,
-                pac=params.pac,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=llm,
-                binder=params.binder,
-                sdmx=sdmx,
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
-                base_timing=request.timing,
-                pre_resolved=dict(leg.pins) or None,
-                entity_surfaces=dict(leg.entity_surfaces) or None,
-                entity_words=dict(leg.entity_words) or None,
-                deadline=params.deadline,
-                degrade_on_error=False,
-                use_semaphore=False,
+            run_parts(
+                request,
+                deps=deps,
+                policy=_run_policy(params, several=False),
                 out=out,
-                include_option_coverage=params.include_option_coverage,
-                stream_slot_options=params.stream_option_coverage,
-                include_observations=params.include_observations,
-                stream_observations=params.stream_observations,
-                per_variable_role_queries=[leg.role_query],
-                per_variable_entity_roles=[dict(leg.entity_roles)],
-                per_variable_member_entities=[leg.member_entities],
-                per_variable_whole_entities=[leg.whole_entities],
-                per_variable_unit_texts=[leg.unit_text],
-                unit_text_best_effort=leg.unit_best_effort,
-                per_variable_source_scopes=[leg.source_scope],
-                per_variable_source_codes=[leg.source_code],
-                per_variable_qualifiers=[leg.coded_qualifiers],
-                per_variable_dropped_qualifier_phrases=[list(leg.bind_phrases)],
-                per_variable_exclusions=[leg.exclusions],
-                per_variable_operations=[leg.operations],
-                per_variable_open_axes=[leg.open_axes],
-                per_variable_separate=[leg.separate],
-                per_variable_scope_intakes=[leg.scope_intake],
-                per_variable_table_words=table_words,
-                per_variable_quantities=[leg.quantity],
-                coverage=params.coverage,
             )
         ) as events:
             async for ev in events:
@@ -1393,57 +1385,12 @@ async def _answer(
 
     out = _FanOutResult()
     async with aclosing(
-        _run_variables_streaming(
-            [leg.variable_text for leg in legs],
-            entities=[],
-            date_request=None,
-            query="",
-            door=request.door,
-            pac=params.pac,
-            graph=graph,
-            resolver=resolver,
-            admission=admission,
-            llm=llm,
-            binder=params.binder,
-            sdmx=sdmx,
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-            rate_cache=rate_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
-            base_timing=request.timing,
-            pre_resolved=None,
-            deadline=params.deadline,
-            degrade_on_error=True,
-            use_semaphore=True,
+        run_parts(
+            request,
+            deps=deps,
+            policy=_run_policy(params, several=True),
             out=out,
-            include_option_coverage=params.include_option_coverage,
-            stream_slot_options=params.stream_option_coverage,
-            include_observations=params.include_observations,
-            stream_observations=params.stream_observations,
-            per_variable_entities=[list(leg.entities) for leg in legs],
-            per_variable_date_requests=[leg.date_request for leg in legs],
-            per_variable_role_queries=[leg.role_query for leg in legs],
-            per_variable_entity_roles=[dict(leg.entity_roles) for leg in legs],
-            per_variable_member_entities=[leg.member_entities for leg in legs],
-            per_variable_whole_entities=[leg.whole_entities for leg in legs],
-            per_variable_entity_surfaces=[dict(leg.entity_surfaces) for leg in legs],
-            per_variable_entity_words=[dict(leg.entity_words) for leg in legs],
-            per_variable_unit_texts=[leg.unit_text for leg in legs],
-            unit_text_best_effort=legs[0].unit_best_effort,
-            per_variable_source_scopes=[leg.source_scope for leg in legs],
-            per_variable_source_codes=[leg.source_code for leg in legs],
-            per_variable_qualifiers=[leg.coded_qualifiers for leg in legs],
-            per_variable_dropped_qualifier_phrases=[list(leg.bind_phrases) for leg in legs],
-            per_variable_exclusions=[leg.exclusions for leg in legs],
-            per_variable_pre_resolved=per_variable_pre_resolved,
-            per_variable_operations=[leg.operations for leg in legs],
-            per_variable_open_axes=[leg.open_axes for leg in legs],
-            per_variable_separate=[leg.separate for leg in legs],
-            per_variable_scope_intakes=[leg.scope_intake for leg in legs],
-            per_variable_table_words=table_words,
-            per_variable_quantities=[leg.quantity for leg in legs],
-            coverage=params.coverage,
+            pre_resolved=per_variable_pre_resolved,
         )
     ) as events:
         async for ev in events:

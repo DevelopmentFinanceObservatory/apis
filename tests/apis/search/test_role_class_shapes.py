@@ -111,7 +111,13 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine import core as search_core
 from search.engine.entry.parsed import _open_axes_for_part
-from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
+from search.engine.fanout import (
+    FanOutDeps,
+    RunPolicy,
+    _FanOutResult,
+    _success_directional,
+    run_parts,
+)
 from search.engine.options.population_memo import _population_key
 from search.engine.region import (
     candidate_collapse,
@@ -148,6 +154,7 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._interpreted import interpreted_part, interpreted_request
 from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_bind_slot_reserve import reserve_state as _prune_state
 from tests.apis.search.test_two_ended_menu import index_row_node
@@ -1283,27 +1290,31 @@ def _run_leg(
     out = _FanOutResult()
 
     async def drain() -> None:
-        async for _event in _run_variables_streaming(
-            [query],
-            entities=["Kenya"],
-            date_request=None,
-            query=query,
-            pac=True,
-            graph=graph,
-            resolver=make_resolver(graph),
-            admission=Admission(graph=graph),
-            llm=BindLLM(),
-            binder=GeminiBinder(),
-            sdmx=FakeSdmxClient(observations={}, availability={}),
-            base_timing={},
-            pre_resolved=None,
-            deadline=time.monotonic() + 3600,
-            degrade_on_error=False,
-            use_semaphore=False,
+        part = interpreted_part(
+            query,
+            entities=("Kenya",),
+            role_query=query,
+            operations=operations,
+            open_axes=open_axes,
+        )
+        async for _event in run_parts(
+            interpreted_request(part),
+            deps=FanOutDeps(
+                graph=graph,
+                resolver=make_resolver(graph),
+                admission=Admission(graph=graph),
+                llm=BindLLM(),
+                binder=GeminiBinder(),
+                sdmx=FakeSdmxClient(observations={}, availability={}),
+                coverage=coverage,
+            ),
+            policy=RunPolicy(
+                deadline=time.monotonic() + 3600,
+                degrade_on_error=False,
+                use_semaphore=False,
+                pac=True,
+            ),
             out=out,
-            per_variable_operations=[operations],
-            per_variable_open_axes=[open_axes],
-            coverage=coverage,
         ):
             pass
 
