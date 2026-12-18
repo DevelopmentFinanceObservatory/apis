@@ -173,7 +173,7 @@ def _transfer_component(
             )
         except component_retention.ComponentWithdrawn:
             return False
-        except (keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
+        except (keeping.VersionUnknown, keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
             with datasets.transaction() as tx:
                 drawn_unavailable = (
                     drawn is not None and exc.version_id in v2_versions.input_closure(tx, [drawn])
