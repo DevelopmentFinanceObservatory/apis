@@ -19,6 +19,7 @@ from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
+from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
 from dfo_apis.presentation.store.v2_component_reads import sample_components
@@ -26,6 +27,11 @@ from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
+from dfo_data_tools.assembler.core.write_token import (
+    SHARE_WRITE_TOKEN_PREFIX,
+    mint_write_token,
+    write_token_digest,
+)
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
@@ -278,9 +284,8 @@ def test_legacy_store_deletion_updates_the_map_and_releases_the_page(
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
-    assert mapping.mapped_component_id(presentation, "oldOneAb") is None
-    assert _map(presentation, store, copies).deferred == 0
     assert mapping.mapped_component_id(presentation, "oldOneAb") == first
+    assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
     with presentation.transaction() as tx:
         row = tx.fetch_one(
             "SELECT released_at FROM presentation.component_withdrawal WHERE component_id = %s",
@@ -334,7 +339,9 @@ def test_recovery_releases_legacy_holds_after_deletion_was_recorded(
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb", mode="live")
     _map(presentation, store, copies)
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
     slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert page is not None
     assert slot and ("component", slot) in _holders(store, _DERIVED)
     legacy_holder = slot_holder("oldOneAb", 1)
     keeping.keep(store, copies, version_id=_DERIVED, holder=legacy_holder)
@@ -345,9 +352,8 @@ def test_recovery_releases_legacy_holds_after_deletion_was_recorded(
 
     with monkeypatch.context() as patch:
         patch.setattr(withdraw, "release_share_slots", interrupt)
-        with pytest.raises(RuntimeError, match="before slot cleanup"):
-            _map(presentation, store, copies)
-    assert ("component", slot) in _holders(store, _DERIVED)
+        assert recover_component_writes(presentation=presentation, datasets=store).failed == 1
+    assert ("component", page) in _holders(store, _DERIVED)
     assert legacy_holder in _holders(store, _DERIVED)
     assert _client(presentation).get(f"/v2/components/{slot}").status_code == 410
     assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
@@ -361,7 +367,6 @@ def test_recovery_releases_legacy_holds_after_deletion_was_recorded(
             )["released_at"]
             is not None
         )
-    assert _map(presentation, store, copies).mapped == 0
 
 
 @pytest.mark.live
@@ -766,3 +771,96 @@ def test_scheduled_mapping_excludes_overlapping_runner_and_recovers_expired_leas
         assert tx.fetch_one(
             "SELECT resume_after, lease_id, lease_until FROM presentation.component_mapping_cursor"
         ) == {"resume_after": "nextBatch", "lease_id": None, "lease_until": None}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_legacy_delete_withdraws_stale_page_and_live_slot_before_the_mapper(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    legacy_id = "oldOneAb"
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, legacy_id, mode="live")
+    token = mint_write_token(prefix=SHARE_WRITE_TOKEN_PREFIX)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
+            (write_token_digest(token), legacy_id),
+        )
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, legacy_id)
+    slot = mapping.mapped_component_id(presentation, f"{legacy_id}:1")
+    assert page is not None and slot is not None
+    holder = slot_holder(legacy_id, 1)
+    keeping.keep(store, copies, version_id=_DERIVED, holder=holder)
+    client = _client(presentation)
+    old = f"/v2/components/{legacy_id}"
+    assert client.get(old, follow_redirects=False).status_code == 308
+
+    # A legacy edit makes the projection stale without removing either public id.
+    LiveShareStore(store=presentation).replace_share(
+        share_id=legacy_id,
+        revision=1,
+        cards=[ShareCard(component_id=_CARD, revision=1, frame=FrameRef(_DATASET, _DERIVED))],
+        renderings={},
+    )
+    assert client.get(old, follow_redirects=False).status_code == 404
+    assert client.get(f"/v2/components/{page}").status_code == 200
+
+    def interrupt(*args, **kwargs):
+        raise RuntimeError("interrupted during tombstone")
+
+    with _legacy_client(presentation) as v1:
+        v1_path = f"/api/presentation/shares/{legacy_id}"
+        with monkeypatch.context() as patch:
+            patch.setattr(v2_components, "_record_legacy_slot_withdrawals", interrupt)
+            refused = v1.delete(v1_path, headers={"x-dfo-write-token": token})
+        assert refused.status_code == 503
+        assert v1.get(v1_path).status_code == 200
+        assert client.get(f"/v2/components/{page}").status_code == 200
+        deleted = v1.delete(v1_path, headers={"x-dfo-write-token": token})
+        assert deleted.status_code == 204, deleted.text
+        assert v1.get(v1_path).status_code == 404
+        assert v1.delete(v1_path, headers={"x-dfo-write-token": token}).status_code == 204
+
+    for url in (
+        f"/v2/components/{page}",
+        f"/v2/components/{page}?revision=1&expand=items",
+        f"/v2/components/{slot}?revision=1",
+        old,
+    ):
+        result = client.get(url, follow_redirects=False)
+        assert result.status_code == 410, result.text
+        assert result.json()["code"] == "component_withdrawn", url
+    with presentation.transaction() as tx:
+        pending = tx.fetch_all(
+            "SELECT component_id, withdrawn_by, released_at FROM presentation.component_withdrawal"
+        )
+    assert {row["component_id"] for row in pending} == {page, slot}
+    assert all(row["withdrawn_by"] == "v1" and row["released_at"] is None for row in pending)
+    assert holder in _holders(store, _DERIVED)
+    assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
+    assert {holder, ("component", page), ("component", slot)}.isdisjoint(_holders(store, _DERIVED))
+    assert _preflight_legacy_reader(presentation, tmp_path / "previous") == []
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_legacy_delete_recovers_slot_holds_when_projection_has_no_page(presentation, store, copies):
+    legacy_id = "oldOneAb"
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, legacy_id, mode="live")
+    mapper = mapping._Mapper(presentation, store, copies)
+    _, (row,) = mapper.read_share_revision(legacy_id, 1)
+    slot = mapper.slot(f"{legacy_id}:1", 1, _CARD, 1, row)
+    holder = slot_holder(legacy_id, 1)
+    keeping.keep(store, copies, version_id=_DERIVED, holder=holder)
+    assert mapping.mapped_component_id(presentation, legacy_id) is None
+
+    LiveShareStore(store=presentation).delete_share(share_id=legacy_id)
+    assert _client(presentation).get(f"/v2/components/{slot}").status_code == 410
+    assert holder in _holders(store, _DERIVED)
+    assert recover_component_writes(presentation=presentation, datasets=store).failed == 0
+    assert {holder, ("component", slot)}.isdisjoint(_holders(store, _DERIVED))

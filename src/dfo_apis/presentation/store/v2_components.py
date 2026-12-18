@@ -194,22 +194,53 @@ def record_withdrawal(
             "FROM presentation.share s WHERE m.old_id = s.id AND s.id = %s",
             (old_id,),
         )
-        slots = tx.fetch_all(
-            "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
-            "JOIN presentation.v2_component c ON c.id = m.comp_id "
-            "WHERE m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, %s) "
-            "AND c.withdrawn_at IS NULL ORDER BY c.id FOR NO KEY UPDATE OF c",
-            (old_id + ":",),
+        _record_legacy_slot_withdrawals(tx, old_id, cause=cause, by=by)
+
+
+def record_legacy_share_withdrawal(tx: Transaction, share_id: str) -> None:
+    """Tombstone v1 projections under the root lock held by the legacy delete."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return
+    page = tx.fetch_one(
+        "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.old_id = %s AND m.kind = 'share' AND m.authority = 'v1' "
+        "AND c.withdrawn_at IS NULL FOR NO KEY UPDATE OF c",
+        (share_id,),
+    )
+    if page is None:
+        # The mapper can commit live slots before their page is first visible.
+        _record_legacy_slot_withdrawals(tx, share_id, cause="legacy_share_deleted", by="v1")
+        return
+    record_withdrawal(
+        tx,
+        component_id=cast(str, page["id"]),
+        state_seq=cast(int, page["state_seq"]) + 1,
+        cause="legacy_share_deleted",
+        by="v1",
+    )
+
+
+def _record_legacy_slot_withdrawals(tx: Transaction, share_id: str, *, cause: str, by: str) -> None:
+    slots = tx.fetch_all(
+        "SELECT c.id, c.state_seq FROM presentation.v2_component_map m "
+        "JOIN presentation.v2_component c ON c.id = m.comp_id "
+        "WHERE m.kind = 'slot' AND m.authority = 'v1' AND starts_with(m.old_id, %s) "
+        "AND c.withdrawn_at IS NULL ORDER BY c.id FOR NO KEY UPDATE OF c",
+        (share_id + ":",),
+    )
+    for slot in slots:
+        _record_withdrawal(
+            tx,
+            component_id=cast(str, slot["id"]),
+            state_seq=cast(int, slot["state_seq"]) + 1,
+            cause=cause,
+            by=by,
+            tags=(),
         )
-        for slot in slots:
-            _record_withdrawal(
-                tx,
-                component_id=cast(str, slot["id"]),
-                state_seq=cast(int, slot["state_seq"]) + 1,
-                cause=cause,
-                by=by,
-                tags=(),
-            )
 
 
 def _record_withdrawal(
