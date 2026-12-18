@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import cast
 
-from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import (
     Edit,
@@ -168,14 +168,27 @@ def _move_component(
             expected_owner=source,
             owner=target,
             drawn_on=cast(str | None, row["drawn_on"]),
+            fallback=cast(dict[str, object] | None, row["fallback"]),
             source_version=cast(str | None, row["source_version"]),
             source_dataset=cast(str | None, row["source_dataset"]),
             versions=tuple(cast(list[str], row["snapshots"])),
         )
         try:
-            result = write_component(
-                presentation=presentation, datasets=datasets, copies=copies, edit=edit
-            )
+            try:
+                result = write_component(
+                    presentation=presentation, datasets=datasets, copies=copies, edit=edit
+                )
+            except keeping.VersionExpired:
+                # The durable component still belongs to the guest even after its bytes expire.
+                # Preserve its revision and references under the same CAS and subject fences.
+                result = write_component(
+                    presentation=presentation,
+                    datasets=datasets,
+                    copies=copies,
+                    edit=edit.model_copy(
+                        update={"dedup_key": f"{edit.dedup_key}:expired", "unavailable_move": True}
+                    ),
+                )
         except EditConflict:
             continue
         return not result.replayed
