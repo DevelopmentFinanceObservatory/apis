@@ -17,10 +17,9 @@ import os
 import tempfile
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
-from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Self
+from typing import Any
 from unittest.mock import patch
 
 from fastapi import FastAPI
@@ -57,17 +56,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.release.support import build_session_release
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
-
-
-class _PinnedDatetime(datetime):
-    """`datetime` whose `now` is noon UTC on `PINNED_DATE`: the day route 4 answers `as_of`
-    for and the engine keys its caches by."""
-
-    @classmethod
-    def now(cls, tz: tzinfo | None = None) -> Self:
-        return cls(PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC)
-
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime
 
 _SKILLS = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False)
 """A built skills index that matches no skill."""
@@ -155,14 +144,9 @@ def offline_app() -> Iterator[FastAPI]:
             # A clock a minute on at each read, so every bucket is full again for the next request.
             buckets=MinuteBuckets(clock=itertools.count(10**12, 60 * 10**9).__next__),
         )
-        # The extraction prompt's date, the day route 4 answers for and the engine's cache day.
-        extract_date = stack.enter_context(
-            patch("dfo_apis.search.reading.model_reads.extract.date")
-        )
-        extract_date.today.return_value = PINNED_DATE
-        extract_date.side_effect = date
-        for module in ("dfo_apis.v2.answer.route", "search.engine.core"):
-            stack.enter_context(patch(f"{module}.datetime", _PinnedDatetime))
+        # The day route 4 answers for, the engine's cache day and the extraction prompt's date.
+        for module in ("search.engine.core", "dfo_apis.search.runtime.durable_memo"):
+            stack.enter_context(patch(f"{module}.datetime", PinnedDatetime))
         stack.enter_context(patch.object(phase_rank_bind, "decide", _decide))
         yield build_v2_app(
             set(RouteGroup),

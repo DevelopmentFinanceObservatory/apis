@@ -33,7 +33,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.entry import parsed as parsed_entry
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs
+from tests.apis.search.support._harness import materialise_double_from_obs
 from tests.apis.search.support._refusal_detail import assert_names_plainly
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -41,7 +41,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     restrictive_catalogue,
 )
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
+from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -459,9 +459,7 @@ class TestQueryEchoShape:
 class TestRefusalStatusParityWithRawText:
     def test_same_utterance_resolves_the_same_status(self):
         client = make_client()
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
-            mock_date.today.return_value = PINNED_DATE
-            mock_date.side_effect = None
+        with patch("dfo_apis.search.runtime.durable_memo.datetime", PinnedDatetime):
             raw_resp = client.post(
                 "/api/search/resolve",
                 json={
