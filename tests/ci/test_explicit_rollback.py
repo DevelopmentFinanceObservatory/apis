@@ -82,13 +82,9 @@ def test_no_step_runs_the_older_images_migrate_cli():
 
 
 def test_the_first_deploy_over_a_pre_v2_serving_image_needs_no_override():
-    """A push deploys with an empty override, and the forward check has no path that treats a
-    pre-v2 serving image differently: its manifest goes to the incoming image's check like any
-    other."""
+    """A push deploys with an empty override. test_rollback_route.py runs the forward check
+    over a pre-v2 serving commit."""
     forward = next(step for step in _steps() if step.get("id") == "forward_check")
     assert forward["env"]["OVERRIDE"] == (
         "${{ github.event_name == 'workflow_dispatch' && inputs.override_compatibility || '' }}"
     )
-    text = (_ROOT / ".github" / "scripts" / "deploy_compatibility.sh").read_text()
-    assert "invalid choice" not in text
-    assert "predates" not in text

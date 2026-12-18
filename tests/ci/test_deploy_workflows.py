@@ -83,6 +83,7 @@ def test_each_caller_names_its_environment(caller: str, environment: str):
         "environment": environment,
         "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
         "target_sha": "${{ inputs.target_sha || '' }}",
+        "override_compatibility": "${{ inputs.override_compatibility || '' }}",
     }
     assert job["permissions"] == _CALLER_PERMISSIONS
     assert job["secrets"] == "inherit"
@@ -485,14 +486,22 @@ def test_maintenance_job_moves_to_the_new_image_after_both_migrations():
     assert names.index(update) < probe < worker
 
 
+@pytest.mark.parametrize("rollback", ["false", "true"])
 @pytest.mark.parametrize("environment", ["dev", "production", "v2"])
-def test_only_v2_defers_maintenance_until_the_worker_step(tmp_path, environment):
+def test_v2_and_every_rollback_defer_maintenance_until_the_worker_step(
+    tmp_path, environment, rollback
+):
+    """On v2 and on a rollback the maintenance job moves with the worker, after the probe and
+    the second rollback check; elsewhere it moved after the migrations."""
     step = "Point the datasets worker at the new image"
     assert _named(step)["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
-    ran, calls = _run_step(step, tmp_path, DEPLOY_ENVIRONMENT=environment)
+    assert _named(step)["env"]["ROLLBACK"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}"
+    )
+    ran, calls = _run_step(step, tmp_path, DEPLOY_ENVIRONMENT=environment, ROLLBACK=rollback)
     assert ran.returncode == 0, ran.stderr
     expected = ["run services update svc --image=svc"]
-    if environment == "v2":
+    if environment == "v2" or rollback == "true":
         expected.insert(0, "run jobs update svc --image=svc")
     assert calls == expected
 
@@ -589,10 +598,10 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     names = [step.get("name") for step in _steps()]
 
     assert names[-16:] == [
+        "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
-        "Check the store can still take the rollback target",
         "Point the datasets worker at the new image",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
@@ -604,7 +613,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Check the released image serves",
         "Fail on a failed warning step",
         "Follow the latest revision after a failure",
-        "Return the graph release and search catalogue jobs to the serving image",
+        "Return every job and the worker to the serving image",
     ]
     for name in ("Warm the candidate revision", "Move traffic to the candidate revision"):
         assert _named(name)["env"]["REVISION"] == _REVISION
@@ -934,7 +943,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
         ):
             guard = "steps.decide.outputs.deploy == 'true'" + {
                 "Point the datasets maintenance job at the new image": (
-                    " && inputs.environment != 'v2'"
+                    " && inputs.environment != 'v2'" + forward
                 ),
                 "Check the store can take the rollback target": rollback,
                 "Check the store can still take the rollback target": rollback,
@@ -971,7 +980,7 @@ def test_the_scheduled_jobs_follow_the_serving_image_before_anything_moves():
     assert decide["env"]["JOBS"] == _SCHEDULED_JOBS
 
 
-_RETURN_JOBS = "Return the graph release and search catalogue jobs to the serving image"
+_RETURN_JOBS = "Return every job and the worker to the serving image"
 _MOVE = "Move traffic to the candidate revision"
 
 
@@ -1040,30 +1049,115 @@ def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image
     assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, recorded)
 
 
-def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_serving_image(
-    tmp_path: Path,
-):
-    """The graph release and search catalogue jobs move to the new image before traffic does,
-    so a run that fails or is cancelled before the move points them at the image the serving
-    revisions run. The step runs on nothing else: after a successful move the new image
-    serves, and on success there is nothing to undo."""
+def _repointed_before_the_move(rollback: bool) -> set[str]:
+    """Every job and service a deploy or a rollback points at the new image before traffic
+    moves: the update sites in the steps that run on that route, and the migration jobs the
+    compatibility check points at its image, without the apis service."""
+    names = [step.get("name") for step in _steps()]
+    moved: set[str] = set()
+    for step in _steps()[: names.index(_MOVE)]:
+        guard = step.get("if", "")
+        on_rollback = "!(github.event_name == 'workflow_dispatch' && inputs.rollback)" not in guard
+        on_forward = " && inputs.rollback" not in guard.replace(
+            "!(github.event_name == 'workflow_dispatch' && inputs.rollback)", ""
+        )
+        if not (on_rollback if rollback else on_forward):
+            continue
+        if step.get("id") == "reconcile":
+            continue  # points the scheduled jobs at the serving image
+        moved |= set(
+            re.findall(
+                r'gcloud run (?:jobs|services) update "\$\{\{ vars\.(\w+) \}\}"',
+                step.get("run", ""),
+            )
+        )
+        if step.get("run") == '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"':
+            moved |= {
+                re.fullmatch(r"\$\{\{ vars\.(\w+) \}\}", step["env"][key]).group(1)
+                for key in ("JOB_DATASETS", "JOB_PRESENTATION")
+            }
+    # The stage step creates a revision that takes no traffic until the move.
+    return moved - {"SERVICE_APIS"}
+
+
+@pytest.mark.parametrize("rollback", [False, True], ids=["deploy", "rollback"])
+def test_a_run_that_stops_before_traffic_moves_returns_everything_it_moved(rollback: bool):
+    """A run that fails or is cancelled before the move returns every job and service it
+    pointed at the new image, so the image that serves runs everything again. On a rollback
+    only the three artefact jobs, which hold no store credential, move to the target before
+    the second check; the staged revision, whose startup writes to the store, comes after it."""
     restore = _named(_RETURN_JOBS)
     names = [step.get("name") for step in _steps()]
-
     assert restore["if"] == (
         "(failure() || cancelled()) && steps.decide.outputs.deploy == 'true'"
         " && steps.move.outcome != 'success'"
     )
     assert names.index(_RETURN_JOBS) > names.index(_MOVE)
-    assert restore["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
-    assert (
-        restore["env"]["JOBS"] == "${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}"
+    returned = set(re.findall(r"vars\.(\w+)", restore["env"]["JOBS"]))
+    returned.add(re.fullmatch(r"\$\{\{ vars\.(\w+) \}\}", restore["env"]["WORKER"]).group(1))
+
+    assert _repointed_before_the_move(rollback) <= returned
+    assert returned == _repointed_before_the_move(False) | _repointed_before_the_move(True)
+    if rollback:
+        second = names.index("Check the store can still take the rollback target")
+        early = set()
+        for step in _steps()[:second]:
+            if "!(github.event_name == 'workflow_dispatch' && inputs.rollback)" in step.get(
+                "if", ""
+            ):
+                continue
+            early |= set(
+                re.findall(
+                    r'gcloud run (?:jobs|services) update "\$\{\{ vars\.(\w+) \}\}"',
+                    step.get("run", ""),
+                )
+            )
+        assert early == {
+            "JOB_ORIGIN_CATALOGUE_CANDIDATE",
+            "JOB_GRAPH_RELEASE",
+            "JOB_SEARCH_CATALOGUE",
+        }
+        assert early <= returned
+
+
+@pytest.mark.parametrize("worker_step", ["skipped", "success", "failure"])
+def test_the_return_step_returns_the_jobs_and_a_moved_worker(tmp_path: Path, worker_step: str):
+    restore = _named(_RETURN_JOBS)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "deploy_reconcile.sh").write_text(
+        '#!/bin/bash\necho "reconcile $JOBS" >> "$GCLOUD_LOG"\n'
+    )
+    (scripts / "serving_image.sh").write_text("#!/bin/bash\necho host/repo/dfo-apis@sha256:old\n")
+    for script in scripts.iterdir():
+        script.chmod(0o755)
+    env = {
+        name: re.sub(r"\$\{\{ vars\.(\w+) \}\}", lambda m: m.group(1).lower(), value)
+        for name, value in restore["env"].items()
+        if not value.startswith("${{ steps.")
+    }
+    ran, calls = _run_step(
+        _RETURN_JOBS, tmp_path, DEPLOY_SCRIPTS=str(scripts), WORKER_STEP=worker_step, **env
     )
 
-    # Run as the workflow runs it, with the two jobs left on the new image and the previous
-    # revision serving.
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert calls[0] == (
+        "reconcile job_graph_release job_search_catalogue job_origin_catalogue_candidate"
+        " job_datasets_maintenance job_datasets_migrate job_presentation_migrate"
+    )
+    worker = ["run services update service_worker --image=host/repo/dfo-apis@sha256:old"]
+    assert calls[1:] == ([] if worker_step == "skipped" else worker)
+
+
+def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_serving_image(
+    tmp_path: Path,
+):
+    """The reconcile script returns every job the step names that runs another image."""
+    restore = _named(_RETURN_JOBS)
     serving, new = "host/repo/dfo-apis@sha256:old", _PUSHED
-    jobs = {"graph-release": new, "search-catalogue": new, "origin-catalogue": serving}
+    names = re.findall(r"vars\.JOB_(\w+)", restore["env"]["JOBS"])
+    jobs = {name.lower().replace("_", "-"): new for name in names}
+    jobs["origin-catalogue"] = serving
     state = cloud_run_fake.install(
         tmp_path / "bin",
         service={
@@ -1080,10 +1174,18 @@ def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_servi
             value,
         )
         for name, value in restore["env"].items()
+        if name in ("JOBS",)
     }
     ran = subprocess.run(
         ["bash", str(_SCRIPT.parent / "deploy_reconcile.sh")],
-        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", **env},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "SERVICE": "svc",
+            "REGION": "r",
+            "PROJECT_ID": "p",
+            **env,
+        },
         capture_output=True,
         text=True,
         check=False,
@@ -1099,7 +1201,7 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     names = [step.get("name") for step in _steps()]
 
     assert (
-        names.index("Fail on errors the candidate revision answered while warming") + 2
+        names.index("Fail on errors the candidate revision answered while warming") + 1
         == names.index("Point the datasets worker at the new image")
         == names.index("Move traffic to the candidate revision") - 1
     )

@@ -93,8 +93,8 @@ name: Deploy
 # in the incoming image against the serving image's manifest before either
 # `migrate up`. A rollback runs it in the serving image against the target's
 # manifest, which git builds from the target commit, once before the build and
-# again right before the worker and traffic move, and runs no migration job of
-# the target. A refusal, or a check that could not run, stops the run unless
+# again right before the target's apis revision is staged, and runs no
+# migration job of the target. A refusal, or a check that could not run, stops the run unless
 # the dispatch's override_compatibility names the commit it deploys.
 
 on:
@@ -358,9 +358,9 @@ jobs:
       # refusal costs no build. The serving image's `verify-compatible` runs as
       # an execution of each migration job pointed at that image, against the
       # target's manifest, which git builds from the target commit. A target
-      # equal to the serving image's build commit fails here: nothing would
-      # roll back. The step outputs the serving image, and the second check
-      # reuses it. See
+      # equal to the serving image's build commit means an earlier run moved
+      # traffic, and the step passes so the rerun carries on. The step outputs
+      # the serving image, and the second check stops unless it still serves. See
       # .github/scripts/deploy_compatibility.sh.
       - name: Check the store can take the rollback target
         id: rollback_check
@@ -543,11 +543,14 @@ jobs:
       # so the deploy points it at the new image here and executes it for the
       # settle, warning and description steps after the services move. It
       # moves after both migrations, so its next run finds the schema this
-      # image expects. The job and its variable come from `infra`, and the
-      # upfront variable check refuses the deploy when the variable is missing.
+      # image expects. On v2 and on every rollback it moves later, in the worker
+      # step, so no task of an image the second rollback check has not approved
+      # runs on its schedule. The job and its variable come from `infra`, and
+      # the upfront variable check refuses the deploy when the variable is
+      # missing.
       - name: Point the datasets maintenance job at the new image
         id: maintenance
-        if: steps.decide.outputs.deploy == 'true' && inputs.environment != 'v2'
+        if: steps.decide.outputs.deploy == 'true' && inputs.environment != 'v2' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
@@ -634,7 +637,7 @@ jobs:
       # code. It takes the image by its linux/amd64 manifest digest, and the
       # step after the traffic move points it at the string the staged
       # revision records. A deploy that stops before traffic moves returns it to the
-      # serving image (see "Return the graph release and search catalogue jobs
+      # serving image (see "Return every job and the worker
       # to the serving image"). The update also sets the job's args to the
       # build module, so the image and the module it runs move together.
       # deploy/graph-release.md covers the job.
@@ -798,6 +801,30 @@ jobs:
           echo "::error::Search catalogue verify still reports release_mismatch after 2 retries."
           exit 1
 
+      # The serving image kept writing while the target built, so on a
+      # rollback the serving image's check runs again, against the store as it
+      # is now, in the image the first check read. It runs before the stage
+      # step: the staged revision's startup queues the datasets move facts
+      # sweep, an operation row and a Cloud Task, so the target writes to the
+      # store from the moment its revision starts. Before this check nothing
+      # moves onto the target that can write to either store or that a caller
+      # or a schedule can reach; only the three artefact jobs above, which hold
+      # no store credential, run it.
+      - name: Check the store can still take the rollback target
+        id: rollback_check_again
+        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          MODE: rollback
+          TARGET: ${{ steps.target.outputs.sha }}
+          SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ inputs.override_compatibility }}
+        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
+
       # Image-only update against the service `infra` already defined. This
       # step uses `gcloud run services update`, not `gcloud run services
       # replace`, since replace takes a full manifest and would fight
@@ -911,25 +938,6 @@ jobs:
           echo "::error::The candidate revision answered a probe with an error, or could not be probed where the probe is required. Traffic stays on the previous revision. See the 'Warm the candidate revision' step."
           exit 1
 
-      # The serving image kept writing while the target built, so on a
-      # rollback the serving image's check runs again, against the store as it
-      # is now, right before the worker and traffic move, in the image the
-      # first check read.
-      - name: Check the store can still take the rollback target
-        id: rollback_check_again
-        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
-        env:
-          MODE: rollback
-          TARGET: ${{ steps.target.outputs.sha }}
-          SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
-          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
-          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
-          SERVICE: ${{ vars.SERVICE_APIS }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-          OVERRIDE: ${{ inputs.override_compatibility }}
-        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
-
       # The async operations worker (the `infra` repository's google_cloud_run_v2_service
       # .datasets_worker) runs the same image as the apis service. It moves
       # onto the new one after the candidate revision passes its probe and
@@ -947,10 +955,12 @@ jobs:
         if: steps.decide.outputs.deploy == 'true'
         env:
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
         run: |
           set -euo pipefail
-          # Keep scheduled cleanup on the serving image if the v2 probe fails.
-          if [[ "$DEPLOY_ENVIRONMENT" == v2 ]]; then
+          # Keep scheduled cleanup on the serving image until the v2 probe
+          # passes, and on a rollback until the second check approves.
+          if [[ "$DEPLOY_ENVIRONMENT" == v2 || "$ROLLBACK" == true ]]; then
             gcloud run jobs update "${{ vars.JOB_DATASETS_MAINTENANCE }}" \
               --image="${{ steps.image.outputs.image }}" \
               --region="${{ vars.REGION }}" \
@@ -1242,26 +1252,51 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # A job writes only its own image's format root. The graph release job
-      # (Cloud Scheduler, every 2 minutes) and the search catalogue job, which
-      # each graph release publish starts, move to the new image before traffic
-      # does, so a deploy that fails or is cancelled before the traffic move
-      # would leave them refreshing roots the serving image does not read, and
-      # on a format bump the roots it reads would stop moving. This step runs
-      # after a failure or a cancellation whenever the traffic move did not
-      # succeed, and points each job at the image the serving revisions run,
-      # read again from status.traffic, when it runs another
-      # (.github/scripts/deploy_reconcile.sh). A cancellation that landed after
-      # Cloud Run received the move finds the new image serving and leaves the
-      # jobs on it. Traffic split across revisions running different images
-      # leaves the jobs as they are with a warning. A runner lost before this
-      # step leaves the jobs on the new image, and the next run's decide step
-      # finds them behind and its reconcile step moves them.
-      - name: Return the graph release and search catalogue jobs to the serving image
+      # Until traffic moves, everything runs the image the apis service serves.
+      # A deploy that fails or is cancelled before the move would otherwise
+      # leave the jobs it pointed at the new image there: the graph release and
+      # search catalogue jobs refreshing roots the serving image does not read,
+      # the origin catalogue candidate job, the maintenance job running its
+      # tasks on its schedule, and the two migration jobs. On a rollback that
+      # would leave the target's code running beside a store the second check
+      # refused. This step runs after a failure or a cancellation whenever the
+      # traffic move did not succeed, and points each of those jobs at the image
+      # the serving revisions run, read again from status.traffic, when it runs
+      # another (.github/scripts/deploy_reconcile.sh). When the worker step ran,
+      # it points the worker back at that image too. A cancellation that landed
+      # after Cloud Run received the move finds the new image serving and
+      # leaves everything on it. Traffic split across revisions running
+      # different images leaves the jobs and the worker as they are with a
+      # warning. A runner lost before this step leaves them on the new image,
+      # and the next run's decide and reconcile steps move the scheduled ones.
+      - name: Return every job and the worker to the serving image
         if: (failure() || cancelled()) && steps.decide.outputs.deploy == 'true' && steps.move.outcome != 'success'
         env:
           SERVICE: ${{ vars.SERVICE_APIS }}
-          JOBS: ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
+          JOBS: >-
+            ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
+            ${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }} ${{ vars.JOB_DATASETS_MAINTENANCE }}
+            ${{ vars.JOB_DATASETS_MIGRATE }} ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          WORKER: ${{ vars.SERVICE_WORKER }}
+          WORKER_STEP: ${{ steps.worker.outcome }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
-        run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
+        run: |
+          set -euo pipefail
+          "$DEPLOY_SCRIPTS/deploy_reconcile.sh"
+          if [ "$WORKER_STEP" = skipped ] || [ -z "$WORKER_STEP" ]; then
+            exit 0
+          fi
+          rc=0
+          serving="$("$DEPLOY_SCRIPTS/serving_image.sh")" || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "::warning::Traffic is split across images, so the worker stays as it is."
+            exit 0
+          fi
+          [ "$rc" -eq 0 ] || exit "$rc"
+          gcloud run services update "$WORKER" \
+            --image="$serving" \
+            --region="$REGION" \
+            --project="$PROJECT_ID" \
+            --quiet
+          echo "Returned the worker to $serving."

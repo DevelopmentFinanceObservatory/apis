@@ -1,46 +1,55 @@
 #!/usr/bin/env bash
 # Asks the newer image whether the other image can run beside both stores, with
-# `verify-compatible --other-manifest FILE` from each migrate module, run as an
-# execution of that store's migration job, which logs in as the migrator.
+# `verify-compatible` from each migrate module, run as an execution of that
+# store's migration job, which logs in as the migrator.
 #
-# MODE=forward runs it in the incoming image, CHECKER, against the manifest of
-# the image the apis service serves, before either `migrate up`. MODE=rollback
-# runs it in the serving image against the manifest of TARGET, the rollback
-# target. The other image's manifest comes from its commit through git alone
-# (migration_manifests.py), so no code of the other image runs. On a forward
-# deploy that commit is the serving image's DFO_BUILD_COMMIT, read from the
-# image's config in the registry.
+# The direction is a fact of the two commits: a TARGET that is an ancestor of
+# the serving image's build commit (DFO_BUILD_COMMIT, read from the image's
+# config in the registry) is a rollback, and a serving commit that is an
+# ancestor of TARGET is a forward deploy. MODE, the run's rollback input, must
+# agree, or the script fails with exit 1 naming the direction. Diverged
+# commits, or a serving image without a known build commit, are unchecked.
+#
+# MODE=forward runs the check in the incoming image, CHECKER, against the
+# serving commit's manifest, before either `migrate up`. MODE=rollback runs it
+# in the serving image against TARGET's manifest. The manifest comes from that
+# commit through git alone (migration_manifests.py), so no code of the other
+# image runs. A rollback whose TARGET already serves was moved by an earlier
+# run of the dispatch; the script prints a notice and exits 0 without a check.
 #
 # A Cloud Run execution has no stdin and no runner file, so the manifest
 # travels in the execution's DFO_OTHER_MANIFEST variable, and the execution
 # runs `python -m MODULE verify-compatible --other-manifest-env
 # DFO_OTHER_MANIFEST`. The variable is set with gcloud's `^@^` delimiter, since
-# the manifest holds commas and never an `@`.
-# Each job is pointed at CHECKER first, with its `up` args, so the job and the
-# image the check ran in agree. The execution starts with `--async` and is read
-# by its own name.
+# the manifest holds commas and never an `@`. Each job is pointed at CHECKER
+# first, with its `up` args, and goes back to the image it ran on exit, also
+# on a cancellation, unless a forward deploy proceeds. The execution starts
+# with `--async` and is read by its own name.
 #
-# The check's exit status decides: 0 approves, 3 refuses (REFUSED_EXIT), and
-# anything else, 4 (UNCHECKED_EXIT) included, means the check could not run.
-# A failure prints its class, the execution's name and a `gcloud logging read`
-# query an operator can paste to see the execution's JSON lines (`refused`,
-# `unchecked`), which name each code; the deploy itself reads no logs. A
-# manifest longer than Cloud Run's limit for one environment variable value
-# (MAX_MANIFEST_BYTES) is unchecked before its execution starts. Any state it cannot check (split traffic, an unreadable service
-# or image, a commit the clone lacks, a manifest that cannot be built) counts
-# as unchecked. Nothing proceeds on a check that did not run.
+# The check's exit status, read from the execution's task, decides: 0
+# approves, 3 refuses (REFUSED_EXIT), and anything else, 4 (UNCHECKED_EXIT)
+# included, means the check could not run. A failure prints its class, the
+# execution's name and a `gcloud logging read` query an operator can paste to
+# see the execution's JSON lines, which name each code; the script reads no
+# logs. A manifest longer than Cloud Run's limit for one environment variable
+# value (MAX_MANIFEST_BYTES) is unchecked before its execution starts. Any
+# state it cannot check (split traffic, an unreadable service, job or image, a
+# serving image that changed since the first rollback check, a commit the
+# clone lacks, a manifest that cannot be built) counts as unchecked. Nothing
+# proceeds on a check that did not run.
 #
 # OVERRIDE is the run's typed override_compatibility input. It must be empty or
 # the full commit TARGET names; any other value fails at once. Equal to TARGET,
 # it turns each refusal and each unchecked store into a warning naming what it
-# overrode, and the script exits 0.
+# overrode, and the script exits 0. It does not change a direction that
+# disagrees with MODE.
 #
 # Env:
 #   MODE              forward or rollback -- required
 #   TARGET            the commit this run deploys -- required
 #   CHECKER           forward: the incoming image -- required on forward
-#   SERVING_IMAGE     rollback: the serving image an earlier run read --
-#                     optional, read from the service when unset
+#   SERVING_IMAGE     the serving image the first rollback check read -- the
+#                     second check only
 #   JOB_DATASETS      the datasets migration job (vars.JOB_DATASETS_MIGRATE) -- required
 #   JOB_PRESENTATION  the presentation migration job (vars.JOB_PRESENTATION_MIGRATE) -- required
 #   SERVICE           Cloud Run service name (vars.SERVICE_APIS) -- required
@@ -52,10 +61,10 @@
 #   GITHUB_OUTPUT     the step's output file -- required
 #
 # Writes `serving=<image>` to GITHUB_OUTPUT once the serving image is read.
-# Exits 0 when both stores approve or the override covers every failure, 3
-# when a store refused, 4 when no store refused and one went unchecked, and 1
-# on an override that names another commit or a rollback whose target is the
-# serving image's own commit.
+# Exits 0 when both stores approve, the override covers every failure, or a
+# rollback's target already serves; 3 when a store refused; 4 when no store
+# refused and one went unchecked; and 1 on an override that names another
+# commit, a direction that disagrees with MODE, or a job it could not return.
 
 set -euo pipefail
 
@@ -93,9 +102,11 @@ fail() {
 finish() {
   if [ "${#failures[@]}" -eq 0 ]; then
     echo "Both stores approve: the other image can run beside them."
+    [ "$MODE" = forward ] && keep=true
     exit 0
   fi
   if [ -n "$OVERRIDE" ]; then
+    [ "$MODE" = forward ] && keep=true
     for failure in "${failures[@]}"; do
       echo "::warning::override_compatibility=$OVERRIDE overrode: $failure"
     done
@@ -107,7 +118,7 @@ finish() {
   exit "$UNCHECKED_EXIT"
 }
 
-# Sets `serving` to the image the apis service serves.
+# Sets `serving` to the image the apis service serves now.
 read_serving() {
   local rc=0
   serving="$("$here/serving_image.sh")" || rc=$?
@@ -118,7 +129,6 @@ read_serving() {
     fail unchecked "Could not read the image '$SERVICE' serves."
     return 1
   fi
-  echo "serving=$serving" >>"$GITHUB_OUTPUT"
 }
 
 # Prints the commit an image's config names as DFO_BUILD_COMMIT, which the
@@ -136,40 +146,81 @@ for entry in (image.get("config") or {}).get("Env") or []:
 '
 }
 
-# The manifest comes from one commit, named here and nowhere else: the serving
-# image's build commit on a forward deploy, TARGET on a rollback. A manifest
-# carries no image identity, so the check approves whatever commit it is given.
+ancestor() {
+  git merge-base --is-ancestor "$1" "$2" 2>/dev/null
+}
+
 case "$MODE" in
-  forward)
-    : "${CHECKER:?CHECKER is required on a forward deploy}"
-    read_serving || finish
-    other="$(build_commit "$serving")" || other=""
-    if [[ ! "$other" =~ ^[0-9a-f]{40}$ ]]; then
-      fail unchecked "The serving image ${serving##*/} names no build commit, so its migrations cannot be read."
-      finish
-    fi
-    ;;
-  rollback)
-    serving="${SERVING_IMAGE:-}"
-    if [ -z "$serving" ]; then
-      read_serving || finish
-    else
-      echo "serving=$serving" >>"$GITHUB_OUTPUT"
-    fi
-    CHECKER="$serving"
-    # A target equal to the serving image's commit checks that image against
-    # itself, which approves anything and rolls nothing back.
-    if [ "$(build_commit "$serving" || true)" = "$TARGET" ]; then
-      echo "::error::The serving image ${serving##*/} was built from $TARGET, the rollback target, so there is nothing to roll back. Dispatch without rollback to redeploy it."
-      exit 1
-    fi
-    other="$TARGET"
-    ;;
+  forward | rollback) ;;
   *)
     echo "::error::MODE must be forward or rollback, not '$MODE'."
     exit 1
     ;;
 esac
+
+# The serving image. The second rollback check reads the service again and
+# stops when it no longer serves the image the first check read.
+read_serving || finish
+if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
+  fail unchecked "'$SERVICE' serves ${serving##*/}, not ${SERVING_IMAGE##*/}, which the first check read."
+  finish
+fi
+echo "serving=$serving" >>"$GITHUB_OUTPUT"
+serving_commit="$(build_commit "$serving" || true)"
+[[ "$serving_commit" =~ ^[0-9a-f]{40}$ ]] || serving_commit=""
+
+# A rollback whose target already serves has moved traffic in an earlier run of
+# this dispatch. The store already runs beside the target, so there is nothing
+# to check, and the rerun carries on with the steps after the switch. A first
+# run whose target equals the serving commit looks the same from the service
+# and the store, and carrying on moves everything onto the image already
+# serving, which is safe.
+if [ "$MODE" = rollback ] && [ "$serving_commit" = "$TARGET" ]; then
+  echo "::notice::The serving image ${serving##*/} was built from $TARGET, the rollback target, so an earlier run moved traffic. Carrying on with the steps after the switch."
+  exit 0
+fi
+
+# The direction comes from the two commits, not from the rollback input: a
+# target that is an ancestor of the serving commit is a rollback, and a
+# serving commit that is an ancestor of the target is a forward deploy.
+direction=""
+if ! git cat-file -e "${TARGET}^{commit}" 2>/dev/null; then
+  fail unchecked "Commit $TARGET is not in this clone, so its direction and migrations cannot be read."
+  finish
+elif [ -z "$serving_commit" ]; then
+  fail unchecked "The serving image ${serving##*/} names no build commit, so neither its direction nor its migrations can be read."
+elif ! git cat-file -e "${serving_commit}^{commit}" 2>/dev/null; then
+  fail unchecked "The serving commit $serving_commit is not in this clone, so its direction and migrations cannot be read."
+elif [ "$serving_commit" = "$TARGET" ] || ancestor "$serving_commit" "$TARGET"; then
+  direction=forward
+elif ancestor "$TARGET" "$serving_commit"; then
+  direction=rollback
+else
+  fail unchecked "$TARGET and the serving commit $serving_commit have diverged: neither is an ancestor of the other."
+fi
+if [ -n "$direction" ] && [ "$direction" != "$MODE" ]; then
+  if [ "$direction" = rollback ]; then
+    echo "::error::$TARGET is an ancestor of the serving commit $serving_commit, so this run is a rollback. Dispatch it with rollback selected."
+  else
+    echo "::error::$TARGET is not an ancestor of the serving commit $serving_commit, so this run is a forward deploy, not a rollback. Dispatch it with rollback cleared."
+  fi
+  exit 1
+fi
+# Only the typed override carries an unknown direction on to the check.
+[ -n "$direction" ] || [ -n "$OVERRIDE" ] || finish
+
+# The manifest comes from one commit, named here and nowhere else: the serving
+# commit on a forward deploy, TARGET on a rollback. A manifest carries no image
+# identity, so the check approves whatever commit it is given. A rollback's
+# check runs in the serving image.
+if [ "$MODE" = forward ]; then
+  : "${CHECKER:?CHECKER is required on a forward deploy}"
+  other="$serving_commit"
+  [ -n "$other" ] || finish
+else
+  CHECKER="$serving"
+  other="$TARGET"
+fi
 echo "The check runs in ${CHECKER##*/} against the migrations of $other."
 
 manifests="$(mktemp -d)"
@@ -182,6 +233,32 @@ if ! python3 "$here/migration_manifests.py" "$other" "$manifests"; then
   finish
 fi
 
+# Each migration job goes back to the image it ran before the check, unless a
+# forward deploy proceeds, which applies the incoming image's migrations next.
+# The trap also runs when the run is cancelled.
+restore=()
+keep=false
+# shellcheck disable=SC2329 # the EXIT trap calls it
+restore_jobs() {
+  local entry failed=0
+  [ "$keep" = true ] && return 0
+  for entry in ${restore[@]+"${restore[@]}"}; do
+    if gcloud run jobs update "${entry%%=*}" \
+      --image="${entry#*=}" \
+      --region="$REGION" \
+      --project="$PROJECT_ID" \
+      --quiet; then
+      echo "Returned '${entry%%=*}' to ${entry#*=}."
+    else
+      echo "::error::Could not return '${entry%%=*}' to ${entry#*=}."
+      failed=1
+    fi
+  done
+  [ "$failed" -eq 0 ] || exit 1
+}
+trap restore_jobs EXIT
+trap 'exit 130' INT TERM
+
 checked=0
 for store in datasets presentation; do
   checked=$((checked + 1))
@@ -190,6 +267,15 @@ for store in datasets presentation; do
   else
     job="$JOB_PRESENTATION" module=dfo_apis.presentation.store.migrate
   fi
+  before="$(gcloud run jobs describe "$job" \
+    --region="$REGION" \
+    --project="$PROJECT_ID" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')" || before=""
+  if [ -z "$before" ]; then
+    fail unchecked "Could not read the image '$job' runs."
+    continue
+  fi
+  restore+=("$job=$before")
   if ! gcloud run jobs update "$job" \
     --image="$CHECKER" \
     --args="-m,$module,up" \
