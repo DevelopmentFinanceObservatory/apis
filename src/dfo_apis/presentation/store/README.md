@@ -118,6 +118,8 @@ with store.begin_write(
     ctx.append(record=revision_record, composition_entry=composition_append)
 ```
 
+`LivePresentationStore` reads and writes a card for its own v1 routes, and raises `DraftNotFound` for a card whose mapped v2 component is withdrawn. `LivePresentationStore.for_slots()` returns a `SlotRevisionStore`, which reads the revisions that v1 shares and slots show. It reads a card withdrawn for the takedown of a version (a cause starting `takedown:`), because the slot can show a revision drawn on another version, and refuses a card an operator withdrew. The share's slot routes also refuse a slot whose own component an operator or owner withdrew (`ShareStore.slot_withdrawals`, judged by `v2_components.hides_v1_drawing`), and the slot card refuses a frame that was taken down. `MappedRevisionStore` reads the revision a mapped v2 component copies, and its callers check that component's withdrawal and the version it draws.
+
 Write operations follow a set sequence:
 
 1. `allocate_component_id()` mints component IDs before opening the transaction, so a card's description can name its component.

@@ -24,6 +24,7 @@ import argparse
 import copy
 import json
 import re
+import secrets
 import sys
 import time
 from collections.abc import Callable
@@ -172,8 +173,10 @@ def is_problem(response: httpx.Response) -> bool:
 # ------------------------------------------------------------------ next requests in tool terms
 
 
-def next_call(api: Api, item: dict) -> str:
-    """A `next` request as the tool call that makes it, or as HTTP when no tool does."""
+def next_call(api: Api, item: dict, *, problem: bool = False) -> str:
+    """A `next` request as the tool call that makes it, or as HTTP when no tool does. A
+    `POST /v2/datasets` with no body takes a definition in a `problem` and the caller's steps
+    anywhere else (NextRequest.body)."""
     method, href, body = (
         item.get("method", "GET"),
         api.local(item.get("href", "")),
@@ -200,11 +203,7 @@ def next_call(api: Api, item: dict) -> str:
         if isinstance(body, dict) and "base" in body:
             edit = {k: body[k] for k in ("set", "clear") if k in body}
             return f"refine {compact({'dataset': body['base'], **edit})}"
-        return (
-            "run_steps (with your steps)"
-            if item.get("tool") == "run_steps"
-            else "POST /v2/datasets"
-        )
+        return "POST /v2/datasets" if problem else "run_steps (with your steps)"
     if path == "/v2/search/resolve" and isinstance(body, dict) and "question" in body:
         return f"search {compact({'question': body['question']})}"
     return f"{method} {api.absolute(href)} (no tool makes this request)"
@@ -254,7 +253,7 @@ def render_problem(api: Api, body: dict) -> str:
         lines.insert(0, LEGEND)
         lines.append("Alternatives:")
         lines += [alternative_line(api, a) for a in alts]
-    lines += [f"Next: {next_call(api, n)}" for n in body.get("next") or []]
+    lines += [f"Next: {next_call(api, n, problem=True)}" for n in body.get("next") or []]
     if alts or body.get("next"):
         how = ", as the alternatives or Next show"
     elif body.get("pointer") is not None:
@@ -617,7 +616,6 @@ def facts_page(api: Api, facts: dict, page: int) -> dict:
         body["next_page_token"] = str(page + 1)
     body["next"] = [
         {
-            "tool": "get_data",
             "method": "GET",
             "href": f"/v2/datasets/{facts['dataset']}/versions/{facts['id']}",
         },
@@ -981,9 +979,7 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
                 f"The component changed. Current revision {read.json()['revision']}.",
                 current=etag,
             )
-            err.body["next"] = [
-                {"method": "GET", "tool": "describe", "href": f"/v2/components/{args['component']}"}
-            ]
+            err.body["next"] = [{"method": "GET", "href": f"/v2/components/{args['component']}"}]
             raise err
         r = api.request(
             "PATCH",
@@ -992,7 +988,13 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             headers={"If-Match": etag, "Content-Type": "application/merge-patch+json"},
         )
     else:
-        r = api.request("POST", "/v2/components", json_body=body)
+        # Each call makes its own component. The agent never sees the key.
+        r = api.request(
+            "POST",
+            "/v2/components",
+            json_body=body,
+            headers={"Idempotency-Key": secrets.token_urlsafe(24)},
+        )
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
     component = r.json()

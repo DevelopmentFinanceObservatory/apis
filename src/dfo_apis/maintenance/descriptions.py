@@ -765,11 +765,14 @@ def run_remint_card_descriptions(
     including one this task revised, stays selected and writes nothing. `every` selects each
     described head without reading a record, for a run after the composer's words change
     (`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`), and relies on that no-op for the cards the
-    change leaves as they were. Heads are read a page at a time (`described_heads`).
+    change leaves as they were. A card whose mapped v2 component is withdrawn takes no revision, so
+    it is logged as `presentation_card_remint_skipped` and counted as skipped, which is not a
+    failure. Heads are read a page at a time (`described_heads`).
     """
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.frames.frame_store import input_versions
     from dfo_apis.presentation.store.revisions import described_heads
+    from dfo_data_tools.assembler.core.ports import DraftNotFound
     from dfo_data_tools.assembler.pipeline.write import changed_members, remint_component
 
     filled: dict[tuple[str, str], bool] = {}
@@ -784,7 +787,7 @@ def run_remint_card_descriptions(
             filled[key] = _sets_filled(records)
         return filled[key]
 
-    selected = revised = unchanged = failed = 0
+    selected = revised = unchanged = skipped = failed = 0
     for head in described_heads(presentation):
         try:
             if not every and not frame_filled(head.spec_id, head.content_version):
@@ -801,6 +804,16 @@ def run_remint_card_descriptions(
                 vocabulary_source=vocabulary_source,
                 apply=apply,
             )
+        except DraftNotFound:
+            # The head was read from the store, so the card exists and its component is withdrawn.
+            skipped += 1
+            emit(
+                "presentation_card_remint_skipped",
+                component_id=head.component_id,
+                revision=head.revision,
+                reason="withdrawn",
+            )
+            continue
         except Exception as exc:
             # One card that fails is skipped and the run continues with the others.
             failed += 1
@@ -841,6 +854,7 @@ def run_remint_card_descriptions(
         selected=selected,
         revised=revised,
         unchanged=unchanged,
+        skipped=skipped,
         failed=failed,
     )
     return failed

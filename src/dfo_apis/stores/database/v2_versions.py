@@ -18,7 +18,7 @@ them.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
@@ -683,10 +683,39 @@ def input_closure(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     return [cast(str, row["id"]) for row in rows]
 
 
-def available_roots(tx: Transaction, version_ids: Sequence[str]) -> set[str]:
-    """Return saved versions whose full input chains are still available."""
+@dataclass(frozen=True, slots=True)
+class SavedFrames:
+    """Which of the frames asked about can be kept, by one rule: a frame can be kept while it is
+    itself unexpired and nothing in its input chain is withdrawn. An expired input does not
+    count against it, and the frame is held with the inputs that can still be copied."""
+
+    chains: Mapping[str, frozenset[str]]
+    """Each frame with no withdrawal in its chain, by id, with the frame and its transitive
+    inputs."""
+    copyable: frozenset[str]
+    """The versions of those chains that have a row and have not expired."""
+
+    @property
+    def keepable(self) -> set[str]:
+        """The frames that can be kept."""
+        return {root for root in self.chains if root in self.copyable}
+
+    @property
+    def holds(self) -> list[str]:
+        """The versions to hold for `keepable`, sorted: each frame and its copyable inputs."""
+        return sorted(
+            {version for root in self.keepable for version in self.chains[root] & self.copyable}
+        )
+
+
+def saved_frames(
+    tx: Transaction, version_ids: Sequence[str], *, excluded: Collection[str] = ()
+) -> SavedFrames:
+    """Judge `version_ids` by the rule of `SavedFrames`. A version in `excluded`, whose copy the
+    caller found impossible, counts as expired. The answer holds for the rest of the
+    transaction when the caller locked the chains first (`lock_input_versions`)."""
     if not version_ids:
-        return set()
+        return SavedFrames(chains={}, copyable=frozenset())
     rows = tx.fetch_all(
         """
         WITH RECURSIVE inputs(root, id) AS (
@@ -696,16 +725,25 @@ def available_roots(tx: Transaction, version_ids: Sequence[str]) -> set[str]:
             FROM inputs JOIN datasets.v2_version v ON v.id = inputs.id
             CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
         )
-        SELECT inputs.root FROM inputs
+        SELECT inputs.root, inputs.id, w.version_id IS NOT NULL AS withdrawn,
+               v.id IS NOT NULL AND (v.expires_at IS NULL OR v.expires_at > now()) AS copyable
+        FROM inputs
         LEFT JOIN datasets.v2_version v ON v.id = inputs.id
         LEFT JOIN datasets.withdrawal w ON w.version_id = inputs.id
-        GROUP BY inputs.root
-        HAVING bool_and(v.id IS NOT NULL AND w.version_id IS NULL
-                        AND (v.expires_at IS NULL OR v.expires_at > now()))
         """,
         (list(version_ids),),
     )
-    return {cast(str, row["root"]) for row in rows}
+    withdrawn = {row["root"] for row in rows if row["withdrawn"]}
+    chains: dict[str, set[str]] = {}
+    for row in rows:
+        if row["root"] not in withdrawn:
+            chains.setdefault(cast(str, row["root"]), set()).add(cast(str, row["id"]))
+    return SavedFrames(
+        chains={root: frozenset(chain) for root, chain in chains.items()},
+        copyable=frozenset(cast(str, row["id"]) for row in rows if row["copyable"]).difference(
+            excluded
+        ),
+    )
 
 
 def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:

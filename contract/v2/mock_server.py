@@ -80,6 +80,10 @@ CACHE = {
     "short": "public, max-age=0, must-revalidate, s-maxage=60",
     "no-store": "no-store",
 }
+IDEMPOTENCY_KEY = re.compile(
+    SPEC["components"]["parameters"]["IdempotencyKey"]["schema"]["pattern"]
+)
+COMPONENT_STORED_CACHE = SPEC["components"]["headers"]["ComponentCacheStored"]["schema"]["const"]
 SIGNING_KEY = b"contract-trial-storage"
 PROBLEM_TYPE = "application/problem+json"
 ANON_ROWS, ANY_ROWS, XLSX_ROWS = 100_000, 2_000_000, 1_048_576
@@ -116,6 +120,15 @@ def parse_iso(s: str) -> datetime:
 
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def by_value(obj: Any) -> Any:
+    """JSON numbers of one value in one form, so `10.0` and `10` compare equal."""
+    if isinstance(obj, float) and obj.is_integer():
+        return int(obj)
+    if isinstance(obj, dict):
+        return {k: by_value(v) for k, v in obj.items()}
+    return [by_value(v) for v in obj] if isinstance(obj, list) else obj
 
 
 def canonical(obj: Any) -> str:
@@ -192,6 +205,8 @@ class World:
     components: dict = field(default_factory=dict)
     cited: set = field(default_factory=set)
     component_seq: int = 0
+    creates: dict[tuple[str | None, str], tuple[str, str]] = field(default_factory=dict)
+    """(owner, Idempotency-Key) -> (canonical body, component id)."""
     conflicted: bool = False
     answer_times: deque = field(default_factory=deque)
     answers_today: int = 0
@@ -285,6 +300,15 @@ class Ctx:
         extra = dict(headers or {})
         if digest:
             etag = digest_tag(content)
+            extra["Cache-Control"] = (
+                COMPONENT_STORED_CACHE if cache == "stored" else f"{CACHE[cache]}, no-transform"
+            )
+            if (
+                self.request.method == "GET"
+                and self.request.headers.get("if-none-match", "").removeprefix("W/") == etag
+            ):
+                extra["ETag"] = etag
+                return Response(status_code=304, headers=self.headers(cache, extra))
         if cache in ("stored", "short"):
             tag = etag or f'"{hashlib.sha256(content).hexdigest()[:20]}"'
             extra["ETag"] = tag
@@ -314,6 +338,10 @@ class Ctx:
         body.update({k: v for k, v in members.items() if v not in (None, [], {})})
         body["trace_id"] = self.trace_id
         extra = {}
+        if code == "edit_conflict" and "current" in body:
+            extra.update(
+                {"Cache-Control": f"{CACHE['no-store']}, no-transform", "ETag": body["current"]}
+            )
         if "retry_after" in body:
             extra["Retry-After"] = str(body["retry_after"])
         self.log_code = code
@@ -506,7 +534,7 @@ def facts(world: World, vid: str, entry: dict) -> dict:
             "sources": [{"source": entry["source"], "revision": "2026-11", "known_by": "release"}],
         },
         "warnings": entry.get("warnings", []),
-        "next": [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}],
+        "next": [{"method": "POST", "href": "/v2/datasets"}],
     }
     if len(series) > 500:
         out["next_page_token"] = "500"
@@ -748,9 +776,9 @@ def post_answers(ctx: Ctx) -> Response:
     if status == "definite" and len(parts) == 1:
         body["next"] = [
             {
-                "tool": "get_data",
                 "method": "POST",
                 "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
+                "body": {},
             }
         ]
     return answer_response(ctx, body, route=False)
@@ -1310,7 +1338,6 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                     pointer=f"/derive/steps/{i}",
                     next=[
                         {
-                            "tool": "run_steps",
                             "method": "POST",
                             "href": "/v2/datasets",
                             "body": {"derive": body},
@@ -1378,9 +1405,9 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
             f"This version expired on {entry['expires_at'][:10]}.",
             next=[
                 {
-                    "tool": "get_data",
                     "method": "POST",
                     "href": f"/v2/datasets/{sid}/versions?rebuild={vid}",
+                    "body": {},
                 }
             ],
         )
@@ -1389,9 +1416,7 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
         return ctx.problem(
             "version_replaced",
             "This version was corrected.",
-            next=[
-                {"tool": "get_data", "method": "GET", "href": f"/v2/datasets/{sid}/versions/{new}"}
-            ],
+            next=[{"method": "GET", "href": f"/v2/datasets/{sid}/versions/{new}"}],
         )
     return ctx.problem("version_withdrawn", "This version was withdrawn. It cannot be served.")
 
@@ -1774,8 +1799,11 @@ def get_node_members(ctx: Ctx) -> Response:
 # ------------------------------------------------------------------ components
 
 
-def component_view(component: dict, revision: int | None = None) -> dict:
+def component_view(world: World, component: dict, revision: int | None = None) -> dict:
     body = copy.deepcopy(component["revs"][(revision or component["revision"]) - 1])
+    pins = body.pop("_pins", {})
+    if body["kind"] == "page":
+        body["live"] = has_live_item(world, body.get("items", []), pins)
     body["revisions"] = [
         {"revision": r["revision"], "created_at": r["created_at"]}
         | ({"version": r["drawn_on"]["version"]} if "drawn_on" in r else {})
@@ -1797,7 +1825,7 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
         return None, ctx.problem(
             "not_found",
             f"Dataset {sid} has no stored version to draw on. Get its data first.",
-            next=[{"tool": "get_data", "method": "POST", "href": f"/v2/datasets/{sid}/versions"}],
+            next=[{"method": "POST", "href": f"/v2/datasets/{sid}/versions", "body": {}}],
         )
     entry, bad = version_or_problem(ctx, sid, vid)
     if bad:
@@ -1822,16 +1850,35 @@ def post_components(ctx: Ctx) -> Response:
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
     owner = "user_trial" if ctx.token else None
+    keys = ctx.request.headers.getlist("idempotency-key")
+    if len(keys) != 1 or not IDEMPOTENCY_KEY.fullmatch(keys[0]):
+        return ctx.problem(
+            "request_invalid",
+            "Send one Idempotency-Key header of 16 to 128 letters, digits, hyphens or underscores. "
+            "Use a new random value for each create, and repeat it when you retry that create.",
+        )
+    sent = canonical(
+        by_value(
+            {"published": True}
+            | {k: v for k, v in data.items() if k not in ("listed", "cite") or v is not False}
+        )
+    )
+    # The mock's clock stands still, so a key lasts as long as its component does.
+    made_from, made = ctx.world.creates.get((owner, keys[0]), (None, None))
+    if made is not None and not ctx.world.components[made].get("withdrawn"):
+        if made_from != sent:
+            return ctx.problem(
+                "idempotency_key_reused",
+                "This Idempotency-Key is bound to the other body you sent it with. "
+                "Send a new key to create another component.",
+            )
+        return ctx.json(component_view(ctx.world, ctx.world.components[made]), digest=True)
     if data.get("cite") and not owner:
         return ctx.problem(
             "request_invalid",
             "A citation needs a signed-in caller's token or key.",
             pointer="/cite",
         )
-    key = canonical({"owner": owner, "body": data})
-    for component in ctx.world.components.values():
-        if component["key"] == key and not component.get("withdrawn"):
-            return ctx.json(component_view(component), digest=True)
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
             "allowance_exhausted",
@@ -1870,14 +1917,15 @@ def post_components(ctx: Ctx) -> Response:
                 "params": {"version": drawn["drawn_on"]["version"], "expires_at": expires},
             }
         ]
-    component = {"id": cid, "owner": owner, "key": key, "revision": 1, "revs": [body]}
+    component = {"id": cid, "owner": owner, "revision": 1, "revs": [body]}
     ctx.world.components[cid] = component
+    ctx.world.creates[(owner, keys[0])] = (sent, cid)
     if data.get("cite"):
         ctx.world.cited.add(drawn["drawn_on"]["version"])
     if not owner:
         ctx.world.components_today += 1
     response = ctx.json(
-        component_view(component),
+        component_view(ctx.world, component),
         status=201,
         headers={"Location": f"/v2/components/{cid}"},
         digest=True,
@@ -1912,18 +1960,23 @@ def get_component(ctx: Ctx, id: str) -> Response:
     revision = int(rev) if rev and rev.isdigit() else None
     if revision is not None and not 1 <= revision <= component["revision"]:
         return ctx.problem("not_found", f"The component has no revision {rev}.")
-    body = component_view(component, revision)
+    body = component_view(ctx.world, component, revision)
     published = body.get("published", True)
     if not published and not (ctx.token and component["owner"]):
         return ctx.problem("not_found", f"No component has the id {id}.")
-    cache = "no-store" if not published else ("stored" if revision else "short")
+    expand = ctx.query.get("expand") == "items"
+    historical = revision is not None and revision != component["revision"]
+    cache = "no-store" if not published else ("stored" if historical and not expand else "short")
     if ctx.query.get("format") == "png":
         image = tiny_png(f"{id}/{body['revision']}")
-        headers = ctx.headers(cache, {"ETag": digest_tag(image)})
+        headers = ctx.headers(
+            cache, {"ETag": digest_tag(image), "Cache-Control": f"{CACHE[cache]}, no-transform"}
+        )
         return Response(image, media_type="image/png", headers=headers)
-    if ctx.query.get("expand") == "items" and body.get("items"):
+    if expand and body.get("items"):
+        pins = component["revs"][body["revision"] - 1].get("_pins", {})
         body["items"] = [
-            component_view(ctx.world.components[i])
+            component_view(ctx.world, ctx.world.components[i], pins.get(i))
             for i in body["items"]
             if i in ctx.world.components
         ]
@@ -1933,7 +1986,7 @@ def get_component(ctx: Ctx, id: str) -> Response:
 def plain_etag(ctx: Ctx, component: dict) -> str:
     """The ETag of the plain JSON read of a component, the one If-Match takes."""
     return digest_tag(
-        json.dumps(ctx.rewrite(component_view(component)), ensure_ascii=False).encode()
+        json.dumps(ctx.rewrite(component_view(ctx.world, component)), ensure_ascii=False).encode()
     )
 
 
@@ -1960,9 +2013,52 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
             "edit_conflict",
             "The component changed since you read it. Read it again, then send the change.",
             current=current,
-            next=[{"tool": "describe", "method": "GET", "href": f"/v2/components/{id}"}],
+            next=[{"method": "GET", "href": f"/v2/components/{id}"}],
         )
     return component, None
+
+
+def is_live(body: dict) -> bool:
+    return bool(body.get("source") and body.get("drawn_on") and "version" not in body["source"])
+
+
+def fix_source(body: dict) -> None:
+    """Fix a live revision body on the version it draws."""
+    if is_live(body):
+        body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
+
+
+def fixed_pins(ctx: Ctx, body: dict, owner: str) -> dict[str, int]:
+    """The revision each page item has after a fix. The fix pins the owner's items and leaves
+    another's item, and a withdrawn one, as it is. A live item gets a new revision."""
+    pins = dict(body.get("_pins", {}))
+    for item in body.get("items", []):
+        component = ctx.world.components.get(item)
+        if item in pins or not component or component["owner"] != owner:
+            continue
+        if not component.get("withdrawn"):
+            pins[item] = component["revision"] + is_live(component["revs"][-1])
+    return pins
+
+
+def has_live_item(world: World, items: list[str], pins: dict[str, int]) -> bool:
+    """Whether an item of a page, or of a page inside it, has no fixed revision. An empty page
+    has none."""
+    seen: set[tuple[str, int]] = set()
+    queue = deque([(items, pins)])
+    while queue:
+        items, pins = queue.popleft()
+        for item in items:
+            revision = pins.get(item)
+            if revision is None:
+                return True
+            if (item, revision) in seen:
+                continue
+            seen.add((item, revision))
+            # A revision this fix would add has no items of its own.
+            for child in world.components[item]["revs"][revision - 1 : revision]:
+                queue.append((child.get("items", []), child.get("_pins", {})))
+    return False
 
 
 def patch_component(ctx: Ctx, id: str) -> Response:
@@ -1978,20 +2074,20 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             "The patch does not match the component patch schema.",
             pointer=pointer,
         )
-    if data.pop("require_snapshot", False):
-        return ctx.problem(
-            "request_invalid",
-            "Strict page snapshots are unsupported by the trial mock.",
-            pointer="/require_snapshot",
-        )
     body = copy.deepcopy(component["revs"][-1])
     if data.get("kind", body["kind"]) != body["kind"]:
         return ctx.problem(
             "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
         )
-    if data.pop("fix", None) and body.get("source") and body.get("drawn_on"):
-        # A live component becomes a fixed one on the version it draws.
-        body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
+    fix, strict = data.pop("fix", False), data.pop("require_snapshot", False)
+    if strict and body["kind"] != "page":
+        return ctx.problem(
+            "request_invalid",
+            "Use require_snapshot with fix on a page.",
+            pointer="/require_snapshot",
+        )
+    if fix:
+        fix_source(body)
     for k, v in data.items():
         if v is None:
             body.pop(k, None)
@@ -2003,6 +2099,17 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             return bad
         drawn.pop("_expires", None)
         body.update(drawn)
+    if body["kind"] == "page":
+        kept = body.get("items", [])
+        body["_pins"] = {i: r for i, r in body.get("_pins", {}).items() if i in kept}
+        if fix:
+            body["_pins"] = fixed_pins(ctx, body, component["owner"])
+        if strict and has_live_item(ctx.world, kept, body["_pins"]):
+            return ctx.problem(
+                "request_invalid",
+                "Every page item must have a fixed revision.",
+                pointer="/require_snapshot",
+            )
     body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
     if body.get("cite"):
@@ -2013,9 +2120,17 @@ def patch_component(ctx: Ctx, id: str) -> Response:
                 pointer="/cite",
             )
         ctx.world.cited.add(body["drawn_on"]["version"])
+    for item, revision in body.get("_pins", {}).items():
+        member = ctx.world.components[item]
+        if revision > member["revision"]:
+            later = {**copy.deepcopy(member["revs"][-1]), "revision": revision}
+            later["created_at"] = iso(NOW)
+            fix_source(later)
+            member["revs"].append(later)
+            member["revision"] = revision
     component["revs"].append(body)
     component["revision"] = body["revision"]
-    return ctx.json(component_view(component), digest=True)
+    return ctx.json(component_view(ctx.world, component), digest=True)
 
 
 def delete_component(ctx: Ctx, id: str) -> Response:
@@ -2031,7 +2146,7 @@ def list_components(ctx: Ctx) -> Response:
         if not ctx.token:
             return ctx.problem("unauthenticated", "owner=me needs a token.")
         items = [
-            component_view(c)
+            component_view(ctx.world, c)
             for c in ctx.world.components.values()
             if c["owner"] and not c.get("withdrawn")
         ]
@@ -2161,7 +2276,15 @@ def storage(world: World, request: Request, name: str) -> Response:
 # ------------------------------------------------------------------ app and log
 
 app = FastAPI(title="DFO /v2 contract-trial mock", docs_url=None, redoc_url=None, openapi_url=None)
-LOGGED_HEADERS = ("prefer", "if-match", "if-none-match", "content-type", "accept", "authorization")
+LOGGED_HEADERS = (
+    "prefer",
+    "if-match",
+    "idempotency-key",
+    "if-none-match",
+    "content-type",
+    "accept",
+    "authorization",
+)
 
 
 def log(

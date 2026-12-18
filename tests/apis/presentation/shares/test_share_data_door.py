@@ -1047,6 +1047,51 @@ def test_an_emptied_slot_and_a_notes_slot_answer_not_found(door: Door):
     assert (emptied_card.status_code, emptied_card.json()["code"]) == (404, "not_found")
 
 
+@pytest.mark.parametrize("taken_down", [True, False], ids=["taken-down", "no-record"])
+def test_a_slot_card_refuses_a_frame_taken_down_even_to_a_client_that_cached_it(
+    door: Door, monkeypatch: pytest.MonkeyPatch, taken_down: bool
+):
+    def unreadable(frame_ref: FrameRef, *, snapshot_reader) -> dict[str, object]:
+        raise RetentionUnreadable(
+            subject_id=frame_ref.spec_id,
+            content_version=frame_ref.content_version,
+            reason="",
+            taken_down=gone,
+        )
+
+    monkeypatch.setattr(presentation_retention, "frame_retention", unreadable)
+    share = door.share(door.card(), latest=False)
+    gone = False
+    cached = door.slot_card(share["id"])
+    assert (cached.status_code, cached.json()["retention"]) == (200, None)
+
+    gone = taken_down
+    read = door.slot_card(share["id"])
+    again = door.slot_card(share["id"], headers={"if-none-match": cached.headers["etag"]})
+
+    assert (read.status_code, again.status_code) == ((404, 404) if taken_down else (200, 304))
+    if taken_down:
+        assert read.json()["code"] == again.json()["code"] == "frame_unavailable"
+        assert read.json()["cause"]["code"] == "revoked"
+
+
+@pytest.mark.parametrize(
+    ("causes", "status"), [((), 200), (("takedown:cv_removed",), 503)], ids=["shown", "withdrawn"]
+)
+def test_a_slot_card_whose_frame_cannot_be_checked_is_refused_only_after_a_takedown_of_its_card(
+    door: Door, monkeypatch: pytest.MonkeyPatch, causes: tuple[str, ...], status: int
+):
+    share = door.share(door.card(), latest=False)
+    _hold(monkeypatch, {STORED: DatasetsStoreUnavailable("exemplar")})
+    monkeypatch.setattr(LiveShareStore, "slot_withdrawals", lambda *_, **__: causes)
+
+    resp = door.slot_card(share["id"])
+
+    assert resp.status_code == status
+    if status == 503:
+        assert (resp.json()["code"], resp.json()["retryable"]) == ("service_unavailable", True)
+
+
 def test_the_history_lists_each_frame_served_newest_first_with_its_retention(
     door: Door, monkeypatch: pytest.MonkeyPatch
 ):

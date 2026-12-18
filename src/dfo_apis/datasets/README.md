@@ -295,6 +295,8 @@ Callers reach the API through the website's proxy, which counts each IP's calls 
 
 The Datasets API grants `publish` for publishes and recipes, `refresh` for frame refresh and Presentation renders, `share_import` for Presentation share imports, and `verify` for analysis requests with `verify` set and Presentation share samples. Publish, recipe, refresh, and share import check their grant before reading the body. Analysis checks `verify` after validating the body. A caller lacking the grant receives a 403. The pin door admits any caller and checks the `pin` grant before reading the body to decide whether to charge the caller's pin limit.
 
+The private v2 component replay sample also requires the `verify` grant.
+
 | Setting | Credential selection |
 | --- | --- |
 | `DATASETS_PRINCIPAL_SOURCE` | `secret` (default) checks the shared principal header. `account` authorises grants from a verified Google service-account token sent in `x-dfo-service-token`. |

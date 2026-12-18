@@ -99,6 +99,7 @@ from dfo_apis.presentation.store.store_errors import (
 from dfo_apis.presentation.store.v2_components import (
     guard_legacy_write,
     hidden_legacy_share,
+    legacy_withdrawals,
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
 )
@@ -465,6 +466,15 @@ class ShareStore(Protocol):
 
         Raises:
             ShareIdTaken: As `held_import` raises it.
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
+    def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
+        """The causes for which the v2 components of `card` and of `slot` were withdrawn
+        (`v2_components.legacy_withdrawals`), empty when neither was.
+
+        Raises:
             PresentationStoreUnavailable: The store failed.
         """
         ...
@@ -843,6 +853,12 @@ class LiveShareStore:
             return True
 
         return self._in_transaction(f"importing share {share.id!r}", write)
+
+    def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
+        return self._in_transaction(
+            f"reading the withdrawals of slot {slot} of share {share_id!r}",
+            lambda tx: legacy_withdrawals(tx, [card.component_id, f"{share_id}:{slot}"]),
+        )
 
     def slot_check(self, *, share_id: str, slot: int, card: ShareCard) -> SlotCheck | None:
         return self._in_transaction(

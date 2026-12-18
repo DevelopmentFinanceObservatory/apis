@@ -341,6 +341,90 @@ def test_guest_move_retries_a_transient_keep(presentation, store, copies, monkey
     assert _counts(store) == initial_counts
 
 
+def test_guest_move_starts_again_after_recovery_cancels_its_reservation(
+    presentation, store, copies, monkeypatch
+):
+    item = _write(presentation, store, copies, _GUEST)
+    keep = keeping.keep
+    recovered = []
+
+    def keep_after_recovery(*args, **kwargs):
+        if not recovered:
+            writer_fixtures._expire(presentation)
+            recovered.append(
+                write.recover_component_writes(presentation=presentation, datasets=store)
+            )
+        return keep(*args, **kwargs)
+
+    monkeypatch.setattr(keeping, "keep", keep_after_recovery)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    assert recovered
+    assert writer_fixtures._component(presentation, item.component_id)["owner_kind"] == "user"
+    assert _holders(store, _DERIVED) == {("component", item.component_id)}
+
+
+def test_guest_move_retries_when_recovery_abandons_a_note_before_its_commit(
+    presentation, store, copies, monkeypatch
+):
+    note = _write(
+        presentation,
+        store,
+        copies,
+        write.Edit(
+            actor_key=_GUEST.actor_key,
+            dedup_key="note",
+            owner=_GUEST.owner,
+            editing_state={"kind": "note", "text": "A note draws no version."},
+        ),
+    )
+    commit = write._commit_batch
+    recovered = []
+
+    def commit_after_recovery(*args, **kwargs):
+        if not recovered:
+            writer_fixtures._expire(presentation)
+            recovered.append(
+                write.recover_component_writes(presentation=presentation, datasets=store)
+            )
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(write, "_commit_batch", commit_after_recovery)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    assert recovered
+    assert writer_fixtures._component(presentation, note.component_id)["owner_kind"] == "user"
+
+
+def test_guest_move_does_not_withdraw_a_component_redrawn_since_it_was_read(
+    presentation, store, copies, monkeypatch
+):
+    item = _write(presentation, store, copies, _GUEST)
+    with store.transaction() as tx:
+        v2_versions.insert_withdrawal(
+            tx, version_id=_INPUT, withdrawn_by="operator", reason="takedown"
+        )
+    withdraw = accounts.withdraw_component
+
+    def redraw_then_withdraw(**kwargs):
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.v2_component SET state_seq = state_seq + 1, "
+                "source_version = %s, drawn_on = %s WHERE id = %s AND state_seq = %s",
+                (_OTHER, _OTHER, item.component_id, item.state_seq),
+            )
+        return withdraw(**kwargs)
+
+    monkeypatch.setattr(accounts, "withdraw_component", redraw_then_withdraw)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    row = writer_fixtures._component(presentation, item.component_id)
+    assert (row["withdrawn_at"], row["owner_kind"], row["drawn_on"]) == (None, "user", _OTHER)
+
+
 @pytest.mark.parametrize("withdrawn", [False, True])
 def test_guest_move_keeps_available_snapshot_roots_without_reviving_failed_input(
     presentation, store, copies, monkeypatch, withdrawn
@@ -399,13 +483,30 @@ def test_guest_move_keeps_available_snapshot_roots_without_reviving_failed_input
         presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
     ) == accounts.AccountMove(moved=0, cancelled=0)
     assert _counts(store) == initial_counts
-    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert _holders(store, _INPUT) == set()
+    expected = (
+        set()
+        if withdrawn
+        else {
+            ("component", unavailable.component_id),
+            ("component", page.component_id),
+        }
+    )
+    assert _holders(store, _DERIVED) == expected
     assert _holders(store, _OTHER) == {
         ("component", page.component_id),
         ("component", valid.component_id),
     }
-    owner = writer_fixtures._component(presentation, unavailable.component_id)
-    assert owner["owner_kind"] == ("guest" if withdrawn else "user")
+    moved_item = writer_fixtures._component(presentation, unavailable.component_id)
+    if withdrawn:
+        assert moved_item["withdrawn_at"] is not None
+        with presentation.transaction() as tx:
+            assert tx.fetch_one(
+                "SELECT cause, withdrawn_by FROM presentation.component_withdrawal WHERE component_id = %s",
+                (unavailable.component_id,),
+            ) == {"cause": f"takedown:{_INPUT}", "withdrawn_by": "operator"}
+    else:
+        assert moved_item["owner_kind"] == "user"
     owner = writer_fixtures._component(presentation, page.component_id)
     assert (owner["owner_kind"], owner["owner"], owner["current_revision"]) == (
         "user",

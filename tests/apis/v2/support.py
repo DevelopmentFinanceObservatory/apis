@@ -6,9 +6,12 @@ import functools
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
+import httpx
 import jsonschema
 import yaml
+from fastapi.testclient import TestClient
 
 if TYPE_CHECKING:
     from dfo_apis.v2.edit_checks import EditChecks
@@ -34,6 +37,16 @@ def schema_errors(schema_name: str, body: object) -> list[str]:
     """Where `body` breaks the contract schema `schema_name`, one line per error."""
     errors = sorted(_validator(schema_name).iter_errors(body), key=str)
     return [f"{list(error.absolute_path)}: {error.message}" for error in errors]
+
+
+class ComponentClient(TestClient):
+    """Sends each component create under a new `Idempotency-Key`, unless the test names one."""
+
+    def post(self, url: str, **kwargs: Any) -> httpx.Response:
+        if url == "/v2/components":
+            headers = kwargs.get("headers") or {}
+            kwargs["headers"] = {"Idempotency-Key": uuid4().hex, **headers}
+        return super().post(url, **kwargs)
 
 
 def fake_graph_checks(graph: Any = None) -> Callable[[], EditChecks]:

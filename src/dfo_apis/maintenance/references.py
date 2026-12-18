@@ -1062,10 +1062,54 @@ def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
     emit("presentation_share_taken_down", share_id=share_id)
 
 
+def _take_down_mapped_share(presentation: DatasetStore, share_id: str) -> None:
+    """Retire the public link after edit authority has moved to a page or slot."""
+    from dfo_apis.presentation.components.withdraw import release_withdrawal
+    from dfo_apis.presentation.store import v2_components
+
+    with presentation.transaction() as tx:
+        v2_components.lock_legacy(tx, [share_id])
+        page = tx.fetch_one(
+            "SELECT c.id, c.state_seq, c.withdrawn_at FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component c ON c.id = m.comp_id "
+            "WHERE m.old_id = %s AND m.kind = 'share' FOR NO KEY UPDATE OF c",
+            (share_id,),
+        )
+        if page is None:
+            # A slot can move before its page is mapped. Preserve independent v2 cards.
+            tx.execute(
+                "UPDATE presentation.share SET deleted_at = now() "
+                "WHERE id = %s AND deleted_at IS NULL",
+                (share_id,),
+            )
+            v2_components.record_legacy_share_withdrawal(tx, share_id)
+            return
+        component_id = cast(str, page["id"])
+        if page["withdrawn_at"] is None:
+            v2_components.record_withdrawal(
+                tx,
+                component_id=component_id,
+                state_seq=cast(int, page["state_seq"]) + 1,
+                cause="share_taken_down",
+                by="operator",
+                tags=(share_id, component_id),
+            )
+    # A retry must finish releasing holds even if the withdrawal already committed.
+    try:
+        release_withdrawal(
+            presentation=presentation,
+            datasets=LiveDatasetStore(connections=shared_pool()),
+            component_id=component_id,
+        )
+    finally:
+        close_shared_pool()
+
+
 def take_down_share(share_id: str) -> int:
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN
     from dfo_apis.presentation.store.shares import LiveShareStore
+    from dfo_data_tools.assembler.core.ports import EditConflict
 
     if not SHARE_ID_PATTERN.fullmatch(share_id):
         emit(
@@ -1078,6 +1122,9 @@ def take_down_share(share_id: str) -> int:
     presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
     try:
         run_take_down_share(share_store=LiveShareStore(store=presentation), share_id=share_id)
+    except EditConflict:
+        _take_down_mapped_share(presentation, share_id)
+        emit("presentation_share_taken_down", share_id=share_id)
     finally:
         presentation_provider.close_shared_pool()
     return 0

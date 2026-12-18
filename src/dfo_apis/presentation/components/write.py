@@ -46,6 +46,10 @@ class EditConflict(Exception):
         super().__init__(f"component {component_id} changed since it was read")
 
 
+class KeyReused(Exception):
+    """The actor's dedup key already identifies a request with another body."""
+
+
 class IntentAbandoned(Exception):
     """Recovery closed an expired intent before the writer could commit it."""
 
@@ -74,6 +78,8 @@ class LegacyProjection(BaseModel):
     legacy_owner: str | None = None
     deleted_at: datetime | None = None
     retain_existing: bool = False
+    # The drawn version was withdrawn or had expired before this revision was mapped.
+    unavailable: bool = False
     history: tuple[dict[str, object], ...] = Field(default=(), max_length=50)
 
     @property
@@ -90,14 +96,16 @@ class LegacyProjection(BaseModel):
 class Edit(BaseModel):
     """A normalised, authorised edit and the versions it needs.
 
-    The caller scopes its canonical request key to the actor. On change, it supplies the
-    owner and watermark it read. On a guest move the owner is the destination user.
+    The caller scopes its canonical request key to the actor. A key the client chose comes with
+    the hash of the body it was sent with. On change, the caller supplies the owner and watermark
+    it read. On a guest move the owner is the destination user.
     """
 
     model_config = ConfigDict(frozen=True)
 
     actor_key: str = Field(min_length=1)
     dedup_key: str = Field(min_length=1)
+    body_hash: str | None = None
     component_id: str | None = None
     base_seq: int = Field(default=0, ge=0)
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit"
@@ -111,13 +119,17 @@ class Edit(BaseModel):
     drawn_on: str | None = None
     fallback: dict[str, object] | None = None
     versions: tuple[str, ...] = ()
+    # The versions among those this edit keeps that the component or page shows already. An
+    # expired input does not refuse them. Every version of a legacy projection is one.
+    saved_versions: tuple[str, ...] = ()
     # Saved page roots can outlive their current availability for retention.
     snapshot_versions: tuple[str, ...] | None = None
     cite: str | None = None
     counts: tuple[Count, ...] = ()
     items: tuple[PageItem, ...] = ()
     legacy: LegacyProjection | None = None
-    unavailable_move: bool = False
+    move_excluded_versions: tuple[str, ...] = ()
+    preserve_legacy_hold: bool = False
 
     @model_validator(mode="after")
     def check_operation(self) -> Edit:
@@ -145,7 +157,7 @@ class Edit(BaseModel):
             or self.owner.kind != "user"
         ):
             raise ValueError("a guest move needs a guest and a destination user")
-        if self.unavailable_move and self.operation != "move":
+        if self.move_excluded_versions and self.operation != "move":
             raise ValueError("only a guest move may preserve unavailable sources")
         if self.source_version is not None and self.drawn_on not in (None, self.source_version):
             raise ValueError("a fixed source draws on its own version")
@@ -284,8 +296,17 @@ def _run_intents(
     results = _close_batch(presentation, datasets, intents)
     if any(result.state == "refunded" for result in results):
         raise IntentAbandoned(str(intents[0].batch_id))
-    for result in results:
-        if result.withdrawal is not None:
+    root = intents[-1].edit
+    frozen_members = (
+        {(item.id, item.revision) for item in root.items}
+        if root.editing_state.get("kind") == "page" and results[-1].state == "settled"
+        else set()
+    )
+    for intent, result in zip(intents, results, strict=True):
+        if (
+            result.withdrawal is not None
+            and (intent.component_id, intent.revision) not in frozen_members
+        ):
             row = result.withdrawal
             raise keeping.VersionWithdrawn(row.version_id, row.replaced_by, reason=row.reason)
 
@@ -305,24 +326,37 @@ def replay_component_write(
     copies: NamedCopies,
     actor_key: str,
     dedup_key: str,
+    body_hash: str | None = None,
+    owner: Owner | None = None,
     component_id: str | None = None,
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
 ) -> tuple[WriteResult, ...] | None:
-    """Replay an accepted request before comparing its old edit validator."""
+    """Replay an accepted request before comparing its old edit validator.
+
+    A create passes its `owner`, who must still be active for the key to be read at all.
+
+    Raises:
+        SubjectInactive: `owner` was deleted or its components moved to an account.
+        KeyReused: the key identifies a live or pending request with another body.
+    """
     key = (
         _digest({"request": dedup_key})
         if batch
         else _digest([(component_id or "", operation, dedup_key)])
     )
     with presentation.transaction() as tx:
+        if owner is not None and not v2_components.subject_active(tx, owner):
+            raise SubjectInactive(owner.subject)
         prior = _prior_batch(tx, actor=actor_key, key=key)
         if not prior or any(row.state in {"lost", "abandoned", "refunded"} for row in prior):
             return None
-        if prior[0].created_at <= _now(tx) - _DEDUP_AGE and all(
-            row.state in _TERMINAL for row in prior
+        if _withdrawn_create(tx, prior) or (
+            prior[0].created_at <= _now(tx) - _DEDUP_AGE
+            and all(row.state in _TERMINAL for row in prior)
         ):
             return None
+        _check_same_body(prior, body_hash)
         _renew_pending_batch(tx, prior)
 
     replayed = any(row.state in {"committed", "settled", "withdrawn"} for row in prior)
@@ -335,6 +369,31 @@ def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:
         (actor, key),
     )
     return _batch(tx, cast(UUID, prior["batch_id"])) if prior else []
+
+
+def _check_same_body(prior: Sequence[_Intent], body_hash: str | None) -> None:
+    """A lost or abandoned attempt wrote nothing, so its key is free for another body."""
+    if prior[0].state not in {"lost", "abandoned"} and prior[0].edit.body_hash != body_hash:
+        raise KeyReused
+
+
+def _withdrawn_create(tx: Transaction, intents: Sequence[_Intent]) -> bool:
+    if len(intents) != 1:
+        return False
+    intent = intents[0]
+    if (
+        intent.revision is None
+        or intent.edit.component_id is not None
+        or intent.edit.legacy is not None
+    ):
+        return False
+    return (
+        tx.fetch_one(
+            "SELECT 1 FROM presentation.v2_component WHERE id = %s AND withdrawn_at IS NOT NULL",
+            (intent.component_id,),
+        )
+        is not None
+    )
 
 
 def _open_batch(
@@ -351,11 +410,14 @@ def _open_batch(
         old = _prior_batch(tx, actor=actor, key=key)
         now = _now(tx)
         expired = bool(old and old[0].created_at <= now - _DEDUP_AGE)
+        withdrawn_create = _withdrawn_create(tx, old)
         if (
             old
+            and not withdrawn_create
             and not all(row.state == "refunded" for row in old)
             and (not expired or not all(row.state in _TERMINAL for row in old))
         ):
+            _check_same_body(old, edits[0].body_hash)
             _renew_pending_batch(tx, old)
             return old, any(row.state in {"committed", "settled", "withdrawn"} for row in old)
 
@@ -376,7 +438,9 @@ def _open_batch(
             component_id = edit.component_id
             if component_id is None:
                 component_id = (
-                    old[0].component_id if old and not expired else mint_v2_component_id()
+                    old[0].component_id
+                    if old and not expired and not withdrawn_create
+                    else mint_v2_component_id()
                 )
             tx.execute(
                 """
@@ -467,8 +531,10 @@ def _withdraws(edit: Edit) -> bool:
 def _retention_write(intent: _Intent) -> component_retention.Write:
     edit = intent.edit
     withdraw = _withdraws(edit)
-    keep = (edit.owner is not None and edit.owner.kind != "guest") or (
-        edit.legacy is not None and edit.legacy.retain_existing
+    unavailable = edit.legacy is not None and edit.legacy.unavailable
+    keep = not unavailable and (
+        (edit.owner is not None and edit.owner.kind != "guest")
+        or (edit.legacy is not None and edit.legacy.retain_existing)
     )
     drawn = edit.drawn_on or edit.source_version
     versions = tuple(sorted({*edit.versions, *([drawn] if drawn else [])}))
@@ -476,8 +542,17 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         state_seq=_intent_seq(edit),
-        versions=() if withdraw or edit.unavailable_move else versions,
-        keep=keep and not edit.unavailable_move,
+        versions=() if withdraw else versions,
+        saved=()
+        if withdraw
+        else versions
+        if edit.legacy is not None
+        else tuple(sorted(set(edit.saved_versions).intersection(versions))),
+        keep=keep,
+        keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
+        moving=edit.operation == "move",
+        unavailable=unavailable,
+        move_excluded_versions=edit.move_excluded_versions,
         cite=edit.cite,
         counts=edit.counts,
         withdraw=withdraw,
@@ -594,7 +669,7 @@ def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyPro
         prior_revision = cast(int, mapped["legacy_revision"])
         refilled_slot = (
             legacy.kind == "slot"
-            and mapped["cause"] == "legacy_slot_empty"
+            and v2_components.can_replace_withdrawn_slot(mapped["cause"])
             and prior_revision < legacy.revision
         )
         if (
@@ -753,7 +828,8 @@ def _update_component(
             SET current_revision = %s, state_seq = %s, source_dataset = %s, source_version = %s,
                 drawn_on = %s, drawn_since = %s, fallback = %s::jsonb, history = %s::jsonb,
                 published = %s, listed = %s, updated_at = now(), kind = %s,
-                owner_kind = %s, owner = %s, address_key = %s
+                owner_kind = %s, owner = %s,
+                address_key = CASE WHEN %s THEN address_key ELSE %s END
             WHERE id = %s AND state_seq = %s AND withdrawn_at IS NULL
             """,
             (
@@ -770,6 +846,7 @@ def _update_component(
                 edit.editing_state["kind"],
                 edit.owner.kind if edit.owner else None,
                 edit.owner.subject if edit.owner else None,
+                edit.owner is None and edit.legacy is None,
                 edit.address_key,
                 intent.component_id,
                 edit.base_seq,

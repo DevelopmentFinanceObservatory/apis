@@ -215,11 +215,19 @@ def _text(stored: Mapping[str, object], key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
+_REQUEST_MEMBERS = ("method", "href", "body")
+"""The members of the contract's `NextRequest`. A stored entry may hold others."""
+
+
 def _next_requests(stored: Mapping[str, object]) -> list[Mapping[str, Any]] | None:
     value = stored.get("next")
     if not isinstance(value, list):
         return None
-    return [entry for entry in value if isinstance(entry, Mapping)] or None
+    return [
+        {key: entry[key] for key in _REQUEST_MEMBERS if key in entry}
+        for entry in value
+        if isinstance(entry, Mapping)
+    ] or None
 
 
 def stored_problem(stored: Mapping[str, object] | None) -> ProblemError:

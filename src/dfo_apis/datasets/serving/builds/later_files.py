@@ -180,7 +180,6 @@ def _xlsx_ceiling(version: Version, detail: str) -> Mapping[str, object]:
         "detail": detail,
         "next": [
             {
-                "tool": "get_data",
                 "method": "GET",
                 "href": f"/v2/datasets/{version.dataset_id}/versions/{version.version_id}"
                 "/data?format=parquet",

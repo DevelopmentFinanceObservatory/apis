@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
  "consumer": "contract",
- "contract_sha256": "799c401713a88e42b880cc105ed6e338948ee9bc75a87e613f6b442b38c791c3",
+ "contract_sha256": "6c6868520b558fdcd1ec3503654352faceaaff134bdceffbea4bf5add4727a08",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -752,6 +752,83 @@
     "part": null
    }
   ],
+  "ent-congo-ambiguous.v1.json": [
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "AmbiguousEntityGroup.candidates",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "AmbiguousEntityGroup.text",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoData.ambiguous_entities",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoData.category",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoData.entity_terms",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoData.options",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoData.reason",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoDataOption.data_query",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoDataOption.label",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "NoDataOption.mentions",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "Part.entry",
+    "part": 0
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "Part.status",
+    "part": 0
+   },
+   {
+    "entry": "status_of_readings",
+    "name": "Resolution.status",
+    "part": null
+   },
+   {
+    "entry": "name_readings_as_candidates",
+    "name": "Unresolved.ask",
+    "part": 0
+   }
+  ],
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
    {
     "entry": "places_is_the_largest_role_count",
@@ -1331,6 +1408,38 @@
     "name": "ScopeChoice.active",
     "part": 0
    }
+  ],
+  "urban-population-count.v1.json": [
+   {
+    "entry": "places_is_the_largest_role_count",
+    "name": "BreadthDim.count",
+    "part": 0
+   },
+   {
+    "entry": "places_is_the_largest_role_count",
+    "name": "BreadthDim.label",
+    "part": 0
+   },
+   {
+    "entry": "places_is_the_largest_role_count",
+    "name": "Coverage.dimensions",
+    "part": 0
+   },
+   {
+    "entry": "sources_at_the_cap",
+    "name": "Part.sources",
+    "part": 0
+   },
+   {
+    "entry": "sources_at_the_cap",
+    "name": "PartSource.label",
+    "part": 0
+   },
+   {
+    "entry": "part_sentence_closes_with_its_clauses",
+    "name": "ResolvedSpec.rendered_sentence",
+    "part": 0
+   }
   ]
  },
  "entries": {
@@ -1342,6 +1451,8 @@
   "expanded_children_in_panel": "expanded_to_children appears only in v2, since v1 dropped it from its part; the Why panel leaves out loose_match.",
   "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
   "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
+  "name_readings_as_candidates": "A name with several readings is no_data under v1 and offers each reading with data as a candidate under v2: each candidate is v1's own answer to that reading's re-ask, compared through the register.",
+  "name_readings_offered": "The ambiguity refusal v1 offers is the candidates v2 offers, each v1's own answer to its reading.",
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
   "ordering_is_rank_order": "Candidates come in rank order with no ordering member.",
   "parse_group_named_where_kept": "A parse-side group the resolution keeps is named by its total, its node or its members; one it dropped is named by nothing.",
@@ -1352,6 +1463,9 @@
   "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
   "source_alternative_without_edit": "A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.",
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
+  "sources_at_the_cap": "Source options stop at the contract's six per axis: v1's first six, in v1's order.",
+  "sources_at_the_cap_panel": "The Why panel's source options stop at six where v1 lists more than six.",
+  "status_of_readings": "An answer's status is its parts' status, a name's readings answering candidates where v1 answers no_data.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
   "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
  },
@@ -1506,6 +1620,28 @@
     }
    }
   ],
+  "ent-congo-ambiguous.v1.json": [
+   {
+    "digest": {
+     "v1_only": {
+      "refusal:entity_ambiguous": "name_readings_offered"
+     },
+     "v2_only": {
+      "candidate:spec_2b766e792496e6b69ae396b03221efac": "name_readings_offered",
+      "candidate:spec_ed52eadc934bedccc74a1c3e20b5baa7": "name_readings_offered"
+     }
+    },
+    "no_data_callout": {
+     "v1_only": {
+      "refusal:entity_ambiguous": "name_readings_offered"
+     },
+     "v2_only": {
+      "candidate:spec_2b766e792496e6b69ae396b03221efac": "name_readings_offered",
+      "candidate:spec_ed52eadc934bedccc74a1c3e20b5baa7": "name_readings_offered"
+     }
+    }
+   }
+  ],
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
    {
     "digest": {
@@ -1635,6 +1771,24 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
+    }
+   }
+  ],
+  "urban-population-count.v1.json": [
+   {
+    "digest": {
+     "v1_only": {},
+     "v2_only": {
+      "served:1960-2025": "served_years_without_window"
+     }
+    },
+    "why_panel": {
+     "v1_only": {
+      "source:dc/base/Bulgaria_Census": "sources_at_the_cap_panel",
+      "source:dc/base/EthiopiaStatistics": "sources_at_the_cap_panel",
+      "source:dc/base/Kenya_Census": "sources_at_the_cap_panel"
+     },
+     "v2_only": {}
     }
    }
   ]

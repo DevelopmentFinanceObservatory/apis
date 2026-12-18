@@ -13,7 +13,7 @@ x-request-checks:
   content-type: A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.
   origin: A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
-  cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
+  cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, X-API-Key, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
   mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
   description: Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
@@ -114,6 +114,7 @@ x-problem-registry:
   share_of_zero_denominator: { status: 422, action: fix }
   sum_of_no_key_matched: { status: 422, action: fix }
   binding_invalid: { status: 422, action: fix }
+  idempotency_key_reused: { status: 422, action: fix }
   constraint_violation: { status: 422, action: fix }
   resource_exhausted: { status: 422, action: fix }
   description: Problem statuses and actions. policy.py checks the response statuses declared for each route.
@@ -131,6 +132,7 @@ x-problem-registry:
   version_replaced: { status: 410, action: fix }
   version_withdrawn: { status: 410, action: stop }
   component_withdrawn: { status: 410, action: stop }
+  subject_inactive: { status: 410, action: stop }
   route_removed: { status: 410, action: stop }
   dataset_not_carried_over: { status: 410, action: stop }
   no_family: { status: 422, action: stop }
@@ -827,7 +829,7 @@ paths:
       operationId: getRows
       tags: [versions]
       summary: Route 11. Files by format, or a paged JSON preview
-      description: A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet, tool get_data. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.
+      description: A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx is written from the csv, and the bundle from the csv and the codebook the build wrote, so a version with no csv makes neither and a version with no codebook makes no bundle. A version kept from a pinned frame has its parquet and its csv and makes an xlsx; it has no codebook, so it has no bundle until a build completes it. An xlsx of a version with too many rows for a sheet answers 422 too_many_rows with next naming GET /v2/datasets/{id}/versions/{cv}/data?format=parquet. A withdrawn version answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, and an expired one 410 version_expired with next its rebuild.
       x-route: 11
       x-cache-class:
         - { class: no-store, when: a file (the 302) }
@@ -1155,27 +1157,29 @@ paths:
       operationId: createComponent
       tags: [components]
       summary: Route 16. Create a component or page
-      description: A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing.
+      description: A source component made with cite true is a citation, and it makes its version permanent. A citation is fixed (its source has a cv_), published and owned by a signed-in caller with a user token or an API key. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and a signed-in account's 51st citation in a UTC day answers 429 allowance_exhausted. A first-party visitor with components scope can cite without a daily citation count. Publishing alone cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true, listed false and cite false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts.
       x-route: 16
       x-cache-class: no-store
       x-caller: token with scope components, or MCP within its limit
       x-metered: write by minute, component by UTC day, and cite by UTC day for a citation
-      x-component-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.
-      x-reads-headers: [Authorization, X-API-Key]
+      x-component-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.
+      x-reads-headers: [Authorization, X-API-Key, Idempotency-Key]
       security:
         - bearerAuth: [components]
         - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, forbidden, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
-          description: The same owner and canonical body made a component in the last 24 hours, or for a component without an owner the same address and body. That component.
+          description: The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
@@ -1184,7 +1188,7 @@ paths:
         "201":
           description: Created.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             Location: { $ref: "#/components/headers/Location" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
@@ -1253,6 +1257,7 @@ paths:
       operationId: getComponent
       tags: [components]
       summary: Route 18. A component drawn on its data
+      description: A v1 component or share id answers 308 to the component mapped from it. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.
       x-route: 18
       x-cache-class:
         - { class: no-store, when: unpublished or view given or an old alias }
@@ -1289,11 +1294,7 @@ paths:
         "200":
           description: The component, with format=png its image, with format=csv its shown rows. By default an older revision has its editing state and no payload. With view=presentation the saved revision includes its original drawing when available. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.
           headers:
-            Cache-Control:
-              {
-                description: "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a component",
-                schema: { type: string },
-              }
+            Cache-Control: { $ref: "#/components/headers/ComponentReadCache" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
@@ -1307,18 +1308,22 @@ paths:
             image/png:
               x-ruling: C1 ruling 10. The image bytes of a published component use the cache class of the selected component read.
               schema: { type: string, contentMediaType: image/png }
-        "304": { $ref: "#/components/responses/NotModified" }
+        "304":
+          description: If-None-Match matched.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/ComponentReadCache" }
+            ETag: { $ref: "#/components/headers/ComponentETag" }
         "308":
           description: A current old alias redirects to its canonical component and maps any requested legacy revision.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
-        "404": { $ref: "#/components/responses/Problem" }
-        "410": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/ComponentReadProblem" }
+        "410": { $ref: "#/components/responses/ComponentReadProblem" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
-        "422": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/ComponentReadProblem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1326,7 +1331,7 @@ paths:
       operationId: reviseComponent
       tags: [components]
       summary: Route 19. Revise
-      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item would remain live. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted.
+      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A source component revised with cite true is a citation. cite true on a live source, on a guest's component, on a component with no owner or on an unpublished one answers 400 request_invalid, and an account's 51st citation in a UTC day answers 429 allowance_exhausted. An edit keeps cite unless it sends cite false. Changing a cited version counts as a new citation.
       x-route: 19
       x-cache-class: no-store
       x-caller: owner
@@ -1344,13 +1349,13 @@ paths:
         content:
           application/merge-patch+json:
             schema: { $ref: "#/components/schemas/ComponentPatch" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, subject_inactive, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted]
       responses:
         "200":
           description: The revised component, with its new ETag.
           x-ruling: C1 ruling 9
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
@@ -1361,7 +1366,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "412": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/ComponentEditConflict" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
@@ -1373,6 +1378,7 @@ paths:
       operationId: withdrawComponent
       tags: [components]
       summary: Route 20. Withdraw
+      description: An owner can withdraw an unavailable drawing using the validator returned by its default GET problem.
       x-route: 20
       x-cache-class: no-store
       x-caller: owner
@@ -1384,7 +1390,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
-      x-problem-codes: [capacity_exhausted, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, subject_inactive, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
       responses:
         "204":
           description: Withdrawn.
@@ -1393,7 +1399,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "412": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/ComponentEditConflict" }
         "428": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
@@ -1436,6 +1442,7 @@ paths:
           routes: ["16, then 18 for a new component", "18, 19, then 18 for a revision"]
           hints: { idempotentHint: false, destructiveHint: false }
           x-ruling: C3 ruling 5. A revise passes component and revision. The adapter reads the component (route 18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as If-Match. A 412's next is a re-read of the component.
+          x-idempotency-rule: A create needs an Idempotency-Key. The adapter makes one for each tool call and repeats it when it retries the request, so two calls make two components. The key is not in the tool's input schema or its result.
         - name: describe
           routes: ["14 or 13", "6", "10 or 12", "18 for a component", code registry in process]
           hints: { readOnlyHint: true }
@@ -1525,11 +1532,17 @@ components:
       in: header
       description: wait=N, RFC 7240, at most 60. The version request waits 25 s without it, the job read returns at once.
       schema: { type: string, pattern: "^wait=([0-9]|[1-5][0-9]|60)$" }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A random value the caller makes to identify one create. Send a new one for each create, unique and hard to guess, such as a version 4 UUID, and repeat it when retrying that create. It is scoped to the caller, which is the component's owner, or the address of a caller without a token. It lasts 24 hours, or until its create settles when that is later. Signing in changes the caller, so a key sent before a sign-in is new after it, and repeating it under the account token makes a second component. To retry across a sign-in, repeat the create with the guest token and the same key. 200 or 201 returns the component. 410 subject_inactive means the guest's components are moving to the account. Then read GET /v2/components?owner=me with the account token, and send the create again only once the move has finished and the component is not there. A missing or malformed key, or more than one, answers 400 request_invalid.
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{16,128}$" }
     IfMatch:
       name: If-Match
       in: header
       required: false
-      description: Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
+      description: Required in effect. It takes the ETag of the component's plain JSON representation, read without expand. DELETE also accepts the owner's withdrawal validator from an unavailable drawing's default GET problem. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1567,8 +1580,15 @@ components:
     VersionETag:
       description: The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/"..."). If-None-Match takes either form.
       schema: { type: string, pattern: '^(W/)?"' }
+    ComponentCacheNoStore:
+      schema: { type: string, const: "no-store, no-transform" }
+    ComponentCacheStored:
+      schema: { type: string, const: "public, max-age=60, s-maxage=86400, no-transform" }
+    ComponentReadCache:
+      description: A stored response uses a 60-second browser TTL and a one-day shared-cache TTL. A response with a strong validator includes no-transform.
+      schema: { type: string }
     ComponentETag:
-      description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand.
+      description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand. When the owner's default GET cannot draw the component, its problem has an ETag for the current component state that DELETE accepts. Responses with this header use no-transform to keep the validator strong.
       schema: { type: string, pattern: '^"[0-9a-f]+"$' }
     Location:
       schema: { type: string }
@@ -1595,6 +1615,33 @@ components:
       description: RFC 9457 problem. Always no-store.
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ComponentReadProblem:
+      description: A component read problem. When an owner reads unavailable plain JSON, ETag and current carry the validator for withdrawing it.
+      headers:
+        Cache-Control:
+          schema: { type: string, enum: [no-store, "no-store, no-transform"] }
+        ETag: { $ref: "#/components/headers/ComponentETag" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ComponentEditConflict:
+      description: The component changed. The ETag names the current plain JSON representation.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
+        ETag: { $ref: "#/components/headers/ComponentETag" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
         X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
         X-RateLimit-Remaining:
@@ -2058,7 +2105,6 @@ components:
             "detail": "The question asks for an argument and names no data to show.",
             "next": [
               {
-                "tool": "run_steps",
                 "method": "POST",
                 "href": "/v2/datasets"
               }
@@ -2208,7 +2254,7 @@ components:
           x-ruling: C1 ruling 1
         current:
           type: string
-          description: The current ETag, on 412.
+          description: The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable.
           x-ruling: C1 ruling 8
         trace_id: { type: string }
       if:
@@ -2221,17 +2267,14 @@ components:
       type: object
       additionalProperties: false
       required: [method, href]
-      description: A ready request. `next` is a list of these everywhere (answer, refusal, problem, version facts).
-      x-ruling: "C1 ruling 1. The member that names the MCP tool making the same request is `tool`, optional. It is not `action`, which means retry, fix or stop."
+      description: A ready HTTP request, given by its method, href and body. `next` is a list of these everywhere (answer, refusal, problem, version facts).
+      x-ruling: C1 ruling 1
       properties:
-        tool:
-          type: string
-          enum: [search, refine, get_data, run_steps, chart, describe, get_skill]
         method: { type: string, enum: [GET, POST, PATCH, DELETE] }
         href: { type: string }
         body:
           type: object
-          description: The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps.
+          description: The body to send. A POST without it takes a body the caller writes. For POST /v2/datasets, where the request sits says which body. In a problem it is the definition to store. In an answer, in version facts and in a requires_analysis refusal it is a derive with the caller's inputs and steps.
 
     # ---------- answer ----------
     Answer:
@@ -2261,6 +2304,7 @@ components:
           type: array
           items: { type: string }
         next:
+          description: Requests that follow the answer. A POST /v2/datasets without a body is a derive the caller writes, with the dataset of any part that has both `dataset` and `steps` as its input.
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
         as_of:
@@ -5569,6 +5613,9 @@ components:
             oneOf:
               - $ref: "#/components/schemas/ComponentId"
               - $ref: "#/components/schemas/Component"
+        live:
+          type: boolean
+          description: On every page and on no other kind. true when an item recorded in this revision of the page has no fixed revision, so the page can show a change made after its own revision. An item that is a page at a fixed revision also counts when an item recorded in that revision has none, at any depth. Notes count, and so do withdrawn and unpublished items. false when every item has a fixed revision, and on an empty page. The value of a revision never changes. A page fix with require_snapshot true succeeds only when the page it saves reads false.
         cite:
           type: boolean
           description: true on a source component that is a citation, so a reader can tell a citation from a kept source. It has a fixed source and is published, and it makes its version permanent.
@@ -5641,6 +5688,13 @@ components:
             version: { type: string, description: "The permanent version URL of a citation." }
             rows: { type: string, description: "The shown rows as CSV from route 18 with format=csv." }
             image: { type: string }
+      if:
+        properties: { kind: { const: page } }
+        required: [kind]
+      then:
+        required: [live]
+      else:
+        not: { required: [live] }
 
     ComponentCreateRequest:
       type: object
@@ -5725,13 +5779,13 @@ components:
         listed: { type: boolean }
         cite:
           type: boolean
-          description: true on a source component makes it a citation, and its version permanent.
+          description: true on a source component makes it a citation, and its version permanent. Send false to clear the citation from this component before unpublishing it. Versions already cited remain permanent.
         fix:
           const: true
           description: Turns a live component into a fixed one on the version it draws. On a page it does the same, in one request and one transaction, to every item the caller owns.
         require_snapshot:
           const: true
-          description: Use with fix true on a page to require a fixed revision for every item. Unavailable items with saved revisions still count as fixed.
+          description: Use with fix true on a page to require a fixed revision for every item, including items in nested pages. Unavailable items with saved revisions still count as fixed. The page it saves reads live false.
 
     # ---------- page lists ----------
     OptionPage:

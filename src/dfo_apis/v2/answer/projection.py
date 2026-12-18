@@ -237,7 +237,7 @@ def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
     reason = wire.get("reason")
     detail = wire.get("rendered_sentence") or DECLINED_DETAIL.get(reason or "")
     if reason == "requires_analysis":
-        nxt = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
+        nxt = [{"method": "POST", "href": "/v2/datasets"}]
         return _compact({"code": reason, "action": _action(reason), "detail": detail}) | {
             "next": nxt
         }
@@ -282,7 +282,7 @@ def _resolution(
     answer["parts"] = parts
     _put(answer, "guides", sorted(wire.get("skills") or {}))
     if any(p.get("steps") and p.get("dataset") for p in parts):
-        answer["next"] = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
+        answer["next"] = [{"method": "POST", "href": "/v2/datasets"}]
 
 
 # ---------------------------------------------------------------- part
@@ -1886,7 +1886,7 @@ def _no_data_refusal(
     _put(refusal, "alternatives", alternatives)
     if serving:
         href = f"/v2/datasets/{serving[0]}"
-        refusal["next"] = [{"tool": "describe", "method": "GET", "href": href}]
+        refusal["next"] = [{"method": "GET", "href": href}]
     return refusal
 
 
