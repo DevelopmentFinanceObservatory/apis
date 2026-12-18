@@ -822,8 +822,11 @@ def build_worker_app(
             return JSONResponse({"detail": "missing bearer token"}, status_code=401)
         assert _worker_url is not None and _worker_invoker_service_account is not None
         try:
-            _oidc_verifier.verify(
-                token, audience=_worker_url, expected_email=_worker_invoker_service_account
+            await asyncio.to_thread(
+                _oidc_verifier.verify,
+                token,
+                audience=_worker_url,
+                expected_email=_worker_invoker_service_account,
             )
         except OidcRejected as exc:
             return JSONResponse({"detail": exc.reason}, status_code=401)
