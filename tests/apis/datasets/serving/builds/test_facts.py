@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import stream_frame_sha256
+from dfo_frame_grammar import derive_columns, stream_frame_sha256
 
 from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.render.bundle import native_price_basis
@@ -484,3 +486,71 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
         f"{recipient}_{field}"
         for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
     ]
+
+
+_TRIAL_FIXTURE = Path(__file__).resolve().parents[5] / "contract" / "v2" / "fixtures" / "V02.json"
+
+
+def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
+    """The CSV the trial mock serves for its DAC2a version, which
+    `contract/v2/test_trial_conformance.py` pins, is the file this writer stores for its row."""
+    (trial,) = [
+        entry["csv"]
+        for entry in json.loads(_TRIAL_FIXTURE.read_text())["versions"].values()
+        if entry.get("csv")
+    ]
+    columns = derive_columns(["financingProvider", "financingRecipient"])
+    cells = {
+        "stat_var": "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal",
+        "financingProvider": "country/DEU",
+        "financingRecipient": "country/KEN",
+        "time_period": "2022",
+        "value": 301250000.0,
+        "unit": "USD",
+        "provenance": "provenance/OECDDAC2A",
+    }
+    dataset = "provenance/OECDDAC2A"
+    index = _CodeIndex(
+        codes={
+            "country/DEU": CodeRow(
+                dcid="country/DEU",
+                code_system="donor",
+                code="5",
+                label="Germany",
+                synonyms=(),
+                parent=None,
+            )
+        },
+        parties={
+            "country/DEU": PartyRow(
+                dcid="country/DEU",
+                kind="party",
+                party_class="official",
+                published=((dataset, "origin"),),
+            ),
+            "country/KEN": PartyRow(
+                dcid="country/KEN",
+                kind="party",
+                party_class="official",
+                published=((dataset, "destination"),),
+            ),
+        },
+    )
+    fields = {
+        "country/DEU": {"label": "Germany", "iso3": "DEU", "type": "Country"},
+        "country/KEN": {"label": "Kenya", "iso3": "KEN", "type": "Country"},
+    }
+    client = FakeGCSClient()
+    objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+    version_id = "cv_" + "c" * 32
+    files = write_version_files(
+        frame_chunks_of(columns, [[tuple(cells.get(column) for column in columns)]]),
+        version_id=version_id,
+        job_id="job_1",
+        attempt=1,
+        objects=objects,
+        grant=grant_for(objects, *attempt_names(version_id=version_id, job_id="job_1", attempt=1)),
+        enrichment=CsvEnrichment(fields=fields, code_index=index),  # ty: ignore[invalid-argument-type]
+    )
+    written = client.bucket("working").objects[files["csv"].object_name].decode()
+    assert written.splitlines() == trial.splitlines()

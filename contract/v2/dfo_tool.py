@@ -205,11 +205,8 @@ def next_call(api: Api, item: dict) -> str:
             if item.get("tool") == "run_steps"
             else "POST /v2/datasets"
         )
-    if path == "/v2/search/resolve":
-        if isinstance(body, dict) and "base" in body:
-            return f"refine {compact({'dataset': body['base'], 'text': body['text']})}"
-        if isinstance(body, dict) and "question" in body:
-            return f"search {compact({'question': body['question']})}"
+    if path == "/v2/search/resolve" and isinstance(body, dict) and "question" in body:
+        return f"search {compact({'question': body['question']})}"
     return f"{method} {api.absolute(href)} (no tool makes this request)"
 
 
@@ -224,7 +221,6 @@ def alternative_line(api: Api, alt: dict) -> str:
             return f"- {label}: search {compact({'question': ask['question']})}"
         if "parts" in ask:
             return f"- {label}: search {compact({'parts': ask['parts']})}"
-        return f"- {label}: refine {compact({'dataset': ask['base'], 'text': ask['text']})}"
     return f"- {label}" + (f": node {alt['node']}" if alt.get("node") else "")
 
 
@@ -906,6 +902,8 @@ def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     sid = args["dataset"]
     if "role" in args:
         query = f"role={quote(args['role'])}&page_size={args.get('page_size', OPTIONS_PAGE)}"
+        if "currency" in args:
+            query += f"&currency={quote(args['currency'])}"
         if "page_token" in args:
             query += f"&page_token={quote(args['page_token'])}"
         r = api.request("GET", f"/v2/datasets/{sid}/options?{query}")
@@ -930,30 +928,26 @@ def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             lines.append(f"- {fence(it['label'])} {it['id']}{span}")
         if token := page.get("next_page_token"):
             more = {"dataset": sid, "role": args["role"], "page_token": token}
+            if "currency" in args:
+                more["currency"] = args["currency"]
             if "page_size" in args:
                 more["page_size"] = args["page_size"]
             lines.append(f"More: refine {compact(more)}")
         lines.append(f'Use one with refine {{"dataset":"{sid}","set":{{...}}}}.')
         return "\n".join(lines), page, None
-    if "set" in args or "clear" in args:
-        edit = {k: args[k] for k in ("set", "clear") if k in args}
-        r = api.request("POST", "/v2/datasets", json_body={"base": sid, **edit})
-        if is_problem(r):
-            return render_problem(api, r.json()), r.json(), None
-        ds = r.json()
-        text = "\n".join(
-            [
-                LEGEND,
-                f"New dataset {ds['id']}: {fence(ds['sentence'])}",
-                f"Next: get_data {compact({'dataset': ds['id']})}",
-            ]
-        )
-        return text, ds, None
-    r = api.request("POST", "/v2/search/resolve", json_body={"base": sid, "text": args["text"]})
+    edit = {k: args[k] for k in ("set", "clear") if k in args}
+    r = api.request("POST", "/v2/datasets", json_body={"base": sid, **edit})
     if is_problem(r):
         return render_problem(api, r.json()), r.json(), None
-    text, cut = answer_text(api, r.json(), choose=False)
-    return text, mcp_page(r.json()), cut
+    ds = r.json()
+    text = "\n".join(
+        [
+            LEGEND,
+            f"New dataset {ds['id']}: {fence(ds['sentence'])}",
+            f"Next: get_data {compact({'dataset': ds['id']})}",
+        ]
+    )
+    return text, ds, None
 
 
 def tool_run_steps(api: Api, args: dict) -> tuple[str, Any, dict | None]:

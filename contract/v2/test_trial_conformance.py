@@ -13,6 +13,7 @@ import atexit
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,174 @@ def test_refine_options_second_page():
     assert not is_problem_text(second.text), second.text
     assert "Tanzania" in second.text and "Kenya" not in second.text
     assert "page_token=" in second.api.calls[0]["path"]
+
+
+def test_options_refuse_a_role_the_dataset_does_not_take():
+    name = world("R01")
+    r = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "no_such_slot"}
+    )
+    assert r.status_code == 400 and r.json()["code"] == "request_invalid"
+    assert "recipient" in r.json()["detail"]
+
+
+def test_options_of_an_entity_role_carry_no_parent():
+    name = world("R01")
+    r = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "recipient"}
+    )
+    assert r.status_code == 200 and r.json()["items"]
+    assert all("parent" not in item for item in r.json()["items"])
+
+
+def test_options_list_currencies_and_one_currencys_base_years():
+    name = world("R01")
+    url = f"{base()}/{name}/v2/datasets/{R01['roles']}/options"
+    currencies = httpx.get(url, params={"role": "currency"})
+    assert currencies.status_code == 200, currencies.text
+    assert [item["id"] for item in currencies.json()["items"]] == ["EUR", "USD"]
+    years = httpx.get(url, params={"role": "base_year", "currency": "EUR"})
+    assert years.status_code == 200, years.text
+    assert [item["edit"]["set"]["unit"]["base_year"] for item in years.json()["items"]] == [
+        2021,
+        2022,
+    ]
+    for params in (
+        {"role": "base_year"},
+        {"role": "currency", "currency": "EUR"},
+        {"role": "base_year", "currency": "JPY"},
+    ):
+        r = httpx.get(url, params=params)
+        assert (r.status_code, r.json()["code"], r.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/currency",
+        ), params
+
+
+def test_refine_lists_the_base_years_of_the_currency_it_sends():
+    name = world("R01")
+    args = {"dataset": R01["roles"], "role": "base_year", "currency": "USD"}
+    r = run("refine", args, name)
+    assert not is_problem_text(r.text), r.text
+    assert [item["id"] for item in r.structured["items"]] == ["2021", "2022"]
+    assert "currency=USD" in r.api.calls[0]["path"]
+
+
+TOOL_REQUESTS = {
+    "search": [("POST", r"/v2/search/resolve")],
+    "refine": [("GET", r"/v2/datasets/[^/?]+/options\?.*"), ("POST", r"/v2/datasets")],
+    "get_data": [
+        ("POST", r"/v2/datasets/[^/?]+/versions(\?rebuild=[^&]+)?"),
+        ("GET", r"/v2/datasets/[^/?]+/versions/[^/?]+"),
+        ("GET", r"/v2/jobs/[^/?]+"),
+    ],
+    "run_steps": [("POST", r"/v2/datasets")],
+    "chart": [("GET", r"/v2/components/[^/?]+"), ("POST", r"/v2/components")],
+    "describe": [
+        ("GET", r"/v2/datasets/[^/?]+"),
+        ("GET", r"/v2/datasets/[^/?]+/versions/[^/?]+"),
+        ("GET", r"/v2/jobs/[^/?]+"),
+        ("GET", r"/v2/components/[^/?]+"),
+        ("GET", r"/v2/graph/node/detail\?id=.+"),
+    ],
+}
+"""The requests each tool of dfo_tool.py makes, by method and path."""
+
+
+def example_actions() -> list[tuple[str, dict]]:
+    """Every ready request the contract's examples hold: each `next` and each `edit`, which
+    posts to route 5."""
+    found: list[tuple[str, dict]] = []
+
+    def walk(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            if "method" in node and "href" in node:
+                found.append((path, node))
+            for key, value in node.items():
+                if key == "edit":
+                    post = {"method": "POST", "href": "/v2/datasets", "body": value}
+                    found.append((f"{path}/edit", post))
+                else:
+                    walk(value, f"{path}/{key}")
+        elif isinstance(node, list):
+            for i, value in enumerate(node):
+                walk(value, f"{path}/{i}")
+
+    walk(SPEC["components"]["examples"], "#/components/examples")
+    return found
+
+
+def success_schemas(method: str, href: str) -> dict[int, str]:
+    """The 2xx statuses the contract documents for `method` on `href`, each with the reference
+    of its JSON body's schema."""
+    target = href.split("?", 1)[0]
+    for template, item in SPEC["paths"].items():
+        if re.fullmatch(re.sub(r"\{[^}]+\}", "[^/]+", template), target):
+            responses = item[method.lower()]["responses"]
+            return {
+                int(status): response["content"]["application/json"]["schema"]["$ref"]
+                for status, response in responses.items()
+                if status.startswith("2") and "content" in response
+            }
+    raise AssertionError(f"the contract has no path for {href}")
+
+
+def test_every_example_action_executes_on_the_mock():
+    actions = example_actions()
+    assert len(actions) >= 4, actions
+    for path, action in actions:
+        method, href = action["method"], action["href"]
+        if tool := action.get("tool"):
+            assert any(
+                method == m and re.fullmatch(pattern, href) for m, pattern in TOOL_REQUESTS[tool]
+            ), (path, action)
+        if method == "POST" and "body" not in action:
+            continue  # the caller writes the body (NextRequest.body)
+        r = httpx.request(method, f"{base()}/{world('R01')}{href}", json=action.get("body"))
+        documented = success_schemas(method, href)
+        assert r.status_code in documented, (path, action, r.status_code, r.text)
+        validator = jsonschema.Draft202012Validator(
+            {"$ref": f"urn:dfo{documented[r.status_code]}"}, registry=SCHEMAS
+        )
+        assert not list(validator.iter_errors(r.json())), (path, action, r.text)
+
+
+def test_answer_request_shapes():
+    row = {"text": "Kenya", "node": "country/KEN", "role": "recipient"}
+    part = {"text": "aid", "entities": [row], "time": "2022", "sources": [{"text": "OECD"}]}
+    assert not schema_errors({"parts": [part]}, "AnswerRequest")
+    assert not schema_errors({"base": R01["roles"]}, "AnswerRequest")
+    debt = {"text": "Kenya", "role": "debtor"}
+    assert not schema_errors({"parts": [{"text": "debt", "entities": [debt]}]}, "AnswerRequest")
+    assert not schema_errors({"question": "aid", "route": True}, "AnswerRequest")
+    for bad in (
+        {"parts": [part], "route": True},
+        {"base": R01["roles"], "route": True},
+        {"parts": [{"text": "x" * 201}]},
+        {"parts": [{"text": "aid", "entities": [{**row, "name": "Kenya"}]}]},
+        {"parts": [{"text": "aid", "entities": {"recipient": ["country/KEN"]}}]},
+    ):
+        assert schema_errors(bad, "AnswerRequest"), bad
+
+
+def test_base_alone_returns_one_part_with_no_edit():
+    name = world("R01")
+    r = httpx.post(f"{base()}/{name}/v2/search/resolve", json={"base": R01["roles"]})
+    assert r.status_code == 200
+    parts = r.json()["parts"]
+    assert len(parts) == 1 and "edit" not in parts[0]
+    assert parts[0]["dataset"]["id"] == R01["roles"]
+
+
+def test_route_on_a_parts_or_base_body_is_refused():
+    name = world("R01")
+    for body in (
+        {"parts": [{"text": "aid"}], "route": True},
+        {"base": R01["roles"], "route": True},
+    ):
+        r = httpx.post(f"{base()}/{name}/v2/search/resolve", json=body)
+        assert r.status_code == 400 and r.json()["code"] == "request_invalid"
 
 
 # ------------------------------------------------------------------ run_steps
@@ -458,8 +627,15 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
     ]
     assert response.headers["content-type"].startswith("text/csv")
     assert response.text.splitlines() == [
-        "period,provider,provider_id,provider_code,provider_kind,recipient,recipient_id,recipient_code,recipient_kind,measure,unit,value,source",
-        "2022,Germany,country/DEU,5,party,Kenya,country/KEN,KEN,party,Official development assistance,USD current,301250000,OECD DAC2a",
+        "stat_var,financingProvider,financingRecipient,time_period,value,unit,"
+        "measurementMethod,provenance,status,"
+        "financingProvider_label,financingProvider_code,financingProvider_party_kind,"
+        "financingProvider_type,financingProvider_party_class,financingProvider_party_whole,"
+        "financingRecipient_label,financingRecipient_code,financingRecipient_party_kind,"
+        "financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole",
+        "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
+        "2022,301250000.0,USD,,provenance/OECDDAC2A,,"
+        "Germany,5,party,Country,official,false,Kenya,KEN,party,Country,official,false",
     ]
 
 
@@ -1122,6 +1298,50 @@ def test_scorer_only_allows_the_scripted_pending_file_response():
     response["body"]["cause"] = "unexpected"
     (folder / "http.jsonl").write_text(json.dumps(response))
     assert not score_run.main(name)["eligible"]
+
+
+# ------------------------------------------------------------------ answer examples
+
+
+def test_answer_examples_are_valid_answers():
+    examples = SPEC["components"]["examples"]
+    assert set(examples) == {
+        "AnswerDefiniteWithAlternatives",
+        "AnswerMixed",
+        "AnswerDeclined",
+        "AnswerCandidatesForAName",
+    }
+    for name, example in examples.items():
+        assert schema_errors(example["value"], "Answer") == [], name
+
+
+def test_a_warning_that_names_members_carries_them():
+    members = {"members": [{"id": "country/BDI", "label": "Burundi"}]}
+    for code in ("members_left_out", "group_total_differs", "unit_per_series"):
+        bare = {"code": code, "severity": "warn"}
+        assert schema_errors(bare, "Warning"), code
+        assert schema_errors({**bare, "params": members}, "Warning") == [], code
+    for code in ("sums_components", "splices_components"):
+        bare = {"code": code, "severity": "info"}
+        assert schema_errors(bare, "Warning") == [], code
+        assert schema_errors({**bare, "params": members}, "Warning") == [], code
+        assert schema_errors({**bare, "params": {"members": []}}, "Warning"), code
+
+
+def test_a_refusal_states_its_elected_count_as_a_param():
+    refusal = {"code": "no_observations", "action": "fix", "detail": "DFO elected 3 readings."}
+    assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
+    assert schema_errors({**refusal, "params": {"elected_count": "3"}}, "Refusal")
+    problem = {"code": "not_found", "action": "stop", "params": {}}
+    assert schema_errors(problem, "Problem") == []
+
+
+def test_an_expansion_assumption_names_the_children():
+    edit = {"base": "spec_" + "0" * 32, "clear": ["roles.recipient"]}
+    bare = {"code": "expanded_to_children", "edit": edit}
+    assert schema_errors(bare, "Assumption")
+    named = {**bare, "value": [{"id": "country/KEN", "label": "Kenya"}]}
+    assert schema_errors(named, "Assumption") == []
 
 
 if __name__ == "__main__":

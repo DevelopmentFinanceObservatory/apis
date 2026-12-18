@@ -6,7 +6,8 @@
   "country/DEU": "Germany",
   "country/KEN": "Kenya",
   "country/UGA": "Uganda",
-  "country/FRA": "France"
+  "country/FRA": "France",
+  "country/TZA": "Tanzania"
  },
  "ids": {
   "roles": "spec_66cf5513b37462be52e7fe7b1791b7a6",
@@ -346,9 +347,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 3",
-        "node": "country/C3"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 3",
+        "node": "country/C3",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C3",
+        "label": "Country 3",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1095,9 +1116,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 3",
-        "node": "country/C3"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 3",
+        "node": "country/C3",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C3",
+        "label": "Country 3",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1204,9 +1245,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 4, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 4",
-        "node": "country/C4"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 4",
+        "node": "country/C4",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C4",
+        "label": "Country 4",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1313,9 +1374,29 @@
       "sentence": "Unemployment of women aged 15 to 24 in country 5, 2023, from ILO.",
       "tokens": [
        {
-        "kind": "entity",
-        "text": "Country 5",
-        "node": "country/C5"
+        "kind": "text",
+        "text": "Unemployment of women aged 15 to 24 in ",
+        "segment": "heading"
+       },
+       {
+        "kind": "place",
+        "text": "country 5",
+        "node": "country/C5",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", 2023, from ILO.",
+        "segment": "heading"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "node": "country/C5",
+        "label": "Country 5",
+        "role": "asked"
        }
       ],
       "refusal": {
@@ -1436,7 +1517,115 @@
        "to": 2023
       }
      }
-    ]
+    ],
+    "currency": [
+     {
+      "id": "EUR",
+      "label": "euros",
+      "current": {
+       "coverage": {
+        "from": 2022,
+        "to": 2022
+       },
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "EUR",
+          "prices": "current"
+         }
+        }
+       },
+       "active": false
+      }
+     },
+     {
+      "id": "USD",
+      "label": "US dollars",
+      "current": {
+       "coverage": {
+        "from": 2022,
+        "to": 2022
+       },
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "USD",
+          "prices": "current"
+         }
+        }
+       },
+       "active": true
+      }
+     }
+    ],
+    "base_year": {
+     "EUR": [
+      {
+       "id": "2021",
+       "label": "2021",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "EUR",
+          "prices": "constant",
+          "base_year": 2021
+         }
+        }
+       }
+      },
+      {
+       "id": "2022",
+       "label": "2022",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "EUR",
+          "prices": "constant",
+          "base_year": 2022
+         }
+        }
+       }
+      }
+     ],
+     "USD": [
+      {
+       "id": "2021",
+       "label": "2021",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2021
+         }
+        }
+       }
+      },
+      {
+       "id": "2022",
+       "label": "2022",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2022
+         }
+        }
+       }
+      }
+     ]
+    }
    }
   },
   "spec_041ab86fbaaa651aba7ce051f1b5d2af": {
@@ -1636,6 +1825,64 @@
     "version": "cv_9742e6f43c8c2813b587b471a9f75072"
    },
    "rows_estimated": 1000
+  },
+  "spec_8e410000000000000000000000000000": {
+   "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN",
+      "country/TZA"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_5c020000000000000000000000000000": {
+   "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "AgriculturalLand"
+    },
+    "roles": {
+     "place": [
+      "country/TZA"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "facets": {
+     "provenance": "dc/s/WorldBank"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
   }
  },
  "versions": {
