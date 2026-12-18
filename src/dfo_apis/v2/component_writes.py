@@ -577,7 +577,15 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
     return state
 
 
-def _fixed_source(state: dict[str, Any], current: ComponentRevision) -> bool:
+def _saved_version(tx: Transaction, dataset: str, version: str) -> str:
+    """Keep the canonical version while retaining the original pair for rendering."""
+    pinned = pinned_version_under(tx, dataset, version)
+    return pinned.new_version if pinned is not None else version
+
+
+def _fixed_source(
+    runtime: DatasetsRuntime, state: dict[str, Any], current: ComponentRevision
+) -> bool:
     source = state.get("source")
     if source is None or "version" in source:
         return False
@@ -587,6 +595,15 @@ def _fixed_source(state: dict[str, Any], current: ComponentRevision) -> bool:
             detail="Fix the component on the version it already draws.",
             pointer="/fix",
         )
+    if "legacy_frame_spec_id" in state and "legacy_frame_content_version" in state:
+        with runtime.store.transaction() as tx:
+            original = _saved_version(
+                tx, state["legacy_frame_spec_id"], state["legacy_frame_content_version"]
+            )
+        if original != current.drawn_on:
+            # The live pass has advanced beyond the original imported frame.
+            state["legacy_frame_spec_id"] = source["dataset"]
+            state["legacy_frame_content_version"] = current.drawn_on
     state["source"] = {**source, "version": current.drawn_on}
     return True
 
@@ -626,8 +643,6 @@ def _fix_items(
             or existing.withdrawn_at
             or not _owns(caller, existing)
         ):
-            if item.frame_content_version and item.frame_content_version.startswith("cv_"):
-                kept.add(item.frame_content_version)
             continue
         if item.id in frozen:
             continue
@@ -637,7 +652,7 @@ def _fix_items(
             "listed": existing.listed,
         }
         revision = existing.revision
-        if _fixed_source(state, existing):
+        if _fixed_source(runtime, state, existing):
             edits.append(
                 _candidate(
                     runtime=runtime,
@@ -650,8 +665,8 @@ def _fix_items(
             )
             revision += 1
         source = state.get("source") or {}
-        dataset = existing.editing_state.get("legacy_frame_spec_id") or source.get("dataset")
-        version = existing.editing_state.get("legacy_frame_content_version") or existing.drawn_on
+        dataset = state.get("legacy_frame_spec_id") or source.get("dataset")
+        version = state.get("legacy_frame_content_version") or existing.drawn_on
         if existing.drawn_on is not None:
             kept.add(existing.drawn_on)
         frozen[item.id] = PageItem(
@@ -701,7 +716,7 @@ def _edit_batch(
             raise ProblemError(
                 "request_invalid", detail="A note has no frame to fix.", pointer="/fix"
             )
-        _fixed_source(body, component)
+        _fixed_source(runtime, body, component)
     root = _candidate(
         runtime=runtime,
         presentation=presentation,
@@ -714,11 +729,12 @@ def _edit_batch(
     )
     if refs is not None and root.owner is not None and root.owner.kind != "guest":
         # Preserve any already frozen frame on an ordinary text revision as well.
-        frozen_versions = {
-            item.frame_content_version
-            for item in refs
-            if item.frame_content_version and item.frame_content_version.startswith("cv_")
-        }
+        with runtime.store.transaction() as tx:
+            frozen_versions = {
+                _saved_version(tx, item.frame_spec_id, item.frame_content_version)
+                for item in refs
+                if item.frame_spec_id and item.frame_content_version
+            }
         root = root.model_copy(update={"versions": tuple(sorted({*versions, *frozen_versions}))})
     # The page's foreign keys can refer to an item revision just inserted by this batch.
     return [*edits, root]
