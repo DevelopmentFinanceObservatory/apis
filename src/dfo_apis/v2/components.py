@@ -16,6 +16,7 @@ from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
 from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
+from dfo_apis.presentation.components.mapping import current_alias
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
@@ -25,7 +26,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     component_revision,
     list_components,
     listing_details,
-    mapped_id,
+    mapped_revision,
     page_items,
     revision_entries,
     sample_components,
@@ -228,27 +229,22 @@ def _get(
 ) -> Response:
     with store.transaction() as tx:
         if _OLD_ID.fullmatch(component_id):
-            canonical = mapped_id(tx, component_id)
+            canonical = current_alias(tx, component_id)
             target = component_revision(tx, canonical) if canonical else None
             if target is None:
                 raise _missing()
             _visible(target, caller)
             url = request.url
             if revision is not None:
-                if revision != target.editing_state.get("legacy_revision"):
-                    raise ProblemError(
-                        "version_expired",
-                        detail="This legacy revision has no equivalent component read.",
-                        next_requests=[
-                            {
-                                "method": "GET",
-                                "href": f"/api/presentation/components/{component_id}/revisions/{revision}/data",
-                            }
-                        ],
-                    )
-                url = url.include_query_params(revision=target.revision)
+                saved_revision = mapped_revision(tx, target.id, component_id, revision)
+                if saved_revision is None:
+                    raise _missing()
+                url = url.include_query_params(revision=saved_revision)
+            # The id mapping is permanent. Recheck access and v1 authority on each use.
             return RedirectResponse(
-                component_href(target.id) + (f"?{url.query}" if url.query else ""), status_code=308
+                component_href(target.id) + (f"?{url.query}" if url.query else ""),
+                status_code=308,
+                headers={"Cache-Control": "no-store", "Cache-Tag": target.id},
             )
         if not _COMPONENT_ID.fullmatch(component_id):
             raise _missing()

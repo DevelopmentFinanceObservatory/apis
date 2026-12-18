@@ -63,6 +63,12 @@ from dfo_apis.datasets.versions.storage.head_store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.presentation.components.mapping import (
+    Mapped,
+    map_components,
+    mapping_enabled,
+    reconcile_owners,
+)
 from dfo_apis.presentation.components.write import (
     Recovery,
     age_component_writes,
@@ -236,6 +242,7 @@ def run_recover(
         else SlotRepairs(repaired=0, ended=0, failed=0)
     )
     component_writes = _repair_component_writes(store)
+    mapped = _map_legacy_period(store, artifact_store) if mapping_enabled() else Mapped(0, 0, None)
     emit(
         "datasets_recovered",
         finished_keeps=recovered.finished,
@@ -253,6 +260,9 @@ def run_recover(
         settled_component_writes=component_writes.settled,
         released_component_withdrawals=component_writes.released,
         failed_component_repair=component_writes.failed,
+        mapped_legacy_components=mapped.mapped,
+        deferred_legacy_components=mapped.deferred,
+        next_legacy_id=mapped.next_after,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -412,6 +422,59 @@ def _repair_component_writes(store: DatasetStore) -> Recovery:
     except Exception as exc:
         emit("datasets_component_repair_failed", severity="ERROR", error=type(exc).__name__)
         return Recovery(failed=1)
+
+
+def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -> Mapped:
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        return map_components(
+            presentation=presentation,
+            datasets=store,
+            copies=artifact_store.named_copies(source=Tier.working, target=Tier.pinned),
+        )
+    finally:
+        close_presentation_pool()
+
+
+def map_components_command(
+    *, after: str, limit: int, owner_export: Path | None, drain: bool
+) -> int:
+    """Map old components manually and optionally drain every remaining batch."""
+    owners: dict[str, str | None] = {}
+    if owner_export is not None:
+        owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
+
+    def run(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
+        assert isinstance(artifact_store, LiveArtifactStore)
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            reconciled = reconcile_owners(presentation, owners)
+            copies = artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+            cursor = after
+            deferred = 0
+            while True:
+                result = map_components(
+                    presentation=presentation,
+                    datasets=store,
+                    copies=copies,
+                    limit=limit,
+                    after=cursor,
+                )
+                deferred += result.deferred
+                emit(
+                    "legacy_component_mapping",
+                    reconciled_owners=reconciled,
+                    mapped=result.mapped,
+                    deferred=result.deferred,
+                    next_after=result.next_after,
+                )
+                if not drain or result.next_after is None:
+                    return deferred
+                cursor = result.next_after
+        finally:
+            close_presentation_pool()
+
+    return run_over_artifacts("admin map-components", run)
 
 
 def recover_command() -> int:

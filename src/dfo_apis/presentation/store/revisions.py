@@ -42,6 +42,7 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
+from dfo_apis.presentation.store.v2_components import guard_legacy_write
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
@@ -332,6 +333,9 @@ class LivePresentationStore:
         composition_write_token_sha256: bytes | None,
         create_request_sha256: bytes | None,
     ) -> _LiveWriteContext:
+        if not is_create:
+            guard_legacy_write(tx, component_id)
+
         # Lock composition before component.
         resolved_composition_id: str | None = None
         if composition_id == "new":

@@ -1028,6 +1028,7 @@ from dfo_apis.maintenance.upkeep import (
     age_operations,
     delete_expired_pinned_command,
     load_id_map_command,
+    map_components_command,
     purge_memo,
     recover_command,
     rewrite_warnings,
@@ -1088,6 +1089,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     target.add_argument("--question")
     target.add_argument("--dataset")
     purge.set_defaults(run=purge_memo)
+    mapper = admin_tasks.add_parser(
+        "map-components", help="map v1 cards and shares to v2 components"
+    )
+    mapper.add_argument("--after", default="", help="resume after this old id")
+    mapper.add_argument("--limit", type=int, default=500, help="maximum old ids per batch")
+    mapper.add_argument(
+        "--owner-export", type=Path, help="JSON object mapping share ids to their website owners"
+    )
+    mapper.add_argument("--drain", action="store_true", help="visit all remaining batches")
+    mapper.set_defaults(run=map_components_command)
     takedown = admin_tasks.add_parser(
         "takedown",
         help="withdraw a v2 version and every version derived from it, and tombstone their files",

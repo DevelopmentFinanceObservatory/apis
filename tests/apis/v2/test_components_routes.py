@@ -65,7 +65,7 @@ class Store:
 
     def fetch_one(self, sql, args=()):
         if "v2_component_map" in sql:
-            return {"comp_id": NOTE} if args == (OLD,) else None
+            return {"id": NOTE, "authority": "v2"} if args == (OLD,) else None
         assert "v2_component_revision" in sql, sql
         revision, key = args
         head = self.heads.get(key)

@@ -96,6 +96,7 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
+from dfo_apis.presentation.store.v2_components import guard_legacy_write
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 
@@ -672,6 +673,7 @@ class LiveShareStore:
         held: Mapping[int, SlotCheck] | None = None,
     ) -> ShareRecord:
         def write(tx: Transaction) -> ShareRecord:
+            guard_legacy_write(tx, share_id)
             current = _read(tx, share_id=share_id, for_update=True)
             if current.mode == "snapshot":
                 raise ShareNotReplaceable(share_id)
@@ -703,6 +705,7 @@ class LiveShareStore:
 
     def delete_share(self, *, share_id: str) -> None:
         def write(tx: Transaction) -> None:
+            guard_legacy_write(tx, share_id)
             row = tx.fetch_one(
                 "UPDATE presentation.share SET deleted_at = now() "
                 "WHERE id = %s AND deleted_at IS NULL RETURNING id",
@@ -722,6 +725,7 @@ class LiveShareStore:
         renderings: Renderings,
     ) -> ShareRecord:
         def write(tx: Transaction) -> ShareRecord:
+            guard_legacy_write(tx, share_id)
             current = _read(tx, share_id=share_id, for_update=True)
             if current.mode == "snapshot":
                 return current

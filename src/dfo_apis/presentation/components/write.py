@@ -61,6 +61,32 @@ class PageItem(BaseModel):
     frame_content_version: str | None = None
 
 
+class LegacyProjection(BaseModel):
+    """The precise v1 revision and authority watermark being copied."""
+
+    model_config = ConfigDict(frozen=True)
+
+    old_id: str
+    kind: Literal["component", "share", "slot"]
+    revision: int = Field(gt=0)
+    head_revision: int = Field(gt=0)
+    created_at: datetime
+    legacy_owner: str | None = None
+    deleted_at: datetime | None = None
+    retain_existing: bool = False
+    history: tuple[dict[str, object], ...] = Field(default=(), max_length=50)
+
+    @property
+    def lock_id(self) -> str:
+        """A live slot shares its authority lock with the old share."""
+        return self.old_id.split(":", 1)[0] if self.kind == "slot" else self.old_id
+
+    @property
+    def withdraws(self) -> bool:
+        """The deletion applies once the old head revision is copied."""
+        return self.deleted_at is not None and self.revision == self.head_revision
+
+
 class Edit(BaseModel):
     """A normalized, authorized edit and the versions it needs.
 
@@ -88,6 +114,7 @@ class Edit(BaseModel):
     cite: str | None = None
     counts: tuple[Count, ...] = ()
     items: tuple[PageItem, ...] = ()
+    legacy: LegacyProjection | None = None
 
     @model_validator(mode="after")
     def check_operation(self) -> Edit:
@@ -95,10 +122,13 @@ class Edit(BaseModel):
             raise ValueError("a create starts at sequence zero")
         if self.component_id is None and self.operation != "edit":
             raise ValueError("this operation requires an existing component")
+        if self.legacy is not None and (self.operation != "edit" or self.counts or self.cite):
+            raise ValueError("a legacy projection is an unmetered edit without a citation")
         if self.operation != "edit" and (self.counts or self.cite):
             raise ValueError("internal changes and withdrawals have no daily charge or citation")
         if (
             self.operation == "edit"
+            and self.legacy is None
             and self.component_id is not None
             and self.owner != self.expected_owner
         ):
@@ -258,7 +288,7 @@ def _run_intents(
     for intent in intents:
         assert intent.revision is not None
         written.append(
-            WriteResult(intent.component_id, intent.edit.base_seq + 1, intent.revision, replayed)
+            WriteResult(intent.component_id, _intent_seq(intent.edit), intent.revision, replayed)
         )
     return tuple(written)
 
@@ -416,16 +446,26 @@ def _heartbeat(presentation: DatasetStore, batch_id: UUID) -> Generator[None]:
         thread.join()
 
 
+def _intent_seq(edit: Edit) -> int:
+    return max(edit.base_seq + 1, edit.legacy.revision) if edit.legacy else edit.base_seq + 1
+
+
+def _withdraws(edit: Edit) -> bool:
+    return edit.operation == "withdraw" or (edit.legacy is not None and edit.legacy.withdraws)
+
+
 def _retention_write(intent: _Intent) -> component_retention.Write:
     edit = intent.edit
-    withdraw = edit.operation == "withdraw"
-    keep = edit.owner is not None and edit.owner.kind != "guest"
+    withdraw = _withdraws(edit)
+    keep = (edit.owner is not None and edit.owner.kind != "guest") or (
+        edit.legacy is not None and edit.legacy.retain_existing
+    )
     drawn = edit.drawn_on or edit.source_version
     versions = tuple(sorted({*edit.versions, *([drawn] if drawn else [])}))
     return component_retention.Write(
         intent_key=intent.intent_key,
         component_id=intent.component_id,
-        state_seq=edit.base_seq + 1,
+        state_seq=_intent_seq(edit),
         versions=() if withdraw else versions,
         keep=keep,
         cite=edit.cite,
@@ -449,19 +489,29 @@ def _commit_batch(presentation: DatasetStore, batch_id: UUID) -> tuple[list[_Int
                 for owner in (intent.edit.owner, intent.edit.expected_owner)
             ],
         )
+        legacy_roots = [row.edit.legacy.lock_id for row in intents if row.edit.legacy is not None]
+        if legacy_roots and len(intents) > 1:
+            raise ValueError("legacy projections commit one old id at a time")
+        v2_components.lock_legacy(tx, legacy_roots)
         v2_components.claim_legacy_authority(
             tx,
             [
                 row.component_id
                 for row in intents
-                if row.edit.component_id is not None and row.edit.operation in {"edit", "withdraw"}
+                if row.edit.component_id is not None
+                and row.edit.legacy is None
+                and row.edit.operation in {"edit", "withdraw"}
             ],
         )
         components = v2_components.lock_components(tx, [intent.component_id for intent in intents])
         for intent in intents:
             _check_commit(intent, components.get(intent.component_id), subjects)
+            if intent.edit.legacy is not None:
+                _check_legacy_projection(tx, intent, intent.edit.legacy)
         for intent in intents:
             revision = _apply_edit(tx, intent, components.get(intent.component_id))
+            if intent.edit.legacy is not None:
+                _record_legacy_projection(tx, intent, intent.edit.legacy)
             tx.execute(
                 "UPDATE presentation.component_write SET state = 'committed', result_revision = %s "
                 "WHERE intent_key = %s",
@@ -500,7 +550,11 @@ def _check_commit(
         or v2_components.owner_of(current) != edit.expected_owner
     ):
         raise EditConflict(intent.component_id)
-    if edit.operation == "edit" and edit.editing_state.get("kind") != current["kind"]:
+    if (
+        edit.operation == "edit"
+        and edit.legacy is None
+        and edit.editing_state.get("kind") != current["kind"]
+    ):
         raise ValueError("a component edit must preserve its kind")
     if edit.operation == "move" and (edit.drawn_on or edit.source_version) != current["drawn_on"]:
         raise EditConflict(intent.component_id)
@@ -510,10 +564,55 @@ def _check_commit(
         raise EditConflict(intent.component_id)
 
 
+def _check_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyProjection) -> None:
+    mapped = tx.fetch_one(
+        "SELECT m.comp_id, m.authority, m.legacy_revision, w.cause "
+        "FROM presentation.v2_component_map m LEFT JOIN presentation.component_withdrawal w "
+        "ON w.component_id = m.comp_id WHERE m.old_id = %s FOR UPDATE OF m",
+        (legacy.old_id,),
+    )
+    if mapped is not None:
+        prior_revision = cast(int, mapped["legacy_revision"])
+        refilled_slot = (
+            legacy.kind == "slot"
+            and mapped["cause"] == "legacy_slot_empty"
+            and prior_revision < legacy.revision
+        )
+        if (
+            mapped["authority"] != "v1"
+            or prior_revision > legacy.revision
+            or (mapped["comp_id"] != intent.component_id and not refilled_slot)
+        ):
+            raise v2_components.LegacyOutOfDate(legacy.old_id)
+    latest = v2_components.legacy_stamp(tx, legacy.old_id, kind=legacy.kind)
+    if latest != (legacy.head_revision, legacy.legacy_owner, legacy.deleted_at):
+        raise v2_components.LegacyOutOfDate(legacy.old_id)
+
+
+def _record_legacy_projection(tx: Transaction, intent: _Intent, legacy: LegacyProjection) -> None:
+    tx.execute(
+        """
+        INSERT INTO presentation.v2_component_map
+            (old_id, comp_id, kind, legacy_revision, legacy_owner, legacy_deleted_at)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (old_id) DO UPDATE SET comp_id = EXCLUDED.comp_id, legacy_revision = EXCLUDED.legacy_revision,
+            legacy_owner = EXCLUDED.legacy_owner, legacy_deleted_at = EXCLUDED.legacy_deleted_at
+        """,
+        (
+            legacy.old_id,
+            intent.component_id,
+            legacy.kind,
+            legacy.revision,
+            legacy.legacy_owner,
+            legacy.deleted_at,
+        ),
+    )
+
+
 def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
     edit = intent.edit
     component_id = intent.component_id
-    seq = edit.base_seq + 1
+    seq = _intent_seq(edit)
     old_revision = cast(int, current["current_revision"]) if current else 0
     if edit.operation == "withdraw":
         v2_components.record_withdrawal(
@@ -532,16 +631,21 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
         return old_revision
 
     drawn = edit.drawn_on or edit.source_version
-    new_revision = edit.operation == "edit"
-    revision = old_revision + int(new_revision)
+    revision = edit.legacy.revision if edit.legacy else old_revision + int(edit.operation == "edit")
+    new_revision = revision > old_revision
     history, since = _drawing(tx, current, version=drawn, revision=revision)
+    if edit.legacy is not None and current is None and edit.legacy.history:
+        history = list(edit.legacy.history)
+        first = edit.legacy.history[0]
+        if drawn is not None and first["version"] == drawn:
+            since = datetime.fromisoformat(cast(str, first["since"]))
     if current is None:
         tx.execute(
             """
             INSERT INTO presentation.v2_component
                 (id, kind, owner_kind, owner, address_key, published, listed, current_revision,
-                 state_seq, source_dataset, source_version, drawn_on, drawn_since, fallback, history)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
+                 state_seq, source_dataset, source_version, drawn_on, drawn_since, fallback, history, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, COALESCE(%s, now()))
             """,
             (
                 component_id,
@@ -559,6 +663,7 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
                 since,
                 _json_or_null(edit.fallback),
                 json.dumps(history),
+                edit.legacy.created_at if edit.legacy else None,
             ),
         )
     else:
@@ -566,6 +671,14 @@ def _apply_edit(tx: Transaction, intent: _Intent, current: Row | None) -> int:
     if new_revision:
         _insert_revision(tx, intent, revision=revision, drawn=drawn)
     _index_versions(tx, intent, revision=revision, drawn=drawn)
+    if edit.legacy is not None and edit.legacy.withdraws:
+        v2_components.record_withdrawal(
+            tx,
+            component_id=component_id,
+            state_seq=seq,
+            cause="legacy_deleted",
+            by="v1",
+        )
     return revision
 
 
@@ -593,7 +706,7 @@ def _update_component(
     revision: int,
     drawn: str | None,
     since: datetime | None,
-    history: list[object],
+    history: Sequence[object],
 ) -> None:
     edit = intent.edit
     if edit.operation == "switch":
@@ -620,12 +733,13 @@ def _update_component(
             UPDATE presentation.v2_component
             SET current_revision = %s, state_seq = %s, source_dataset = %s, source_version = %s,
                 drawn_on = %s, drawn_since = %s, fallback = %s::jsonb, history = %s::jsonb,
-                published = %s, listed = %s, updated_at = now()
+                published = %s, listed = %s, updated_at = now(), kind = %s,
+                owner_kind = %s, owner = %s, address_key = %s
             WHERE id = %s AND state_seq = %s AND withdrawn_at IS NULL
             """,
             (
                 revision,
-                edit.base_seq + 1,
+                _intent_seq(edit),
                 edit.source_dataset,
                 edit.source_version,
                 drawn,
@@ -634,6 +748,10 @@ def _update_component(
                 json.dumps(history),
                 edit.editing_state.get("published", True),
                 edit.listed,
+                edit.editing_state["kind"],
+                edit.owner.kind if edit.owner else None,
+                edit.owner.subject if edit.owner else None,
+                edit.address_key,
                 intent.component_id,
                 edit.base_seq,
             ),
@@ -644,8 +762,8 @@ def _insert_revision(tx: Transaction, intent: _Intent, *, revision: int, drawn: 
     tx.execute(
         """
         INSERT INTO presentation.v2_component_revision
-            (component_id, revision, editing_state, drawn_version, intent_key)
-        VALUES (%s, %s, %s::jsonb, %s, %s)
+            (component_id, revision, editing_state, drawn_version, intent_key, created_at)
+        VALUES (%s, %s, %s::jsonb, %s, %s, COALESCE(%s, now()))
         """,
         (
             intent.component_id,
@@ -653,6 +771,7 @@ def _insert_revision(tx: Transaction, intent: _Intent, *, revision: int, drawn: 
             json.dumps(intent.edit.editing_state),
             drawn,
             intent.intent_key,
+            intent.edit.legacy.created_at if intent.edit.legacy else None,
         ),
     )
     for position, item in enumerate(intent.edit.items, start=1):
@@ -782,7 +901,7 @@ def _close_intent(
             cause=f"takedown:{result.withdrawal.version_id}",
             by="takedown",
         )
-    elif intent.edit.operation == "withdraw" and committed:
+    elif _withdraws(intent.edit) and committed:
         release_withdrawal(
             presentation=presentation, datasets=datasets, component_id=intent.component_id
         )

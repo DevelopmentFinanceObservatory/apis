@@ -497,8 +497,8 @@ containers = dfo_apis.presentation.store
 exhaustive = True
 layers =
     migrate | provider | share_import
-    shares | revisions | card_pins | connection | v2_components
-    v2_component_reads
+    shares | revisions | card_pins | connection
+    v2_components | v2_component_reads
     ids | store_errors | errors
 
 [importlinter:contract:presentation-store-without-datasets]

@@ -91,6 +91,8 @@ class FakeTransaction:
 
     def _dispatch(self, sql: str, params: Sequence[object]) -> list[dict]:
         self._record(sql)
+        if sql == "SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL":
+            return []
         if self._fail_before is not None and self._fail_before(sql, params):
             raise RuntimeError("injected failure")
         s = self._state

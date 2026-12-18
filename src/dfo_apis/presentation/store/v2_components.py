@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_apis.stores.database.store import Transaction
+from dfo_data_tools.assembler.core.ports import EditConflict as LegacyEditConflict
 
 type Row = Mapping[str, object]
 type OwnerKind = Literal["user", "guest", "first_party"]
@@ -104,6 +106,24 @@ def lock_legacy(tx: Transaction, old_ids: Sequence[str]) -> None:
         tx.execute("SELECT presentation.lock_component_legacy(%s)", (old_id,))
 
 
+def guard_legacy_write(tx: Transaction, old_id: str) -> None:
+    """Refuse a legacy mutation after the component or share's authority moved."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
+        is None
+    ):
+        return
+    lock_legacy(tx, [old_id])
+    moved = tx.fetch_one(
+        "SELECT comp_id FROM presentation.v2_component_map "
+        "WHERE authority = 'v2' AND (old_id = %s OR (kind = 'slot' AND starts_with(old_id, %s))) "
+        "ORDER BY (old_id = %s) DESC, old_id LIMIT 1",
+        (old_id, old_id + ":", old_id),
+    )
+    if moved is not None:
+        raise LegacyEditConflict(f"{old_id!r} is edited at /v2/components/{moved['comp_id']}")
+
+
 def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> None:
     """Fence v1 changes while verifying the mapped revision and taking edit authority."""
     if not component_ids:
@@ -126,26 +146,12 @@ def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> Non
     )
     for mapped in mappings:
         old_id = cast(str, mapped["old_id"])
-        if mapped["kind"] == "component":
-            latest = tx.fetch_one(
-                "SELECT max(revision) AS revision, NULL AS owner, NULL AS deleted_at "
-                "FROM presentation.component_revision WHERE component_id = %s",
-                (old_id,),
-            )
-        else:
-            latest = tx.fetch_one(
-                """
-                SELECT (SELECT max(r.revision) FROM presentation.share_revision r
-                        WHERE r.share_id = s.id) AS revision, s.owner, s.deleted_at
-                FROM presentation.share s WHERE s.id = %s
-                """,
-                (old_id.split(":", 1)[0],),
-            )
-        if latest is None or latest["revision"] != mapped["legacy_revision"]:
-            raise LegacyOutOfDate(old_id)
-        if mapped["kind"] != "component" and (
-            latest["deleted_at"] != mapped["legacy_deleted_at"]
-            or latest["owner"] != mapped["legacy_owner"]
+        kind = cast(Literal["component", "share", "slot"], mapped["kind"])
+        latest = legacy_stamp(tx, old_id, kind=kind)
+        if latest != (
+            mapped["legacy_revision"],
+            mapped["legacy_owner"],
+            mapped["legacy_deleted_at"],
         ):
             raise LegacyOutOfDate(old_id)
         tx.execute(
@@ -174,4 +180,32 @@ def record_withdrawal(
         ON CONFLICT (component_id) DO NOTHING
         """,
         (component_id, state_seq, cause, by, [component_id]),
+    )
+
+
+def legacy_stamp(
+    tx: Transaction, old_id: str, *, kind: Literal["component", "share", "slot"]
+) -> tuple[int, str | None, datetime | None] | None:
+    """Read the v1 watermark a mapper or the first v2 edit must still match."""
+    if kind == "component":
+        # A v1 card has a write token but no recorded account. Share owners
+        # can reference cards created by anyone.
+        row = tx.fetch_one(
+            "SELECT max(revision) AS revision, NULL AS owner, NULL AS deleted_at "
+            "FROM presentation.component_revision WHERE component_id = %s",
+            (old_id,),
+        )
+    else:
+        row = tx.fetch_one(
+            """
+            SELECT (SELECT max(r.revision) FROM presentation.share_revision r
+                    WHERE r.share_id = s.id) AS revision, s.owner, s.deleted_at
+            FROM presentation.share s WHERE s.id = %s
+            """,
+            (old_id.split(":", 1)[0],),
+        )
+    if row is None or row["revision"] is None:
+        return None
+    return cast(
+        tuple[int, str | None, datetime | None], (row["revision"], row["owner"], row["deleted_at"])
     )
