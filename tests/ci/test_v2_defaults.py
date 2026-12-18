@@ -77,6 +77,29 @@ def test_visitor_token_verification_defaults_to_no_trusted_issuer_or_keys(
     assert settings.audience == "api.developmentfinance.org"
 
 
+def test_service_account_principals_default_to_secret_mode_with_shadow_logging_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Grant
+
+    for name in ("PRINCIPAL_SOURCE", "PRINCIPAL_ACCOUNTS", "SERVICE_TOKEN_AUDIENCE"):
+        monkeypatch.delenv(f"DATASETS_{name}", raising=False)
+    settings = DatasetsBuildSettings.from_env()
+    assert settings.principal_source == "secret"
+    assert settings.principal_accounts == {}
+    assert settings.service_token_audience == ""
+
+    monkeypatch.setenv("DATASETS_PRINCIPAL_SOURCE", "account")
+    monkeypatch.setenv(
+        "DATASETS_PRINCIPAL_ACCOUNTS", '{"refresh": ["site@project.iam.gserviceaccount.com"]}'
+    )
+    monkeypatch.setenv("DATASETS_SERVICE_TOKEN_AUDIENCE", "https://api.step6.test")
+    settings = DatasetsBuildSettings.from_env()
+    assert settings.principal_source == "account"
+    assert settings.principal_accounts == {Grant.refresh: {"site@project.iam.gserviceaccount.com"}}
+    assert settings.service_token_audience == "https://api.step6.test"
+
+
 def test_migration_numbers_advance_in_separate_blocks() -> None:
     base = {"0065_existing.sql", "1001_existing.sql"}
     check(base, base | {"0066_dev.sql", "1002_v2.sql"})

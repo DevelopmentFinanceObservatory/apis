@@ -1,17 +1,15 @@
 """Admit callers of the Presentation render routes.
 
-The render routes admit the `refresh` grant alone (`dfo_apis.datasets.admission.principals`), which only
-`LIVE_REFRESH_PRINCIPAL` grants. `LiveRefreshPrincipal` is that one-secret view, built by the
-composition and handed to the Presentation surface, and an unset or empty principal refuses
-every caller with `refresh_not_permitted` (403). The Datasets frame refresh reads the same
-secret through `Principals`.
+The render routes admit the `refresh` grant, from `LIVE_REFRESH_PRINCIPAL` in secret mode
+or a verified service account in account mode. `LiveRefreshPrincipal` applies the same
+credential policy as the Datasets frame refresh route.
 
 This module imports no door, so a door on either surface can use it.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Self
 
 from fastapi import Request
@@ -38,11 +36,11 @@ def classify_live_refresh_exception(exc: BaseException) -> ProblemSpec | None:
 
 @dataclass(frozen=True)
 class LiveRefreshPrincipal:
-    """The one caller allowed on the render routes, and the header that names a caller. An
-    empty `principal` admits nobody."""
+    """The refresh grant resolver for the Presentation render routes."""
 
     header: str
-    principal: str
+    principal: str = field(repr=False)
+    _resolver: Principals | None = field(default=None, repr=False)
 
     @classmethod
     def resolve(
@@ -52,11 +50,17 @@ class LiveRefreshPrincipal:
         principal_header: str | None = None,
         principal: str | None = None,
     ) -> Self:
-        """Default the header to `settings.principal_header` and the principal to
-        `settings.live_refresh_principal`."""
+        """Read the same refresh credential policy as the Datasets frame refresh door."""
+        secret = principal if principal is not None else settings.live_refresh_principal
+        resolver = Principals.resolve(
+            settings=settings,
+            principal_header=principal_header,
+            refresh=frozenset({secret}),
+        )
         return cls(
-            header=principal_header if principal_header is not None else settings.principal_header,
-            principal=principal if principal is not None else settings.live_refresh_principal,
+            header=resolver.header,
+            principal=secret,
+            _resolver=resolver,
         )
 
     def admit(self, request: Request) -> Principal:
@@ -65,8 +69,10 @@ class LiveRefreshPrincipal:
         Raises:
             RefreshNotPermitted: The request does not name the live-refresh principal.
         """
-        secrets = ((self.principal, Grant.refresh),)
-        return Principals(header=self.header, secrets=secrets).require(Grant.refresh)(request)
+        resolver = self._resolver or Principals(
+            header=self.header, secrets=((self.principal, Grant.refresh),)
+        )
+        return resolver.require(Grant.refresh)(request)
 
     def route_class(self) -> type[APIRoute]:
         """A route class that runs `admit` before FastAPI validates the path or reads a body."""

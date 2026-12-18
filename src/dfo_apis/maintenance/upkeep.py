@@ -15,6 +15,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
+from dfo_apis.datasets.admission.principals import ACCOUNT_LABEL_PATTERN
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
@@ -1010,6 +1011,7 @@ LABELLED = "'^({})$'".format(
     "|".join(
         (
             "secret-sha256:[0-9a-f]{16}",
+            ACCOUNT_LABEL_PATTERN,
             *(
                 f"{prefix}[0-9a-f]{{{CALLER_KEY_DIGEST_LENGTH}}}"
                 for prefix in CALLER_KEY_PREFIXES.values()
@@ -1057,8 +1059,8 @@ WHERE reference_kind = 'pin'
   AND principal !~ {LABELLED}""",
 )
 """The statements of `0026_artifact_reference_principal_label.sql`, which the migration
-explains, matching only a principal `LABELLED` does not, so an open caller's `ip:`, `user:` or
-`conversation:` key and a second run are left alone. The lock queues pins until the transaction
+explains, matching only a principal `LABELLED` does not, so caller keys and verified service-account
+labels survive settle. The lock queues pins until the transaction
 ends: a pin landing between
 the fold and the rewrite would otherwise make the rewrite collide with its row, or leave a raw
 row the count reports."""
