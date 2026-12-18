@@ -59,7 +59,9 @@ type Apply = Callable[[Sequence[str]], list[str]]
 
 
 @contextmanager
-def staged_database(tmp_path: Path, *, first: str) -> Iterator[tuple[Run, Apply]]:
+def staged_database(
+    tmp_path: Path, *, first: str, seed_v1: bool = True
+) -> Iterator[tuple[Run, Apply]]:
     """An empty database migrated through every file before `first`, holding the rows
     `seed_v1_pinned` writes. Yields a statement runner on it, and a function that applies the
     named files of `MIGRATIONS_DIR` and returns what applied."""
@@ -84,7 +86,8 @@ def staged_database(tmp_path: Path, *, first: str) -> Iterator[tuple[Run, Apply]
     try:
         apply_pending(connect=connect, migrations_dir=staged, substitutions=substitutions)
         run = _runner(conn)
-        seed_v1_pinned(run)
+        if seed_v1:
+            seed_v1_pinned(run)
         yield run, apply
     finally:
         conn.close()
@@ -299,3 +302,29 @@ def test_a_head_activation_is_positive_and_set_with_its_read(migrated):
     assert run("SELECT head_activation, head_activation_read_at FROM datasets.v2_dataset") == [
         (1_765_000_000_000_000, _T0)
     ]
+
+
+def test_component_settlement_migrates_over_existing_daily_counts(tmp_path: Path) -> None:
+    migration = "1020_v2_component_settlement.sql"
+    with staged_database(tmp_path, first=migration, seed_v1=False) as (run, apply):
+        insert = (
+            "INSERT INTO datasets.daily_count (caller_key, class, day) VALUES ('caller', %s, %s)"
+        )
+        run(insert, "component", _T0.date())
+        assert refused(run, insert, "cite", _T0.date()) == CHECK
+        assert apply([migration]) == [migration]
+        for kind in ("cite", "component-tokenless"):
+            run(insert, kind, _T0.date(), role=_RUNTIME)
+        assert refused(run, insert, "unknown", _T0.date(), role=_RUNTIME) == CHECK
+        assert run("SELECT class FROM datasets.daily_count ORDER BY class") == [
+            ("cite",),
+            ("component",),
+            ("component-tokenless",),
+        ]
+        run("INSERT INTO datasets.component_hold (component_id) VALUES ('comp_a')", role=_RUNTIME)
+        run(
+            "INSERT INTO datasets.component_settlement (intent_key, component_id, state) "
+            "VALUES ('cancelled', 'comp_a', 'refunded')",
+            role=_WORKER,
+        )
+        assert run("SELECT total FROM datasets.permanent_bytes", role=_WORKER) == [(0,)]
