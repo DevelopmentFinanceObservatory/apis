@@ -647,14 +647,6 @@ def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, tmp_path, mon
             migration_content_hash(MIGRATIONS_DIR / name), precondition=_PASS_PRECONDITION
         ),
     )
-    for later in ("1020_v2_component_settlement.sql", "1021_v2_live_components.sql"):
-        # This test isolates 1008's precondition. Rollout approvals for later migrations
-        # are shipped on their own before those migrations reach the shared environment.
-        monkeypatch.setitem(
-            _ROLLBACK_SAFE,
-            (_BOOKKEEPING_TABLE, later),
-            RollbackApproval(migration_content_hash(MIGRATIONS_DIR / later)),
-        )
     world.live_slots(1)
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None

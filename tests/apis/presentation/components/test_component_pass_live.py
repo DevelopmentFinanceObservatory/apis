@@ -212,27 +212,14 @@ def test_rollback_precondition_requires_draining_component_passes(
     from shutil import copyfile
 
     from dfo_apis.stores.database.migrate import (
-        _BOOKKEEPING_TABLE,
-        _ROLLBACK_SAFE,
         MIGRATIONS_DIR,
-        RollbackApproval,
         RollbackPreconditionError,
-        migration_content_hash,
         verify_rollback,
     )
     from tests.apis.stores.database.live_database import connect_live
 
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     name = "1021_v2_live_components.sql"
-    monkeypatch.setitem(
-        _ROLLBACK_SAFE,
-        (_BOOKKEEPING_TABLE, name),
-        RollbackApproval(
-            migration_content_hash(MIGRATIONS_DIR / name),
-            precondition="SELECT id FROM datasets.operation "
-            "WHERE kind = 'component_pass' AND state IN ('pending', 'running')",
-        ),
-    )
     for source in MIGRATIONS_DIR.glob("*.sql"):
         if source.name != name:
             copyfile(source, tmp_path / source.name)
