@@ -542,11 +542,13 @@ class OptionServedFact:
     """The observation groups served by each option of one slot menu.
 
     `served` maps an option's value dcid to its groups and row counts. Keying rows by group
-    means overlapping answers count each group once.
+    means overlapping answers count each group once. `undecided` names the options whose
+    members are unknown, which stay listed and uncounted.
     """
 
     property: str
     served: Mapping[str, ServedSeriesRows]
+    undecided: frozenset[str] = frozenset()
 
     def rows(self, value: str) -> ServedRows:
         """The rows a pick of `value` would serve. Zero for a value not counted."""
