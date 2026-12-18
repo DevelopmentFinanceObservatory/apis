@@ -83,9 +83,9 @@ def database_inputs(
 ) -> Iterator[None]:
     """This tree's migrated databases, emulator buckets and null task client, with the
     leg's upstream exchanges recorded or replayed from `recordings/<leg>.json.gz`."""
-    settings = stores.datasets_database(work.name, data / "seeds")
+    settings = stores.datasets_database(work.name)
     if presentation:
-        settings |= stores.presentation_database(work.name, data / "seeds")
+        settings |= stores.presentation_database(work.name)
     settings |= datasets_settings(work.name)
     create_buckets(settings)
     with (

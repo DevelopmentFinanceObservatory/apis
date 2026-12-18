@@ -3,8 +3,7 @@
 The gate passes `V1_WIRE_GATE_PG_HOST`, `V1_WIRE_GATE_PG_PORT` and
 `V1_WIRE_GATE_PG_PASSWORD` (the `postgres` superuser's password) through to the probe.
 Each tree creates its own `datasets_<tree>` and `presentation_<tree>` databases, runs its
-own migrate modules on them, loads the committed seeds in `v1_wire_gate_data/seeds/`, and
-points its runtime settings at them. The roles are shared by both trees.
+own migrate modules on them, and points its runtime settings at them. The roles are shared by both trees.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
-from pathlib import Path
 
 RUNTIME_PASSWORD = "v1-wire-gate-runtime"
 ROLES = {
@@ -87,18 +85,6 @@ def migrate(module: str, prefix: str, database: str, extra: dict[str, str]) -> N
         raise RuntimeError(f"{module} up failed:\n{completed.stderr[-3000:]}")
 
 
-def seed(database: str, path: Path) -> None:
-    if not path.exists():
-        return
-    connection = connect(database)
-    try:
-        for statement in path.read_text(encoding="utf-8").split(";\n"):
-            if statement.strip() and not statement.strip().startswith("--"):
-                connection.run(statement)
-    finally:
-        connection.close()
-
-
 def runtime_env(prefix: str, database: str, user: str) -> dict[str, str]:
     pg = server()
     return {
@@ -110,8 +96,8 @@ def runtime_env(prefix: str, database: str, user: str) -> dict[str, str]:
     }
 
 
-def datasets_database(tree: str, seeds: Path) -> dict[str, str]:
-    """This tree's migrated and seeded Datasets database, as runtime settings."""
+def datasets_database(tree: str) -> dict[str, str]:
+    """This tree's migrated Datasets database, as runtime settings."""
     name = f"datasets_{tree}"
     create_database(name)
     migrate(
@@ -123,12 +109,11 @@ def datasets_database(tree: str, seeds: Path) -> dict[str, str]:
             "DATASET_STORE_WORKER_DB_USER": "worker-placeholder@ci.dev",
         },
     )
-    seed(name, seeds / "datasets.sql")
     return runtime_env("DATASET_STORE", name, "runtime-placeholder@ci.dev")
 
 
-def presentation_database(tree: str, seeds: Path) -> dict[str, str]:
-    """This tree's migrated and seeded Presentation database, as runtime settings."""
+def presentation_database(tree: str) -> dict[str, str]:
+    """This tree's migrated Presentation database, as runtime settings."""
     name = f"presentation_{tree}"
     create_database(name)
     migrate(
@@ -137,7 +122,6 @@ def presentation_database(tree: str, seeds: Path) -> dict[str, str]:
         name,
         {"PRESENTATION_STORE_RUNTIME_DB_USER": "presentation-runtime-placeholder@ci.dev"},
     )
-    seed(name, seeds / "presentation.sql")
     return runtime_env("PRESENTATION_STORE", name, "presentation-runtime-placeholder@ci.dev")
 
 

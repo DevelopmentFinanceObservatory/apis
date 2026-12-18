@@ -325,7 +325,7 @@ By hand, when auditing how representative the offline fixture snapshot's unresol
 
 ## `v1_wire_gate.py`
 
-Proves the v1 wire is unchanged at default settings between a base tree and a head tree: the static wire (OpenAPI, routes including hidden ones and the worker app, middleware order, code registries) and offline replays of recorded Search, Datasets, Presentation and Graph requests. It fails on any difference that `v1_wire_gate_data/differences.json` does not name with both values.
+Proves the v1 wire is unchanged at default settings between a base tree and a head tree: the static wire (OpenAPI, routes including hidden ones and the worker app, middleware order, code registries, every settings model at the gate environment) and offline replays of recorded Search, Datasets, Presentation and Graph requests. It fails on any difference that `v1_wire_gate_data/differences.json` does not name with both values.
 
 ```bash
 python3 scripts/v1_wire_gate.py <base-tree> <head-tree>
@@ -336,7 +336,9 @@ Each tree needs its own synced `.venv`. The database legs need a Postgres and a 
 
 State that only a v2 write can create, such as a withdrawn component, is the subject of the compatibility check (`component_withdrawals_present`), not of this gate.
 
-The `v1-wire-gate` CI job runs it against `git merge-base origin/dev HEAD`; by hand, `record` after a change to what a leg reads upstream.
+Every v1 operation the base serves needs a corpus request or a reason in `v1_wire_gate_data/uncovered.json`. The gate prints, and writes to the CI job summary, each of its own inputs the head changes: its code, masks, allowances, removed corpus rows and replaced recordings.
+
+The `v1-wire-gate` CI job runs it against the pull request's merge base with dev, or on a push against the branch tip before the push. By hand, run `record` on the base tree after a change to what a leg reads upstream. When the head legitimately sends a new upstream request with the v1 wire unchanged, run `record` on the head tree too: it merges the head's new exchanges into the same recording.
 
 ## `warm_resolvekit_cache.py`
 

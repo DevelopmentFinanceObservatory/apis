@@ -277,6 +277,102 @@
     "A snapshot share of a v2 answer names a part without the version it was drawn from."
    ],
    "why": "The Presentation code registry adds this code; the registry only grows, and no path at default settings emits it."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/admission",
+   "base": "<absent>",
+   "head": "modules",
+   "why": "`admission` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_component_writes",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_component_writes` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_components",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_components` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_datasets",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_datasets` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_graph",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_graph` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_jobs",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_jobs` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_search",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_search` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_service",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_service` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.doors.worker.app.RetryQueueSettings/tasks_background_queue",
+   "base": "<absent>",
+   "head": null,
+   "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/principal_accounts",
+   "base": "<absent>",
+   "head": {},
+   "why": "`principal_accounts` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/principal_source",
+   "base": "<absent>",
+   "head": "secret",
+   "why": "`principal_source` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/service_token_audience",
+   "base": "<absent>",
+   "head": "",
+   "why": "`service_token_audience` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/site/emit_v2_paths",
+   "base": "<absent>",
+   "head": false,
+   "why": "`emit_v2_paths` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/tasks_background_queue",
+   "base": "<absent>",
+   "head": null,
+   "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.generation.config.GraphGenerationSettings/generation_follows_release",
+   "base": "<absent>",
+   "head": false,
+   "why": "`generation_follows_release` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.runtime.config.PublicSiteSettings/emit_v2_paths",
+   "base": "<absent>",
+   "head": false,
+   "why": "`emit_v2_paths` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   }
  ],
  "pending": []

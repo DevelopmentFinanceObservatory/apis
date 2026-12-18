@@ -10,7 +10,7 @@ own with its lifespan entered. A leg module declares:
   app is built and left after its lifespan closes. `data` is `scripts/v1_wire_gate_data`,
   `work` a scratch directory of this tree's own, named `base` or `head`, for inputs each
   tree builds for itself, such as its migrated database. Inputs both trees share, such
-  as recordings and seeds, live under `data`. It sets the environment the leg's
+  as recordings, live under `data`. It sets the environment the leg's
   surfaces read. With `recording` true the network is open and the leg records what it
   later replays.
 - `seed(work, name, fields)`, optional: writes the state a corpus step

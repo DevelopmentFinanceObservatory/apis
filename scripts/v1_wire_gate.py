@@ -107,6 +107,7 @@ def comparable(dump: Mapping[str, Any]) -> dict[str, Any]:
             "middleware": wire["middleware"],
         }
     static["codes"] = dump["static"]["codes"]
+    static["settings"] = dump["static"].get("settings", {})
     return {
         "static": static,
         "probe": {row["id"]: row["answers"] for row in dump["probe"]},
@@ -116,9 +117,15 @@ def comparable(dump: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def same(left: Any, right: Any) -> bool:
+    """`left` and `right` are one JSON value: `1`, `1.0` and `true` are three values."""
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
 def differences(base: Any, head: Any, pointer: str = "") -> Iterator[tuple[str, Any, Any]]:
     """Each JSON pointer where `base` and `head` differ, with both values. A member present
-    on one side only is reported once, at its own pointer."""
+    on one side only is reported once, at its own pointer. Leaves compare as JSON, on kind
+    and value."""
     if isinstance(base, dict) and isinstance(head, dict):
         for key in sorted(base.keys() | head.keys()):
             yield from differences(
@@ -127,8 +134,21 @@ def differences(base: Any, head: Any, pointer: str = "") -> Iterator[tuple[str, 
     elif isinstance(base, list) and isinstance(head, list) and len(base) == len(head):
         for index, (left, right) in enumerate(zip(base, head, strict=True)):
             yield from differences(left, right, f"{pointer}/{index}")
-    elif base != head:
+    elif not same(base, head):
         yield pointer, base, head
+
+
+def value_at(document: Any, pointer: str) -> Any:
+    """The value at `pointer` in a comparable dump, or `ABSENT`."""
+    for segment in pointer.lstrip("/").split("/") if pointer else []:
+        segment = segment.replace("~1", "/").replace("~0", "~")
+        if isinstance(document, dict) and segment in document:
+            document = document[segment]
+        elif isinstance(document, list) and segment.isdigit() and int(segment) < len(document):
+            document = document[int(segment)]
+        else:
+            return ABSENT
+    return document
 
 
 def kind_of(value: Any) -> str:
@@ -155,16 +175,25 @@ def judge(
     allowed: Mapping[str, list[dict[str, Any]]],
     value_only: Iterable[str] = (),
 ) -> tuple[list[str], list[str]]:
-    """Compare two comparable dumps. `masks` are exact pointers whose values are ignored;
-    `value_only` patterns ignore a value that differs per run, such as a timing or a
-    trace id, while still requiring the member on both sides. Returns the failures and
-    the notes for allowed differences."""
+    """Compare two comparable dumps. Returns the failures and the notes.
+
+    `masks` are exact pointers whose values, presence included, are ignored, for a member
+    that exists on one side only. `value_only` patterns ignore a value that differs per
+    run, such as a timing or a trace id, while still requiring the member on both sides
+    with one JSON kind. A strict entry whose recorded head value the base tree already
+    holds has landed: it is noted and ignored. A strict entry that matches nothing
+    otherwise fails as stale."""
     masked = set(masks)
     patterns = list(value_only)
     failures, notes = [], []
     entries = [("strict", entry) for entry in allowed.get("strict", [])] + [
         ("pending", entry) for entry in allowed.get("pending", [])
     ]
+    landed = {
+        n
+        for n, (kind, entry) in enumerate(entries)
+        if kind == "strict" and same(value_at(base, entry["pointer"]), entry["head"])
+    }
     matched: set[int] = set()
     for pointer, left, right in differences(base, head):
         if pointer in masked or any(
@@ -175,7 +204,10 @@ def judge(
             (
                 n
                 for n, (_, entry) in enumerate(entries)
-                if entry["pointer"] == pointer and entry["base"] == left and entry["head"] == right
+                if n not in landed
+                and entry["pointer"] == pointer
+                and same(entry["base"], left)
+                and same(entry["head"], right)
             ),
             None,
         )
@@ -187,14 +219,180 @@ def judge(
         matched.add(hit)
         notes.append(f"allowed ({entries[hit][0]}) {pointer}: {entries[hit][1]['why']}")
     for n, (kind, entry) in enumerate(entries):
-        if n not in matched and kind == "strict":
-            failures.append(f"strict difference entry matches nothing: {entry['pointer']}")
+        if n in landed:
+            notes.append(f"landed, ignored: strict entry {entry['pointer']} is the base value")
+        elif kind == "pending":
+            if n not in matched:
+                notes.append(
+                    f"pending entry for {entry.get('change')} matched nothing: {entry['pointer']}"
+                )
+        elif n not in matched:
+            held = value_at(base, entry["pointer"])
+            state = (
+                "still holds its recorded base value"
+                if same(held, entry["base"])
+                else (f"holds {shown(held)}")
+            )
+            failures.append(
+                f"stale strict entry {entry['pointer']}: matches nothing, and the base {state}"
+            )
     return failures, notes
 
 
 def shown(value: Any) -> str:
     text = json.dumps(value, sort_keys=True)
     return text if len(text) <= 600 else f"{text[:600]}... ({len(text)} characters)"
+
+
+HTTP_METHODS = ("get", "put", "post", "delete", "patch", "head", "options")
+FILLED = re.compile(r"\{/[^{}]*\}")
+
+
+def served_operations(dump: Mapping[str, Any]) -> list[str]:
+    """Each v1 operation of the deployed app's OpenAPI document, as `METHOD /path`."""
+    paths = dump["static"]["deployed"]["openapi"].get("paths", {})
+    return sorted(
+        f"{method.upper()} {path}"
+        for path, item in paths.items()
+        if not path.startswith("/v2")
+        for method in item
+        if method in HTTP_METHODS
+    )
+
+
+def corpus_requests(corpus: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Each method and path the corpus sends, `then` reads included, with each value
+    filled from an earlier answer standing for one segment."""
+    rows = list(corpus["probe"]) + [row for rows in corpus["replay"].values() for row in rows]
+    sent = []
+    for row in rows:
+        for step in [row, *row.get("then", [])]:
+            if "method" in step or "fetch" in step:
+                path = FILLED.sub("*", step.get("path", step.get("fetch", ""))).split("?", 1)[0]
+                sent.append((step.get("method", "GET").upper(), path))
+    return sent
+
+
+def covers(template: str, path: str) -> bool:
+    want, got = template.split("/"), path.split("/")
+    return len(want) == len(got) and all(
+        w == g or g == "*" or (w.startswith("{") and w.endswith("}"))
+        for w, g in zip(want, got, strict=True)
+    )
+
+
+def coverage_failures(
+    base_dump: Mapping[str, Any], corpus: Mapping[str, Any], uncovered: Mapping[str, str]
+) -> list[str]:
+    """Each v1 operation the base serves with neither a corpus request nor a reason in
+    `uncovered.json`, and each `uncovered.json` entry the corpus covers or the base does
+    not serve."""
+    served = served_operations(base_dump)
+    sent = corpus_requests(corpus)
+    failures = []
+    for operation in served:
+        method, template = operation.split(" ", 1)
+        hit = any(m == method and covers(template, path) for m, path in sent)
+        if hit and operation in uncovered:
+            failures.append(f"uncovered.json lists {operation}, which the corpus covers")
+        elif not hit and operation not in uncovered:
+            failures.append(f"v1 operation {operation} has no corpus request and no reason")
+    failures += [
+        f"uncovered.json lists {operation}, which the base does not serve"
+        for operation in sorted(set(uncovered) - set(served))
+    ]
+    return failures
+
+
+def read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def exchange_counts(path: Path) -> str:
+    import gzip
+
+    document = json.loads(gzip.decompress(path.read_bytes()))
+    return (
+        f"{len(document['exchanges'])} exchanges on {', '.join(c[:9] for c in document['commits'])}"
+    )
+
+
+def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
+    """What in the gate's own inputs the head changes against the base tree: its code,
+    mask patterns, allowances, corpus rows and recordings. The head supplies all of
+    them, so a reviewer must see each one."""
+    base_data, head_data = base_tree / "scripts" / "v1_wire_gate_data", DATA
+    if not base_data.exists():
+        return ["the base tree has no v1 wire gate: every gate input is new in the head"]
+    lines = []
+    code = sorted(
+        str(path.relative_to(head_tree))
+        for path in [
+            *(head_tree / "scripts").glob("v1_wire_gate*.py"),
+            *(head_tree / "scripts" / "v1_wire_gate_legs").glob("*.py"),
+        ]
+        if not (base_tree / path.relative_to(head_tree)).exists()
+        or (base_tree / path.relative_to(head_tree)).read_bytes() != path.read_bytes()
+    )
+    if code:
+        lines.append(f"gate code changed: {', '.join(code)}")
+
+    def masks_of(data: Path) -> set[str]:
+        document = read_json(data / "masks.json") or {}
+        if isinstance(document, list):
+            return {f"exact {pointer}" for pointer in document}
+        return {
+            f"exact {e['pointer'] if isinstance(e, dict) else e}" for e in document.get("exact", [])
+        } | {f"value-only {e['pattern']}" for e in document.get("value_only", [])}
+
+    lines += [f"mask added: {mask}" for mask in sorted(masks_of(head_data) - masks_of(base_data))]
+
+    def entries_of(data: Path) -> set[str]:
+        document = read_json(data / "differences.json") or {}
+        return {
+            f"{kind} {json.dumps(entry, sort_keys=True)}"
+            for kind in ("strict", "pending")
+            for entry in document.get(kind, [])
+        }
+
+    lines += [
+        f"allowance added: {entry}"
+        for entry in sorted(entries_of(head_data) - entries_of(base_data))
+    ]
+
+    def rows_of(data: Path) -> set[str]:
+        return {
+            f"{path.stem}/{row['id']}"
+            for path in (data / "corpus").glob("*.json")
+            for row in read_json(path)
+        }
+
+    lines += [
+        f"corpus row removed: {row}" for row in sorted(rows_of(base_data) - rows_of(head_data))
+    ]
+    for path in sorted((head_data / "recordings").glob("*.json.gz")):
+        before = base_data / "recordings" / path.name
+        if not before.exists():
+            lines.append(f"recording added: {path.name} ({exchange_counts(path)})")
+        elif before.read_bytes() != path.read_bytes():
+            lines.append(
+                f"recording replaced: {path.name} ({exchange_counts(before)} -> {exchange_counts(path)})"
+            )
+    return lines
+
+
+def report_input_changes(lines: list[str]) -> None:
+    """Print the changed inputs as warnings, and into the job summary on GitHub."""
+    heading = "v1 wire gate: the head changes the gate's own inputs"
+    if not lines:
+        print("v1 wire gate: the head changes none of the gate's own inputs")
+        return
+    for line in lines:
+        print(f"::warning title=v1 wire gate input changed::{line}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(f"## {heading}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n")
 
 
 def check_base(dump: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[str]:
@@ -394,10 +592,11 @@ def main(argv: list[str] | None = None) -> int:
     env = read_env(DATA / "env") | {"V1_WIRE_GATE_BASE_COMMIT": commit_of(base_tree)}
     corpus = load_corpus(DATA / "corpus")
     mask_file = json.loads((DATA / "masks.json").read_text(encoding="utf-8"))
-    masks = mask_file["exact"]
+    masks = [entry["pointer"] for entry in mask_file["exact"]]
     value_only = [entry["pattern"] for entry in mask_file["value_only"]]
     allowed = json.loads((DATA / "differences.json").read_text(encoding="utf-8"))
 
+    report_input_changes(input_changes(base_tree, head_tree))
     failures = check_corpus(corpus) + negative_control(masks, value_only)
     for name in SHARED_FIXTURES:
         if fixture_digest(base_tree, name) != fixture_digest(head_tree, name):
@@ -436,6 +635,13 @@ def main(argv: list[str] | None = None) -> int:
         for leg, error in dump.get("leg_errors", {}).items()
     ]
     failures += check_base(dumps["base"], corpus)
+    failures += coverage_failures(
+        dumps["base"], corpus, read_json(DATA / "uncovered.json")["operations"]
+    )
+    base_models = dumps["base"]["static"].get("settings", {})
+    for name in sorted(set(dumps["head"]["static"].get("settings", {})) - set(base_models)):
+        print(f"settings model new in the head, not compared: {name}")
+        del dumps["head"]["static"]["settings"][name]
     found, notes = judge(
         comparable(dumps["base"]),
         comparable(dumps["head"]),

@@ -692,7 +692,7 @@ jobs:
             exit 1
           fi
 
-  # Answers the v1 wire of the merge base with origin/dev and of this tree,
+  # Answers the v1 wire of the base commit (see "Compute the base commit") and of this tree,
   # each with its own lock and interpreter under `env -i` and the settings in
   # scripts/v1_wire_gate_data/env, and fails on any difference that
   # scripts/v1_wire_gate_data/differences.json does not name with both values.
@@ -725,7 +725,8 @@ jobs:
     steps:
       - name: Start the storage emulator
         run: >-
-          docker run --rm -d -p 127.0.0.1:4443:4443 fsouza/fake-gcs-server:latest
+          docker run --rm -d -p 127.0.0.1:4443:4443
+          fsouza/fake-gcs-server@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
           -scheme http -port 4443 -public-host 127.0.0.1:4443
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -734,14 +735,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # A pull request compares with its merge base with dev. A push compares with the
+      # branch tip before the push, so a push run never compares a tree with itself; a
+      # push that creates the branch falls back to the merge base.
       - name: Compute the base commit
         id: base
         working-directory: head
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
           [[ "$(git rev-parse --is-shallow-repository)" == false ]]
-          base="$(git merge-base origin/dev HEAD)"
+          if [[ "$EVENT" == push && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] \
+            && git cat-file -e "$BEFORE^{commit}"; then
+            base="$BEFORE"
+          else
+            base="$(git merge-base origin/dev HEAD)"
+          fi
+          [[ "$base" != "$(git rev-parse HEAD)" ]]
           echo "v1 wire gate base: $base"
           echo "sha=$base" >> "$GITHUB_OUTPUT"
 

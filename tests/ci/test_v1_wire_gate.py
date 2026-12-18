@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import gzip
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -101,7 +103,7 @@ def test_a_value_only_mask_ignores_the_value_and_keeps_the_member(
 def test_the_committed_masks_keep_the_negative_control_failing() -> None:
     masks = json.loads((gate.DATA / "masks.json").read_text(encoding="utf-8"))
     patterns = [entry["pattern"] for entry in masks["value_only"]]
-    assert gate.negative_control(masks["exact"], patterns) == []
+    assert gate.negative_control([e["pointer"] for e in masks["exact"]], patterns) == []
 
 
 @pytest.mark.parametrize("name", ["DFO_V2_IDENTITY", "DFO_ADMISSION"])
@@ -292,6 +294,8 @@ def test_the_pinned_clock_reads_its_day_everywhere() -> None:
         capture_output=True,
         text=True,
         check=True,
+        # The gate's environment file sets TZ=UTC, so the local and UTC days agree.
+        env={"PATH": os.environ["PATH"], "TZ": "UTC"},
     )
     assert completed.stdout.split() == [*["2026-03-01"] * 4, "True"]
 
@@ -372,3 +376,233 @@ def test_a_recording_resends_a_dropped_connection(tmp_path: Path, library: Modul
     assert answered.json() == {"data": {"a": {"name": "A"}}}
     assert len(sent) == 2
     assert len(seen.stored) == 1
+
+
+def leaf_dump(value: object) -> dict:
+    return {"probe": {"a": [{"body": {"value": value}}]}}
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [(0, False), (1, True), (1, 1.0), (2024, 2024.0), (None, False)],
+    ids=["zero-false", "one-true", "int-float", "year-float", "null-false"],
+)
+def test_leaves_compare_on_json_kind_and_value(left: object, right: object) -> None:
+    failures, _ = gate.judge(leaf_dump(left), leaf_dump(right), masks=[], allowed={})
+    assert failures
+
+
+STRICT = {"pointer": "/probe/a/0/body/value", "base": 1, "head": 2, "why": "w"}
+
+
+def test_a_strict_entry_whose_head_value_the_base_holds_has_landed() -> None:
+    failures, notes = gate.judge(leaf_dump(2), leaf_dump(2), masks=[], allowed={"strict": [STRICT]})
+    assert failures == []
+    assert any(note.startswith("landed, ignored") for note in notes)
+
+
+def test_a_strict_entry_matching_nothing_while_the_base_holds_its_base_value_is_stale() -> None:
+    failures, _ = gate.judge(leaf_dump(1), leaf_dump(1), masks=[], allowed={"strict": [STRICT]})
+    assert failures == [
+        "stale strict entry /probe/a/0/body/value: matches nothing, and the base still "
+        "holds its recorded base value"
+    ]
+
+
+def test_a_landed_entry_allows_no_other_change() -> None:
+    failures, _ = gate.judge(leaf_dump(2), leaf_dump(1), masks=[], allowed={"strict": [STRICT]})
+    assert failures and failures[0].startswith("difference at /probe/a/0/body/value")
+
+
+def coverage_dump(*operations: str) -> dict:
+    paths: dict = {}
+    for operation in operations:
+        method, path = operation.split(" ", 1)
+        paths.setdefault(path, {})[method.lower()] = {}
+    return {"static": {"deployed": {"openapi": {"paths": paths}}}}
+
+
+def test_every_served_v1_operation_needs_a_request_or_a_reason() -> None:
+    dump = coverage_dump("GET /api/x/{id}", "POST /api/y", "GET /v2/z")
+    corpus = {
+        "probe": [
+            {
+                "method": "POST",
+                "path": "/api/q",
+                "then": [{"method": "GET", "path": "/api/x/{/body/id}"}],
+            }
+        ],
+        "replay": {},
+    }
+    assert gate.coverage_failures(dump, corpus, {}) == [
+        "v1 operation POST /api/y has no corpus request and no reason"
+    ]
+    assert gate.coverage_failures(dump, corpus, {"POST /api/y": "why"}) == []
+    assert gate.coverage_failures(dump, corpus, {"POST /api/y": "w", "GET /api/x/{id}": "w"}) == [
+        "uncovered.json lists GET /api/x/{id}, which the corpus covers"
+    ]
+    assert gate.coverage_failures(dump, corpus, {"POST /api/y": "w", "GET /api/gone": "w"}) == [
+        "uncovered.json lists GET /api/gone, which the base does not serve"
+    ]
+
+
+def test_the_committed_corpus_covers_or_explains_each_listed_operation() -> None:
+    uncovered = json.loads((gate.DATA / "uncovered.json").read_text(encoding="utf-8"))
+    assert all(why.strip() for why in uncovered["operations"].values())
+
+
+def test_input_changes_name_each_changed_gate_input(tmp_path: Path) -> None:
+    base = tmp_path / "base"
+    (base / "scripts").mkdir(parents=True)
+    assert gate.input_changes(base, gate.DATA.parent.parent) == [
+        "the base tree has no v1 wire gate: every gate input is new in the head"
+    ]
+    import shutil
+
+    shutil.copytree(gate.DATA, base / "scripts" / "v1_wire_gate_data")
+    masks = base / "scripts" / "v1_wire_gate_data" / "masks.json"
+    document = json.loads(masks.read_text(encoding="utf-8"))
+    removed = document["value_only"].pop(0)["pattern"]
+    masks.write_text(json.dumps(document), encoding="utf-8")
+    lines = gate.input_changes(base, gate.DATA.parent.parent)
+    assert f"mask added: value-only {removed}" in lines
+    assert any(line.startswith("gate code changed: scripts/v1_wire_gate.py") for line in lines)
+
+
+def fake_tree(root: Path, catalogue: str = "same") -> Path:
+    fixture = root / gate.SHARED_FIXTURES[0]
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text(catalogue, encoding="utf-8")
+    return root
+
+
+def test_main_fails_on_a_leg_error_in_either_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dump = control("base") | {"leg_errors": {"search": "Traceback\nExchangeMiss: 1 replay misses"}}
+
+    def run_probe(_tree: Path, _env: object, _home: Path, mode: str, *args: str) -> None:
+        if mode == "dump":
+            Path(args[-1]).write_text(json.dumps(dump), encoding="utf-8")
+
+    monkeypatch.setattr(gate, "run_probe", run_probe)
+    trees = [fake_tree(tmp_path / name) for name in ("base", "head")]
+    assert gate.main([str(trees[0]), str(trees[1])]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL base leg search failed: ExchangeMiss: 1 replay misses" in out
+    assert "FAIL head leg search failed" in out
+
+
+def test_main_fails_when_the_shared_fixture_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(gate, "run_probe", lambda *_: pytest.fail("ran a probe"))
+    base, head = fake_tree(tmp_path / "base"), fake_tree(tmp_path / "head", "other")
+    assert gate.main([str(base), str(head)]) == 1
+    assert "shared fixture differs between the trees" in capsys.readouterr().out
+
+
+def test_a_probe_that_exits_non_zero_is_a_gate_error(tmp_path: Path) -> None:
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\necho 'RuntimeError: boom' >&2\nexit 2\n", encoding="utf-8")
+    python.chmod(0o755)
+    with pytest.raises(
+        gate.GateError, match=r"probe dump failed .* \(exit 2\): RuntimeError: boom"
+    ):
+        gate.run_probe(tmp_path, {}, tmp_path, "dump")
+
+
+def test_a_miss_the_app_swallows_still_fails_the_leg(tmp_path: Path) -> None:
+    path = transport.recording_path(tmp_path, "leg")
+    transport.save(recorded(NODE_URL, b"{}"), path, commits=["c0ffee"], day="2026-12-18")
+    # The miss surfaces on leaving the recording, after the app absorbed the read failure.
+    with (
+        pytest.raises(transport.ExchangeMiss, match="replay missed"),
+        transport.leg_recording(tmp_path, "leg", recording=False),
+        contextlib.suppress(httpx.TransportError),
+    ):
+        httpx.post(NODE_URL, content=b"unrecorded")
+
+
+def test_a_database_leg_without_its_server_settings_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.v1_wire_gate_legs import stores
+
+    for name in ("V1_WIRE_GATE_PG_HOST", "V1_WIRE_GATE_PG_PORT", "V1_WIRE_GATE_PG_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(RuntimeError, match="database leg needs V1_WIRE_GATE_PG_HOST"):
+        stores.server()
+
+
+def test_a_connection_the_app_absorbs_fails_the_leg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+    import types
+
+    from fastapi import FastAPI
+
+    monkeypatch.syspath_prepend(str(gate.PROBE.parent))
+    from scripts import v1_wire_gate_probe as probe
+
+    for name in ("connect", "connect_ex"):
+        monkeypatch.setattr(socket.socket, name, getattr(socket.socket, name))
+    for name in ("getaddrinfo", "create_connection"):
+        monkeypatch.setattr(socket, name, getattr(socket, name))
+    probe.deny_network()
+
+    app = FastAPI()
+
+    @app.get("/read")
+    def read() -> dict:
+        try:
+            socket.create_connection(("203.0.113.9", 443), timeout=1)
+        except OSError:
+            return {"fallback": True}
+        return {"fallback": False}
+
+    leg = types.SimpleNamespace(SURFACES=frozenset())
+    import v1_wire_gate_legs
+    import v1_wire_gate_legs.transport as legs_transport
+
+    monkeypatch.setattr(v1_wire_gate_legs, "leg_module", lambda _name: leg)
+    monkeypatch.setattr(probe, "deployed_app", lambda: app)
+    monkeypatch.setattr(
+        probe, "corpus_rows", lambda *_: [{"id": "r", "method": "GET", "path": "/read"}]
+    )
+    monkeypatch.setattr(legs_transport.ACTIVITY, "settle", lambda **_: True)
+    with pytest.raises(ConnectionRefusedError, match=r"203\.0\.113\.9"):
+        probe.replay_leg(tmp_path, tmp_path, "leg", recording=False)
+
+
+def test_a_fetch_step_answers_the_digest_of_each_zip_member() -> None:
+    import hashlib
+    import io
+    import zipfile
+
+    from scripts import v1_wire_gate_probe as probe
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        bundle.writestr("data.csv", "a,b\n1,2\n")
+    zipped = buffer.getvalue()
+
+    class Client:
+        def request(self, method: str, path: str, **_: object) -> httpx.Response:
+            return httpx.Response(200, json={"url": "/files/z"})
+
+        def get(self, path: str) -> httpx.Response:
+            assert path == "/files/z"
+            return httpx.Response(200, content=zipped, headers={"content-type": "application/zip"})
+
+    rows = probe.answer_all(
+        Client(), [{"id": "m", "method": "POST", "path": "/m", "then": [{"fetch": "{/body/url}"}]}]
+    )
+    fetched = rows[0]["answers"][1]
+    assert fetched["sha256"] == hashlib.sha256(zipped).hexdigest()
+    assert fetched["members"] == {"data.csv": hashlib.sha256(b"a,b\n1,2\n").hexdigest()}
+    corpus = {
+        "probe": [{"method": "POST", "path": "/m", "then": [{"fetch": "/files/{/body/x}"}]}],
+        "replay": {},
+    }
+    assert ("GET", "/files/*") in gate.corpus_requests(corpus)

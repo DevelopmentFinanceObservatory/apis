@@ -35,7 +35,7 @@ from typing import Any
 sys.path.insert(0, os.getcwd())
 
 V1_SURFACE_FLAGS = ("DATASETS", "GRAPH", "PRESENTATION", "SKILLS")
-DROPPED_HEADERS = frozenset({"date", "content-length", "server-timing", "x-dfo-trace-id"})
+DROPPED_HEADERS = frozenset({"date", "content-length", "server-timing"})
 
 
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
@@ -214,6 +214,32 @@ def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def fetched(client: Any, path: str) -> dict[str, Any]:
+    """The bytes `path` answers with, as digests: the whole body's sha256, and for a zip
+    each member's, so a change inside an artefact names the member."""
+    import hashlib
+    import io
+    import zipfile
+
+    try:
+        response = client.get(path)
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    body = response.content
+    result: dict[str, Any] = {
+        "status": response.status_code,
+        "content-type": response.headers.get("content-type"),
+        "sha256": hashlib.sha256(body).hexdigest(),
+    }
+    if zipfile.is_zipfile(io.BytesIO(body)):
+        with zipfile.ZipFile(io.BytesIO(body)) as bundle:
+            result["members"] = {
+                name: hashlib.sha256(bundle.read(name)).hexdigest()
+                for name in sorted(bundle.namelist())
+            }
+    return result
+
+
 POINTER_FIELD = re.compile(r"\{(/[^{}]*)\}")
 
 
@@ -244,7 +270,8 @@ def answer_all(
     """Answer each request once, or twice when it is marked `repeat` (a miss, then a
     hit), then each step named in `then`. A step is a read, whose path and headers may
     name values of the first answer by JSON pointer, as in
-    `/api/datasets/{/body/dataset_id}`, or a seed, `{"seed": <name>, "fields": {...}}`,
+    `/api/datasets/{/body/dataset_id}`, a fetch, `{"fetch": <path>}`, which answers the
+    digests of the bytes the path serves (`fetched`), or a seed, `{"seed": <name>, "fields": {...}}`,
     which writes state no v1 request can write through the leg's `seed` and answers
     nothing."""
     answers = []
@@ -254,6 +281,10 @@ def answer_all(
             given.append(answer(client, request))
         for step in request.get("then", []):
             try:
+                if "fetch" in step:
+                    path = filled({"path": step["fetch"]}, given[0])["path"]
+                    given.append(fetched(client, path))
+                    continue
                 if "seed" in step:
                     if seed is None:
                         raise ValueError(f"the leg has no seed for {step['seed']!r}")
@@ -279,14 +310,14 @@ def corpus_rows(data: Path, name: str) -> list[dict[str, Any]]:
 STARTUP_TASKS = frozenset({"graph-schema-warm"})
 
 
-def await_startup_builds(client: Any, *, limit: float) -> None:
+def await_startup_builds(client: Any, *, limit: float) -> list[str]:
     """Wait, at most `limit` seconds, for the app's background startup builds on its own
     event loop: the Skills index's first build attempt and the Graph schema warm. Each
     tree then answers its first request from the same built state, in recording and in
-    replay alike."""
+    replay alike. Returns the builds still running at the limit."""
     import asyncio
 
-    async def builds() -> None:
+    async def builds() -> list[str]:
         from dfo_data_tools.indexes.skills_index import shared
 
         waits = [task for task in asyncio.all_tasks() if task.get_name() in STARTUP_TASKS]
@@ -296,12 +327,17 @@ def await_startup_builds(client: Any, *, limit: float) -> None:
         )
         if first_build is not None:
             waits.append(first_build)
+        pending: set[asyncio.Future[Any]] = set()
         if waits:
-            await asyncio.wait(waits, timeout=limit)
+            _, pending = await asyncio.wait(waits, timeout=limit)
         if first_build is not None:
             first_build.cancel()
+        return sorted(
+            "skills-index-first-build" if task is first_build else task.get_name()
+            for task in pending
+        )
 
-    client.portal.call(builds)
+    return client.portal.call(builds)
 
 
 def replay_leg(data: Path, work: Path, leg: str, *, recording: bool) -> list[dict[str, Any]]:
@@ -321,19 +357,63 @@ def replay_leg(data: Path, work: Path, leg: str, *, recording: bool) -> list[dic
         TestClient(deployed_app(), raise_server_exceptions=False) as live,
     ):
         # Live builds run to the schema warm's recording deadline.
-        await_startup_builds(live, limit=900.0 if recording else 120.0)
-        transport.ACTIVITY.settle(quiet=quiet, limit=limit)
+        pending = await_startup_builds(live, limit=900.0 if recording else 120.0)
+        if pending:
+            raise TimeoutError(f"{leg}: startup builds still running: {', '.join(pending)}")
+        if not transport.ACTIVITY.settle(quiet=quiet, limit=limit):
+            raise TimeoutError(f"{leg}: upstream reads did not settle before the corpus")
         seed = getattr(module, "seed", None)
         answers = answer_all(
             live,
             corpus_rows(data, leg),
             None if seed is None else lambda name, fields: seed(work, name, fields),
         )
-        transport.ACTIVITY.settle(quiet=quiet, limit=limit)
+        if not transport.ACTIVITY.settle(quiet=quiet, limit=limit):
+            raise TimeoutError(f"{leg}: upstream reads did not settle after the corpus")
     if REFUSED:
         hosts = ", ".join(sorted(set(REFUSED)))
         raise ConnectionRefusedError(f"{leg}: connections outside the recorder to {hosts}")
     return answers
+
+
+SECRET_NAME = re.compile(r"key|token|secret|password|credential", re.I)
+
+
+def settings_models() -> dict[str, Any]:
+    """Every pydantic settings model the built apps imported, read at the gate
+    environment: each field's value, a secret replaced by its kind, or the error and the
+    missing fields when the model refuses that environment."""
+    from pydantic import ValidationError
+    from pydantic_settings import BaseSettings
+
+    def every(cls: type) -> list[type]:
+        found = []
+        for sub in cls.__subclasses__():
+            found += [sub, *every(sub)]
+        return found
+
+    models: dict[str, Any] = {}
+    for cls in every(BaseSettings):
+        name = f"{cls.__module__}.{cls.__qualname__}"
+        if "<locals>" in name or not name.startswith(("dfo_apis.", "search.", "dfo_data_tools.")):
+            continue
+        try:
+            # pydantic dumps a SecretStr as asterisks; a plain str named like a secret is
+            # replaced by its kind below.
+            values = cls().model_dump(mode="json")
+        except ValidationError as exc:
+            models[name] = {"refused": sorted(".".join(map(str, e["loc"])) for e in exc.errors())}
+            continue
+        except Exception as exc:  # a model that cannot read this environment at all
+            models[name] = {"refused": type(exc).__name__}
+            continue
+        models[name] = {
+            field: f"<{type(value).__name__}>"
+            if SECRET_NAME.search(field) and isinstance(value, str) and value
+            else value
+            for field, value in values.items()
+        }
+    return models
 
 
 def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
@@ -347,14 +427,21 @@ def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
         for flag in V1_SURFACE_FLAGS:
             os.environ[f"DFO_{flag}_SURFACE"] = "1"
         app = deployed_app()
+        REFUSED.clear()
         result["static"] = {
             "deployed": app_wire(app),
             "worker": app_wire(worker_app()),
             "codes": code_registries(),
+            "settings": settings_models(),
         }
         client = TestClient(app, raise_server_exceptions=False)
         result["probe"] = answer_all(client, corpus_rows(data, "probes"))
         result["replay"], result["leg_errors"] = {}, {}
+        if REFUSED:
+            hosts = ", ".join(sorted(set(REFUSED)))
+            result["leg_errors"]["static-and-probes"] = (
+                f"ConnectionRefusedError: static wire and probes reached {hosts}"
+            )
         for leg in leg_names(data):
             try:
                 result["replay"][leg] = replay_leg(data, work, leg, recording=False)

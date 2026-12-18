@@ -56,26 +56,6 @@ RECORD_BOUNDS = {
 }
 # The Graph surface's schema warm deadline, a code constant, raised the same way.
 RECORD_SCHEMA_WARM_SECONDS = 900.0
-# Modules whose lifespans acquire the shared Skills index.
-SKILLS_ACQUIRERS = ("dfo_apis.skills.app", "search.engine.app")
-
-
-@contextlib.contextmanager
-def first_skills_build_awaited() -> Iterator[None]:
-    """Have each lifespan that acquires the shared Skills index wait for its first build.
-    Served, the build runs beside the first requests, so how far its graph walk gets before
-    the leg's app closes depends on how long the leg runs; waiting makes the walk run whole
-    before the first request, in recording and replay alike."""
-    with contextlib.ExitStack() as stack:
-        for name in SKILLS_ACQUIRERS:
-            module = importlib.import_module(name)
-            acquire = module.acquire_shared_index
-
-            async def waiting(*args: object, _acquire=acquire, **kwargs: object) -> object:
-                return await _acquire(*args, **{**kwargs, "wait_for_first_build": True})
-
-            stack.enter_context(patch.object(module, "acquire_shared_index", waiting))
-        yield
 
 
 @contextlib.contextmanager
@@ -99,7 +79,6 @@ def recorded_inputs(data: Path, leg: str, *, recording: bool) -> Iterator[None]:
     with (
         dcp_settings(recording=recording),
         record_bounds_lifted(recording=recording),
-        first_skills_build_awaited(),
         transport.leg_recording(data, leg, recording=recording),
     ):
         yield
