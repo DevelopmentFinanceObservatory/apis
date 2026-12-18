@@ -210,12 +210,12 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
             family=state.index_family,
         )
         regenerated_shape = identity_shape_for(
-            pop_type_dcid=ft.pop_type_dcid,
-            meas_prop_dcid=ft.meas_prop_dcid,
-            stat_type_dcid=ft.stat_type_dcid,
-            meas_qual_dcid=ft.meas_qual_dcid,
-            meas_denom_dcid=ft.meas_denom_dcid,
-            meas_denom_unresolved=ft.meas_denom_unresolved,
+            pop_type_dcid=(ft.population_type or ""),
+            meas_prop_dcid=(ft.measured_property or ""),
+            stat_type_dcid=(ft.stat_type or ""),
+            meas_qual_dcid=ft.measurement_qualifier,
+            meas_denom_dcid=ft.measurement_denominator,
+            meas_denom_unresolved=ft.denominator_unresolved,
         )
 
         if regenerated_shape != state.inp.identity.shape.model_dump(exclude_none=True):

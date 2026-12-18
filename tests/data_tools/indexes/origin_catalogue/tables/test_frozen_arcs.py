@@ -121,7 +121,7 @@ def test_facts_parse_an_answer_once_and_a_live_answer_on_every_read(monkeypatch)
     assert [facts.read_constraints(live), facts.read_five_tuple(live)] == first
     assert len(reads) == 2 * parsed
     assert first[0] == {"recipient": "country/KEN", "sector": "CRSPurposeCode120"}
-    assert first[1].meas_denom_unresolved
+    assert first[1].denominator_unresolved
     assert isinstance(answer, FrozenArcs)
 
 

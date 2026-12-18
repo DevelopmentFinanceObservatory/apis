@@ -67,11 +67,13 @@ def _resolve_menu_index(
     if arcs is not None:
         target = read_five_tuple(arcs)
         target_tuple = (
-            target.pop_type_dcid or None,
-            target.meas_prop_dcid or None,
-            target.stat_type_dcid or None,
-            target.meas_qual_dcid,
-            menu_denominator(target.meas_denom_dcid, unresolved=target.meas_denom_unresolved),
+            target.population_type or None,
+            target.measured_property or None,
+            target.stat_type or None,
+            target.measurement_qualifier,
+            menu_denominator(
+                target.measurement_denominator, unresolved=target.denominator_unresolved
+            ),
         )
         for entry in menu:
             if menu_five_tuple(entry) == target_tuple:

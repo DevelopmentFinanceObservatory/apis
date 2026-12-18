@@ -154,7 +154,7 @@ def test_a_series_members_arcs_come_from_the_tables_with_no_un_request(
     bind_catalogue(catalogue)
 
     headline = client.node_arcs_batch([_HEADLINE])[_HEADLINE]
-    series = read_five_tuple(headline or {}).pop_type_dcid
+    series = read_five_tuple(headline or {}).population_type
     members = catalogue.un_series_members(series)
     arcs = client.node_arcs_batch(list(members))
 

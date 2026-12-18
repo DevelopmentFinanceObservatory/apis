@@ -100,14 +100,14 @@ class IndexMemberFacts:
 
     def read_five_tuple(self) -> FiveTuple:
         return FiveTuple(
-            pop_type_dcid=self.row.population_type or "",
-            meas_prop_dcid=self.row.measured_property,
-            stat_type_dcid=self.row.stat_type or "",
-            meas_qual_dcid=self.row.measurement_qualifier,
-            meas_denom_dcid=self.row.measurement_denominator,
+            population_type=self.row.population_type or "",
+            measured_property=self.row.measured_property,
+            stat_type=self.row.stat_type or "",
+            measurement_qualifier=self.row.measurement_qualifier,
+            measurement_denominator=self.row.measurement_denominator,
             # Index rows come from resolved graph reads. shape_member_facts
             # excludes unresolved-denominator shapes before index sourcing.
-            meas_denom_unresolved=False,
+            denominator_unresolved=False,
         )
 
     def constraints_known(self) -> bool:

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from dfo_apis.search.runtime.errors import RoleSignatureError
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import FrozenArcs
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple as FiveTuple
 from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis
 
 if TYPE_CHECKING:
@@ -23,19 +24,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.shape import SlotKeyDraft
 
 _OBSERVATION_ABOUT = "observationAbout"
-
-
-class FiveTuple(NamedTuple):
-    """The five-tuple that identifies a shape group."""
-
-    pop_type_dcid: str
-    meas_prop_dcid: str
-    stat_type_dcid: str
-    meas_qual_dcid: str | None
-    meas_denom_dcid: str | None
-    # Distinguishes an absent denominator from a dangling ProvisionalNode,
-    # including one with a dcid. The dcid remains available for grouping.
-    meas_denom_unresolved: bool = False
 
 
 def _kept_on_answer[T](read: Callable[[dict], T]) -> Callable[[dict], T]:
@@ -98,7 +86,7 @@ def read_five_tuple(sv_arcs: dict) -> FiveTuple:
 
     Missing qualifiers and denominators are ``None``. A ProvisionalNode
     qualifier is also ``None``. An unresolved denominator sets
-    ``meas_denom_unresolved``, which can coexist with its dcid for grouping.
+    ``denominator_unresolved``, which can coexist with its dcid for grouping.
     """
     pop_type = value_for(sv_arcs, "populationType") or ""
     meas_prop = value_for(sv_arcs, "measuredProperty") or ""
@@ -113,12 +101,12 @@ def read_five_tuple(sv_arcs: dict) -> FiveTuple:
         sv_arcs, "measurementDenominator"
     ) or _is_provisional_target(sv_arcs, "measurementDenominator")
     return FiveTuple(
-        pop_type_dcid=pop_type,
-        meas_prop_dcid=meas_prop,
-        stat_type_dcid=stat_type,
-        meas_qual_dcid=meas_qual,
-        meas_denom_dcid=meas_denom,
-        meas_denom_unresolved=meas_denom_unresolved,
+        population_type=pop_type,
+        measured_property=meas_prop,
+        stat_type=stat_type,
+        measurement_qualifier=meas_qual,
+        measurement_denominator=meas_denom,
+        denominator_unresolved=meas_denom_unresolved,
     )
 
 
@@ -129,16 +117,16 @@ def standard_shape_id_for(five_tuple: FiveTuple) -> str:
     unresolved, or ``_per_<dcid>`` when resolved. Unresolved takes precedence
     over a dcid, keeping dangling per-capita shapes distinct from aggregates.
     """
-    if five_tuple.meas_denom_unresolved:
+    if five_tuple.denominator_unresolved:
         denom_suffix = "_per_unresolved"
-    elif five_tuple.meas_denom_dcid:
-        denom_suffix = f"_per_{five_tuple.meas_denom_dcid}"
+    elif five_tuple.measurement_denominator:
+        denom_suffix = f"_per_{five_tuple.measurement_denominator}"
     else:
         denom_suffix = ""
     return (
-        f"{five_tuple.pop_type_dcid}_{five_tuple.meas_prop_dcid}"
-        f"_{five_tuple.stat_type_dcid}"
-        + (f"_{five_tuple.meas_qual_dcid}" if five_tuple.meas_qual_dcid else "")
+        f"{five_tuple.population_type}_{five_tuple.measured_property}"
+        f"_{five_tuple.stat_type}"
+        + (f"_{five_tuple.measurement_qualifier}" if five_tuple.measurement_qualifier else "")
         + denom_suffix
     ).lower()
 
