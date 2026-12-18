@@ -365,6 +365,39 @@ def test_guest_move_starts_again_after_recovery_cancels_its_reservation(
     assert _holders(store, _DERIVED) == {("component", item.component_id)}
 
 
+def test_guest_move_retries_when_recovery_abandons_a_note_before_its_commit(
+    presentation, store, copies, monkeypatch
+):
+    note = _write(
+        presentation,
+        store,
+        copies,
+        write.Edit(
+            actor_key=_GUEST.actor_key,
+            dedup_key="note",
+            owner=_GUEST.owner,
+            editing_state={"kind": "note", "text": "A note draws no version."},
+        ),
+    )
+    commit = write._commit_batch
+    recovered = []
+
+    def commit_after_recovery(*args, **kwargs):
+        if not recovered:
+            writer_fixtures._expire(presentation)
+            recovered.append(
+                write.recover_component_writes(presentation=presentation, datasets=store)
+            )
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(write, "_commit_batch", commit_after_recovery)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    assert recovered
+    assert writer_fixtures._component(presentation, note.component_id)["owner_kind"] == "user"
+
+
 def test_guest_move_does_not_withdraw_a_component_redrawn_since_it_was_read(
     presentation, store, copies, monkeypatch
 ):

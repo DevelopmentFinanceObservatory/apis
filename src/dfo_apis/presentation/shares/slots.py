@@ -104,6 +104,7 @@ from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_apis.presentation.wire.stored_intent import replaying_stored_intent
 from dfo_data_tools.assembler.core.ports import (
     FRAME_UNAVAILABLE_OUTCOME,
+    DraftNotFound,
     FrameRef,
     FrameUnavailable,
     RevisionRecord,
@@ -624,7 +625,7 @@ def serve_slot(
     assert not (bundle and format == "json")
     card = slot_card(share, slot)
     record = read_stored_revision(
-        component_id=card.component_id, revision=card.revision, revision_store=deps.revision_store
+        component_id=card.component_id, revision=card.revision, revision_store=deps.slot_revisions
     )
     if card.frame is None:
         raise ComponentHoldsNoData(
@@ -679,7 +680,7 @@ def serve_slot_card(
     """
     card = slot_card(share, slot)
     record = read_stored_revision(
-        component_id=card.component_id, revision=card.revision, revision_store=deps.revision_store
+        component_id=card.component_id, revision=card.revision, revision_store=deps.slot_revisions
     )
 
     def draw(on: FrameRef) -> dict[str, object]:
@@ -728,18 +729,48 @@ def serve_slot_card(
     )
 
 
+def _require_shown_frame(card: ShareCard, *, frame: FrameRef, deps: SharesDeps) -> None:
+    """Refuse the stored read of a withdrawn card unless `frame` is still available. A stored
+    read loads no frame, so nothing else would refuse the values of a withdrawn version.
+
+    Raises:
+        FrameUnavailable: The card is withdrawn and `frame` is withdrawn or gone (`revoked`).
+        RetentionUnavailable: The card is withdrawn and the standing of `frame` cannot be read.
+    """
+    try:
+        deps.revision_store.read_revision(component_id=card.component_id, revision=card.revision)
+    except DraftNotFound:
+        pass
+    else:
+        return
+    try:
+        retention = frame_retentions.frame_retention(frame, snapshot_reader=deps.snapshot_reader)
+    except RetentionUnreadable as exc:
+        raise FrameUnavailable(reason="revoked", detail=str(exc)) from exc
+    except V2RecordUnreadable:
+        raise RetentionUnavailable from None
+    if retention is None:
+        raise RetentionUnavailable
+
+
 def _card_document(
     card: ShareCard, *, frame: FrameRef | None, record: RevisionRecord, deps: SharesDeps
 ) -> dict[str, object]:
     """The components door's read of the card revision on `frame`: its stored read on the
     frame it is stored on, or with none, else drawn on `frame`. The caller adds the frame's
-    retention."""
+    retention.
+
+    Raises:
+        FrameUnavailable, RetentionUnavailable: `_require_shown_frame` refuses the stored read.
+    """
     if frame is None or record.stored_intent.get("frame_ref") == _frame_body(frame):
+        if frame is not None:
+            _require_shown_frame(card, frame=frame, deps=deps)
         document = dict(
             get_component(
                 component_id=card.component_id,
                 revision=card.revision,
-                revision_store=deps.revision_store,
+                revision_store=deps.slot_revisions,
             )
         )
     else:
@@ -748,7 +779,7 @@ def _card_document(
             revision=card.revision,
             target_frame=frame,
             frame_store=deps.frame_store,
-            revision_store=deps.revision_store,
+            revision_store=deps.slot_revisions,
             release_registry=deps.release_registry,
             vocabulary_source=deps.vocabulary_source,
         )
@@ -1008,7 +1039,7 @@ def _export(
         revision=card.revision,
         format="parquet" if format == "json" else format,
         bundle=bundle,
-        revision_store=deps.revision_store,
+        revision_store=deps.slot_revisions,
         frame_store=deps.frame_store,
         site_url=deps.site.public_site_url,
         target_frame=target,

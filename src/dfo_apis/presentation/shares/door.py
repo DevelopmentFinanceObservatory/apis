@@ -236,7 +236,7 @@ import contextlib
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -557,7 +557,10 @@ class SharesDeps:
     """What the share routes read, set on the app by the door's lifespan."""
 
     share_store: ShareStore
+    # Reads the cards a create, replace or import names, and refuses a withdrawn card.
     revision_store: RevisionStore
+    # Reads the card revisions a share already shows (`SlotRevisionStore`).
+    slot_revisions: RevisionStore
     frame_store: FrameStore
     release_registry: ReleaseRegistry
     allowances: AllowanceLedger
@@ -597,10 +600,15 @@ SharesDepsDep = Annotated[SharesDeps, Depends(SHARES_DEPS_SLOT)]
 
 
 def _read_cards(
-    cards: Iterable[ShareCardBody], *, revision_store: RevisionStore
+    cards: Iterable[ShareCardBody],
+    *,
+    revision_store: RevisionStore,
+    shown: Set[tuple[str, int]],
+    slot_revisions: RevisionStore,
 ) -> tuple[list[ShareCard], Renderings]:
     """The stored card revisions `cards` name, each with the frame it draws, and the rendering
-    each recorded.
+    each recorded. A revision in `shown`, which the share shows already, is read from
+    `slot_revisions`, so a share keeps a revision of a card withdrawn since.
 
     Raises:
         PathParamInvalid: A component id is malformed.
@@ -613,7 +621,11 @@ def _read_cards(
     for card in cards:
         require_component_id(card.component_id)
         record = read_stored_revision(
-            component_id=card.component_id, revision=card.revision, revision_store=revision_store
+            component_id=card.component_id,
+            revision=card.revision,
+            revision_store=(
+                slot_revisions if (card.component_id, card.revision) in shown else revision_store
+            ),
         )
         frame = cast("Mapping[str, str] | None", record.stored_intent.get("frame_ref"))
         read.append(
@@ -1024,7 +1036,12 @@ async def create_share(
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
-        cards, renderings = _read_cards(body.cards, revision_store=deps.revision_store)
+        cards, renderings = _read_cards(
+            body.cards,
+            revision_store=deps.revision_store,
+            shown=frozenset(),
+            slot_revisions=deps.slot_revisions,
+        )
         if body.latest:
             _require_live_data_cards(cards)
 
@@ -1105,13 +1122,18 @@ async def replace_share(
             raise RequestValidationError(
                 [{"type": "value_error", "loc": ("body", "cards"), "msg": refusal, "input": None}]
             )
-        cards, renderings = _read_cards(body.cards, revision_store=deps.revision_store)
-        _require_live_data_cards(cards)
         shown = {
             (slot.card.component_id, slot.card.revision)
             for slot in current.slots
             if slot.card is not None
         }
+        cards, renderings = _read_cards(
+            body.cards,
+            revision_store=deps.revision_store,
+            shown=shown,
+            slot_revisions=deps.slot_revisions,
+        )
+        _require_live_data_cards(cards)
         kept = _pass_kept_slots(cards, deps=deps)
         _pin(
             (
@@ -1253,7 +1275,7 @@ async def post_share_snapshot(
                 share_id=share_id,
                 revision=current.revision,
                 frames=frames,
-                renderings=renderings(current, revision_store=deps.revision_store),
+                renderings=renderings(current, revision_store=deps.slot_revisions),
             )
             _settle_slots(share_id, len(current.slots), deps=deps)
         return JSONResponse(locations(current, site=deps.site.public_site_url))
@@ -1779,12 +1801,18 @@ def build_shares_door(
                     slot_pins = live.frame_store
                     if effective_dataset_store is None:
                         effective_dataset_store = live.keeping.store
+            card_revisions = (
+                revision_store
+                if revision_store is not None
+                else LivePresentationStore(store=cast(LiveDatasetStore, presentation_db))
+            )
             deps = SharesDeps(
                 share_store=effective_share_store,
-                revision_store=(
-                    revision_store
-                    if revision_store is not None
-                    else LivePresentationStore(store=cast(LiveDatasetStore, presentation_db))
+                revision_store=card_revisions,
+                slot_revisions=(
+                    card_revisions.for_slots()
+                    if isinstance(card_revisions, LivePresentationStore)
+                    else card_revisions
                 ),
                 frame_store=effective_frame_store,
                 release_registry=(

@@ -26,7 +26,10 @@ from dfo_apis.presentation.store import v2_components
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database.connection import default_is_broken
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
 _MAP_BATCH = 500
@@ -40,6 +43,10 @@ _CARD_KINDS = {
     "note_narration": "note",
     "source_card": "source",
 }
+
+# Connection failures, exhausted resources and a server shutting down or starting up. A
+# cancelled statement (57014) can come from one id's rows, so it defers that id alone.
+_OUTAGE_SQLSTATES = ("08", "53", "57P")
 
 type LegacyKind = Literal["component", "share", "slot"]
 type Frame = tuple[str, str]
@@ -125,6 +132,16 @@ def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None
     return changed
 
 
+def _store_outage(exc: Exception) -> bool:
+    """Whether a store cannot be reached, which fails every id alike, as opposed to one id's
+    stored projection or statement failing."""
+    return (
+        default_is_broken(exc)
+        or isinstance(exc, PoolTimeoutError)
+        or (extract_sqlstate(exc) or "").startswith(_OUTAGE_SQLSTATES)
+    )
+
+
 def map_components(
     *,
     presentation: DatasetStore,
@@ -137,7 +154,8 @@ def map_components(
 
     Each revision commits through the recoverable writer. A missing equivalent
     frame leaves the old id on its v1 reader. Search and conversation shares
-    stay on that reader because they have no page representation.
+    stay on that reader because they have no page representation. An id that fails
+    is logged and deferred, and a store outage raises.
     """
     if limit < 1:
         raise ValueError("the mapping limit must be positive")
@@ -174,8 +192,11 @@ def map_components(
             deferred += 1
             logger.info("component_mapping_deferred id=%s reason=%s", old_id, str(exc))
         except Exception as exc:
+            if _store_outage(exc):
+                # The cursor stays before this batch, so the next run starts it again.
+                raise
             deferred += 1
-            logger.error("component_mapping_failed id=%s error=%s", old_id, type(exc).__name__)
+            logger.exception("component_mapping_failed id=%s", old_id)
         else:
             mapped += 1
     next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
@@ -360,13 +381,16 @@ class _Mapper:
                 ]
             if row["title"] is not None:
                 state["title"] = row["title"]
+            roots = sorted(versions | self.retained_page_versions(source))
             self.commit(
                 source,
                 state=state,
                 revision=revision,
                 created_at=cast(datetime, row["created_at"]),
                 items=items,
-                versions=tuple(sorted(versions | self.retained_page_versions(source))),
+                # The index names every saved version, and the page holds the available ones.
+                versions=tuple(root for root in roots if not self.is_withdrawn(root)),
+                snapshot_versions=tuple(roots),
                 retain_existing=True,
             )
             updated = self.source(old_id, kind="share")
@@ -455,20 +479,26 @@ class _Mapper:
 
     def slot(self, old_slot: str, revision: int, card_id: str, card_revision: int, row: Row) -> str:
         source = self.source(old_slot, kind="slot")
+        frame = _frame(row, prefix="served_") or _frame(row)
         if (
             source.current is not None
             and source.current["authority"] == "v1"
             and revision > source.mapped_revision
             and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
+            and not (frame and self.is_withdrawn(self.resolve(frame).version_id))
         ):
             source = _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
         if not source.includes(revision):
-            frame = _frame(row, prefix="served_") or _frame(row)
             self.card_revision(source, card_id, card_revision, frame=frame, revision=revision)
             source = self.source(old_slot, kind="slot")
         if source.mapped_id is None:
             raise MappingDeferred("the live slot has no current component")
         return source.mapped_id
+
+    def is_withdrawn(self, version_id: str) -> bool:
+        """Whether a version or one of its inputs is withdrawn."""
+        with self.datasets.transaction() as tx:
+            return bool(v2_versions.withdrawals_of(tx, v2_versions.input_closure(tx, [version_id])))
 
     def withdraw_empty_slot(self, old_slot: str, *, revision: int) -> None:
         source = self.source(old_slot, kind="slot")
@@ -618,6 +648,7 @@ class _Mapper:
         created_at: datetime,
         items: tuple[PageItem, ...] = (),
         versions: tuple[str, ...] = (),
+        snapshot_versions: tuple[str, ...] | None = None,
         source_dataset: str | None = None,
         source_version: str | None = None,
         drawn: str | None = None,
@@ -656,6 +687,7 @@ class _Mapper:
             editing_state=state,
             items=items,
             versions=versions,
+            snapshot_versions=snapshot_versions,
             source_dataset=source_dataset,
             source_version=source_version,
             drawn_on=drawn,

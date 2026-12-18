@@ -18,6 +18,10 @@ become `EditConflict`. A revised component whose stored composition row is missi
 raises `EditConflict`. Other store failures become `PresentationStoreUnavailable`, which
 records whether the driver failure meant a dead connection so the presentation pool discards it.
 
+`LivePresentationStore` serves a card's own v1 routes, so it refuses to read or revise a card
+whose mapped v2 component is withdrawn. `SlotRevisionStore` reads the same revisions for a slot
+or share that shows one, which keeps showing a revision drawn on an available version.
+
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
 `described_heads` lists the head revisions that include a description, for
@@ -33,7 +37,7 @@ from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
+from typing import cast, override
 
 from dfo_apis.presentation.store.ids import mint_component_id, mint_composition_id
 from dfo_apis.presentation.store.store_errors import (
@@ -60,6 +64,7 @@ __all__ = [
     "DrawnCards",
     "FrameHead",
     "LivePresentationStore",
+    "SlotRevisionStore",
     "count_drawing_cards",
     "described_heads",
     "frame_heads",
@@ -124,6 +129,10 @@ class LivePresentationStore:
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store
 
+    def for_slots(self) -> SlotRevisionStore:
+        """The reader of the revisions slots and shares show, over the same database."""
+        return SlotRevisionStore(store=self._store)
+
     # -- RevisionStore ----------------------------------------------------
 
     def read_current(self, *, component_id: str) -> RevisionRecord | None:
@@ -137,7 +146,7 @@ class LivePresentationStore:
         result: RevisionRecord | None = None
         try:
             with self._store.transaction() as tx:
-                _refuse_withdrawn_legacy_card(tx, component_id=component_id)
+                self._admit_read(tx, component_id=component_id)
                 if revision is None:
                     row = tx.fetch_one(
                         f"SELECT {_REVISION_COLUMNS} FROM presentation.component_revision "
@@ -158,6 +167,10 @@ class LivePresentationStore:
         if failure is not None:
             raise failure
         return result
+
+    def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
+        """Refuse the card's own reads once its mapped component is withdrawn."""
+        _refuse_withdrawn_legacy_card(tx, component_id=component_id)
 
     def composition_of(self, *, component_id: str) -> CompositionMembership | None:
         failure: PresentationStoreUnavailable | None = None
@@ -609,6 +622,19 @@ def _wrap_unavailable[T](
     if failure is not None:
         raise failure
     return cast("T", result)
+
+
+class SlotRevisionStore(LivePresentationStore):
+    """Reads the immutable card revisions that slots and shares show.
+
+    A card's withdrawal can come from another revision's version, so these reads go through.
+    Their callers check the withdrawal of the slot or share and of the version it draws.
+    Writes keep the card's refusal.
+    """
+
+    @override
+    def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
+        return
 
 
 def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None:

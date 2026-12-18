@@ -10,6 +10,7 @@ from threading import Event
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+import pg8000.exceptions
 import pg8000.legacy
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +28,7 @@ from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
 from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
 from dfo_apis.stores.database.v2_versions import insert_withdrawal
@@ -498,6 +500,52 @@ def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(presentation, s
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_page_keeps_mapping_while_its_slot_serves_the_withdrawn_version(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert page and slot
+    with store.transaction() as tx:
+        # The slot draws `_DERIVED`, whose input is the withdrawn version.
+        insert_withdrawal(tx, version_id=_INPUT, withdrawn_by="operator", reason="takedown")
+    assert withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=slot,
+        cause=f"takedown:{_INPUT}",
+        by="operator",
+    )
+
+    _share(presentation, "oldOneAb", revision=2)
+    assert _map(presentation, store, copies).deferred == 0
+    assert mapping.mapped_component_id(presentation, "oldOneAb") == page
+    assert writer_fixtures._component(presentation, page)["current_revision"] == 2
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT editing_state -> 'items' AS items FROM presentation.v2_component_revision "
+            "WHERE component_id = %s AND revision = 2",
+            (page,),
+        ) == {"items": [slot]}
+        assert tx.fetch_one(
+            "SELECT 1 FROM presentation.v2_component_version "
+            "WHERE comp_id = %s AND revision = 2 AND version_id = %s AND role = 'snapshot'",
+            (page, _DERIVED),
+        )
+
+    _share(presentation, "oldOneAb", revision=3, version=_OTHER)
+    assert _map(presentation, store, copies).deferred == 0
+    replaced = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert replaced and replaced != slot
+    assert writer_fixtures._component(presentation, replaced)["drawn_on"] == _OTHER
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_owner_export_advances_the_current_mapping_without_replacing_its_revision(
     presentation, store, copies
 ):
@@ -611,8 +659,54 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
         presentation=presentation, datasets=store, copies=copies
     )
     assert result == mapping.Mapped(1, 1, None)
-    assert "component_mapping_failed id=oldOneAb" in caplog.text
+    [failure] = [record for record in caplog.records if record.exc_info]
+    assert failure.getMessage() == "component_mapping_failed id=oldOneAb"
+    assert str(failure.exc_info[1]) == "an invalid stored projection"
     assert mapping.mapped_component_id(presentation, "oldTwoAb") is not None
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize(
+    ("error", "outage"),
+    [
+        (pg8000.exceptions.InterfaceError("network error"), True),
+        (PoolTimeoutError("no connection came free"), True),
+        (pg8000.exceptions.DatabaseError({"C": "57P01"}), True),
+        (pg8000.exceptions.DatabaseError({"C": "57014"}), False),
+        (pg8000.exceptions.DatabaseError({"C": "22P02"}), False),
+    ],
+    ids=["broken", "pool", "shutdown", "cancelled-statement", "invalid-data"],
+)
+def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
+    presentation, store, copies, monkeypatch, error, outage
+):
+    _share(presentation, "oldOneAb", card_revision=None, kind="canvas")
+    _share(presentation, "oldTwoAb", card_revision=None, kind="canvas")
+    original = mapping._Mapper.share
+    visited = []
+
+    def map_share(mapper, old_id):
+        visited.append(old_id)
+        if old_id == "oldOneAb":
+            raise error
+        return original(mapper, old_id)
+
+    def scan():
+        return mapping.map_scheduled_components(
+            presentation=presentation, datasets=store, copies=copies
+        )
+
+    with monkeypatch.context() as patched:
+        patched.setattr(mapping._Mapper, "share", map_share)
+        if not outage:
+            assert scan() == mapping.Mapped(1, 1, None)
+            return
+        with pytest.raises(type(error)):
+            scan()
+    assert visited == ["oldOneAb"]
+    assert scan() == mapping.Mapped(2, 0, None)
 
 
 @pytest.mark.live

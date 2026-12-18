@@ -10,6 +10,7 @@ from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import (
     Edit,
     EditConflict,
+    IntentAbandoned,
     cancel_subject_writes,
     write_component,
 )
@@ -144,6 +145,7 @@ def _move_component(
     source: Owner,
     target: Owner,
 ) -> bool:
+    abandoned: IntentAbandoned | None = None
     for _ in range(_MOVE_RETRIES):
         with presentation.transaction() as tx:
             row = tx.fetch_one(
@@ -158,6 +160,9 @@ def _move_component(
                 (component_id,),
             )
         if row is None or v2_components.owner_of(row) != source:
+            if abandoned is not None:
+                # Whatever closed the intent, such as an account deletion, took the component.
+                raise abandoned
             return False
         seq = cast(int, row["state_seq"])
         edit = Edit(
@@ -178,6 +183,8 @@ def _move_component(
             return _transfer_component(
                 presentation=presentation, datasets=datasets, copies=copies, edit=edit
             )
+        except IntentAbandoned as exc:
+            abandoned = exc
         except (EditConflict, component_retention.ReservationCancelled):
             continue
     raise EditConflict(component_id)
