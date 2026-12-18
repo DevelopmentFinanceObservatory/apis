@@ -288,16 +288,11 @@ def historical_page_drawings(
               -- The mapper's initialization can have its commit time. The immutable
               -- drawing and the legacy timeline already provide the starting frame.
               AND (oldest > 1 OR frame_content_version IS DISTINCT FROM drawn_version)
-        ), distinct_draws AS (
-            SELECT DISTINCT ON (position, since, frame_spec_id, frame_content_version) *
-            FROM merged
-            ORDER BY position, since, frame_spec_id, frame_content_version, is_v2 DESC, ordinal DESC
-        ), bounded AS (
-            SELECT *, row_number() OVER (PARTITION BY position ORDER BY since DESC, is_v2 DESC, ordinal DESC) AS event
-            FROM distinct_draws
         )
+        -- Each input already has at most 50 entries. The same draw may appear
+        -- under both ids, so apply the public limit only after resolving them.
         SELECT position, frame_spec_id, frame_content_version, since, slot_id
-        FROM bounded WHERE event <= 50 ORDER BY position, event
+        FROM merged ORDER BY position, since DESC, is_v2 DESC, ordinal DESC
         """,
         (before, old_id, old_revision, page.id, page.revision),
     )

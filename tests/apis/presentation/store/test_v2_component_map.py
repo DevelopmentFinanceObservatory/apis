@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from shutil import copyfile
 from threading import Event
 from types import SimpleNamespace
@@ -28,6 +28,7 @@ from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
+from dfo_apis.stores.database.v2_versions import insert_withdrawal
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 from dfo_data_tools.assembler.core.write_token import (
@@ -876,6 +877,63 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
         assert slot in result.headers["cache-tag"].split(",")
     assert _OTHER in result.headers["cache-tag"].split(",")
     assert _INPUT not in result.headers["cache-tag"].split(",")
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize("count", [30, 55])
+def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
+    presentation, store, copies, tmp_path, count
+):
+    old_id = "oldOneAb"
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, old_id, mode="live", kind="canvas", version=_OTHER)
+    pairs = [("cv_" + "8" * 32, _OTHER), ("cv_" + "9" * 32, _DERIVED)]
+    with store.transaction() as tx:
+        for old, current in pairs:
+            insert_pinned_mapping(tx, PinnedMapping(_DATASET, old, _DATASET, current, "rows_equal"))
+    start = datetime(2026, 3, 1, tzinfo=UTC)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share_revision SET created_at=%s WHERE share_id=%s",
+            (start, old_id),
+        )
+        for index in range(count):
+            tx.execute(
+                "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, first_served_at) "
+                "VALUES (%s, 1, %s, 1, %s, %s, %s)",
+                (old_id, _CARD, _DATASET, pairs[index % 2][0], start + timedelta(minutes=index)),
+            )
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, old_id)
+    LiveShareStore(store=presentation).snapshot_share(
+        share_id=old_id,
+        revision=1,
+        frames={1: FrameRef(spec_id=_DATASET, content_version=_INPUT)},
+        renderings={},
+    )
+    assert _map(presentation, store, copies).deferred == 0
+    _, rig = _writer_client(store, presentation, tmp_path)
+    with TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+        )
+    ) as client:
+        path = f"/v2/components/{page}?revision=1&expand=items"
+        history = client.get(path).json()["items"][0]["history"]
+        assert [h["version"] for h in history] == [pairs[i % 2][1] for i in reversed(range(count))][
+            :50
+        ]
+        with store.transaction() as tx:
+            insert_withdrawal(tx, version_id=_DERIVED, withdrawn_by="operator", reason="withdrawn")
+        visible = client.get(path).json()["items"][0]
+        assert visible["drawn_on"]["version"] == _OTHER
+        assert all(h["version"] != _DERIVED for h in visible["history"])
 
 
 @pytest.mark.live

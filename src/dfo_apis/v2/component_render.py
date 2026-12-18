@@ -257,7 +257,7 @@ def attach_saved_history(
 
     history: list[dict[str, Any]] = []
     initial = (body.get("drawn_on") or {}).get("version")
-    if isinstance(initial, str) and len(drawings) < 50 and drawings[-1].since > start:
+    if isinstance(initial, str) and drawings[-1].since > start:
         history.append(
             {
                 "version": initial,
@@ -280,4 +280,4 @@ def attach_saved_history(
                 }
             )
     if history:
-        body["history"] = list(reversed(history))
+        body["history"] = list(reversed(history[-50:]))
