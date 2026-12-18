@@ -115,6 +115,7 @@ class Edit(BaseModel):
     counts: tuple[Count, ...] = ()
     items: tuple[PageItem, ...] = ()
     legacy: LegacyProjection | None = None
+    unavailable_move: bool = False
 
     @model_validator(mode="after")
     def check_operation(self) -> Edit:
@@ -142,6 +143,8 @@ class Edit(BaseModel):
             or self.owner.kind != "user"
         ):
             raise ValueError("a guest move needs a guest and a destination user")
+        if self.unavailable_move and self.operation != "move":
+            raise ValueError("only a guest move may preserve unavailable sources")
         if self.source_version is not None and self.drawn_on not in (None, self.source_version):
             raise ValueError("a fixed source draws on its own version")
         if self.cite is not None and (
@@ -457,8 +460,8 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         state_seq=_intent_seq(edit),
-        versions=() if withdraw else versions,
-        keep=keep,
+        versions=() if withdraw or edit.unavailable_move else versions,
+        keep=keep and not edit.unavailable_move,
         cite=edit.cite,
         counts=edit.counts,
         withdraw=withdraw,

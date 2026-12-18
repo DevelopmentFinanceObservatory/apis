@@ -8,12 +8,18 @@ from threading import Event
 
 import pytest
 
-from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.presentation.components import accounts, write
 from dfo_apis.presentation.store.v2_components import Owner, SubjectInactive
 from dfo_apis.stores.database import v2_versions
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
-from tests.apis.datasets.test_component_retention_live import _DERIVED, _INPUT, _counts, _holders
+from tests.apis.datasets.test_component_retention_live import (
+    _DERIVED,
+    _INPUT,
+    _OTHER,
+    _counts,
+    _holders,
+)
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -179,3 +185,71 @@ def test_a_guest_move_cannot_commit_after_its_target_account_is_deleted(
     row = writer_fixtures._component(presentation, component.component_id)
     assert (row["owner_kind"], row["owner"]) == ("guest", "visitor")
     assert _holders(store, _DERIVED) == set()
+
+
+def test_guest_move_preserves_expired_item_and_keeps_later_valid_item(
+    presentation, store, copies, monkeypatch
+):
+    ids = iter([f"comp_{index:026d}" for index in (1, 2)])
+    monkeypatch.setattr(write, "mint_v2_component_id", lambda: next(ids))
+    expired = _write(presentation, store, copies, _GUEST)
+    valid = _write(
+        presentation,
+        store,
+        copies,
+        _GUEST.model_copy(update={"dedup_key": "later", "source_version": _OTHER}),
+    )
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+            (_DERIVED,),
+        )
+    initial_counts = _counts(store)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=2, cancelled=0)
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=0, cancelled=0)
+
+    assert _counts(store) == initial_counts
+    assert _holders(store, _DERIVED) == _holders(store, _INPUT) == set()
+    assert _holders(store, _OTHER) == {("component", valid.component_id)}
+    row = writer_fixtures._component(presentation, expired.component_id)
+    assert (row["owner_kind"], row["owner"], row["current_revision"]) == ("user", "account", 1)
+    assert row["source_version"] == row["drawn_on"] == _DERIVED
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT version_id FROM presentation.v2_component_version WHERE comp_id = %s LIMIT 1",
+            (expired.component_id,),
+        ) == {"version_id": _DERIVED}
+    with store.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT expires_at < now() AS expired FROM datasets.v2_version WHERE id = %s",
+            (_DERIVED,),
+        ) == {"expired": True}
+
+
+def test_guest_move_retries_a_transient_keep(presentation, store, copies, monkeypatch):
+    item = _write(presentation, store, copies, _GUEST)
+    initial_counts = _counts(store)
+
+    def interrupted(*args, **kwargs):
+        raise OSError("the object store is unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(copies), "copy", interrupted)
+        with pytest.raises(keeping.KeepUnfinished):
+            accounts.move_guest(
+                presentation=presentation,
+                datasets=store,
+                copies=copies,
+                guest="visitor",
+                user="account",
+            )
+    assert writer_fixtures._component(presentation, item.component_id)["owner_kind"] == "guest"
+    assert accounts.move_guest(
+        presentation=presentation, datasets=store, copies=copies, guest="visitor", user="account"
+    ) == accounts.AccountMove(moved=1, cancelled=0)
+    assert _holders(store, _DERIVED) == {("component", item.component_id)}
+    assert _counts(store) == initial_counts
