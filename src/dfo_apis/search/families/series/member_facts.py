@@ -5,6 +5,7 @@ Both resolvers use the same readers. Index rows use typed fields directly.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -20,6 +21,7 @@ from dfo_apis.search.families.series.facts import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 
 class MemberFacts(Protocol):
@@ -85,6 +87,19 @@ class ArcsMemberFacts:
     def read_dataset(self) -> ElectedDataset | None:
         """None for a recall-sourced member, which belongs to no elected dataset."""
         return self.dataset
+
+
+def parsed_member_facts(arcs: Mapping[str, Sequence[str]]) -> ArcsMemberFacts:
+    """The facts of a member whose `arcs` a named-property read returned
+    (`GraphClient.node_arcs_many`), each a tuple of dcids. An unresolved target
+    (`UNRESOLVED_NODE`) leaves its property without a value."""
+    return ArcsMemberFacts(
+        arcs={
+            prop: {"nodes": [{"dcid": value} for value in values if value != UNRESOLVED_NODE]}
+            for prop, values in arcs.items()
+            if values
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)

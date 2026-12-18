@@ -57,6 +57,16 @@ class UpstreamSource:
     data_commons: DataCommons
 
 
+@dataclass(frozen=True, slots=True)
+class FamilySample:
+    """Members of a shape's five-tuple family read from the graph beyond those it resolved to
+    (`promote_shape._family_axis_sample`), each with its out-arcs as a forward read returns
+    them. `whole` says the family has no other member."""
+
+    arcs: Mapping[str, Mapping[str, tuple[str, ...]]]
+    whole: bool
+
+
 @dataclass(frozen=True)
 class ShapeDraft:
     """Ungrounded shape: five-tuple dcids + ordered slot keys.
@@ -132,6 +142,9 @@ class ShapeDraft:
     # comes from recall-sampled sv_arc_facts. Bind display and SlotOptions.truncated
     # depend on this distinction. Directly built drafts default to False.
     slot_taxonomy_index_sourced: bool = field(default=False, compare=False)
+    # The family members a resubmit sampled to fill its bound slots' menus, which
+    # `option_coverage` elects each option's pick among. None on every other shape.
+    family_sample: FamilySample | None = field(default=None, compare=False)
     # Highest cosine score among the group's recalled members, or None when all
     # arrived through topic expansion. None supplies no strength evidence for margins or
     # confidence. Measure-family collapse may raise it to the family's max score.

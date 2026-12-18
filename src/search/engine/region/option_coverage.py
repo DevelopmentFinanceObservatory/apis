@@ -15,8 +15,17 @@ from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
 import search.engine.region.observations.party_totals as party_totals_rules
-from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
-from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
+from dfo_apis.search.families.series.member_facts import (
+    IndexMemberFacts,
+    MemberFacts,
+    parsed_member_facts,
+)
+from dfo_apis.search.families.shape import (
+    FamilySample,
+    ShapeDraft,
+    is_role_bearing,
+    role_names_by_axis,
+)
 from dfo_apis.search.families.values.bound_values import (
     query_members,
     shape_member_facts,
@@ -119,13 +128,24 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
     SourceNotInFamily,
+    absent_readings,
     eligible_datasets,
     index_decides,
+    listed_family_arcs,
     option_families,
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.indexes.statvar_members.enumerate import group_of_arcs
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    DegenerateObservationProperties,
+    MemberEnumerationTooLarge,
+    MemberRoleDisagreement,
+    MultiValuedConstraint,
+    NotAStatisticalVariable,
+)
 from dfo_data_tools.indexes.statvar_members.role_elections import covers_role_keys
 from dfo_data_tools.materialise.facets.candidates import (
     role_bearing_facet_candidates_of,
@@ -608,6 +628,78 @@ def _index_option_picks(
     return picks
 
 
+def _walked_option_picks(
+    shape: ShapeDraft,
+    bindings: Sequence[SlotBindingDraft],
+    prop: str,
+    values: Sequence[str],
+    role_keys: RoleKeys,
+) -> dict[str, dict[str, MemberFacts] | None] | None:
+    """For each of `values`, the members a pick of it on the bound slot `prop` reads where
+    the graph walk decides the family: those the mint's election resolves with the value
+    bound in place of the slot's own (`group_of_arcs`). It runs over the variables the code
+    index lists for the five-tuple (`listed_family_arcs`), else over the family `shape`
+    sampled (`ShapeDraft.family_sample`), and reads no graph.
+
+    A value no member includes beside the other bound slots, or whose election the mint
+    refuses, maps to no member, so it serves nothing. A value maps to None when the members
+    cannot decide it: the sample is not the whole family and has no member that proves the
+    election, or the code index decides the pick. None for a shape the index includes, or
+    with neither source."""
+    if shape.slot_taxonomy_index_sourced:
+        return None
+    index = get_index()
+    # The five-tuple and the slot keys, which every pick shares, choose the listed variables.
+    listed = listed_family_arcs(
+        index, shape_query(shape, bindings, role_keys.bound, open_role_keys=role_keys.open)
+    )
+    sample = shape.family_sample if listed is None else FamilySample(arcs=listed, whole=True)
+    if sample is None:
+        return None
+    picks: dict[str, dict[str, MemberFacts] | None] = {}
+    for value in values:
+        query = shape_query(
+            shape,
+            [
+                b.model_copy(update={"kind": "value", "value_dcids": [value]})
+                if b.property_dcid == prop
+                else b
+                for b in bindings
+            ],
+            role_keys.bound,
+            open_role_keys=role_keys.open,
+        )
+        if index_decides(index, query):
+            picks[value] = None
+            continue
+        try:
+            group = group_of_arcs(
+                query.five_tuple,
+                sample.arcs,
+                slots=query.slots,
+                readings=absent_readings(index),
+                member_cap=shared_enumerator().member_cap,
+                role_keys=query.role_keys,
+                open_role_keys=query.open_role_keys,
+            )
+        except (
+            MemberEnumerationTooLarge,
+            MemberRoleDisagreement,
+            DegenerateObservationProperties,
+            MultiValuedConstraint,
+            NotAStatisticalVariable,
+        ):
+            picks[value] = {} if sample.whole else None
+            continue
+        if group.undismissed_candidates or not (sample.whole or group.root_confirmed):
+            picks[value] = None
+            continue
+        picks[value] = {
+            m.stat_var: parsed_member_facts(sample.arcs[m.stat_var]) for m in group.members
+        }
+    return picks
+
+
 def _family_rows(
     shape: ShapeDraft, query: FamilyQuery, served_filter: RoleServedFilter
 ) -> ServedRows | None:
@@ -646,9 +738,11 @@ def option_axis_facts(
     unbound slot's pick reads the answer's family, whether the code index or the mint's
     graph walk decides it, so an answer serving its family total still counts the parts a
     pick would serve. A bound slot's pick reads the family with that slot left unbound and
-    every other binding kept, which only the code index resolves without a graph walk.
-    Skip bound slots of graph-walked families. Under an answer that leaves flow axes
-    open, a pick whose members do not declare every open axis gets a zero count
+    every other binding kept, which the code index resolves without a graph walk. For a
+    graph-walked family each option reads the members the mint elects for it among the
+    variables the index lists or the shape sampled (`_walked_option_picks`), and a bound
+    slot with neither, or with an option they cannot decide, is skipped. Under an answer
+    that leaves flow axes open, a pick whose members do not declare every open axis gets a zero count
     (`_serving_open_keys`). A menu counted at zero for every option while members include
     some of them, under an answer that serves data, means the coverage index and the
     members disagree (a facet without metadata, a population that differs from the one
@@ -714,6 +808,24 @@ def option_axis_facts(
                     group,
                     _serving_open_keys(pick.members, list(pick.members), role_keys.open),
                 )
+            continue
+        walked_picks = (
+            _walked_option_picks(shape, bindings, prop, menus[prop], role_keys)
+            if prop in bound
+            else None
+        )
+        if walked_picks is not None:
+            # An option whose members are unknown would count none, so its menu stays uncounted.
+            if all(members is not None for members in walked_picks.values()):
+                group = ("population", prop)
+                groups[group] = {}
+                prop_picks[prop] = {}
+                for value, members in walked_picks.items():
+                    groups[group].update(members or {})
+                    prop_picks[prop][value] = (
+                        group,
+                        _serving_open_keys(members or {}, list(members or {}), role_keys.open),
+                    )
             continue
         if prop in bound:
             population = _pick_population(shape, pick_bindings, served_filter, index_only=True)
@@ -1017,8 +1129,10 @@ def _pick_members(
     with the option bound (`_index_option_picks`), so a pick another dataset serves reads
     that dataset's rows. Otherwise each reads, as `_PickPopulation.picks` selects them, the
     members of the pick's population including the option or a descendant, reduced to their
-    antichain-minimal members. An unbound slot's pick reads the answer's population, a
-    bound slot's the population with that slot left unbound (`query_members`).
+    antichain-minimal members. A bound slot of a graph-walked family reads the members the
+    mint elects for each option where they are known (`_walked_option_picks`). An unbound
+    slot's pick reads the answer's population, any other bound slot's the population with
+    that slot left unbound (`query_members`).
 
     An option no member includes maps to an empty list when the population is exact, so the
     pick serves nothing, and to None when it is not, so the option stays uncounted. A
@@ -1065,6 +1179,13 @@ def _pick_members(
             else None
             for value, svs in population.picks(prop, values).items()
         }
+        if is_bound:
+            walked = _walked_option_picks(shape, bindings, prop, values, role_keys) or {}
+            picks[prop].update(
+                (value, _serving_open_keys(found, list(found), role_keys.open))
+                for value, found in walked.items()
+                if found is not None
+            )
     return picks
 
 
