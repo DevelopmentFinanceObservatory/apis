@@ -213,7 +213,7 @@ class CountExhausted(ProblemError):
 
 
 class ComponentCountRefusal(Protocol):
-    """The quota details supplied by the component settlement ledger."""
+    """The limit details supplied by the component settlement ledger."""
 
     @property
     def metered_class(self) -> str: ...
@@ -226,7 +226,7 @@ class ComponentCountRefusal(Protocol):
 
 
 def component_count_problem(refused: ComponentCountRefusal) -> CountExhausted:
-    """Expose the refusing component quota and its UTC reset in the HTTP response."""
+    """Expose the refusing component limit and its UTC reset in the HTTP response."""
     return CountExhausted(
         metered_class=refused.metered_class,
         window=Window(
