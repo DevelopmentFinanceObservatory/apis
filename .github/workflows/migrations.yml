@@ -44,6 +44,7 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/preview_generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
+      - packages/dfo-data-tools/src/dfo_data_tools/platform/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
       - tests/apis/maintenance/test_component_takedown_live.py
       - tests/apis/datasets/serving/builds/test_build_crash_live.py
@@ -125,6 +126,7 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/preview_generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
+      - packages/dfo-data-tools/src/dfo_data_tools/platform/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
       - tests/apis/maintenance/test_component_takedown_live.py
       - tests/apis/datasets/serving/builds/test_build_crash_live.py
