@@ -21,6 +21,7 @@ from search.eval.cases import (
     NoDataExpect,
     StatusKey,
     asserted_checks,
+    check_intents,
     corpus_schema,
     expectation_hash,
     ineligibility,
@@ -61,7 +62,7 @@ EXAMPLES = """
   query: aid from Germany to Kenya
   reuse: panel/crs-001
   why: Aid with no netting word reads as gross ODA disbursements from Germany to Kenya.
-  tags: {theme: aid, entity: two_roles, direction: both, phrasing: casual}
+  tags: {theme: aid, entity: two_roles, direction: both, phrasing: casual, door: raw_text}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     window: {kind: all}
@@ -73,7 +74,7 @@ EXAMPLES = """
   query: commitments from Germany to Kenya in 2022
   reuse: panel/crs-036
   why: Commitments are a separate CRS measure from disbursements, and the year narrows the window.
-  tags: {theme: aid, entity: two_roles, time: year, breakdown: commitment_vs_disbursement}
+  tags: {theme: aid, entity: two_roles, time: year, breakdown: commitment_vs_disbursement, door: raw_text}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     window: {kind: range, start: 2022, end: 2022}
@@ -83,7 +84,7 @@ EXAMPLES = """
 - id: dq-crs-061
   query: gender equality aid to Afghanistan
   why: Gender marker is dropped; only purpose codes 15170 and 15180 answer, or the qualifier is refused.
-  tags: {theme: gender, entity: country, direction: destination_only, breakdown: sector}
+  tags: {theme: gender, entity: country, direction: destination_only, breakdown: sector, door: raw_text}
   known_failure: {issue: 0, checks: [measure]}
   expect:
     entities: [{dcid: country/AFG, role: destination}]
@@ -97,7 +98,7 @@ EXAMPLES = """
 - id: synth-population-kenya
   query: population of Kenya
   why: Count_Person is the bare population count, with observations for Kenya from 1960.
-  tags: {domain: standard}
+  tags: {door: raw_text}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     definite:
@@ -108,7 +109,7 @@ EXAMPLES = """
 - id: co2-emissions-sdg-kenya
   query: CO2 emissions from fuel combustion in Kenya
   why: Only the UN System Data Commons answers, with two indicators that differ by source.
-  tags: {domain: sdg}
+  tags: {theme: climate, overlap: [sdg_un], door: raw_text}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     candidates: {include_families: [un.co2_fuel_combustion, un.co2_manufacturing]}
@@ -117,14 +118,14 @@ EXAMPLES = """
   query: ODA from the World Bank
   slice: holdout
   why: World Bank names both IBRD and IDA on the dev graph, so the entity is ambiguous.
-  tags: {domain: standard}
+  tags: {door: raw_text}
   expect:
     no_data: {reason: entity_ambiguous, category: unresolved}
 
 - id: oos-sky-blue
   query: Why is the sky blue?
   why: A general science question has no answer in development finance data.
-  tags: {domain: standard}
+  tags: {door: raw_text}
   expect:
     kind: declined
     declined: {reason: out_of_scope}
@@ -135,7 +136,7 @@ EXAMPLES = """
   door: dataset_resubmit
   include_observations: true
   why: Converting 2024 dollars projects the deflator past its last published year, which warns.
-  tags: {domain: standard, topic: currency}
+  tags: {theme: debt, unit: currency, door: dataset_resubmit}
   resubmit:
     variable_text: debt disbursements from the IMF, 2015 to 2024
     shape: {kind: statvar_schema, population_type: FinancialFlow, measured_property: amount, stat_type: measuredValue, measurement_qualifier: Nominal}
@@ -377,6 +378,8 @@ def test_the_hash_ignores_fields_outside_the_request_and_expectation(raw_example
     edited = raw | {
         "why": "Another reason.",
         "tags": {},
+        "intent": "gender-aid-afghanistan",
+        "intent_delta": "Another reading.",
         "slice": "holdout",
         "activation": "pending_data:crs",
         "reuse": "panel/x",
@@ -395,6 +398,9 @@ def test_the_hash_ignores_fields_outside_the_request_and_expectation(raw_example
         lambda raw: raw["expect"]["no_data"].update(category="unresolved"),
         lambda raw: raw["expect"]["definite"]["measure"]["bound"].update(crsPurpose="X"),
         lambda raw: raw.update(repeat=5),
+        lambda raw: raw["expect"]["definite"].update(warnings_absent=["slot_defaulted"]),
+        lambda raw: raw["expect"]["definite"].update(departures={"absent": ["closest_match"]}),
+        lambda raw: raw["expect"]["definite"].update(total=True),
     ],
 )
 def test_the_hash_moves_with_the_request_and_expectation(raw_examples, families, edit):
@@ -758,6 +764,9 @@ def test_an_expanding_group_without_a_node_is_named_by_label(families):
         {"role": "destination", "expands": True},
         {"label": "Kenya", "role": "destination"},
         {"dcid": "country/KEN", "label": "Kenya", "role": "destination"},
+        {"group_id": "groups/G20", "label": "G20", "role": "origin", "expands": True},
+        {"dcid": "G20", "group_id": "groups/G20", "role": "origin", "expands": True},
+        {"dcid": "country/KEN", "group_id": "groups/G20", "role": "destination"},
     ],
 )
 def test_an_entity_names_itself_once(families, entity):
@@ -773,6 +782,29 @@ def test_a_label_differs_from_another_label_on_one_role(families):
     validate_case(_minimal(expect={"definite": {"entities": groups}}), families=families)
     twice = {"definite": {"entities": [groups[0], groups[0]]}}
     assert ("expect.definite.entities", "value_error") in _errors(_minimal(expect=twice), families)
+
+
+def test_an_expanding_group_may_be_named_by_its_registry_id(families):
+    group = {"group_id": "groups/WB.IncomeGroup.Low", "role": "destination", "expands": True}
+    case = validate_case(_minimal(expect={"definite": {"entities": [group]}}), families=families)
+    assert case.expect.definite.entities[0].group_id == "groups/WB.IncomeGroup.Low"
+    bad = {"group_id": "WB.IncomeGroup.Low", "role": "destination", "expands": True}
+    raw = _minimal(expect={"definite": {"entities": [bad]}})
+    assert ("expect.definite.entities.0.group_id", "string_pattern_mismatch") in _errors(
+        raw, families
+    )
+
+
+def test_the_hash_covers_a_group_id_and_leaves_it_out_when_unset(families):
+    def hashed(entity: dict) -> str:
+        raw = _minimal(expect={"definite": {"entities": [entity]}})
+        return expectation_hash(validate_case(raw, families=families))
+
+    by_label = {"label": "G20", "role": "observationAbout", "expands": True}
+    by_id = {"group_id": "groups/G20", "role": "observationAbout", "expands": True}
+    assert hashed(by_id) != hashed(by_id | {"group_id": "groups/G7"})
+    assert hashed(by_id) != hashed(by_label)
+    assert hashed(by_label) == hashed(by_label | {"group_id": None})
 
 
 def test_the_hash_covers_a_group_label(families):
@@ -943,6 +975,163 @@ def test_a_family_id_repeated_across_files_is_an_error(tmp_path: Path):
     assert info.value.errors == [
         "families/crs_more.yaml: crs.disbursement_gross: duplicate family id",
         "families/crs_more.yaml: crs.commitment: duplicate family id",
+    ]
+
+
+# Tags
+
+
+def test_tags_take_one_value_or_a_list_from_each_axis(families):
+    tags = {
+        "theme": ["education", "health"],
+        "probe": ["stability"],
+        "profile": "novice",
+        "door": "raw_text",
+    }
+    assert validate_case(_minimal(tags=tags), families=families).tags == tags
+
+
+def test_a_case_with_no_tags_needs_no_door_tag(families):
+    assert validate_case(_minimal(), families=families).tags == {}
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"theme": "aid"},
+        {"theme": "aid", "door": "parsed"},
+        {"theme": "aid", "door": ["raw_text", "parsed"]},
+    ],
+)
+def test_a_tagged_case_names_its_own_door_in_tags(families, tags):
+    assert ("", "value_error") in _errors(_minimal(tags=tags), families)
+
+
+def test_every_corpus_resubmit_case_tags_the_dataset_resubmit_door():
+    resubmits = [case for case in load_cases() if case.door == "dataset_resubmit"]
+    assert resubmits
+    assert {case.tags["door"] for case in resubmits} == {"dataset_resubmit"}
+
+
+@pytest.mark.parametrize(
+    ("tags", "loc"),
+    [
+        ({"domain": "standard"}, "tags.domain"),
+        ({"directional_flow": "na"}, "tags.directional_flow"),
+        ({"answerability": "answer"}, "tags.answerability"),
+        ({"theme": "economy"}, "tags.theme."),
+        ({"theme": ["aid", "population"]}, "tags.theme."),
+        ({"probe": []}, "tags.probe."),
+    ],
+)
+def test_an_unknown_tag_axis_or_value_is_refused(families, tags, loc):
+    locs = {loc for loc, _ in _errors(_minimal(tags=tags), families)}
+    assert any(found == loc or (loc.endswith(".") and found.startswith(loc)) for found in locs)
+
+
+def test_an_unknown_tag_fails_the_load_with_the_case_id(tmp_path: Path):
+    (tmp_path / "cases.yaml").write_text(
+        "- id: bad-tag\n  query: q\n  why: w\n  tags: {theme: economy}\n  expect: {definite: {}}\n"
+    )
+    with pytest.raises(CorpusError) as info:
+        load_cases(tmp_path)
+    assert info.value.errors[0].startswith("cases.yaml: bad-tag: tags.theme")
+
+
+# Intents
+
+
+@pytest.mark.parametrize("intent", ["oda-kenya", "oda_kenya_2022", "u5mr"])
+def test_an_intent_is_a_snake_or_kebab_id(families, intent):
+    assert validate_case(_minimal(intent=intent), families=families).intent == intent
+
+
+@pytest.mark.parametrize("intent", ["ODA-Kenya", "oda kenya", "-oda", "oda--kenya", ""])
+def test_an_intent_that_is_not_an_id_is_refused(families, intent):
+    assert ("intent", "string_pattern_mismatch") in _errors(_minimal(intent=intent), families)
+
+
+def test_intent_delta_needs_an_intent(families):
+    assert ("", "value_error") in _errors(_minimal(intent_delta="Novices ask less."), families)
+
+
+def test_intent_delta_is_one_line(families):
+    raw = _minimal(intent="oda-kenya", intent_delta="one\ntwo")
+    assert ("intent_delta", "string_pattern_mismatch") in _errors(raw, families)
+
+
+def _variant(case_id: str, query: str, expect: dict, **fields) -> dict:
+    return _minimal(id=case_id, query=query, intent="population-kenya", expect=expect) | fields
+
+
+def _filed(cases: list[Case]) -> list[tuple[str, Case]]:
+    """Each case paired with its own file name: a.yaml, b.yaml, ..."""
+    return [(f"{chr(ord('a') + index)}.yaml", case) for index, case in enumerate(cases)]
+
+
+_COUNT_PERSON = {"definite": {"measure": {"stat_vars": ["Count_Person"]}}}
+_NO_DATA = {"no_data": {"reason": "entity_ambiguous"}}
+
+
+def test_variants_of_an_intent_share_their_expect(families):
+    cases = [
+        validate_case(_variant("expert", "population of Kenya", _COUNT_PERSON), families=families),
+        validate_case(
+            _variant("novice", "how many people live in kenya", _COUNT_PERSON, door="raw_text"),
+            families=families,
+        ),
+    ]
+    assert check_intents(_filed(cases)) == []
+
+
+def test_variants_of_an_intent_that_expect_different_answers_are_an_error(families):
+    cases = [
+        validate_case(_variant("expert", "population of Kenya", _COUNT_PERSON), families=families),
+        validate_case(_variant("novice", "how many in kenya", _NO_DATA), families=families),
+    ]
+    assert check_intents(_filed(cases)) == [
+        "intent population-kenya: cases a.yaml: expert, b.yaml: novice expect different "
+        "answers; make them equal or set intent_delta on the variant that differs"
+    ]
+
+
+def test_a_variant_with_an_intent_delta_may_expect_another_answer(families):
+    cases = [
+        validate_case(_variant("expert", "population of Kenya", _COUNT_PERSON), families=families),
+        validate_case(
+            _variant("novice", "how many in kenya", _NO_DATA, intent_delta="Too vague to bind."),
+            families=families,
+        ),
+    ]
+    assert check_intents(_filed(cases)) == []
+
+
+def test_intents_compare_the_expect_with_families_expanded(families):
+    one = {"definite": {"measure": {"family": "crs.commitment"}}}
+    listed = {"definite": {"measure": {"family": ["crs.commitment"]}}}
+    cases = [
+        validate_case(_variant("a", "q", one), families=families),
+        validate_case(_variant("b", "r", listed), families=families),
+    ]
+    assert check_intents(_filed(cases)) == []
+
+
+def test_loading_checks_intents_across_files(tmp_path: Path):
+    root = _write_corpus(tmp_path)
+    (root / "one.yaml").write_text(
+        "- id: one\n  query: q\n  why: w\n  intent: pop\n"
+        "  expect: {no_data: {reason: entity_ambiguous}}\n"
+    )
+    (root / "two.yaml").write_text(
+        "- id: two\n  query: r\n  why: w\n  intent: pop\n"
+        "  expect: {no_data: {reason: no_observations}}\n"
+    )
+    with pytest.raises(CorpusError) as info:
+        load_cases(root)
+    assert info.value.errors == [
+        "intent pop: cases one.yaml: one, two.yaml: two expect different answers; make them "
+        "equal or set "
+        "intent_delta on the variant that differs"
     ]
 
 

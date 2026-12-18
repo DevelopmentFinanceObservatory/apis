@@ -3,7 +3,8 @@
 Each eligible corpus case posts to both HTTP entry points of one app, over the same recorded
 reads and with neither leg's response cache or part memo: its v1 body to Search's v1 route,
 `POST /api/search/resolve`, with `include_observations` set, so the departures and warnings
-that need the observation read are inside the answer, and the route 4 body that asks the
+that need the observation read are inside the answer, and `include_option_coverage` set, so its
+option menus are counted as route 7 counts them, and the route 4 body that asks the
 same question (`route_4_body`) to `POST /v2/search/resolve`. Route 4 runs whole: the request
 mapping, the engine run under its own `RequestSpend`, the readings of ambiguous names, the
 projection, and the emit step that writes each named dataset's definition row. Its
@@ -14,7 +15,8 @@ definition rows and spend ledger are in-memory doubles (`tests/apis/v2/answer/do
         [--case-id ID ...] [--recorded-options] [--out report.json] [--pairs pairs.json]
 
 `--recorded-options` keeps each case's recorded v1 options, so only the cases that asked for
-observations read them on v1; route 4 always reads them. `--judge <pairs.json> --bank
+observations or option coverage read them on v1; route 4 always reads observations and route 7
+always counts options. `--judge <pairs.json> --bank
 <extracted bank>` judges the pairs an earlier full run wrote again, without replaying, after
 an edit to the approved list.
 
@@ -81,10 +83,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Never, override
+from typing import TYPE_CHECKING, Any, Never, override
 from unittest.mock import patch
 
 import httpx
+
+if TYPE_CHECKING:
+    from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 APPROVED = Path(__file__).resolve().parent / "v1_v2_approved_differences.csv"
@@ -1120,7 +1125,7 @@ def _outside_measure(identity: Mapping[str, Any], axes: Collection[str]) -> dict
     return {**identity, "shape": shape, "slots": slots}
 
 
-def _held_basis(identity: Mapping[str, Any]) -> str | None:
+def _held_basis(identity: Mapping[str, Any]) -> MeasureBasis | None:
     """The declared measure basis (`BASIS_MEASURES`) a v1 identity counts on, as
     `scope.axes.basis.held_measure` reads one: its shape's population type and measured
     property, with the netting basis its slots bind. None when it counts on none."""
@@ -1900,6 +1905,7 @@ class _V2Case:
     ledger: Any
     stored: Any
     reasks: list[dict[str, Any]] = field(default_factory=list)
+    node_types: dict[str, Sequence[str] | None] = field(default_factory=dict)
 
 
 _CASE: ContextVar[_V2Case | None] = ContextVar("v2_case", default=None)
@@ -1940,7 +1946,18 @@ def _v2_app(cell: Any) -> Any:
             raise RuntimeError("a v2 request outside a replayed case")
         return current
 
-    minutes = itertools.count(step=60)
+    def recording_checks():
+        checks = edit_checks(code_index=get_index(), graph=cell.get().graph)
+        observed = case().node_types
+
+        def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
+            values = checks.types(dcids)
+            observed.update(values)
+            return values
+
+        return replace(checks, types=types)
+
+    minutes = itertools.count(step=60 * 10**9)
     services = AnswerServices(
         callers=AnswerCallers(
             principals=Principals(header=_PRINCIPAL_HEADER, secrets=((_PRINCIPAL, Grant.publish),)),
@@ -1948,7 +1965,7 @@ def _v2_app(cell: Any) -> Any:
         ),
         ledger=lambda: case().ledger,
         definitions=lambda: case().definitions,
-        buckets=MinuteBuckets(clock=lambda: float(next(minutes))),
+        buckets=MinuteBuckets(clock=lambda: next(minutes)),
     )
     # The search group reads only the runtime's store.
     stores: Any = SimpleNamespace(store=_CaseStore(case))
@@ -1959,7 +1976,7 @@ def _v2_app(cell: Any) -> Any:
         datasets=stores,
         # Routes 4 and 7 check each edit they offer against the graph the replay pins, the
         # bank's reader in the cell, so the checks' `typeOf` reads replay from the bank.
-        edit_checks=lambda: edit_checks(code_index=get_index(), graph=cell.get().graph),
+        edit_checks=recording_checks,
     )
 
 
@@ -2037,8 +2054,9 @@ async def replay(
     progress: Callable[[str], None] = lambda _: None,
 ) -> dict[str, dict[str, Any]]:
     """Each case's v1 and v2 HTTP replies, or the reads it missed. With `observations` every
-    v1 request asks for observations; without, each keeps its recorded options. Route 4
-    always asks for them.
+    v1 request asks for observations and option coverage; without, each keeps its recorded
+    options. Route 4 always asks for observations, and route 7 always describes with option
+    coverage.
 
     Each case posts its v1 body to v1's route and its route 4 body (`route_4_body`) to
     `/v2/search/resolve` on the same app, over the same recorded reads, with neither leg's
@@ -2071,6 +2089,7 @@ async def replay(
                     body["response_options"] = {
                         **request.get("response_options", {}),
                         "include_observations": True,
+                        "include_option_coverage": True,
                     }
                 row: dict[str, Any] = {"status": "unreplayable"}
                 try:
@@ -2140,7 +2159,7 @@ async def _v2_leg(
             if reply.status_code == 200:
                 # Route 7 reads the definition rows route 4 wrote from the dataset store.
                 case.stored.rows.update(case.definitions.rows)
-                pages = await _route_7_pages(client, v1, reply.json())
+                pages = await _route_7_pages(client, v1, reply.json(), case=case)
     finally:
         _CASE.reset(token)
         bank.case = case_id
@@ -2162,8 +2181,30 @@ async def _v2_leg(
     return out
 
 
+def _refused_members(role: str, observed: Mapping[str, Sequence[str] | None]) -> list[str]:
+    """Judge each member with the types route 7 already read. Never query the graph again."""
+    from dfo_apis.v2.edit_checks import EditChecks, check_graph_refs
+    from dfo_apis.v2.problems import ProblemError
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
+
+    checks = EditChecks(code_index=get_index(), types=lambda ids: {i: observed[i] for i in ids})
+    refused = []
+    for ref in observed:
+        try:
+            check_graph_refs(checks, roles={role: [ref]}, facets=None, pointer="/set", aliases={})
+        except ProblemError as problem:
+            if problem.code != "invalid_role_ref":
+                raise
+            refused.append(ref)
+    return sorted(refused)
+
+
 async def _route_7_pages(
-    client: httpx.AsyncClient, v1: Mapping[str, Any], v2: Mapping[str, Any]
+    client: httpx.AsyncClient,
+    v1: Mapping[str, Any],
+    v2: Mapping[str, Any],
+    *,
+    case: _V2Case | None = None,
 ) -> list[dict[str, Any]]:
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
@@ -2181,6 +2222,11 @@ async def _route_7_pages(
         if call.currency is not None:
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
+        # The actions apply to the stored dataset, even if v1 selected different members.
+        if case is not None and call.role in {"provider", "recipient", "place", "currency"}:
+            case.node_types.clear()
+            if call.dataset in case.definitions.rows:
+                page["definition"] = case.definitions.rows[call.dataset]["definition"]
         items: list[Any] = []
         partial = False
         while True:
@@ -2203,6 +2249,8 @@ async def _route_7_pages(
                 page |= {"status": 200, "items": items, "partial": partial}
                 break
             params["page_token"] = body["next_page_token"]
+        if case is not None and call.role in {"provider", "recipient", "place"} and case.node_types:
+            page["refused_members"] = _refused_members(call.role, case.node_types)
         pages.append(page)
     return pages
 
@@ -2876,7 +2924,8 @@ def main() -> None:
     parser.add_argument(
         "--recorded-options",
         action="store_true",
-        help="keep each case's recorded options instead of asking every case for observations",
+        help="keep each case's recorded options instead of asking every case for observations "
+        "and option coverage",
     )
     parser.add_argument(
         "--allow-unreplayable",

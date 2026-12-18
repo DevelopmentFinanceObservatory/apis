@@ -19,9 +19,10 @@ per projected answer, and its `equality.json`. `--check` writes nothing and exit
 file would change or a file the old manifest lists would be left stale. Any run exits 1,
 writing nothing, when a pair
 differs in a way the approved list does not cover (see Same entries). A run of every consumer
-of the built-in manifest also exits 1, writing nothing, when a surface entry of the approved
-list licenses no key for any consumer that names one of its surfaces
-(`unused_surface_entries`). The same inputs give byte-identical output.
+of the built-in manifest writes nothing when a surface entry of the approved list licenses
+no key for any consumer that names one of its surfaces (`unused_surface_entries`). That
+returns 1 on generation, or 3 if it is the only issue in a check. The same inputs give
+byte-identical output.
 
 Input manifest
 ==============
@@ -178,8 +179,8 @@ from `equals`, are hand-written, not recorded answers; their rows say `recorded:
 are left out of the counts, `differences` and `may_differ`, and the manifest counts them under
 `unrecorded`.
 
-Imports
-=======
+Recorded imports
+================
 
 A consumer with `imports` gets `imports.json` in its out dir: route 5's answer to
 `POST /v2/datasets {"import": <definition>}` for every identity version 1 definition the
@@ -320,6 +321,7 @@ MANIFEST_NAME = "manifest.json"
 EQUALITY_NAME = "equality.json"
 IMPORTS_NAME = "imports.json"
 IMPORTS_FORMAT = 1
+UNUSED_APPROVALS = 3
 IDENTITY_POINTER = "**/identity"
 """Where an import source holds its identity version 1 definitions: any member `identity`."""
 MANIFEST_FORMAT = 3
@@ -1195,14 +1197,16 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     must list the menu's options in order, each item stating the option's id, label and
     coverage, and for a slot its row count, whether that count is exact, and its parent
     (`_stated_item`). An entity page lists only options with data, so a v1 option whose
-    coverage finds none is left out of the menu. A truncated v1 menu must be the start of
+    coverage finds none is left out of the menu. Each entity action must replace, add or
+    remove the named member on the part's dataset. A truncated v1 menu must be the start of
     the page. For `conversion`, the `currency` and `base_year` pages must state the part's
-    unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
-    of one, is `different`. A part route 4 answered with no dataset is not judged here.
+    unit conversion and the edits to each unit (`_conversion_equal`). A page missing for a
+    menu, or a problem in place of one, is `different`. A part route 4 answered with no
+    dataset is not judged here.
 
     A `200` page is complete evidence only when route 7 marked it `partial: false`: a menu
     or conversion judged on a page that is partial, or that states no `partial`, is
-    `not_evidenced` unless another list read on complete pages is `different`.
+    `not_evidenced` unless an offered action is wrong or another complete list differs.
 
     With no pages (`route_7` None, as for a projected fixture, which calls no route 7)
     every list is `not_evidenced`."""
@@ -1233,7 +1237,24 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                 continue
             for menu in resolved.get(_MENUS[kind]) or []:
                 partial.clear()
-                page = items(_menu_role(kind, menu))
+                role = _menu_role(kind, menu)
+                page = items(role)
+                if kind == "entity" and page:
+                    dataset = _v2_dataset(pair.v2["parts"], index)
+                    walk = pages[index, role, None]
+                    identity = walk.get("definition") or (raw["spec"].get("definition") or {}).get(
+                        "identity"
+                    )
+                    if not _entity_actions_match(
+                        identity,
+                        menu,
+                        page,
+                        dataset,
+                        role,
+                        refused=set(walk.get("refused_members", [])),
+                        partial=any(partial),
+                    ):
+                        return "different"
                 if any(partial):
                     outcomes.add("not_evidenced")
                     continue
@@ -1245,14 +1266,115 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                 served = None if page is None else [_page_item(i) for i in page]
                 if served is not None and menu.get("truncated"):
                     served = served[: len(stated)]
+                if served and kind == "entity" and role in {"provider", "recipient"}:
+                    # The v1 menu often omits the years. Validate the v2 span above
+                    # and compare the years only when v1 gave a window.
+                    for old, new in zip(stated, served, strict=False):
+                        if "coverage" not in old:
+                            new.pop("coverage", None)
                 outcomes.add("equal" if served == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
             partial.clear()
-            equal = _conversion_equal(conversion, items)
+            walk = pages.get((index, "currency", None)) or {}
+            equal = _conversion_equal(
+                conversion,
+                items,
+                dataset=_v2_dataset(pair.v2["parts"], index),
+                base=_public_base(
+                    walk.get("definition") or (raw["spec"].get("definition") or {}).get("identity")
+                ),
+            )
             outcomes.add("not_evidenced" if any(partial) else "equal" if equal else "different")
     if "different" in outcomes:
         return "different"
     return "equal" if outcomes == {"equal"} else "not_evidenced"
+
+
+def _entity_actions_match(
+    identity: Mapping[str, Any] | None,
+    menu: Mapping[str, Any],
+    page: Sequence[Mapping[str, Any]],
+    dataset: str | None,
+    role: str | None,
+    *,
+    refused: set[str],
+    partial: bool,
+) -> bool:
+    """Check selection and the website's toggle against the dataset route 4 wrote.
+    Older replays only have the v1 identity. Route 7 supplies years for every
+    provider and recipient, even when v1 did not. Place coverage can be unknown."""
+    from dfo_apis.stores.specs.runtime import runtime_rules
+    from dfo_apis.v2.edits import edited_definition
+    from dfo_apis.v2.problems import ProblemError
+
+    if not partial and role in {"provider", "recipient"}:
+        for item in page:
+            span = item.get("coverage")
+            if not isinstance(span, Mapping):
+                return False
+            start, end = span.get("from"), span.get("to")
+            if type(start) is not int or type(end) is not int or start > end:
+                return False
+
+    covered = {
+        _stated_item(option, with_counts=False)["id"]
+        for option in menu.get("options") or []
+        if (option.get("coverage") or {}).get("has_data")
+    }
+    base = _public_base(identity)
+    if not base or not dataset or not role:
+        return all(
+            (partial or (item.get("id") not in covered and "coverage" not in item))
+            and not {"edit", "add", "remove"}.intersection(item)
+            for item in page
+        )
+    members = set(base.get("roles", {}).get(role, []))
+    rules = runtime_rules()
+
+    def binding(refs: list[str]) -> dict[str, Any]:
+        edit: dict[str, Any] = {"base": dataset, "set": {"roles": {role: refs}}}
+        if role in base.get("open_roles", []):
+            edit["clear"] = [f"open_roles.{role}"]
+        return edit
+
+    for item in page:
+        ref = item.get("id")
+        if not isinstance(ref, str):
+            return False
+        member = rules.aliases.get(ref, ref)
+        expected = {"edit": binding([ref])}
+        if member not in members:
+            expected["add"] = binding(sorted(members | {member}))
+        elif len(members) > 1:
+            expected["remove"] = binding(sorted(members - {member}))
+        offered = {"edit", "add", "remove"}.intersection(item)
+        if any(key not in expected or item[key] != expected[key] for key in offered):
+            return False
+        required = not partial and (ref in covered or "coverage" in item or bool(offered))
+        for key, edit in expected.items():
+            if not required and key not in offered:
+                continue
+            refs = edit["set"]["roles"][role]
+            eligible = not any(rules.aliases.get(r, r) in refused for r in refs)
+            if eligible:
+                try:
+                    edited_definition(base, edit, base_id=dataset, rules=rules)
+                except ProblemError:
+                    eligible = False
+            if eligible != (key in offered):
+                return False
+    return True
+
+
+def _public_base(identity: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The public definition an edit of the dataset `identity` defines applies to."""
+    from dfo_apis.v2.answer.edits import public_of
+
+    # Route 4 already stored the canonical public definition. Revalidating it
+    # through the live registry would depend on the mint switch during replay.
+    if not identity or identity.get("identity_version") == 2:
+        return identity
+    return public_of(identity)
 
 
 def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:
@@ -1295,12 +1417,18 @@ def _stated_item(option: Mapping[str, Any], *, with_counts: bool) -> dict[str, A
 
 
 def _conversion_equal(
-    conversion: Mapping[str, Any], items: Callable[..., Sequence[Mapping[str, Any]] | None]
+    conversion: Mapping[str, Any],
+    items: Callable[..., Sequence[Mapping[str, Any]] | None],
+    *,
+    dataset: str | None,
+    base: Mapping[str, Any] | None,
 ) -> bool:
     """Whether route 7's `currency` page lists each currency of the v1 part's
     `unit_conversion` in order, with its noun as label, its current and constant years as
     coverage, its base years, the default base year within them, and the roles whose national
     currency it is, and whether each currency's `base_year` page lists its base years.
+    v1 states no edits, so each price basis and base year is held to the edit of `dataset`,
+    whose public definition is `base`, that states its unit (`_unit_edit_matches`).
     `items(role, currency)` gives a page's items, or None where route 7 served none."""
     from dfo_apis.stores.specs.definition import ROLES
 
@@ -1334,21 +1462,57 @@ def _conversion_equal(
             "current": {"coverage": current} if current else None,
             "constant": constant,
         }
-        # v1 states no unit in force, so the comparison leaves out route 7's `active`.
-        served = {key: _without_active(item.get(key)) for key in stated}
+        # v1 states neither the unit in force nor an edit: `active` is left out, and each
+        # `edit` is judged below.
+        served = {key: _v1_members(item.get(key)) for key in stated}
         if served != stated:
             return False
         years = items("base_year", currency["code"])
         expected = [] if low is None or high is None else list(range(low, high + 1))
         if years is None or [int(year["id"]) for year in years] != expected:
             return False
+        at_constant = {"currency": currency["code"], "prices": "constant"}
+        offers = [(year, at_constant | {"base_year": int(year["id"])}) for year in years]
+        if current:
+            offers.append((item["current"], {"currency": currency["code"], "prices": "current"}))
+        if constant:
+            base_year = {"base_year": constant["base_year"]}
+            offers.append((item["constant"], at_constant | base_year))
+        if not all(_unit_edit_matches(o, unit, dataset=dataset, base=base) for o, unit in offers):
+            return False
     return True
 
 
-def _without_active(value: Any) -> Any:
-    """`value` without its `active` member where it is a mapping."""
+def _unit_edit_matches(
+    offer: Mapping[str, Any],
+    unit: Mapping[str, Any],
+    *,
+    dataset: str | None,
+    base: Mapping[str, Any] | None,
+) -> bool:
+    """Whether `offer` has the edit of `dataset` that states `unit`, or rightly has none: with
+    no public definition `base`, for the unit `base` states, or where route 5 refuses it."""
+    from dfo_apis.stores.specs.runtime import runtime_rules
+    from dfo_apis.v2.edits import edited_definition
+    from dfo_apis.v2.problems import ProblemError
+
+    stated = base is not None and base.get("unit") == unit
+    edit = {"base": dataset, "set": {"unit": unit}}
+    if "edit" in offer:
+        return offer["edit"] == edit and not stated
+    if base is None or dataset is None or stated:
+        return True
+    try:
+        edited_id, _ = edited_definition(base, edit, base_id=dataset, rules=runtime_rules())
+    except ProblemError:
+        return True
+    return edited_id == dataset
+
+
+def _v1_members(value: Any) -> Any:
+    """`value` without `active` and `edit`, which v1 does not state, where it is a mapping."""
     if isinstance(value, Mapping):
-        return {key: member for key, member in value.items() if key != "active"}
+        return {key: member for key, member in value.items() if key not in ("active", "edit")}
     return value
 
 
@@ -1487,11 +1651,19 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     )
     parser.add_argument("--check", action="store_true", help="exit 1 when any output changes")
     parser.add_argument(
+        "--check-producer",
+        action="append",
+        metavar="NAME=REV",
+        help="expect this API commit in the named consumer manifest during --check",
+    )
+    parser.add_argument(
         "--allow-dirty",
         action="store_true",
         help="generate from an uncommitted apis tree, with a warning",
     )
     args = parser.parse_args(argv)
+    if args.check_producer and not args.check:
+        parser.error("--check-producer is only valid with --check")
 
     spec = (
         json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest else DEFAULT_MANIFEST
@@ -1508,6 +1680,23 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         if any(spec["consumers"][name]["repo"] != "apis" for name in names)
         else None
     )
+    producers = _pairs(args.check_producer, "--check-producer")
+    for name, revision in producers.items():
+        if name not in names or spec["consumers"][name]["repo"] == "apis":
+            parser.error(f"unexpected --check-producer consumer: {name}")
+        producers[name] = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                f"{revision}^{{commit}}",
+            ],
+            text=True,
+        ).strip()
+        echo(f"Expected {name} fixture producer: {producers[name]}")
     outputs: list[tuple[Path, dict[str, bytes]]] = []
     unapproved: list[str] = []
     used: set[str] = set()
@@ -1516,7 +1705,12 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         for name in names:
             try:
                 files = _outputs(
-                    name, spec, repos=repos, refs=refs, build=catalogue_build, commit=commit
+                    name,
+                    spec,
+                    repos=repos,
+                    refs=refs,
+                    build=catalogue_build,
+                    commit=producers.get(name, commit),
                 )
             except UnapprovedDifferences as exc:
                 unapproved += [str(exc), *(f"  {line}" for line in exc.lines)]
@@ -1527,17 +1721,17 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     if unapproved:
         echo("\n".join(unapproved))
         return 1
+    # Show stale copies even if a separate approval has no recorded example.
+    changed = [line for directory, files in outputs for line in changes(directory, files)]
+    if args.check:
+        echo("\n".join(changed) if changed else "All projected files match.")
     if args.manifest is None and not args.consumer:
         surfaces = {s for name in names for s in spec["consumers"][name].get("surfaces") or ()}
         if unused := unused_surface_entries(used, surfaces):
             echo(f"surface entries that licensed no key: {', '.join(unused)}")
-            return 1
-    changed = [line for directory, files in outputs for line in changes(directory, files)]
+            return UNUSED_APPROVALS if args.check and not changed else 1
     if args.check:
-        if changed:
-            echo("\n".join(changed))
-            return 1
-        return 0
+        return int(bool(changed))
     for directory, files in outputs:
         write(directory, files)
     return 0

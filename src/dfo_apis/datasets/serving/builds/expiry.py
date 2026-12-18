@@ -102,11 +102,12 @@ _DEFINITION_BATCH = 100
 class PinnedDeletes:
     """What one `delete_marked` run did: `versions` whose pinned objects it deleted and whose
     rows it recorded unkept, `objects` the names it deleted, and `failed` each listing
-    (`{cv}/`) or object whose delete failed."""
+    (`{cv}/`) or object whose delete failed. `deferred` lists the busy versions left marked."""
 
     versions: list[str] = field(default_factory=list)
     objects: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    deferred: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -141,7 +142,8 @@ def delete_marked(
     store: DatasetStore, pinned: NamedDeletes, *, marked_before: timedelta = DELETE_AFTER_MARK
 ) -> PinnedDeletes:
     """Run the second pass over every version marked at least `marked_before` ago, as the module
-    docstring describes, deleting from `pinned`."""
+    docstring describes, deleting from `pinned`. A late file worker keeps a KEY SHARE
+    lock until the pinned copy finishes. Leave a busy version marked for the next run."""
     outcome = PinnedDeletes()
     seen: set[str] = set()
     while True:
@@ -176,7 +178,8 @@ def _delete_pinned(
     # The second reads the rule again under the row lock, which a keep takes to place its
     # `hold` row, and deletes before the lock is released.
     with store.transaction() as tx:
-        if v2_versions.lock_version(tx, version_id).row is None:
+        if not v2_versions.lock_pinned_delete(tx, version_id):
+            into.deferred.append(version_id)
             return
         if not v2_versions.still_deletable(tx, version_id, marked_before=marked_before):
             return

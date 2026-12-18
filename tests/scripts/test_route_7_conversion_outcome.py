@@ -5,6 +5,8 @@ on the route 7 lists it reads against the pages the replay read from route 7."""
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +16,8 @@ from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.options import SlotOptions
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.v2.answer.edits import public_of
+from dfo_apis.v2.edit_checks import unchecked
 from dfo_apis.v2.options import role_items
 from scripts.consumer_equality import ROUTE_7, load_register
 from scripts.project_consumer_fixtures import (
@@ -71,11 +75,22 @@ def _v1(**changes: Any) -> dict[str, Any]:
     return v1
 
 
-def _served(part: Any) -> Any:
-    """The items route 7 serves for a role of the dataset whose described part is `part`."""
+_IDENTITY = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
+    ).read_bytes()
+)["exchanges"][0]["response"]["json"]["parts"][0]["spec"]["definition"]["identity"]
+_BASE = public_of(_IDENTITY) | {"unit": {"currency": "EUR", "prices": "current"}}
+"""The public definition of a dataset that states current euros."""
+
+
+def _served(part: Any, *, base: Any = None) -> Any:
+    """The items route 7 serves for a role of the dataset whose described part is `part` and
+    whose public definition is `base`."""
 
     def items(role: str, currency: str | None = None) -> list[dict[str, Any]]:
-        return role_items(part, role, base_id="spec_x", base=None, currency=currency)
+        with unchecked():
+            return role_items(part, role, base_id="spec_x", base=base, currency=currency)
 
     return items
 
@@ -96,8 +111,64 @@ def _pages(part: Any, v1: dict[str, Any], v2: dict[str, Any]) -> list[dict[str, 
     ]
 
 
-def test_the_pages_state_the_conversion_the_part_states():
-    assert _conversion_equal(_v1(), _served(_PART))
+def _edit(page: str, code: str, **edit: Any) -> Any:
+    """Replace on `code` the edit of its `current` or `constant` offer, or of its first base
+    year, by `edit`, or drop it when `edit` is empty."""
+
+    def change(role: str, currency: str | None, items: list[dict[str, Any]]) -> None:
+        if role == "base_year" and page == role and currency == code:
+            offer = items[0]
+        elif role == "currency" and page != "base_year":
+            offer = next(i for i in items if i["id"] == code)[page]
+        else:
+            return
+        assert offer.pop("edit")
+        if edit:
+            offer["edit"] = edit
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("change", "equal"),
+    [
+        pytest.param(None, True, id="as-served"),
+        pytest.param(_edit("constant", "EUR"), False, id="offer-without-its-edit"),
+        pytest.param(_edit("base_year", "EUR"), False, id="base-year-without-its-edit"),
+        pytest.param(
+            _edit(
+                "current",
+                "GTQ",
+                base="spec_x",
+                set={"unit": {"currency": "EUR", "prices": "constant", "base_year": 2020}},
+            ),
+            False,
+            id="edit-to-another-unit",
+        ),
+        pytest.param(
+            _edit(
+                "current",
+                "GTQ",
+                base="spec_y",
+                set={"unit": {"currency": "GTQ", "prices": "current"}},
+            ),
+            False,
+            id="edit-of-another-dataset",
+        ),
+    ],
+)
+def test_the_pages_state_the_conversion_and_the_edit_to_each_unit(change, equal):
+    """The dataset states current euros, so that offer alone has no edit."""
+    served = _served(_PART, base=_BASE)
+
+    def items(role: str, currency: str | None = None) -> list[dict[str, Any]]:
+        page = copy.deepcopy(served(role, currency))
+        if change is not None:
+            change(role, currency, page)
+        return page
+
+    assert "edit" not in served("currency")[0]["current"]
+    assert _conversion_equal(_v1(), items, dataset="spec_x", base=_BASE) is equal
 
 
 @pytest.mark.parametrize(
@@ -114,7 +185,7 @@ def test_the_pages_state_the_conversion_the_part_states():
     ],
 )
 def test_a_member_the_pages_do_not_state_is_different(changes: dict[str, Any]):
-    assert not _conversion_equal(_v1(**changes), _served(_PART))
+    assert not _conversion_equal(_v1(**changes), _served(_PART), dataset="spec_x", base=None)
 
 
 @pytest.mark.parametrize(
@@ -294,7 +365,13 @@ _RECIPIENTS = {
 
 
 def _entity_item(ref: str, label: str) -> dict[str, Any]:
-    return {"id": ref, "label": label, "coverage": {"from": 2015, "to": 2022}, "edit": {}}
+    return {
+        "id": ref,
+        "label": label,
+        "coverage": {"from": 2015, "to": 2022},
+        "edit": {"base": "spec_x", "set": {"roles": {"recipient": [ref]}}},
+        "add": {"base": "spec_x", "set": {"roles": {"recipient": ["country/GHA", ref]}}},
+    }
 
 
 @pytest.mark.parametrize(
@@ -316,7 +393,13 @@ def _entity_item(ref: str, label: str) -> dict[str, Any]:
 def test_an_entity_row_is_judged_against_route_7s_page_for_its_role(items, outcome):
     """The v1 recipient menu against route 7's `role=recipient` page: the options with data,
     in order, each with its id, label and coverage; route 7 lists no option without data."""
-    v1 = {"parts": [{"spec": {"resolved": {"entity_options": [_RECIPIENTS]}}}]}
+    scenario = (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
+    )
+    spec = json.loads(scenario.read_bytes())["exchanges"][0]["response"]["json"]["parts"][0]["spec"]
+    spec["definition"]["identity"]["entities"]["destination"] = ["country/GHA"]
+    spec["resolved"] = {"entity_options": [_RECIPIENTS]}
+    v1 = {"parts": [{"spec": spec}]}
     v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
     page = {
         "part": 0,

@@ -57,6 +57,7 @@ from typing import TYPE_CHECKING
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Dataset, Head, VersionSource
+from dfo_apis.stores.specs.inputs import resolved_datasets
 from dfo_apis.stores.specs.reader import read_stored_definitions
 
 if TYPE_CHECKING:
@@ -203,11 +204,12 @@ def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
     if dataset_id not in stored:
         return {}
     definition = json.loads(stored[dataset_id].identity_bytes)
-    return {
+    followed = {
         name: value
         for name, value in definition.get("inputs", {}).items()
         if isinstance(value, str)
     }
+    return resolved_datasets(tx, followed)
 
 
 __all__ = [
