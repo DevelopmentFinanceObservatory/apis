@@ -1,7 +1,7 @@
 """Read the scope a user states in words: explicit scope entries and the total intent.
 
-Pure and deterministic: the same text always reads the same entries, which the raw-text
-door's response cache key relies on (`response_cache_keys.layer2_key`).
+Pure and deterministic: the same text always reads the same entries, which the response
+cache's layer-2 keys rely on (`response_cache_keys.interpreted_key`, `parsed_key`).
 
 Two axes are read:
 

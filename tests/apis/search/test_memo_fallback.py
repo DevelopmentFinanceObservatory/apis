@@ -349,6 +349,7 @@ def test_observed_purge_retires_a_parked_local_flight():
         fresh = _scope(cache)
         assert await _lookup(fresh) is None
         await observe_answer(leader, answer)
+        assert not rows.writes
         assert await waiting is None
         assert cache.stats().entries == 0
         for scope in (leader, follower, fresh):

@@ -316,6 +316,22 @@ def test_lifespan_leaves_the_search_logger_to_propagate_to_root(root_logger: str
     assert search_log.propagate is True
 
 
+@pytest.mark.parametrize(
+    ("url", "warnings"), [("", 1), ("https://parser.example", 0)], ids=["unset", "set"]
+)
+def test_startup_warns_once_when_the_fallback_reads_every_query(
+    monkeypatch, caplog, url: str, warnings: int
+):
+    monkeypatch.setattr(settings(), "parser_service_url", url)
+    with (
+        caplog.at_level(logging.WARNING),
+        TestClient(create_app(graph=FakeGraph(), llm=FakeLLM(), sdmx=EMPTY_SDMX)),
+    ):
+        pass
+    said = [r for r in caplog.records if "SEARCH_PARSER_SERVICE_URL" in r.getMessage()]
+    assert [record.levelno for record in said] == [logging.WARNING] * warnings
+
+
 class TestLifespanWarm:
     """Lifespan calls llm.warm() when no LLM is injected; re-raises on failure."""
 

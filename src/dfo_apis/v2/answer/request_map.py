@@ -8,9 +8,10 @@ stored definition, which route 4 serves itself (`BaseRequest`).
 
 `ask_body` is the inverse: a v1 re-ask, the one-part `ParsedInput` of a `NoDataOption` or
 a raw-text query, becomes the body of `POST /v2/search/resolve` that asks the same
-question. A reader's structured dates, unit and form are stated in the part's words where
-those read the same (`_time_words`, `_text_and_unit`, `_form_in_words`). A re-ask the v2
-part cannot state raises `NotAskable`, so no pin is dropped.
+question. A reader's structured dates and unit, and the form, qualifiers, breakdowns and
+purpose codes of its measure, are stated in the part's words where those read the same
+(`_time_words`, `_text_and_unit`, `part_ask.stated_part`). A re-ask the v2 part cannot
+state raises `NotAskable`, so no pin is dropped.
 
 `skip_cache` maps through as given. Route 4 refuses it from a caller that is not first
 party (`403 forbidden`) before the mapper runs.
@@ -34,9 +35,9 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.reading.matches.quantity import measure_text_base, quantity_requirement
 from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.v2.answer.part_ask import NotAskable, stated_part
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
@@ -59,13 +60,16 @@ PART_FIELDS: Mapping[str, str] = {
     "separate": "separate",
     "dates": "time, in words (_time_words), from the engine only",
     "unit": "unit, in words, and text for the words that join the measure, from the engine only",
-    "quantity": "text, where its words state the form and base (_form_in_words), else NotAskable",
-    "qualifiers": "no member: NotAskable",
-    "breakdowns": "no member: NotAskable",
-    "purpose_codes": "no member: NotAskable",
+    "quantity": "text, in words (part_ask.stated_part), from the engine only",
+    "qualifiers": (
+        "text, before the measure, steps for a ranking, open_roles for a role asked member "
+        "by member, from the engine only; a phrase left out raises NotAskable"
+    ),
+    "breakdowns": "open_roles for a role, else text, as 'by sex', from the engine only",
+    "purpose_codes": "text, as 'purpose code 15110', from the engine only",
 }
 """Every `ParsedPart` field and the v2 part member that carries it. Each maps both ways
-but those marked as from the engine only, which a v2 part states in words."""
+but those marked as from the engine only, which a v2 part states in its other members."""
 
 ENTITY_FIELDS: Mapping[str, str] = {
     "text": "text",
@@ -120,10 +124,6 @@ class RequestInvalid(ValueError):
     def __init__(self, detail: str, *, pointer: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
-
-
-class NotAskable(ValueError):
-    """A v1 re-ask that a route 4 body cannot state without dropping a pin."""
 
 
 def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
@@ -290,18 +290,17 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
     Raises:
         NotAskable: `part` states something no v2 member states.
     """
-    if part.qualifiers or part.breakdowns or part.purpose_codes:
-        raise NotAskable("a v2 part has no member for qualifiers, breakdowns or purpose codes")
-    if any(entity.excluded for entity in part.entities or ()):
-        raise NotAskable("a v2 part has no member for a place left out")
-    text, unit = _text_and_unit(part)
-    if not _form_in_words(part, text):
-        raise NotAskable(f"the words {text!r} do not state the form the part asks for")
-    body: dict[str, Any] = {"text": text}
+    measure, unit = _text_and_unit(part)
+    stated = stated_part(part, measure)
+    body: dict[str, Any] = {"text": stated.text}
     if part.separate:
         body["separate"] = True
-    if part.open_roles:
-        body["open_roles"] = [_v2_open_role(word) for word in part.open_roles]
+    open_roles = [
+        *(_v2_open_role(word) for word in part.open_roles or ()),
+        *(_ROLE_OF_AXIS[axis] for axis in stated.open_axes),
+    ]
+    if open_roles:
+        body["open_roles"] = list(dict.fromkeys(open_roles))
     if part.entities:
         body["entities"] = [_v2_entity(entity) for entity in part.entities]
     if (time := _time_words(part.dates) if part.dates else part.time_text) is not None:
@@ -312,8 +311,8 @@ def _v2_part(part: ParsedPart) -> dict[str, Any]:
         body["sources"] = [_v2_source(mention) for mention in part.sources]
     if part.source_code is not None:
         body["code"] = part.source_code
-    if part.operations:
-        body["steps"] = [_v2_step(operation) for operation in part.operations]
+    if stated.operations:
+        body["steps"] = [_v2_step(operation) for operation in stated.operations]
     return body
 
 
@@ -361,20 +360,6 @@ def _text_and_unit(part: ParsedPart) -> tuple[str, str | None]:
     if reading.dropped:
         raise NotAskable(f"the unit words cannot state {', '.join(reading.dropped)}")
     return measure_text(part.variable_text, reading.measure_words), reading.text
-
-
-def _form_in_words(part: ParsedPart, text: str) -> bool:
-    """Whether the measure words `text` state the form and the base `part` posts. A form a
-    wording pattern names outranks a posted one (`quantity.with_stated_form`), and a text
-    posted with no quantity names its own base (`quantity.measure_text_base`)."""
-    if (quantity := part.quantity) is None:
-        return True
-    if not quantity_requirement([text]).named:
-        return False
-    if quantity.base is None:
-        return True
-    words = measure_text_base(text, ()).base_words
-    return words is not None and words.casefold() == quantity.base.casefold()
 
 
 def _v2_entity(entity: ParsedEntity) -> dict[str, Any]:

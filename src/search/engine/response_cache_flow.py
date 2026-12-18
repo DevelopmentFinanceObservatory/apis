@@ -672,7 +672,8 @@ class CacheScope:
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`). Publishing layer 1 also stores the answer in the
         durable memo, when the reader looked up is the one that read the query
-        (`note_reader`). Layer 2 abandons its lease when the answer used request text absent
+        (`note_reader`) and its reading was not refused (`MemoRequest.reading_refused`).
+        Layer 2 abandons its lease when the answer used request text absent
         from the key (`_unkeyed_words`). Entry lifetime comes from the generation stamp
         captured before lookup.
         """
@@ -687,6 +688,7 @@ class CacheScope:
             if (
                 self._read_by is not None
                 and self._read_by == self._layer1_reader
+                and not self.durable.reading_refused
                 and final.storable
                 and not self._catalogue_drift
                 and not self._request_reads.cut

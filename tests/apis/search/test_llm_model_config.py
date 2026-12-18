@@ -189,11 +189,7 @@ class TestLLMSeedConfigVsKwarg:
 class TestForStageIdentity:
     """`for_stage` preserves identity when a stage has no level or its input is not an `LLM`."""
 
-    def test_llm_instance_returned_unchanged(self):
-        llm = LLM()
-        assert for_stage(llm, "extract") is llm
-
-    @pytest.mark.parametrize("stage", ["extract", "bind", "exclusion_read"])
+    @pytest.mark.parametrize("stage", STAGE_THINKING_LEVELS)
     def test_fake_llm_returned_unchanged(self, stage):
         fake = FakeLLM()
         assert for_stage(fake, stage) is fake

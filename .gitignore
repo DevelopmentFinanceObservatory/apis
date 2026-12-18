@@ -58,10 +58,6 @@ AGENTS.md
 /corpus/staging/
 /corpus/pending/
 
-# Generated prompt ladder rungs and run output; durable rungs live in
-# promptlab/rungs/ instead (see promptlab/README.md).
-/runs/
-
 # Pre-prune backup of the LLM fixture bank, written by scripts/harvest_llm_fixtures.py
 # so a bad prune is recoverable without git. Local recovery aid, not a committed artefact.
 tests/fixtures/llm_responses.json.preprune

@@ -142,6 +142,10 @@ class MemoRequest:
     today: str
     dated: bool = True
     read_day: bool = False
+    # Whether the fallback's one reading of the query was refused, so the answer says only
+    # that this sample named no measure (`parser_read.QueryRead.request`). Another sample may
+    # be accepted, so the shared memo keeps none of it (`CacheScope._publish`).
+    reading_refused: bool = False
     failed: bool = False
     outage_epoch: str | None = None
     outage_generation: int | None = None

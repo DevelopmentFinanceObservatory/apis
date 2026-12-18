@@ -6,7 +6,9 @@ from functools import partial
 
 import pytest
 
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest
+from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
@@ -18,7 +20,7 @@ from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, cu
 from search.engine import core
 from search.engine.core import resolve_async
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
-from tests.apis.search.support._reading import ReadingLLM
+from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader, make_request
 from tests.apis.search.test_response_cache_e2e import _run as run_resolve
 from tests.fixtures import FakeGraph
@@ -40,10 +42,10 @@ class Rows:
         self.writes.append(meta)
 
 
-def resolve(rows, *, query=QUERY_A):
-    cache = ResponseCache()
-    cache.durable = Memo(rows)
-    llm = PinnedReader()
+def resolve(rows, *, query=QUERY_A, llm=None, cache=None):
+    cache = cache or ResponseCache()
+    cache.durable = cache.durable or Memo(rows)
+    llm = llm or PinnedReader()
     metrics = RequestMetrics()
     token = current_metrics.set(metrics)
     try:
@@ -59,7 +61,11 @@ def test_cross_instance_memo() -> None:
     first, miss, live = resolve(rows)
     assert miss["memo_result"] == "miss"
     assert live.queries == [QUERY_A]
-    assert len(rows.writes) == 1
+    (write,) = rows.writes
+    (part,) = first.parts
+    named = {part.spec.spec_id}
+    # A purge by dataset finds the row through these ids.
+    assert named <= set(write["datasets"])
     query = QUERY_A.replace(" ", "   ")
     second, hit, other = resolve(rows, query=query)
     assert hit["memo_result"] == "hit"
@@ -71,6 +77,47 @@ def test_cross_instance_memo() -> None:
     assert "memo_lookup_ms" in hit
 
 
+class _RefusedReader(PinnedReader):
+    """Reads every query as `reading`, or as one the contract refuses when it is None."""
+
+    def __init__(self, reading=None) -> None:
+        super().__init__()
+        self._answers = ReadingLLM(reading or {})
+        self._refuses = reading is None
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if self._refuses and schema is Target:
+            self.queries.append(QUERY_A)
+            raise LLMOutputRefused("a reading the contract refuses")
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        None,
+        # Past the door's 128-character cap on an entity's text.
+        target(measures=["aid"], entities=[entity("European Union " * 10, "origin")]),
+    ],
+    ids=["by_the_contract", "by_the_parsed_door"],
+)
+def test_an_answer_on_a_refused_reading_stays_in_its_instance(reading) -> None:
+    """One sample the contract or the door refuses says nothing of the next, so a second
+    instance reads the query for itself. The instance that read it keeps its answer."""
+    rows, cache = Rows(), ResponseCache()
+    refused, _, reader = resolve(rows, llm=_RefusedReader(reading), cache=cache)
+    assert [part.no_data.reason for part in refused.parts] == ["variable_not_resolved"]
+    assert reader.queries == [QUERY_A]
+    assert not rows.writes
+    repeated, _, local = resolve(rows, cache=cache)
+    assert (repeated.parts, local.queries) == (refused.parts, [])
+
+    answer, metrics, other = resolve(rows)
+    assert metrics["memo_result"] == "miss"
+    assert (answer.status, other.queries) == ("definite", [QUERY_A])
+    assert len(rows.writes) == 1
+
+
 @pytest.mark.parametrize("dated", [True, False])
 def test_only_an_answer_whose_reading_states_a_date_expires_at_midnight(dated) -> None:
     """With the UN deployment off, since an answer that may read it is kept for its day."""
@@ -80,7 +127,6 @@ def test_only_an_answer_whose_reading_states_a_date_expires_at_midnight(dated) -
     from dfo_apis.search.runtime import durable_memo
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.apis.search.support._reading import date as stated_date
-    from tests.apis.search.support._reading import target
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
     from tests.fixtures import PINNED_DATE, datetime_on
 

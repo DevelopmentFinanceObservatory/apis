@@ -435,9 +435,26 @@ def test_a_re_ask_no_route_4_body_states_is_left_out() -> None:
     options[0]["data_query"]["parts"][0]["open_roles"] = ["partner"]
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     assert schema_errors(answer) == []
-    (part,) = answer["parts"]
-    asks = [a["label"] for a in part["refusal"]["alternatives"] if "ask" in a]
+    refusal = answer["parts"][0]["refusal"]
+    asks = [a["label"] for a in refusal["alternatives"] if "ask" in a]
     assert asks == [o["label"] for o in options[1:]]
+    # The refusal names the choice it has no request for, and claims nothing of other data.
+    assert options[0]["label"] in refusal["detail"]
+    assert "No other dataset serves this." not in refusal["detail"]
+
+
+def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
+    response = _offline(CONGO_CASE)
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    options = wire["parts"][0]["no_data"]["options"]
+    for option in options:
+        option["data_query"]["parts"][0] |= {"variable_text": "ODA grants", "qualifiers": ["total"]}
+    answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert schema_errors(answer) == []
+    asks = [a for a in answer["parts"][0]["refusal"]["alternatives"] if "ask" in a]
+    assert [a["label"] for a in asks] == [option["label"] for option in options]
+    assert {a["ask"]["parts"][0]["text"] for a in asks} == {"total ODA grants"}
 
 
 def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None:

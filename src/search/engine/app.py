@@ -1739,6 +1739,12 @@ def search_surface(
                     release=release,
                     conversion_catalogue=conversions if owns_conversion else None,
                 )
+                if not settings().parser_service_url:
+                    logger.warning(
+                        "SEARCH_PARSER_SERVICE_URL is unset; the Gemini fallback (%s) reads "
+                        "every raw_text query",
+                        settings().parser_fallback_model,
+                    )
                 if warm_before_ready and deps.skills_index is not None:
                     await _warm_skills(deps.skills_index, deadline=warm_deadline)
                 SEARCH_DEPS_SLOT.set(app, deps)

@@ -1840,11 +1840,18 @@ def _no_data_refusal(
     alternatives (`part_alternatives`). A refusal with readings or edits is fixed by
     choosing one. A unit alternative's edit replaces the currency of `base`'s unit, the
     elected reading's public definition, and leaves the rest. It is offered where route 5
-    stores it (`_unit_choice`)."""
+    stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
+    (`_left_out`), which then says nothing of other datasets, since the choice may serve."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
-    alternatives = [a for o in nd.get("options") or [] if (a := _option(o)) is not None]
+    alternatives: list[dict[str, Any]] = []
+    left_out: list[str] = []
+    for option in nd.get("options") or []:
+        if (alternative := _option(option)) is not None:
+            alternatives.append(alternative)
+        else:
+            left_out.append(option["label"])
     for unit in nd.get("unit_alternatives") or []:
         if base is not None and isinstance(unit.get("currency"), str):
             stated = dict(base.get("unit") or {}) | {"currency": unit["currency"]}
@@ -1857,7 +1864,9 @@ def _no_data_refusal(
         sentences.append(f"DFO elected {count} {noun}.")
     if message := nd.get("message"):
         sentences.append(message)
-    if not serving:
+    if left_out:
+        sentences.append(_left_out(left_out))
+    elif not serving:
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)
     refusal: dict[str, Any] = {
@@ -1882,6 +1891,16 @@ def refusal_code(nd: Mapping[str, Any]) -> str:
     if reason == "no_observations" and (gate := nd.get("gate")):
         return gate
     return reason
+
+
+def _left_out(labels: Sequence[str]) -> str:
+    """The sentence naming the choices of a refusal that have no alternative, because no
+    route 4 body states the rest of the part with them (`_option`)."""
+    noun, them = ("choice", "it") if len(labels) == 1 else ("choices", "them")
+    return (
+        f"{len(labels)} {noun} left out, because a request in parts cannot state the rest of "
+        f"the question with {them}: {', '.join(labels)}. Ask the question again and name one."
+    )
 
 
 def _option(option: Mapping[str, Any]) -> dict[str, Any] | None:
