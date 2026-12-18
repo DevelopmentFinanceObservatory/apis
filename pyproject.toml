@@ -67,6 +67,8 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
+    # search.engine.entry.entity_guard's edit distance.
+    "rapidfuzz>=3.14",
     # `httpx`: dfo_apis.search.runtime.clients.llm hands google-genai its own httpx.AsyncClient, and
     # google-genai 3 installs only httpx2 unless this extra is named.
     "google-genai[httpx]>=3.6.1",

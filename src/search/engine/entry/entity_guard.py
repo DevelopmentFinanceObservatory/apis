@@ -10,11 +10,18 @@ passes. The query is split into words, and every run of words that is a country'
 Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". No match crosses a comma or
 other list mark (`_LIST_BREAK`), so "Korea, South Africa" names two countries. A country passes
 when a taken match is one of its names. Matching ignores casing, accents and punctuation, except
-that a name of three letters or fewer ("US", "DRC", "KEN") counts only in capitals.
+that a name of three letters or fewer ("US", "KEN") counts only in capitals, since many are
+everyday words ("can", "per", "us"). The few in `_ANY_CASING` count in any casing.
 
-Known and accepted: typos, lower-case codes, shared names ("North and South Sudan"), a name with
-a comma ("Bonaire, Sint Eustatius and Saba") and unspaced scripts send a correct reading to the
-fallback. A longer phrase passes the country inside it: "Latin American" names the United States,
+A misspelt word is first replaced by the word of a country's name closest to it (`_spelt`), so
+"bangladseh" names Bangladesh and "Republic of Kennya" names Kenya alone. A word some name uses
+is never replaced, so "Austria" does not name Australia.
+
+Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
+shared names ("North and South Sudan"), a name with a comma ("Bonaire, Sint Eustatius and Saba")
+and unspaced scripts send a correct reading to the fallback. A word outside the names that is one
+letter from one passes that country unless `_NOT_TYPOS` lists it, and a longer phrase passes the
+country inside it: "Latin American" names the United States,
 "Indian Ocean" India, "French-speaking" and "French Guiana" France, "Latin America" the United
 States through its alias "America".
 """
@@ -27,6 +34,8 @@ import unicodedata
 from collections import defaultdict
 from functools import cache
 
+from rapidfuzz import process
+from rapidfuzz.distance import OSA
 from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
 
@@ -36,8 +45,27 @@ from search.engine.entry.country_adjectives import ADJECTIVES
 
 _SHORT_NAME = 3
 
-# Short names that count in any casing.
-_ANY_CASING = frozenset({"lao"})
+# Short names people write in lower case ("uk aid") that are not everyday words in a query.
+_ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
+
+# `_spelt` leaves a word shorter than this alone, since one letter turns many into a name's word
+# ("women" into "Aomen", Macau). A word of `_LONG_WORD` letters may differ by two letters.
+_SHORTEST_TYPO = 6
+_LONG_WORD = 9
+# Words spelt right that are one or two letters from a name, as "malaria" is from "Malasia".
+_NOT_TYPOS = frozenset(
+    {
+        "americas",
+        "francs",
+        "hungry",
+        "kurdistan",
+        "malaria",
+        "manganese",
+        "siberia",
+        "standards",
+        "vienna",
+    }
+)
 
 # What separates the places of a list.
 _LIST_BREAK = re.compile(r"[,;:/|()\n\uff0c\u3001\u060c]")
@@ -89,11 +117,43 @@ def _longest_name() -> int:
     return max(len(name.split()) for name in country_names())
 
 
+@cache
+def _long_name_words() -> tuple[str, ...]:
+    """The words of the `country_names` keys that `_spelt` corrects to."""
+    words = {word for name in country_names() for word in name.split()}
+    return tuple(sorted(word for word in words if len(word) >= _SHORTEST_TYPO))
+
+
+def _spelt(word: str) -> str:
+    """`word`, or the word of a country's name it misspells: the closest one, at most one letter
+    added, dropped, changed or swapped away (two in a word of `_LONG_WORD` letters). Where several
+    are as close, each must be a name of the same country."""
+    folded = word.casefold()
+    if len(folded) < _SHORTEST_TYPO or folded in _NOT_TYPOS or folded in _long_name_words():
+        return word
+    near = process.extract(
+        folded,
+        _long_name_words(),
+        scorer=OSA.distance,
+        score_cutoff=1 if len(folded) < _LONG_WORD else 2,
+        limit=None,
+    )
+    closest = [name for name, distance, _ in near if distance == near[0][1]]
+    table = country_names()
+    if not closest or (
+        len(closest) > 1
+        and (closest[0] not in table or len({table.get(name) for name in closest}) > 1)
+    ):
+        return word
+    return closest[0]
+
+
 def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
     """The table keys `query` writes: every run of whole words that is a key, taken longest
     first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
     List marks stay in the word list as ",", which no key contains, so no run crosses one."""
-    written = " , ".join(_fold(c, casefold=False) for c in _LIST_BREAK.split(query)).split()
+    clauses = (_fold(clause, casefold=False) for clause in _LIST_BREAK.split(query))
+    written = [_spelt(word) for word in " , ".join(clauses).split()]
     words = [word.casefold() for word in written]
     longest = _longest_name()
     runs = [
