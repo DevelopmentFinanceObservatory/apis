@@ -1978,6 +1978,12 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             "The patch does not match the component patch schema.",
             pointer=pointer,
         )
+    if data.pop("require_snapshot", False):
+        return ctx.problem(
+            "request_invalid",
+            "Strict page snapshots are unsupported by the trial mock.",
+            pointer="/require_snapshot",
+        )
     body = copy.deepcopy(component["revs"][-1])
     if data.get("kind", body["kind"]) != body["kind"]:
         return ctx.problem(
