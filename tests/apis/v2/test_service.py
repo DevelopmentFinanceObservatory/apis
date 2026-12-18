@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -15,8 +16,7 @@ from dfo_apis.datasets.runtime.config import Grant
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.v2.contract import openapi_bytes
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
-from dfo_apis.v2.problems import include_routes
-from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease, catalogue_router
+from dfo_apis.v2.service import CATALOGUE_PATH, ServedRelease
 from dfo_data_tools.release.serving.service import get_release_service, release_release_service
 from scripts.sync_v2_openapi import PACKAGED, SOURCE, render
 from tests.apis.v2.support import contract, schema_errors
@@ -114,8 +114,11 @@ def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh
     principals = Principals(
         header="x-dfo-principal", secrets=(("refresh", Grant.refresh), ("pin", Grant.pin))
     )
-    v2 = build_v2_app([RouteGroup.SERVICE], release_id=lambda: RELEASE)
-    include_routes(v2, catalogue_router(principals=lambda: principals))
+    v2 = build_v2_app(
+        [RouteGroup.SERVICE],
+        release_id=lambda: RELEASE,
+        datasets=SimpleNamespace(principals=principals),
+    )
     client = TestClient(v2)
     response = client.get(CATALOGUE_PATH, headers={"x-dfo-principal": "refresh"})
     assert response.status_code == 200, response.text
@@ -129,10 +132,12 @@ def test_the_first_party_catalogue_serves_the_renderers_catalogue_to_the_refresh
     }
     assert response.json() == expected
     assert expected["limits"] and expected["retry_modes"] and expected["intent_schemas_tolerant"]
-    for headers in ({}, {"x-dfo-principal": "pin"}):
+    for headers, status, code in (
+        ({}, 401, "unauthenticated"),
+        ({"x-dfo-principal": "pin"}, 403, "forbidden"),
+    ):
         refused = client.get(CATALOGUE_PATH, headers=headers)
-        assert refused.status_code == 403, refused.text
-        assert refused.json()["code"] == "forbidden"
+        assert (refused.status_code, refused.json()["code"]) == (status, code), refused.text
 
 
 def test_route_one_names_the_served_release_in_the_contract_grammar() -> None:
@@ -143,12 +148,17 @@ def test_route_one_names_the_served_release_in_the_contract_grammar() -> None:
     assert "release" not in _client(None).get("/v2").json()
 
 
-def test_route_two_serves_the_contract() -> None:
+def test_route_two_serves_the_contract_cut_to_the_mounted_operations() -> None:
     response = _client().get("/v2/openapi.json")
     assert response.status_code == 200
     assert response.headers["cache-control"] == SHORT
     assert response.headers["content-type"] == "application/json"
-    assert response.json() == contract()
+    served = response.json()
+    assert served["paths"].keys() == {"/v2", "/v2/openapi.json", CATALOGUE_PATH}
+    assert served["paths"] == {path: contract()["paths"][path] for path in served["paths"]}
+    assert {k: v for k, v in served.items() if k != "paths"} == {
+        k: v for k, v in contract().items() if k != "paths"
+    }
 
 
 @pytest.mark.parametrize("path", ["/v2", "/v2/openapi.json"])

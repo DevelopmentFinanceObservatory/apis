@@ -66,7 +66,8 @@ SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
 REGISTRY = {k: v for k, v in SPEC["x-problem-registry"].items() if isinstance(v, dict)}
 REGISTRY["mock_miss"] = {"status": 501, "action": "stop"}
-REGISTRY["share_of_key_unmatched"] = {"status": 422, "action": "fix"}
+# A derive step its input rules out answers derive_step_invalid, with the reason as cause.
+DERIVE_CAUSES = frozenset(REGISTRY["derive_step_invalid"]["causes"])
 SCHEMA_REGISTRY = Registry().with_resource(
     "urn:dfo",
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
@@ -324,6 +325,8 @@ class Ctx:
         )
 
     def problem(self, code: str, detail: str | None = None, **members: Any) -> Response:
+        if code in DERIVE_CAUSES:
+            code, members["cause"] = "derive_step_invalid", code
         reg = REGISTRY.get(code, {"status": 500, "action": "retry"})
         status = members.pop("status", None) or reg["status"]
         body: dict = {
@@ -844,19 +847,19 @@ OPTION_ROLES = (
 def get_options(ctx: Ctx, id: str) -> Response:
     if bad := check_spec(ctx, id):
         return bad
-    role = ctx.query.get("role")
+    role = ctx.query.get("axis")
     if not role:
-        return ctx.problem("request_invalid", "role is required.", pointer="/role")
+        return ctx.problem("request_invalid", "axis is required.", parameter="axis")
     currency = ctx.query.get("currency")
     if role == "base_year" and currency is None:
         return ctx.problem(
             "request_invalid",
-            "role=base_year lists the base years of one currency, named by currency.",
-            pointer="/currency",
+            "axis=base_year lists the base years of one currency, named by currency.",
+            parameter="currency",
         )
     if role != "base_year" and currency is not None:
         return ctx.problem(
-            "request_invalid", "currency goes with role=base_year only.", pointer="/currency"
+            "request_invalid", "currency goes with axis=base_year only.", parameter="currency"
         )
     ds = ctx.world.dataset(id)
     if "derive" in ds:
@@ -866,18 +869,18 @@ def get_options(ctx: Ctx, id: str) -> Response:
     if role not in valid:
         return ctx.problem(
             "request_invalid",
-            f"role {role!r} is not one this dataset takes. Use one of: {', '.join(valid)}.",
-            pointer="/role",
+            f"axis {role!r} is not one this dataset takes. Use one of: {', '.join(valid)}.",
+            parameter="axis",
         )
-    # A fixture lists base_year items by currency, as role=base_year lists one currency's.
+    # A fixture lists base_year items by currency, as axis=base_year lists one currency's.
     items = options.get(role, {} if role == "base_year" else [])
     if role == "base_year":
         if currency not in items:
             return ctx.problem(
                 "request_invalid",
-                f"This dataset does not convert to {currency}. role=currency lists the "
+                f"This dataset does not convert to {currency}. axis=currency lists the "
                 "currencies it converts to.",
-                pointer="/currency",
+                parameter="currency",
             )
         items = items[currency]
     size = int(ctx.query.get("page_size", 50))

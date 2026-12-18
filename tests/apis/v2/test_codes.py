@@ -146,3 +146,12 @@ def test_a_stored_problem_keeps_its_params() -> None:
         "build_over_anonymous_cap",
         {"rows_estimated": 150_000, "cap": 100_000},
     )
+
+
+def test_a_stored_next_item_that_is_not_a_ready_request_is_left_out_and_logged(caplog) -> None:
+    ready = {"method": "GET", "href": "/v2/datasets/spec_x"}
+    stored = {"code": "version_expired", "next": [{"method": "POST", "href": "/v2/x"}, ready]}
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.v2.codes"):
+        body = error_body(stored_problem(stored, job_id="job_1"))
+    assert (body["code"], body["next"]) == ("version_expired", [ready])
+    assert [record.job_id for record in caplog.records] == ["job_1"]

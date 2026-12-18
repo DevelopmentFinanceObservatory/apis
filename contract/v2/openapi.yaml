@@ -9,12 +9,9 @@ info:
 
     Responses are open. A response object can gain members and an open string can gain values, so a client ignores a member it does not know and reads a value it does not know by the fallback the schema states. Request bodies are closed: a member the schema does not list answers 400 request_invalid. openapi.strict.json, published beside this document, is the closed form the service's own tests validate against.
 
-    Compatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 60 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2.
+    Compatibility. A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 60 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 60 days on /api/v1 apply now.
 
     GET /v2/openapi.json lists only the operations this deployment serves; an operation it leaves out answers 404 not_found, or 405 method_not_allowed where another method of its path is served.
-externalDocs:
-  description: Contract design and section references
-  url: https://github.com/DevelopmentFinanceObservatory/apis/blob/6eb790a431499ad90ce1093e3b84aeb150b373a1/docs/design-review/05-target-contract.md
 servers:
   - url: https://developmentfinance.org
     description: The website, which forwards /v2 to the API.
@@ -22,13 +19,14 @@ servers:
     description: The API host.
 x-request-checks:
   description: Request checks. They run before any other work.
-  content-type: A POST to routes 4 or 8 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Without it the request answers 400 request_invalid. A page on another site cannot send JSON without a preflight and an Origin.
-  origin: A request to routes 4 or 8 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.
+  content-type: A POST to routes 4, 5, 8 or 16 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before any other check of the request. A PATCH to route 19 sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.
+  origin: A request to routes 4, 8 or 16 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
   cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
-  mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch or another Content-Type answers 400 request_invalid, and an Origin outside the first-party allow-list 403 forbidden.
+  credentials: A request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone. A repeated Authorization header answers 400 request_invalid.
+  mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
-  description: Request checks. Values are [A]. Over a bound answers 400 request_invalid with the pointer.
+  description: Request checks. Over a bound answers 400 request_invalid with the pointer.
   question_characters: 2000
   parts: 6
   page_items: 24
@@ -40,7 +38,7 @@ x-input-bounds:
   json_depth: 32
   body_kib: 64
 x-limits:
-  description: Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.
+  description: Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part.
   anonymous:
     answer: { minute: 20, day: 1000 }
     build: { minute: 10, day: 200 }
@@ -63,7 +61,7 @@ x-limits:
     write: { minute: 600 }
     read-heavy: { minute: 1200 }
     largest_build: { rows: 2000000, source_requests: 800 }
-  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address, until MCP sign-in is decided.
+  hosted-mcp-ranges: Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address.
   spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.
   spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5.
 x-common-problem-codes:
@@ -81,7 +79,7 @@ x-warning-codes:
   sums_components: { severity: info, optional-params: [members], x-members: The components the series the part states sums, where the answer lists them. }
   splices_components: { severity: info, optional-params: [members], x-members: The components the series the part states splices end to end, where the answer lists them. }
 x-assumption-codes:
-  description: Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can (I-25). A code listed with a value shape has its value in that shape, and Assumption requires it.
+  description: Assumption codes of a part or candidate. An assumption has the edit that clears it when an edit can. A code listed with a value shape has its value in that shape, and Assumption requires it.
   expanded_to_children: { value: "a non-empty list of {id, label}, the children added to the group the words named" }
 x-problem-registry:
   invalid_role_ref: { status: 422, action: fix }
@@ -116,7 +114,6 @@ x-problem-registry:
   version_withdrawn: { status: 410, action: stop }
   component_withdrawn: { status: 410, action: stop }
   subject_inactive: { status: 410, action: stop }
-  route_removed: { status: 410, action: stop }
   dataset_not_carried_over: { status: 410, action: stop }
   no_family: { status: 422, action: stop }
   placement_error: { status: 422, action: stop }
@@ -588,7 +585,7 @@ paths:
           schema: { type: string, enum: [csv, parquet, xlsx, bundle] }
       requestBody:
         required: true
-        description: A plain version request sends the body {} with Content-Type application/json, so curl -H 'Content-Type application/json' -d '{}' works, and a form on another site is refused with 400 request_invalid. rebuild and priority go in the body, and either in the query answers 400 request_invalid with parameter naming it.
+        description: A plain version request sends the body {} with Content-Type application/json, so curl -H 'Content-Type application/json' -d '{}' works, and a form on another site is refused with 415 unsupported_media_type and Accept-Post application/json. rebuild and priority go in the body, and either in the query answers 400 request_invalid with parameter naming it.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/VersionRequest" }
@@ -785,7 +782,7 @@ paths:
       x-problem-codes: [request_invalid, allowance_exhausted, not_found, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, licence_not_redistributable, provenance_unavailable, too_many_rows, capacity_exhausted, service_unavailable, internal_error]
       responses:
         "200":
-          description: format=json, a page of rows.
+          description: format=json, a page of rows. The rows carry the CSV's columns. Ids, values and units are the version's and never change. The label, code, code-system and party columns are read from the graph when the page is served, so after a graph release they can differ from the stored CSV's, which holds the labels read when the file was built. A graph read that fails answers 503 service_unavailable, retryable, with Retry-After. A version kept from a pinned frame has empty label, code, code-system and party columns in its stored CSV, and its JSON rows carry the labels.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheShort" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
@@ -1058,7 +1055,7 @@ paths:
       x-caller: token with scope components, or MCP within its limit
       x-metered: write by minute, component by UTC day, and cite by UTC day for a citation
       x-component-rules: listed is set only by a first-party token, and another token that sends it gets 403 forbidden. The token of a deleted account, or of a guest whose components moved to an account, gets 410 subject_inactive, whatever its key and body, also when it retries a create that succeeded. Component ids are ULIDs whose random part is drawn fresh from a CSPRNG.
-      x-reads-headers: [Authorization, Idempotency-Key]
+      x-reads-headers: [Authorization, Idempotency-Key, Content-Type, Origin]
       security:
         - bearerAuth: [components]
       parameters:
@@ -1217,7 +1214,7 @@ paths:
       operationId: reviseComponent
       tags: [components]
       summary: Revise
-      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match, by a patch that replaces source or select or sets published false; the new state is validated, and any other patch with that validator answers 412 edit_conflict.
+      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match, by a patch that replaces source or select or sets published false; the new state is validated, and any other patch with that validator answers 412 edit_conflict. When the drawn version has itself expired or been withdrawn, the recoveries are a patch that replaces source, or DELETE; published false is validated against that version and answers 410.
       x-route: 19
       x-cache-class: no-store
       x-caller: owner
@@ -1299,7 +1296,7 @@ paths:
       description: JSON-RPC 2.0 per the MCP Streamable HTTP transport. Not modelled in detail. GET answers 405 method_not_allowed with Allow POST, so the server opens no standing stream.
       x-cache-class: no-store
       x-caller: any
-      x-mcp-rules: One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch or another Content-Type answers 400 request_invalid, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.
+      x-mcp-rules: One JSON-RPC message per POST, with Content-Type application/json and a body of at most 64 KiB. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, a larger body 413 payload_too_large, and an Origin outside the first-party allow-list 403 forbidden. Any Mcp-Session-Id is random. Callers without a token are counted per address, and known hosted-client ranges share a pooled limit.
       x-reads-headers: [Accept, Authorization, Content-Type, Origin]
       x-mcp-tools:
         - name: search
@@ -1667,7 +1664,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. Before the public host opens, present API keys to the website gateway, which checks the key and forwards a user token for its account. A key sent directly to the API answers 401 invalid_api_key. Scope names in security requirements use OpenAPI 3.1 roles.
+      description: Authorization Bearer holds a website-issued JWT or an API key (dfo_k_ and 46 characters). A JWT is ES256 only, 10 minutes with at most 60 s of clock skew, audience api.developmentfinance.org, and an iss naming the environment (dev and prod sign with separate keys). A token that fails a check answers 401 unauthenticated. The scope claim holds components and/or builds. A guest token has the tier claim guest and the scope components alone, and counts as anonymous. Verification uses this environment's pinned public keys. A first-party visitor token can also grant listed. A key in Authorization acts as a user token of its account, with the scopes builds and components, on the signed-in tier. An API key goes to the website gateway, which checks the key and forwards a user token for its account, and a key sent directly to the API answers 401 invalid_api_key. A request with an X-API-Key header answers 400 request_invalid before Authorization is read, whatever Authorization holds; send the credential in Authorization. A repeated Authorization header answers 400 request_invalid. Scope names in security requirements use OpenAPI 3.1 roles.
 
   parameters:
     DatasetPathId:
@@ -1706,7 +1703,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required. When the owner's read cannot draw the component, its problem carries a withdrawal validator in ETag and current. DELETE accepts it, and PATCH accepts it for a patch that replaces source or select or sets published false; any other patch with it answers 412 edit_conflict.
+      description: Takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required. When the owner's read cannot draw the component, its problem carries a withdrawal validator in ETag and current. DELETE accepts it, and PATCH accepts it for a patch that replaces source or select or sets published false; any other patch with it answers 412 edit_conflict. When the drawn version has itself expired or been withdrawn, only a patch that replaces source, or DELETE, recovers the component.
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1763,7 +1760,7 @@ components:
       description: The trace id of the request, the same as a problem's trace_id. Every origin response has it.
       schema: { type: string }
     ServerTiming:
-      description: RFC 9110 style Server-Timing, the timings of the request's phases as the service's request line records them.
+      description: The W3C Server-Timing header, the timings of the request's phases as the service's request line records them.
       schema: { type: string }
     VersionCacheTag:
       description: The version's cv_ id, by which the edge purges the facts when the version is withdrawn, replaced or expires.
@@ -1778,10 +1775,10 @@ components:
       description: The media types the route takes, on a 415 of a PATCH.
       schema: { type: string }
     Deprecation:
-      description: RFC 9745. When the operation was deprecated, on every response of a deprecated operation.
+      description: RFC 9745. When the operation was deprecated, on every response of an operation the service document's deprecations lists.
       schema: { type: string }
     Sunset:
-      description: RFC 8594. When the operation stops answering, on every response of a deprecated operation.
+      description: RFC 8594. When the operation stops answering, on every response of an operation the service document's deprecations lists.
       schema: { type: string }
     RetryAfter:
       schema: { type: integer, minimum: 0 }
@@ -2566,7 +2563,7 @@ components:
             required: [refusal]
 
     Part:
-      description: Split by status, each with the members it requires (the contract design section 5, Answer).
+      description: Split by status, each with the members it requires.
         A part of any status may have alternatives. Only a definite part has open_axes
         and licence.
       oneOf:
@@ -2777,7 +2774,7 @@ components:
         values:
           type: array
           maxItems: 10
-          description: Up to 10 values [A].
+          description: Up to 10 values.
           items: { $ref: "#/components/schemas/OpenAxisValue" }
         distinct: { type: integer, minimum: 0, description: The number of values. }
         unstated: { type: integer, minimum: 0, description: The number of variables that state nothing on this axis. }
@@ -3128,7 +3125,7 @@ components:
                     items: { $ref: "#/components/schemas/LabelledNode" }
 
     Alternative:
-      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members (the table of the contract design section 5, Answer). Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
+      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members, which its branch of this schema lists. Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
       oneOf:
         - $ref: "#/components/schemas/AlternativeMeasure"
         - $ref: "#/components/schemas/AlternativeRelated"
@@ -3140,7 +3137,7 @@ components:
     AlternativeMeasure:
       type: object
       required: [relation, label, dataset]
-      description: Another measure of the same subject. At most 3 [A].
+      description: Another measure of the same subject. At most 3.
       properties:
         relation: { const: measure }
         label: { type: string }
@@ -3164,7 +3161,7 @@ components:
     AlternativeNearest:
       type: object
       required: [relation, label, dataset]
-      description: On a no_data part, a nearest reading that has data. At most 3 [A].
+      description: On a no_data part, a nearest reading that has data. At most 3.
       properties:
         relation: { const: nearest }
         label: { type: string }
@@ -3186,7 +3183,7 @@ components:
     AlternativeScope:
       type: object
       required: [relation, axis, label]
-      description: An option on a scope axis, such as unit, provider level or source. At most 6 an axis [A] on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The unit axis lists the unit the part serves, active, then each other unit its binding can serve, in this order. They are the other price basis in the served currency where a conversion reaches it, each definition of the measure counted in another unit, and the national currency of each entity the part binds at each price basis that currency converts. A price or currency option's edit sets unit (currency, prices, and at constant prices the conversion's default base year inside the currency's base years), and its years are the years the conversion serves where they are fewer than the part's. A part with no other unit lists no unit option. The sources of a part are scope alternatives on the source axis. An available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure (I-25).
+      description: An option on a scope axis, such as unit, provider level or source. At most 6 an axis on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The unit axis lists the unit the part serves, active, then each other unit its binding can serve, in this order. They are the other price basis in the served currency where a conversion reaches it, each definition of the measure counted in another unit, and the national currency of each entity the part binds at each price basis that currency converts. A price or currency option's edit sets unit (currency, prices, and at constant prices the conversion's default base year inside the currency's base years), and its years are the years the conversion serves where they are fewer than the part's. A part with no other unit lists no unit option. The sources of a part are scope alternatives on the source axis. An available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure.
       properties:
         relation: { const: scope }
         axis: { type: string }
@@ -3265,7 +3262,7 @@ components:
 
     AlternativeList:
       type: array
-      description: The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3 [A], related 5, nearest 3 [A], alternate 1 and scope 6 an axis [A] on the unit and source axes. A rule axis is not capped. alternatives_truncated is true where a cap cut the list.
+      description: The other things DFO could serve. Candidates mean DFO did not choose. Alternatives mean DFO chose, or found nothing. The caps per relation are measure 3, related 5, nearest 3, alternate 1 and scope 6 an axis on the unit and source axes. A rule axis is not capped. alternatives_truncated is true where a cap cut the list.
       items: { $ref: "#/components/schemas/Alternative" }
       allOf:
         - contains: { properties: { relation: { const: measure } }, required: [relation] }
@@ -3359,7 +3356,7 @@ components:
               -\U0001D17A\U000E0001\U000E0020-\U000E007F]{1,1024}(?![\\s\\S])"
 
     AnswerRequest:
-      description: A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call and no spend reservation, metered as read-heavy. A base with text answers 400 request_invalid at /text.
+      description: A question, parts, or a base. route is accepted on a question body only, and a parts or base body that sends it answers 400 request_invalid. A base returns a one-part answer that describes that dataset, with no model call and no spend reservation, metered as read-heavy. A base with text answers 400 request_invalid at /text. The parts' texts and member phrases together hold at most 2,000 characters, and more answers 400 request_invalid at /parts.
       oneOf:
         - type: object
           additionalProperties: false
@@ -3498,7 +3495,7 @@ components:
               exclude:
                 type: boolean
                 default: false
-                description: true leaves the entity out of the part, as in ODA to Africa excluding Egypt.
+                description: true marks a place the question leaves out, as in ODA to Africa excluding Egypt. The place is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it.
             not: { required: [node, name] }
         time:
           type: string
@@ -3536,21 +3533,26 @@ components:
           type: object
           additionalProperties: false
           required: [form]
-          description: The form the measure is asked in, such as per person or as a share.
+          description: The form the measure is asked in, such as per person or as a share. base goes only with rate or share, and scale only with per_head_base; any other pairing answers 400 request_invalid at the quantity.
           properties:
             form: { type: string, enum: [per_person, per_head_base, per_area, rate, share] }
-            base: { type: string, minLength: 1, maxLength: 120, description: "The base a per_head_base or share counts against, in words." }
-            scale: { type: integer, minimum: 2, description: "The count a rate is stated per, such as 1000." }
+            base: { type: string, minLength: 1, maxLength: 120, description: "On rate and share, the quantity divided by, in words, such as GDP. Its words must occur in text; where they do not, the part answers without the base and carries a query_qualifier_dropped warning naming it." }
+            scale: { type: integer, minimum: 2, description: "On per_head_base, the count of people or events the measure is per, such as 1000 for per 1,000 live births." }
+          allOf:
+            - if: { required: [base] }
+              then: { properties: { form: { enum: [rate, share] } } }
+            - if: { required: [scale] }
+              then: { properties: { form: { const: per_head_base } } }
         qualifiers:
           type: array
           maxItems: 8
           description: Words that narrow the measure, such as in fragile states. The engine binds each or answers with a query_qualifier_dropped warning.
-          items: { type: string, minLength: 1, maxLength: 200, pattern: "^[^\\r\\n]+$" }
+          items: { type: string, minLength: 1, maxLength: 200, pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$", description: "One line with a character other than white space, and no control character or line or paragraph separator." }
         breakdowns:
           type: array
           maxItems: 8
           description: The dimensions the part is broken down by, written without by, such as sex.
-          items: { type: string, minLength: 1, maxLength: 200, pattern: "^[^\\r\\n]+$" }
+          items: { type: string, minLength: 1, maxLength: 200, pattern: "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$", description: "One line with a character other than white space, and no control character or line or paragraph separator." }
         purpose_codes:
           type: array
           maxItems: 8
@@ -5183,15 +5185,18 @@ components:
           items: { type: string }
 
     StoredVersionFacts:
-      description: The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding files' state and ready_in, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. A stored document with no facts_format is format 1.
+      description: The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding files' state and ready_in, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. A stored document with no facts_format predates the marker and can carry trace and inputs, which a reader ignores; route 8 and route 10 state facts_format 1 for it.
       required: [rows_sha256]
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
+        - if: { required: [facts_format] }
+          then:
+            properties:
+              trace: false
+              inputs: false
       properties:
         facts_format: { const: 1 }
         files: { $ref: "#/components/schemas/StoredFiles" }
-        trace: false
-        inputs: false
         cite_as: false
 
     VersionFactsBase:
@@ -5235,7 +5240,7 @@ components:
         files: { type: object }
         dimensions:
           type: array
-          description: Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components (C3 ruling 13).
+          description: Names the dataset's dimensions, such as recipient and sector, and describes the columns for building components.
           items:
             type: object
             required: [name]
@@ -5927,7 +5932,7 @@ components:
               format: date-time
               description: When the component started drawing that version.
             fallback:
-              description: Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check [A]. Null or absent when the component drew its latest version.
+              description: Present while the component keeps a version because the pass could not move it. The reason is one value of a closed set, one per failed check. Null or absent when the component drew its latest version.
               oneOf:
                 - type: "null"
                 - type: object
@@ -5940,7 +5945,7 @@ components:
         history:
           type: array
           maxItems: 50
-          description: What a live component drew, newest first, one entry for the first drawing and one per switch, and on a fixed item of a page read with expand=items the versions served alongside its saved drawing. The last 50 [A]. A version in the history may have expired, and then answers 410 version_expired with its rebuild.
+          description: What a live component drew, newest first, one entry for the first drawing and one per switch, and on a fixed item of a page read with expand=items the versions served alongside its saved drawing. The last 50. A version in the history may have expired, and then answers 410 version_expired with its rebuild.
           items:
             type: object
             required: [version, since, revision]
@@ -5948,7 +5953,7 @@ components:
               version: { $ref: "#/components/schemas/VersionId" }
               since: { type: string, format: date-time }
               revision: { type: integer, minimum: 1, description: The revision current at the switch. }
-              withdrawn: { const: true, description: "Present exactly when a read of the entry's version answers 410 because the version was withdrawn or replaced, and absent otherwise, on the history of any component, live or a fixed item of a page. The entry keeps its place in the history, and the 410's code, version_withdrawn or version_replaced, tells which." }
+              withdrawn: { const: true, description: "Present exactly when the entry's version was withdrawn or replaced, and absent otherwise, on the history of any component, live or a fixed item of a page. The entry keeps its place in the history, and a read of the version answers 410, whose code, version_withdrawn or version_replaced, tells which. An expired version, which answers 410 version_expired and a rebuild brings back, is not marked." }
         revisions:
           type: array
           items:
@@ -6171,7 +6176,7 @@ components:
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
         stability:
-          description: preview or stable. A value the client does not know reads as preview.
+          description: preview or stable. While it reads preview, /v2 can change without the Compatibility notice period, and the 180 days of notice apply from the release whose stability reads stable. A value the client does not know reads as preview.
           anyOf:
             - { type: string, enum: [preview, stable] }
             - { type: string }
@@ -6368,7 +6373,7 @@ components:
         - $ref: "#/components/schemas/Job"
 
     McpAnswer:
-      description: The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A page over the cap of 6,000 characters [A] is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.
+      description: The MCP page of an answer, the answer with three things left out. In a part it keeps the first alternative of every relation and, of the scope relation, the active option of every axis, and leaves out the other alternatives. It leaves out about and rows on the alternatives it keeps, and it leaves out open_axes. The text says how many alternatives a part has beyond those shown. The full answer is the HTTP body of route 4. A page over the cap of 6,000 characters is cut until it fits, in this order. Assumption and departure detail goes first. Then the alternatives of later parts go, last part first, and each such part has alternatives_truncated true. Then later parts are reduced to status, dataset id and sentence, last part first. The first part is never reduced.
       type: object
       required: [release, question, status, parts]
       properties:
@@ -6448,7 +6453,7 @@ components:
         alternatives_truncated: { const: true }
 
     McpFacts:
-      description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. A CI test checks a cap of 6,000 characters [A].
+      description: The same page the text shows, five series, series_total, the page token, coverage, unit, citation, warnings, ids, file links and a next bound to the version. It leaves out preview and trace, which are at the facts link. The page fits in 6,000 characters.
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
       properties:

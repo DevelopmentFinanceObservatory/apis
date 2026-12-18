@@ -3,7 +3,9 @@ job, the request the steps make, the derived version id and its publication."""
 
 from __future__ import annotations
 
+import csv
 import dataclasses
+import io
 import json
 import os
 import time
@@ -22,6 +24,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
@@ -314,7 +317,22 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
         assert all("financingProvider" not in row for row in rows)
     else:
         assert all(row["financingProvider"] == donor for row in rows)
-    assert all("financingRecipient_party_kind" not in row and row["status"] is None for row in rows)
+    assert all(row["status"] is None for row in rows)
+    # Route 11's rows are the CSV's rows, with its enrichment columns, an empty cell as null.
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version["id"])
+    assert stored is not None
+    with rig.runtime.files.open(*file_location(stored, "csv")) as source:
+        header, *lines = csv.reader(io.TextIOWrapper(source, encoding="utf-8", newline=""))
+    assert {"financingRecipient_label", "financingRecipient_party_kind"} <= set(header)
+    assert [list(row) for row in rows] == [header] * len(lines)
+    assert [
+        [
+            cell if isinstance(cell, str) else "" if cell is None else str(cell)
+            for cell in row.values()
+        ]
+        for row in rows
+    ] == lines
 
 
 @pytest.mark.parametrize(

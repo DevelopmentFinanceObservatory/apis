@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "name": "search-proxy-rate-limited",
-  "description": "The proxy's 429 is a problem document like any other refusal: rate_limited has no row in actions.json, so it is a RateLimitError by its status, and retryable true makes the client wait the Retry-After seconds, retry, and reach the same answer.",
+  "description": "The proxy's 429 is a problem document like any other refusal: rate_limited takes the wait action in actions.json, so it is a RateLimitError, and retryable true makes the client wait the Retry-After seconds, retry, and reach the same answer.",
   "origin": {
     "kind": "synthetic",
     "derived_from": "search-place-ambiguous",

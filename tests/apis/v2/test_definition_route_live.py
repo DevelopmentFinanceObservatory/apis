@@ -111,6 +111,9 @@ def client(
     return TestClient(app, follow_redirects=False)
 
 
+_JSON = {"Content-Type": "application/json"}
+
+
 def _canonical(definition: dict) -> tuple[str, dict]:
     """The id and canonical form of `definition`, with no family requirement."""
     canonical = canonicalize(definition, rules=identity_runtime.enabled_rules())
@@ -124,11 +127,11 @@ def _problem(response, status: int, code: str) -> dict:
 
 def test_a_new_definition_answers_201_then_200(client: TestClient):
     dataset_id, canonical = _canonical(_V2_DEFINITION)
-    # No Content-Type and a foreign Origin: route 5 skips both checks.
+    # A foreign Origin: route 5 skips the Origin check.
     first = client.post(
         "/v2/datasets",
         content=json.dumps({"definition": _V2_DEFINITION}),
-        headers={"Origin": "https://elsewhere.example"},
+        headers={"Content-Type": "application/json", "Origin": "https://elsewhere.example"},
     )
 
     assert first.status_code == 201, first.text
@@ -1263,7 +1266,9 @@ def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
     response = client.post("/v2/datasets", json={"base": base_id, "set": {"slots": slots}})
 
     if code is not None:
-        assert _problem(response, 422, code)["pointer"] == pointer
+        problem = _problem(response, 422, code)
+        assert problem["pointer"] == pointer
+        assert "/options?axis=crsPurpose " in problem["detail"]
         return
     assert response.status_code == 201, response.text
     assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
@@ -1379,16 +1384,22 @@ def test_an_edit_clears_a_role_whose_name_has_a_slash_or_a_hyphen(client: TestCl
 @pytest.mark.parametrize(
     ("headers", "content", "status", "code"),
     [
-        ({}, "a" * (input_bounds()["body_kib"] * 1024 + 1), 413, "payload_too_large"),
-        ({}, "[" * 33 + "]" * 33, 400, "request_invalid"),
-        ({"Content-Encoding": "gzip"}, "{}", 400, "request_invalid"),
+        ({}, "{}", 415, "unsupported_media_type"),
+        ({"Content-Type": "text/plain"}, "{}", 415, "unsupported_media_type"),
+        (_JSON, "a" * (input_bounds()["body_kib"] * 1024 + 1), 413, "payload_too_large"),
+        (_JSON, "[" * 33 + "]" * 33, 400, "request_invalid"),
+        ({**_JSON, "Content-Encoding": "gzip"}, "{}", 400, "request_invalid"),
     ],
-    ids=["over-size-cap", "over-depth-cap", "compressed"],
+    ids=["no-content-type", "text", "over-size-cap", "over-depth-cap", "compressed"],
 )
 def test_a_body_outside_the_request_checks_is_refused(
     client: TestClient, headers, content, status, code
 ):
-    _problem(client.post("/v2/datasets", content=content, headers=headers), status, code)
+    response = client.post("/v2/datasets", content=content, headers=headers)
+
+    _problem(response, status, code)
+    # A 415 names the media type route 5 takes.
+    assert response.headers.get("accept-post") == ("application/json" if status == 415 else None)
 
 
 @pytest.mark.parametrize(
@@ -1439,7 +1450,7 @@ def test_every_counted_response_has_the_rate_headers(client: TestClient):
     created = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
     again = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
     invalid = client.post("/v2/datasets", json={"definition": {**_V2_DEFINITION, "shape": 5}})
-    unchecked = client.post("/v2/datasets", content="[" * 33 + "]" * 33)
+    unchecked = client.post("/v2/datasets", content="[" * 33 + "]" * 33, headers=_JSON)
 
     assert created.status_code == 201, created.text
     assert _rate_headers(created) == ("20", "19", "3")

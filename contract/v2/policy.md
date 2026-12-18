@@ -35,13 +35,13 @@ Generated from `openapi.yaml` by `policy.py`.
 
 ## Compatibility
 
-A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 60 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2.
+A breaking change is one a client written against this document can fail on: removing or renaming an operation, a parameter, a response member or a value of a closed set; making an optional request member or parameter required; tightening a request bound; changing a member's type or meaning; changing a default; moving a code to another status or action; and removing a problem code. An additive change is one such a client reads unchanged: a new operation, an optional request member or parameter, a response member, a value of an open string, a problem code, a cause or a warning code, and a loosened request bound. Additive changes ship without notice. A breaking change or a sunset gives notice through the Deprecation and Sunset headers (RFC 9745 and RFC 8594) on every response of the operation it affects, and an entry in the service document's deprecations, at least 60 days before it takes effect on /api/v1 and at least 180 days before it takes effect on /v2. While the service document's stability reads preview, /v2 can change without the notice period; the 180 days apply from the release whose stability reads stable, and the 60 days on /api/v1 apply now.
 
 ## Limits
 
 | Tier | Limit | Value |
 | --- | --- | --- |
-| All | description | Limits and cost. Starting values [A], published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. |
+| All | description | Limits and cost. The values are published in GET /v2. A guest is anonymous and is counted by address as well as by subject. Anonymous addresses are keyed by an HMAC, IPv6 by its /56. The daily answer count adds one per part. |
 | anonymous | answer | minute 20, day 1000 |
 | anonymous | build | minute 10, day 200 |
 | anonymous | write | minute 20, day 500 |
@@ -61,6 +61,6 @@ A breaking change is one a client written against this document can fail on: rem
 | first-party | write | minute 600 |
 | first-party | read-heavy | minute 1200 |
 | first-party | largest_build | rows 2000000, source_requests 800 |
-| All | hosted-mcp-ranges | Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address, until MCP sign-in is decided. |
+| All | hosted-mcp-ranges | Known hosted MCP client ranges share one pooled key at ten times the anonymous limits, with the 50 components a day of one address. |
 | All | spend_share | The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest. |
 | All | spend | When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5. |

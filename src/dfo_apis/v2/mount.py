@@ -20,7 +20,8 @@ the worker's `POST /internal/datasets/operations/{operation_id}/run` among them,
 composed app.
 
 The `/v2` app writes one `v2_request` line per request (`RequestLine`) and mirrors its phases
-(`timings`) in `Server-Timing`. Every 401 it answers carries a `WWW-Authenticate` challenge,
+in `Server-Timing`. The phases are those code on the request's path records on the shared
+collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers included. Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
 
 The datasets group declares route 5 (`definitions.definitions_router`) only while identity
@@ -32,7 +33,6 @@ naming the missing file, so a revision without it never serves.
 
 from __future__ import annotations
 
-import importlib
 import json
 import logging
 import time
@@ -55,7 +55,6 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
-from dfo_apis.v2 import timings
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
 from dfo_apis.v2.contract import served_openapi_bytes
@@ -81,6 +80,7 @@ from dfo_apis.v2.runtime import (
 from dfo_apis.v2.search import search_router
 from dfo_apis.v2.service import ServedRelease, service_router
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.web.app import within_prefix
 from search.engine.deps import SearchDepsCell
 
@@ -144,10 +144,16 @@ class OperationDeps:
             ) from None
 
 
-OPERATION_ROUTERS: tuple[str, ...] = ()
+OPERATION_ROUTERS: tuple[str, ...] = (
+    "catalogue",
+    "component_drawing",
+    "component_legacy",
+    "dataset_drawing",
+    "internal_graph",
+    "citation",
+)
 """The routers outside `/v2` the app includes, by name, each while its group mounts
-(`_OPERATION_GROUPS`): `catalogue`, `component_drawing`, `component_legacy`,
-`dataset_drawing`, `internal_graph` and `citation`."""
+(`_OPERATION_GROUPS`)."""
 
 _OPERATION_GROUPS: dict[str, RouteGroup] = {
     "catalogue": RouteGroup.SERVICE,
@@ -159,10 +165,6 @@ _OPERATION_GROUPS: dict[str, RouteGroup] = {
 }
 
 
-def _factory(module: str, name: str) -> Any:
-    return getattr(importlib.import_module(module), name)
-
-
 def operation_router(name: str, deps: OperationDeps) -> APIRouter:
     """The router `name` in `OPERATION_ROUTERS`, built over `deps`.
 
@@ -171,29 +173,36 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
     """
     match name:
         case "catalogue":
-            return _factory("dfo_apis.v2.service", "catalogue_router")(principals=deps.principals)
+            from dfo_apis.v2.service import catalogue_router
+
+            return catalogue_router(principals=deps.principals)
         case "component_drawing":
-            return _factory("dfo_apis.v2.components", "component_drawing_router")(
+            from dfo_apis.v2.components import component_drawing_router
+
+            return component_drawing_router(
                 presentation=deps.presentation,
                 datasets=deps.cell.get,
                 legacy_frames=deps.legacy_frames,
             )
         case "component_legacy":
-            return _factory("dfo_apis.v2.components", "component_legacy_router")(
-                presentation=deps.presentation, datasets=deps.cell.get
-            )
+            from dfo_apis.v2.components import component_legacy_router
+
+            return component_legacy_router(presentation=deps.presentation, datasets=deps.cell.get)
         case "dataset_drawing":
-            return _factory("dfo_apis.v2.datasets", "drawing_router")(deps.cell)
+            from dfo_apis.v2.datasets import drawing_router
+
+            return drawing_router(deps.cell)
         case "internal_graph":
-            return _factory("dfo_apis.v2.graph", "internal_graph_router")(
-                deps.graph_deps, principals=deps.principals
-            )
+            from dfo_apis.v2.graph import internal_graph_router
+
+            if deps.graph_deps is None:
+                raise RuntimeError("the internal graph operations need the Graph surface")
+            return internal_graph_router(deps.graph_deps, principals=deps.principals)
         case "citation":
+            from dfo_apis.v2.citation_links import citation_router
             from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
-            return _factory("dfo_apis.citations.routes", "citation_router")(
-                deps.cell, site=PublicSiteSettings().public_site_url
-            )
+            return citation_router(deps.cell, site=PublicSiteSettings().public_site_url)
     raise KeyError(name)
 
 
@@ -521,7 +530,9 @@ class RequestLine:
     The line carries the matched route, method, status, the problem's code and cause, the
     resolved caller's tier, credential and key, the instance's age, the served release, the
     inline build slots in use and the waits open, the duration, and each phase the request
-    recorded (`timings`) in milliseconds. `Server-Timing` holds each phase recorded before the
+    recorded (`telemetry.timings.phase`) in milliseconds: the pool's `db_pool_wait`,
+    `db_connect` and `db_ping`, the job store's `pg_job`, the answer memo's `pg_memo`, the
+    version reads and writes' `pg_version` and the spend ledger's `ledger`. `Server-Timing` holds each phase recorded before the
     response started and `app`, the time to the response's start.
     """
 
@@ -547,7 +558,8 @@ class RequestLine:
         problem = bytearray()
         reads_problem = False
 
-        with timings.collecting() as phases:
+        timings = PhaseTimings()
+        with collecting(timings):
 
             async def respond(message: Message) -> None:
                 nonlocal status, reads_problem
@@ -559,7 +571,7 @@ class RequestLine:
                         headers["WWW-Authenticate"] = INVALID_TOKEN_CHALLENGE
                     headers.append(
                         "Server-Timing",
-                        server_timing({**phases, "app": _ms_since(started)}),
+                        server_timing({**timings.snapshot(), "app": _ms_since(started)}),
                     )
                 elif (
                     message["type"] == "http.response.body"
@@ -572,7 +584,7 @@ class RequestLine:
             try:
                 await self.app(scope, receive, respond)
             finally:
-                fields = self._fields(scope, status, bytes(problem), phases, started)
+                fields = self._fields(scope, status, bytes(problem), timings.snapshot(), started)
                 logger.info(
                     "v2_request", extra={JSON_FIELDS_ATTR: {"event": "v2_request", **fields}}
                 )

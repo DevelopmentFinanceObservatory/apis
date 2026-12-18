@@ -22,13 +22,10 @@ from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
     SAMPLE_PATH,
-    component_drawing_router,
-    component_legacy_router,
 )
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
-from dfo_apis.v2.problems import include_routes
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import encode_page_token
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -195,17 +192,6 @@ def _client(
         component_store=store,
         legacy_frames=legacy_frames,
     )
-    include_routes(
-        inner,
-        component_drawing_router(
-            presentation=lambda: store,
-            datasets=lambda: runtime,
-            legacy_frames=lambda: legacy_frames,
-        ),
-    )
-    include_routes(
-        inner, component_legacy_router(presentation=lambda: store, datasets=lambda: runtime)
-    )
     if gzip:
         app = FastAPI()
         app.add_middleware(BufferedGzipMiddleware)
@@ -233,7 +219,7 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert (owned.json()["id"], owned.json()["published"]) == (NOTE, False)
     assert owned.headers["cache-control"] == "no-store"
     for refused in (client.get(drawing, headers=headers()), client.get(drawing)):
-        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+        assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
     read = client.get(path, headers=headers())
     assert read.status_code == 200, read.text
     assert read.headers["cache-control"] == "no-store, no-transform"
@@ -577,7 +563,7 @@ def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy
     )
     assert (old.status_code, old.json()) == (200, response.json())
     refused = client.get(path)
-    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
 
 def test_the_legacy_drawing_refuses_a_private_card_even_to_its_owner(

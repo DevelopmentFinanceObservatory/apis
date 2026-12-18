@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 import pytest
 
 from dfo_apis.citations import cite_as
-from dfo_apis.citations.routes import prefers_html
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
+from dfo_apis.v2.citation_links import prefers_html
 from dfo_apis.v2.datasets import version_request
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import rebuild_request, version_facts, version_ref

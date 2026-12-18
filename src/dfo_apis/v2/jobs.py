@@ -106,10 +106,10 @@ def job_retry_after(job: Job) -> int:
     return ready_in(job)
 
 
-def job_problem(stored: Mapping[str, object] | None) -> dict[str, Any]:
+def job_problem(stored: Mapping[str, object] | None, *, job_id: str) -> dict[str, Any]:
     """A failed job's problem: the stored body under its v2 code, with its detail, pointer,
     cause, wait and `next`, and the registry's status and action (`codes.stored_problem`)."""
-    return error_body(stored_problem(stored))
+    return error_body(stored_problem(stored, job_id=job_id))
 
 
 def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
@@ -148,7 +148,7 @@ def job_body(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
     if job.status == "succeeded" and job.result_version is not None:
         body["result"] = job_result(runtime, job)
     elif job.status == "failed":
-        body["problem"] = job_problem(job.problem)
+        body["problem"] = job_problem(job.problem, job_id=job.id)
     return body
 
 

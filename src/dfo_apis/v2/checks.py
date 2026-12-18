@@ -1,21 +1,21 @@
-"""The request checks a `/v2` `POST` runs before any other work.
+"""The request checks a `/v2` request with a JSON body runs before any other work.
 
 `json_body` builds a FastAPI dependency that returns the parsed JSON body after these checks,
 in this order:
 
-- `Content-Type` is `application/json`, else `415 unsupported_media_type` with
-  `Accept-Post: application/json`.
-- An `Origin` header, when present, is on the first-party allow-list, else `403 forbidden`. A
-  caller outside a browser sends none and passes.
+- `Content-Type` is the route's media type, `application/json` for a `POST`, else
+  `415 unsupported_media_type` with `Accept-Post` (or `Accept-Patch` for a `PATCH`) naming it.
+- With `check_origin`, an `Origin` header, when present, is on the first-party allow-list,
+  else `403 forbidden`. A caller outside a browser sends none and passes.
 - `Content-Encoding` is absent or `identity`, else `400 request_invalid`.
 - The body is at most `x-input-bounds.body_kib` KiB, else `413 payload_too_large`. The body is
   read no further than that bound.
 - The body is JSON nested at most `x-input-bounds.json_depth` levels, else
   `400 request_invalid`. Depth is counted on the bytes before parsing.
 
-The first two guard against a post from another site, and the contract names them for routes
-4 and 8 and `/v2/mcp` only (`x-request-checks`). A route outside those, such as route 5, builds
-its dependency with `cross_site=False` and runs the other three.
+The media type check runs on every route. The `Origin` check guards against a post from
+another site; route 5 builds its dependency with `check_origin=False`, and stays open to any
+origin.
 """
 
 from __future__ import annotations
@@ -78,26 +78,33 @@ async def _read_capped(request: Request, cap: int) -> bytes:
     return bytes(body)
 
 
-def _check_cross_site(request: Request, origins: frozenset[str]) -> None:
-    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if media_type != "application/json":
+def _check_media_type(request: Request, media_type: str) -> None:
+    sent = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if sent != media_type:
+        accept = "Accept-Patch" if request.method == "PATCH" else "Accept-Post"
         raise ProblemError(
             "unsupported_media_type",
-            detail="Send Content-Type: application/json.",
-            headers={"Accept-Post": "application/json"},
+            detail=f"Send Content-Type: {media_type}.",
+            headers={accept: media_type},
         )
+
+
+def _check_origin(request: Request, origins: frozenset[str]) -> None:
     origin = request.headers.get("origin")
     if origin is not None and origin not in origins:
         raise ProblemError("forbidden", detail="This origin may not send this request.")
 
 
 def json_body(
-    *, allowed_origins: Collection[str] = (), cross_site: bool = True
+    *,
+    allowed_origins: Collection[str] = (),
+    check_origin: bool = True,
+    media_type: str = "application/json",
 ) -> Callable[[Request], Awaitable[object]]:
     """A dependency that runs the request checks and returns the parsed JSON body.
 
-    `allowed_origins` is the first-party allow-list an `Origin` header must be on.
-    `cross_site=False` skips the `Content-Type` and `Origin` checks.
+    `media_type` is the `Content-Type` the route takes. `allowed_origins` is the first-party
+    allow-list an `Origin` header must be on. `check_origin=False` skips the `Origin` check.
     """
     origins = frozenset(allowed_origins)
     bounds = input_bounds()
@@ -105,8 +112,9 @@ def json_body(
     max_depth = bounds["json_depth"]
 
     async def checked_json_body(request: Request) -> object:
-        if cross_site:
-            _check_cross_site(request, origins)
+        _check_media_type(request, media_type)
+        if check_origin:
+            _check_origin(request, origins)
         encoding = request.headers.get("content-encoding", "identity").strip().lower()
         if encoding not in ("", "identity"):
             raise ProblemError("request_invalid", detail="Send the body uncompressed.")

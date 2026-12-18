@@ -21,7 +21,7 @@ under `{cv}/` and over the name the job registered (`takedown.reconcile_withdraw
 record commits first, takedown finds the recorded file there and writes a tombstone over it.
 
 The xlsx has the CSV's columns: the canonical Parquet's, read typed, with each `stat_var`
-cell the bare dcid as the CSV states it (`files.served_stat_vars`), then the CSV's
+cell the bare dcid as the CSV states it (`files.served_ids`), then the CSV's
 enrichment columns, the labels, codes, code systems and party kinds the build read and froze
 (`enriched_table`). Every text the workbook receives, each header and each cell's text, loses
 the characters a workbook cannot contain (openpyxl's `ILLEGAL_CHARACTERS_RE`: the control
@@ -78,7 +78,8 @@ from dfo_apis.datasets.serving.builds.files import (
     attempt_prefix,
     csv_column_types,
     read_codebook,
-    served_stat_vars,
+    served_ids,
+    served_unit_text,
 )
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal, job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -117,7 +118,6 @@ from dfo_data_tools.materialise.output.formats import (
     table_schema_for,
     write_excel,
 )
-from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.vocabulary.cell_safety import FORMULA_TRIGGERS
 
 XLSX_FILE = "data.xlsx"
@@ -236,7 +236,7 @@ def _unsanitised(cell: str | None) -> str | None:
 
 def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
     """The rows of the version's CSV with typed cells: the canonical Parquet's columns as
-    stored but `stat_var`, the bare dcid (`files.served_stat_vars`), then the CSV's enrichment
+    stored but `stat_var`, the bare dcid (`files.served_ids`), then the CSV's enrichment
     columns as the build wrote them, read back as text.
 
     Raises:
@@ -249,7 +249,7 @@ def enriched_table(parquet: bytes, csv_bytes: bytes) -> ArrowRows:
     if header[: len(columns)] != columns:
         raise ValueError("the CSV does not start with the canonical Parquet's columns")
     enrichment = header[len(columns) :]
-    table = served_stat_vars(frame.table)
+    table = served_ids(frame.table)
     if enrichment:
         read = pacsv.read_csv(
             io.BytesIO(csv_bytes),
@@ -329,12 +329,12 @@ def workbook_chunks(rows: ArrowRows) -> Iterator[WorkbookRows]:
 
 def _workbook_cell(cell: object) -> object:
     """`cell` as the workbook receives it: a number, a boolean or `None` as it is, and any
-    other cell as the text `write_excel` gives it, a converted or composed unit's JCS
-    (`unit_cell_text`) or `str`, stripped (`_without_illegal`)."""
+    other cell as text, a converted or composed unit's as the CSV writes it
+    (`files.served_unit_text`) and any other's `str`, stripped (`_without_illegal`)."""
     if cell is None or isinstance(cell, (bool, int, float)):
         return cell
     if isinstance(cell, (UnitRequest, ComposedUnit)):
-        return _without_illegal(unit_cell_text(cell))
+        return _without_illegal(served_unit_text(cell) or "")
     return _without_illegal(str(cell))
 
 

@@ -2,10 +2,10 @@
 (`DFO_V2_MOUNT_DATASETS`), declared only while identity version 2 is on (`DFO_V2_IDENTITY`),
 since every form stores an identity version 2 id.
 
-The route runs the body checks of `checks.json_body` without the `Content-Type` and `Origin`
-checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body over 64 KiB
-answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
-`400 request_invalid`. Past the body checks it admits the request as `write`
+The route runs the checks of `checks.json_body` without the `Origin` check, so any origin may
+post: a `Content-Type` other than `application/json` answers `415 unsupported_media_type` with
+`Accept-Post`, a body over 64 KiB `413 payload_too_large`, and a compressed body or JSON nested
+deeper than 32 levels `400 request_invalid`. Past the body checks it admits the request as `write`
 (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of
 its daily count, or answering `429` with `Retry-After`. Every response from there on
 has the per-minute window's `X-RateLimit-*` headers. Three forms store:
@@ -153,7 +153,7 @@ _EDIT = frozenset({"base", "options", "set", "clear"})
 def definitions_router(cell: RuntimeCell) -> APIRouter:
     """Route 5, reading the runtime in `cell`."""
     router = APIRouter()
-    checked_body = json_body(cross_site=False)
+    checked_body = json_body(check_origin=False)
 
     @router.post("/v2/datasets")
     async def post_dataset(

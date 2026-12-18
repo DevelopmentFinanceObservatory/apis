@@ -899,7 +899,7 @@ def job_loop(api: Api, job_id: str, page: int) -> tuple[str, Any]:
 def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     sid = args["dataset"]
     if "role" in args:
-        query = f"role={quote(args['role'])}&page_size={args.get('page_size', OPTIONS_PAGE)}"
+        query = f"axis={quote(args['role'])}&page_size={args.get('page_size', OPTIONS_PAGE)}"
         if "currency" in args:
             query += f"&currency={quote(args['currency'])}"
         if "page_token" in args:

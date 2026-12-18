@@ -241,29 +241,39 @@ _PROOF = {
 _RELAY = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
 
 
-@pytest.mark.parametrize("reads_visitor", [False, True])
 @pytest.mark.parametrize("mode", list(_MODES))
 @pytest.mark.parametrize(
     ("headers", "code"),
     [
         ("proof", None),
+        ("proof-and-visitor", None),
         ({}, "unauthenticated"),
+        ("visitor", "unauthenticated"),
         (_RELAY, "unauthenticated"),
         ({"x-dfo-principal": "wrong"}, "unauthenticated"),
         ({"x-dfo-service-token": "other.id.token"}, "unauthenticated"),
     ],
 )
-def test_a_first_party_operation_admits_the_refresh_proof_of_its_mode(
-    mode, reads_visitor, headers, code
+def test_a_first_party_operation_admits_only_the_refresh_proof_of_its_mode(
+    tmp_path, monkeypatch, mode, headers, code
 ):
-    sent = _PROOF[mode] if headers == "proof" else headers
+    token = install_signer(tmp_path, monkeypatch)()
+    sent = (
+        {
+            "proof": _PROOF[mode],
+            "proof-and-visitor": {**token, **_PROOF[mode]},
+            "visitor": token,
+        }.get(headers, headers)
+        if isinstance(headers, str)
+        else headers
+    )
     request = _request(sent)
-    admit = {"principals": _MODES[mode], "caller": _SETTINGS, "reads_visitor": reads_visitor}
     if code is None:
-        assert admit_operation(request, **admit).visitor is None
+        principal = admit_operation(request, principals=_MODES[mode])
+        assert Grant.refresh in principal.grants
         return
     with pytest.raises(ProblemError) as refused:
-        admit_operation(request, **admit)
+        admit_operation(request, principals=_MODES[mode])
     assert refused.value.code == code
 
 
@@ -276,31 +286,5 @@ def test_a_first_party_operation_admits_the_refresh_proof_of_its_mode(
     ids=["secret", "account"],
 )
 def test_a_proof_without_the_refresh_grant_is_forbidden(principals, headers):
-    for reads_visitor in (False, True):
-        with pytest.raises(ProblemError, match="forbidden"):
-            admit_operation(
-                _request(headers),
-                principals=principals,
-                caller=_SETTINGS,
-                reads_visitor=reads_visitor,
-            )
-
-
-@pytest.mark.parametrize("mode", list(_MODES))
-def test_only_an_operation_that_reads_a_visitor_reads_its_token(tmp_path, monkeypatch, mode):
-    token = install_signer(tmp_path, monkeypatch)()
-    principals = _MODES[mode]
-    request = _request({**token, **_PROOF[mode]})
-    drawing = admit_operation(request, principals=principals, caller=_SETTINGS, reads_visitor=True)
-    assert drawing.visitor is not None
-    assert (drawing.visitor.subject, drawing.visitor.tier) == ("website-user", Tier.SIGNED_IN)
-    legacy = _request({**token, **_PROOF[mode]})
-    assert admit_operation(legacy, principals=principals, caller=_SETTINGS).visitor is None
-    with pytest.raises(ProblemError, match="unauthenticated"):
-        admit_operation(
-            _request(token), principals=principals, caller=_SETTINGS, reads_visitor=True
-        )
-    bad = _request({"Authorization": "Bearer not-a-token", **_PROOF[mode]})
-    with pytest.raises(ProblemError, match="unauthenticated"):
-        admit_operation(bad, principals=principals, caller=_SETTINGS, reads_visitor=True)
-    assert admit_operation(bad, principals=principals, caller=_SETTINGS).visitor is None
+    with pytest.raises(ProblemError, match="forbidden"):
+        admit_operation(_request(headers), principals=principals)

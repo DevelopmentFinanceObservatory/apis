@@ -1,18 +1,23 @@
 """Route 11's JSON page reads only the Parquet row groups that hold its rows
-(`dfo_apis.v2.datasets.page_rows`), within the instance's page reads (`PageReads`), and the
-page token and `Prefer: wait=` readers refuse malformed values as `request_invalid`."""
+(`dfo_apis.v2.datasets.page_table`) and states them with the CSV's columns and cells
+(`page_rows`), within the instance's page reads (`PageReads`), and the page token and
+`Prefer: wait=` readers refuse malformed values as `request_invalid`."""
 
 from __future__ import annotations
 
 import base64
+import csv
 import io
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from dfo_frame_grammar import Frame, unit_cell_array, unit_cell_from_json
 from starlette.requests import Request
 
-from dfo_apis.v2.datasets import page_rows
+from dfo_apis.datasets.serving.builds import files
+from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, CsvEnrichment
+from dfo_apis.v2.datasets import page_rows, page_table
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
@@ -48,9 +53,9 @@ def test_a_page_reads_only_the_row_groups_holding_its_rows(
     monkeypatch.setattr(pq.ParquetFile, "read_row_groups", spy)
     monkeypatch.setattr(pq.ParquetFile, "read", lambda *a, **k: pytest.fail("whole read"))
 
-    rows, total = page_rows(_parquet(30, group_rows=10), offset=offset, page_size=page_size)
+    table, total = page_table(_parquet(30, group_rows=10), offset=offset, page_size=page_size)
 
-    assert [row["n"] for row in rows] == values
+    assert table.column("n").to_pylist() == values
     assert total == 30
     assert read == ([groups] if groups else [])
 
@@ -93,6 +98,43 @@ def test_a_page_states_each_variable_as_its_bare_dcid() -> None:
     pq.write_table(pa.table({"stat_var": ["dcid:SV_A", "dcid:SV_B"], "value": [1.0, 2.0]}), sink)
     sink.seek(0)
 
-    rows, _ = page_rows(sink, offset=0, page_size=2)
+    table, _ = page_table(sink, offset=0, page_size=2)
 
-    assert [row["stat_var"] for row in rows] == ["SV_A", "SV_B"]
+    assert [row["stat_var"] for row in page_rows(table, NO_ENRICHMENT)] == ["SV_A", "SV_B"]
+
+
+def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare() -> None:
+    composed = unit_cell_from_json(
+        {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
+    )
+    table = pa.table(
+        {
+            "stat_var": ["dcid:SV_A", "dcid:SV_B"],
+            "financingRecipient": ["country/KEN", "country/KEN"],
+            "unit": pa.concat_arrays(
+                [unit_cell_array(composed, 1), unit_cell_array("USDollar", 1)]
+            ),
+            "value": [1.5, 2.5],
+        }
+    )
+    enrichment = CsvEnrichment(
+        fields={"country/KEN": {"label": "Kenya", "iso3": "KEN"}}, code_index=None
+    )
+    sink = io.BytesIO()
+    files._write_csv(
+        iter([Frame(columns=tuple(table.column_names), table=table)]), enrichment, sink
+    )
+    written = sink.getvalue().decode("utf-8")
+    header, *lines = csv.reader(io.StringIO(written))
+
+    rows = page_rows(table, enrichment)
+
+    assert [list(row) for row in rows] == [header, header]
+    assert [["" if cell is None else str(cell) for cell in row.values()] for row in rows] == lines
+    assert rows[0]["unit"] == '{"denominator":{"stat_var":"Count_Person"},"numerator":"USDollar"}'
+    assert (
+        rows[0]["financingRecipient_label"],
+        rows[0]["financingRecipient_code"],
+        rows[0]["financingRecipient_code_system"],
+    ) == ("Kenya", "KEN", "iso3166-1-alpha3")
+    assert "dcid:" not in written

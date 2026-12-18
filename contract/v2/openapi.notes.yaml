@@ -1,31 +1,13 @@
-# Notes on contract/v2/openapi.yaml, keyed by JSON pointer. They explain choices in the
-# document and are not part of the published contract.
-/x-common-problem-codes:
-  x-note: The contract design says the edge flood guard answers 429 with a problem body on every route
-    but does not name its code. rate_limited is a guess.
-/paths/~1v2~1datasets~1{id}/get/responses/308:
-  x-note: The contract design gives the 308 but no cache class for it.
-/paths/~1v2~1graph~1node/get/responses/302:
-  x-ruling: C1 ruling 10
-/paths/~1v2~1components~1{id}/patch/responses/200:
-  x-ruling: C1 ruling 9
-/paths/~1v2~1components~1{id}/delete/responses/204:
-  x-ruling: C1 ruling 9
+# Notes for maintainers of contract/v2/openapi.yaml, keyed by JSON pointer. The service does
+# not serve this file.
 /paths/~1v2~1mcp/post/x-mcp-tools/1:
-  x-ruling: C1 ruling 13. refine stores a definition, so it is not read-only.
+  reason: refine stores a definition, so its hints leave out readOnlyHint.
 /paths/~1v2~1mcp/post/x-mcp-tools/2:
-  x-ruling: C1 ruling 13. get_data stores a definition and builds a version, so it is not read-only.
+  reason: get_data stores a definition and builds a version, so its hints leave out readOnlyHint.
 /paths/~1v2~1mcp/post/x-mcp-tools/4:
-  x-ruling: C3 ruling 5. A revise passes component and revision. The adapter reads the component (route
-    18), refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as
+  reason:
+    A revise passes component and revision. The adapter reads the component (route 18),
+    refuses with edit_conflict when the revision differs, and otherwise sends the ETag it read as
     If-Match. A 412's next is a re-read of the component.
 /paths/~1v2~1mcp/post/x-mcp-tools/5:
-  x-ruling: C3 ruling 5. describe covers component ids. A cv_ id is passed with its dataset (C3 ruling
-    2).
-/components/schemas/DatasetOrOldId/oneOf/1:
-  x-note: The contract design says old ids have the same grammars but gives no ops_ grammar. A prefix
-    and 32 hex are assumed.
-/components/schemas/Refusal/properties/next:
-  x-ruling: C1 ruling 1
-/components/schemas/SseAccepted:
-  x-note: Taken from the one example in the contract design section 6 (a).
+  reason: describe also takes component ids. A cv_ id is passed with its dataset.

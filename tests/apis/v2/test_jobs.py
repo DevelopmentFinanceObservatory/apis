@@ -25,6 +25,7 @@ _STATE: dict[str, OperationState] = {
     "queued": "pending",
     "running": "running",
     "succeeded": "done",
+    "failed": "failed",
 }
 _AT = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
@@ -382,13 +383,18 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
 
 
 @pytest.mark.parametrize(
-    ("status", "done"), [("queued", False), ("running", False), ("succeeded", True)]
+    ("status", "done"),
+    [("queued", False), ("running", False), ("succeeded", True), ("failed", True)],
 )
 def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
     monkeypatch: pytest.MonkeyPatch, status: str, done: bool
 ):
     version_id = "cv_" + "c" * 32
-    job = _job(status, result_version=version_id if status == "succeeded" else None)
+    job = _job(
+        status,
+        result_version=version_id if status == "succeeded" else None,
+        problem={"code": "version_expired", "detail": "Gone."} if status == "failed" else None,
+    )
     built = SimpleNamespace(version_id=version_id)
     files = {"csv": {"href": "/x", "state": "stored"}}
 
@@ -404,7 +410,10 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
 
     assert body["done"] is done
     assert body["dataset"] == {"id": job.dataset, "href": f"/v2/datasets/{job.dataset}"}
-    if done:
+    if status == "failed":
+        assert "result" not in body
+        assert (body["problem"]["code"], body["problem"]["detail"]) == ("version_expired", "Gone.")
+    elif done:
         assert body["result"] == {
             "kind": "version",
             "version": version_id,

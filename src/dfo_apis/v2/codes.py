@@ -237,15 +237,28 @@ _REQUEST_MEMBERS = ("method", "href", "body", "body_schema")
 """The members of the contract's `NextRequest`. A stored entry may hold others."""
 
 
-def _next_requests(stored: Mapping[str, object]) -> list[Mapping[str, Any]] | None:
+def _next_requests(
+    stored: Mapping[str, object], *, job_id: str | None
+) -> list[Mapping[str, Any]] | None:
+    """The stored `next` items that are ready requests or marked templates. A row stored before
+    that rule can hold an item that is neither, which is left out and logged."""
     value = stored.get("next")
     if not isinstance(value, list):
         return None
-    return [
-        check_next_request({key: entry[key] for key in _REQUEST_MEMBERS if key in entry})
-        for entry in value
-        if isinstance(entry, Mapping)
-    ] or None
+    items: list[Mapping[str, Any]] = []
+    for entry in value:
+        if not isinstance(entry, Mapping):
+            continue
+        try:
+            items.append(
+                check_next_request({key: entry[key] for key in _REQUEST_MEMBERS if key in entry})
+            )
+        except ValueError:
+            logger.warning(
+                "v2: a stored next item is not a ready request and is left out",
+                extra={"job_id": job_id, "next_item": dict(entry)},
+            )
+    return items or None
 
 
 def _params(stored: Mapping[str, object]) -> Mapping[str, Any] | None:
@@ -253,10 +266,13 @@ def _params(stored: Mapping[str, object]) -> Mapping[str, Any] | None:
     return value if isinstance(value, Mapping) else None
 
 
-def stored_problem(stored: Mapping[str, object] | None) -> ProblemError:
+def stored_problem(
+    stored: Mapping[str, object] | None, *, job_id: str | None = None
+) -> ProblemError:
     """The `/v2` problem for a stored or classified problem body, as the module docstring
     describes. A body with no code, or one whose code falls back, answers `internal_error`
-    with none of the body's members."""
+    with none of the body's members. `job_id` names the job whose row holds the body in the
+    log line of a `next` item left out."""
     stored = stored or {}
     raw = _text(stored, "code")
     code = FALLBACK_CODE if raw is None else v2_code(raw)
@@ -266,7 +282,7 @@ def stored_problem(stored: Mapping[str, object] | None) -> ProblemError:
     if code == DERIVE_STEP and raw != DERIVE_STEP:
         cause = raw
     retry_after = stored.get("retry_after")
-    next_requests = _next_requests(stored)
+    next_requests = _next_requests(stored, job_id=job_id)
     if code == "dataset_unknown" and not next_requests:
         next_requests = [DEFINITION_POST]
     return ProblemError(

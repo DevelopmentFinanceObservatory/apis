@@ -43,7 +43,7 @@
             }
           },
           "class": {
-            "description": "The error class a client raises, where it is not the class the status maps to: the class of the code's caller action in actions.json.",
+            "description": "The error class a client raises for a code with no actions.json row, where it is not the class the status maps to. It is a class an actions.json action raises.",
             "type": "string",
             "minLength": 1
           }

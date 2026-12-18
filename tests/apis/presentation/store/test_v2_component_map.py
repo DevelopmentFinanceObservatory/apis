@@ -1285,12 +1285,12 @@ def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
         assert visible["drawn_on"]["version"] == _OTHER
         # Each draw keeps its place; the withdrawn version's draws carry the mark.
         assert [
-            {key: entry[key] for key in ("version", "withdrawn") if key in entry}
+            {key: entry[key] for key in ("version", "revision", "withdrawn") if key in entry}
             for entry in visible["history"]
         ] == [
-            {"version": _DERIVED, "withdrawn": True}
+            {"version": _DERIVED, "revision": 1, "withdrawn": True}
             if version == _DERIVED
-            else {"version": version}
+            else {"version": version, "revision": 1}
             for version in [pairs[i % 2][1] for i in reversed(range(count))][:50]
         ]
 

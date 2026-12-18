@@ -1,9 +1,10 @@
 """The facts of a v2 version, computed in its build before publication and frozen with it.
 
-Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes; a reader
-treats facts with no marker as format 1. They leave out the trace and a derived version's
-inputs: route 10 renders the trace at read (`trace_facts`) from the version row's manifest,
-window end and recorded sources, and the inputs from the row's `inputs`.
+Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes. They leave
+out the trace and a derived version's inputs: route 10 renders the trace at read
+(`trace_facts`) from the version row's manifest, window end and recorded sources, and the
+inputs from the row's `inputs`. Facts with no marker predate it and can carry `trace` and
+`inputs`, which a reader ignores.
 
 The build hands over its materialisation, and `version_facts` describes it with the functions
 v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
@@ -562,7 +563,8 @@ def citation_facts(manifest: Manifest) -> list[dict[str, object]]:
 def dimension_facts(manifest: Manifest) -> list[dict[str, object]]:
     """v1's coverage dimensions: each `name`, its member `count`, flow `axis` and `noun`."""
     return [
-        dimension.model_dump(mode="json", exclude_none=True) | {"name": dimension.label}
+        {"name": dimension.label}
+        | dimension.model_dump(mode="json", exclude_none=True, exclude={"label"})
         for dimension in manifest.coverage.dimensions
     ]
 

@@ -157,6 +157,7 @@ from datetime import date, datetime
 from functools import lru_cache, partial
 from itertools import pairwise
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
@@ -661,6 +662,16 @@ def _proxy_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
     fallback = "ServerError" if status >= 500 else "InvalidRequestError"
     error = row.get("class", STATUS_CLASSES.get(status, fallback))
     return status, row["code"] not in PROXY_NOT_RETRYABLE, error
+
+
+def _unraised_proxy_classes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """A problem for each proxy row naming a `class` that no `actions.json` action raises."""
+    raised = set(ACTION_CLASSES.values())
+    return [
+        f"proxy-codes.json: {row['code']!r} names the class {row['class']!r}, which no action raises"
+        for row in rows
+        if "class" in row and row["class"] not in raised
+    ]
 
 
 def _client_meaning(row: Mapping[str, Any]) -> tuple[int | None, bool, str]:
@@ -1217,12 +1228,19 @@ def refusal_code(body: Any) -> str | None:
     return code if isinstance(code, str) else None
 
 
-def error_class(status: int, code: str | None, actions: Mapping[str, Mapping[str, Any]]) -> str:
-    """The error class a client raises for a refusal: its code's action, else
-    its HTTP status."""
+def error_class(
+    status: int,
+    code: str | None,
+    actions: Mapping[str, Mapping[str, Any]],
+    proxy_classes: Mapping[str, str] = MappingProxyType({}),
+) -> str:
+    """The error class a client raises for a refusal: its code's action, else the class its
+    `proxy-codes.json` row names (`proxy_classes`), else its HTTP status."""
     row = actions.get(code) if code is not None else None
     if row is not None:
         return ACTION_CLASSES[row["action"]]
+    if code in proxy_classes:
+        return proxy_classes[code]
     fallback = "ServerError" if status >= 500 else "InvalidRequestError"
     return STATUS_CLASSES.get(status, fallback)
 
@@ -1462,15 +1480,16 @@ def refusal_error(
     body: Any,
     actions: Mapping[str, Mapping[str, Any]],
     headers: Mapping[str, str] | None = None,
+    proxy_classes: Mapping[str, str] = MappingProxyType({}),
 ) -> ClientError:
-    """The error a refusal raises: its code's class and the server's code, or
+    """The error a refusal raises: its code's class (`error_class`) and the server's code, or
     for a body with no code the class its status maps to and
     `refusal_without_code`, with the trace id `trace_id` gives for its body
     and `headers`."""
     code = refusal_code(body)
     return ClientError(
         code or REFUSAL_WITHOUT_CODE,
-        error=error_class(status, code, actions),
+        error=error_class(status, code, actions, proxy_classes),
         trace_id=trace_id(body, headers),
     )
 
@@ -3304,6 +3323,8 @@ class _Replay:
     # What the record's exchanges break beyond its outcomes, for the record's
     # problems.
     broken: list[str] = field(default_factory=list)
+    # The class each `proxy-codes.json` row with a `class` names.
+    proxy_classes: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def kinds(self) -> dict[str, str]:
@@ -3381,6 +3402,7 @@ class _Replay:
                 problem_body(response),
                 self.actions,
                 response.get("headers"),
+                self.proxy_classes,
             )
         if schema is None:
             schema = self.routes.response_schema(
@@ -3438,7 +3460,13 @@ class _Replay:
             files = self.call("GET", target, kind=kind)["response"]
             status = files["status"]
             if status >= 400:
-                raise refusal_error(status, problem_body(files), self.actions, files.get("headers"))
+                raise refusal_error(
+                    status,
+                    problem_body(files),
+                    self.actions,
+                    files.get("headers"),
+                    self.proxy_classes,
+                )
             if status == FILES_ROUTE_FILE:
                 file = files
             elif status == FILES_ROUTE_REDIRECT:
@@ -4275,6 +4303,7 @@ def expected_outcomes(
     reading: Sequence[Sequence[str]] | None,
     selector_keys: Sequence[str] | None,
     broken: list[str] | None = None,
+    proxy_classes: Mapping[str, str] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
     """The outcome each of `record`'s steps reaches over its exchanges, its
     binary bodies read from `body_dir`, over
@@ -4298,6 +4327,7 @@ def expected_outcomes(
         body_dir,
         reading,
         selector_keys,
+        proxy_classes=proxy_classes,
     )
     try:
         outcomes = [replay.step(step) for step in record["call"]]
@@ -4677,6 +4707,9 @@ def _check_scenarios(
             body_dir=directory,
             reading=reading,
             selector_keys=selector_keys,
+            proxy_classes={
+                code: row["class"] for code, row in proxy_codes.items() if "class" in row
+            },
         )
         broken: list[str] = []
         try:
@@ -5747,6 +5780,7 @@ def validate() -> list[str]:
             *_shared_with_another_meaning(
                 "proxy-codes.json", proxy_codes["codes"], _proxy_meaning, registry, actions
             ),
+            *_unraised_proxy_classes(proxy_codes["codes"]),
         ]
     )
     proxy_rows = [] if errors else proxy_codes["codes"]

@@ -105,18 +105,18 @@ def test_a_streamed_body_is_refused_once_it_passes_the_cap(client: TestClient) -
 @pytest.mark.parametrize(
     ("headers", "status"),
     [
-        pytest.param({}, 200, id="no-content-type"),
-        pytest.param({"Content-Type": "text/plain"}, 200, id="text"),
+        pytest.param({}, 415, id="no-content-type"),
+        pytest.param({"Content-Type": "text/plain"}, 415, id="text"),
         pytest.param(_json(Origin="https://elsewhere.example"), 200, id="origin"),
         pytest.param(_json(**{"Content-Encoding": "gzip"}), 400, id="compressed"),
     ],
 )
-def test_without_the_cross_site_checks_only_the_body_checks_run(
+def test_without_the_origin_check_every_other_check_runs(
     headers: dict[str, str], status: int
 ) -> None:
     app = FastAPI()
     install_problem_handlers(app)
-    checked = json_body(cross_site=False)
+    checked = json_body(check_origin=False)
 
     @app.post("/v2/echo")
     def echo(body: Annotated[object, Depends(checked)]) -> object:

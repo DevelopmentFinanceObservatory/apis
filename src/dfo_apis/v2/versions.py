@@ -8,15 +8,17 @@ read:
 - `trace`, from the row's manifest, window end and recorded sources (`facts.trace_facts`), on
   a version a release built from a manifest; `inputs`, the input versions by input name, on a
   derived version.
-- `facts_format`, the stored facts' marker, 1 where the facts state none.
+- `facts_format`, the stored facts' marker, and 1 for facts with no marker, which predate it
+  and can carry `trace` and `inputs` that this module ignores.
 - `retention`: `permanent` once a citation made the version permanent (`cited_at`), `kept`
   while something keeps it (`kept_at` with no `released_at`), else `temporary` with its
   `expires_at` when the row has one.
 - `cite_as`, the version's citation link outside the API major (`citations.cite_as`), under
   the public site origin.
 - `files`: each recorded file but the internal ones with its link, bytes, SHA-256 and `state`
-  `stored`, and each prepared file (`jobs.FILE_KINDS`) whose newest job is live `pending` with
-  its `ready_in` (`jobs.ready_in`). A prepared file whose newest job failed is left out.
+  `stored`, and each prepared file (`jobs.FILE_KINDS`) the version can make
+  (`v2_versions.can_make`) `pending`, with its `ready_in` (`jobs.ready_in`) while its newest
+  job is queued or running, and with none when there is no such job.
 - At most `SERIES_PAGE_SIZE` entries of `series`. A version with more has a
   `next_page_token`, bound to that version, for route 10 to serve the next entries
   (`series_offset`).
@@ -155,23 +157,25 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 
 
 def version_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
-    """The body's `files`: each recorded file but the internal ones `stored`, and each prepared
-    file whose newest job is live `pending` with its `ready_in`."""
+    """The body's `files`: every format the version can make (`v2_versions.can_make`) but the
+    internal ones. A recorded file is `stored`; one whose newest job is queued or running is
+    `pending` with its `ready_in`; any other is `pending` with no `ready_in`."""
     files: dict[str, dict[str, Any]] = {}
-    for file_format in sorted({*version.files, *later} - v2_versions.INTERNAL_FORMATS):
+    prepared = [kind for kind in FILE_KINDS if v2_versions.can_make(version.files, kind)]
+    for file_format in sorted({*version.files, *prepared} - v2_versions.INTERNAL_FORMATS):
         recorded = version.files.get(file_format)
         job = later.get(file_format)
-        if recorded is None and job is not None and job.status == "failed":
-            continue
         entry: dict[str, Any] = {
             "href": data_href(version.dataset_id, version.version_id, file_format)
         }
         if recorded is not None and file_format not in FILE_KINDS:
             entry |= {"bytes": recorded.bytes, "sha256": recorded.sha256}
-        if recorded is not None or job is None:
+        if recorded is not None:
             entry["state"] = "stored"
-        else:
+        elif job is not None and job.status in ("queued", "running"):
             entry |= {"state": "pending", "ready_in": ready_in(job)}
+        else:
+            entry["state"] = "pending"
         files[file_format] = entry
     return files
 

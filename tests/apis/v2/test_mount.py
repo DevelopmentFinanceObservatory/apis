@@ -4,6 +4,7 @@ layers, and with its lifespan inside the app's."""
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -16,7 +17,6 @@ import dfo_apis.app as dfo_apis_app
 import dfo_apis.search.runtime.config as search_config
 import dfo_apis.v2.mount as v2_mount
 import search.engine.app as search_app
-from dfo_apis.v2 import timings
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.limits.prices import PRICES, UnpricedModel
 from dfo_apis.v2.mount import (
@@ -31,6 +31,7 @@ from dfo_apis.v2.mount import (
 from dfo_apis.v2.problems import ProblemError, install_problem_handlers
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
 from tests.apis.v2.support import fake_graph_checks
 
@@ -423,7 +424,7 @@ def _probed() -> FastAPI:
         raise ProblemError("unauthenticated", headers=scope_challenge("builds"))
 
     def spent() -> None:
-        timings.record("ledger", 2.5)
+        record_elapsed("ledger", 0.0025)
         raise ProblemError("model_unavailable", cause="spend_in_flight", retry_after=5)
 
     v2.add_api_route("/v2/probe/unauthenticated", unauthenticated)
@@ -510,11 +511,8 @@ def _served(app: FastAPI) -> dict[str, dict[str, object]]:
     return response.json()["paths"]
 
 
-_DOCUMENTED_WITHOUT_A_ROUTE = {
-    ("/v2/datasets/{id}/versions/{cv}/data", "post"),
-    ("/v2/mcp", "get"),
-    ("/v2/mcp", "post"),
-}
+_DOCUMENTED_WITHOUT_A_ROUTE = {("/v2/mcp", "post")}
+_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 """The documented operations with no route in this package. The test fails when a route is
 built for one or one leaves the document, and when a documented operation loses its route."""
 
@@ -528,18 +526,25 @@ def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch
     served = {(path, method) for path, item in response.json()["paths"].items() for method in item}
     listed = {(path, method) for path, item in document()["paths"].items() for method in item}
     assert listed - served == _DOCUMENTED_WITHOUT_A_ROUTE
-    if not _DOCUMENTED_WITHOUT_A_ROUTE:
-        assert response.content == openapi_bytes()
+    expected = json.loads(openapi_bytes())
+    for path, method in _DOCUMENTED_WITHOUT_A_ROUTE:
+        del expected["paths"][path][method]
+        if not set(expected["paths"][path]) & _METHODS:
+            del expected["paths"][path]
+    assert response.content == (json.dumps(expected, indent=1, ensure_ascii=False) + "\n").encode()
     assert response.headers["etag"] == strong_etag(response.content)
-    assert {k: v for k, v in response.json().items() if k != "paths"} == {
-        k: v for k, v in document().items() if k != "paths"
-    }
 
 
 def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
     every = _served(_every_group(monkeypatch))
     paths = _served(_every_group(monkeypatch, off=(RouteGroup.GRAPH,)))
-    graph = {"/v2/graph/node", "/v2/graph/node/detail", "/v2/graph/node/members"}
+    graph = {
+        "/v2/graph/node",
+        "/v2/graph/node/detail",
+        "/v2/graph/node/members",
+        "/internal/graph/nodes",
+        "/internal/graph/names",
+    }
     assert graph <= every.keys()
     assert every.keys() - paths.keys() == graph
     assert all(paths[path] == every[path] for path in paths)

@@ -306,7 +306,7 @@ def check_slot_codes(checks: EditChecks, slots: object) -> None:
                 raise ProblemError(
                     "requested_option_unavailable",
                     detail=(
-                        f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?role="
+                        f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?axis="
                         f"{prop} lists the codes the dataset offers."
                     ),
                     pointer=f"/set/slots/{prop}",

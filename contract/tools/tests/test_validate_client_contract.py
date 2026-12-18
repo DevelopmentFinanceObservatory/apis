@@ -1628,6 +1628,11 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         ),
         (
             "proxy-codes.json",
+            _set_action("route_removed", **{"class": "GoneError"}),
+            "'route_removed' names the class 'GoneError', which no action raises",
+        ),
+        (
+            "proxy-codes.json",
             _add_action({"code": "binding_mismatch", "status": 404, "condition": "x"}),
             "'binding_mismatch' is also a code in registries/codes.json",
         ),
@@ -2621,6 +2626,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         "proxy-code-is-a-problem-registry-code",
         "proxy-code-shares-a-v2-code-at-another-status",
         "proxy-code-names-a-class-its-action-does-not-raise",
+        "proxy-code-names-a-class-no-action-raises",
         "proxy-code-is-a-no-data-registry-code",
         "proxy-code-is-a-warning-registry-code",
         "warning-code-ref-digest-changed-missing",

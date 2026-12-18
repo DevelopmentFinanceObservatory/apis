@@ -318,7 +318,7 @@ layers =
     presentation
     datasets
     search | graph | skills
-    stores
+    stores | citations
 ignore_imports =
     # Retained is imported under TYPE_CHECKING for the download annotation only.
     dfo_apis.search.retrieval.download -> search.engine.region.observations.party_totals
@@ -425,7 +425,7 @@ layers =
     descriptions
     frame1_backfill
     upkeep
-    warning_backfill | reconciliation | conversation_export | edge
+    warning_backfill | reconciliation | conversation_export | edge | run_outcome
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks

@@ -13,6 +13,7 @@ first-party clients depend on until they send service and visitor tokens.
 from __future__ import annotations
 
 import ast
+import importlib
 import time
 from pathlib import Path
 
@@ -211,7 +212,7 @@ def _send(group: str, client: TestClient, headers: dict[str, str]):
         case "search-answer":
             return client.post(PATH, json={"question": "question"}, headers=headers)
         case "search-options":
-            return client.get(f"/v2/datasets/spec_{'0' * 32}/options?role=unit", headers=headers)
+            return client.get(f"/v2/datasets/spec_{'0' * 32}/options?axis=unit", headers=headers)
         case "components-read":
             return client.get(f"/v2/components/{NOTE}", headers=headers)
         case _:
@@ -259,10 +260,21 @@ _ROUTES = {
     ("GET", "/internal/components/sample"): None,
     ("POST", "/internal/components/delete-account"): None,
     ("POST", "/internal/components/move-guest"): None,
+    ("GET", "/internal/presentation/catalogue"): None,
+    ("GET", "/internal/presentation/components/{component_id}/drawing"): Site.ROUTE,
+    ("GET", "/internal/presentation/components/{component_id}/legacy"): Site.ROUTE,
+    ("GET", "/internal/presentation/datasets/{dataset_id}/versions/{version_id}/drawing"): (
+        Site.ROUTE
+    ),
+    ("GET", "/internal/graph/nodes"): None,
+    ("GET", "/internal/graph/names"): None,
+    ("GET", "/v/{version_id}"): None,
+    ("GET", "/v/{version_id}/data"): None,
 }
-"""Every `/v2` route and the site that names its caller. `None` is a route that names no
-caller: the public reads, which serve a failed credential as anyone, and the private routes,
-which admit by a Datasets grant alone."""
+"""Every route the `/v2` app serves and the site that names its caller. `None` is a route that
+names no caller: the public reads, which serve a failed credential as anyone, and the private
+routes and first-party operations, which admit by a Datasets grant alone. The drawings count
+their reader under the route's caller."""
 
 _ENTRY = {
     Site.ROUTE: {"v2_caller", "admission", "admit_operation"},
@@ -274,6 +286,8 @@ _ENTRY = {
 def _path(node: ast.expr, constants: dict[str, str]) -> str:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _path(node.left, constants) + _path(node.right, constants)
     if isinstance(node, ast.JoinedStr):
         return "".join(
             str(part.value)
@@ -285,19 +299,16 @@ def _path(node: ast.expr, constants: dict[str, str]) -> str:
 
 
 def _routes() -> dict[tuple[str, str], set[str]]:
-    """Each decorated route under `dfo_apis.v2` and the names its module refers to."""
-    root = Path(v2_package.__file__).parent
+    """Each decorated route under `dfo_apis.v2` and the names its module refers to. A path
+    constant reads the module's own value, imported names included."""
     found: dict[tuple[str, str], set[str]] = {}
-    for file in sorted(root.rglob("*.py")):
+    for file in sorted(Path(v2_package.__file__).parent.rglob("*.py")):
         tree = ast.parse(file.read_text(encoding="utf-8"))
+        module = _module_name(file)
         constants = {
-            target.id: node.value.value
-            for node in tree.body
-            if isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-            for target in node.targets
-            if isinstance(target, ast.Name)
+            name: value
+            for name, value in vars(importlib.import_module(module)).items()
+            if isinstance(value, str)
         }
         names = {
             name
@@ -317,6 +328,12 @@ def _routes() -> dict[tuple[str, str], set[str]]:
                     path = _path(decorator.args[0], constants)
                     found[decorator.func.attr.upper(), path] = names
     return found
+
+
+def _module_name(file: Path) -> str:
+    parts = file.with_suffix("").parts
+    dotted = parts[parts.index("dfo_apis") :]
+    return ".".join(dotted[:-1] if dotted[-1] == "__init__" else dotted)
 
 
 def test_every_v2_route_is_declared_with_the_site_that_names_its_caller():

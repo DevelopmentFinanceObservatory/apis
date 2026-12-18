@@ -92,12 +92,15 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
+import pyarrow as pa
 import pyarrow.parquet as pq
+from dfo_frame_grammar import Frame
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
-from dfo_apis.datasets.serving.builds.files import served_stat_vars
+from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
+from dfo_apis.datasets.serving.builds.files import CsvEnrichment, enriched_chunks
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
@@ -106,8 +109,15 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
-from dfo_apis.v2.builds import Served, quarantined, request_version, serving_release
+from dfo_apis.v2.builds import (
+    CAPACITY_RETRY_AFTER_SECONDS,
+    Served,
+    quarantined,
+    request_version,
+    serving_release,
+)
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.callers import admit_operation
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.jobs import (
@@ -146,7 +156,9 @@ from dfo_apis.v2.versions import (
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.timings import phase
 
 DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
@@ -184,7 +196,7 @@ def _registered_dataset(runtime: DatasetsRuntime, dataset_id: str) -> None:
     Raises:
         DatasetMoved: the id map has `dataset_id`.
     """
-    with runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         registered_dataset(tx, dataset_id)
 
 
@@ -209,7 +221,7 @@ def _check_dataset_id(
     if version_id is not None and re.fullmatch(_VERSION_ID, version_id):
         return
     if version_id is None or re.fullmatch(_DERIVED_VERSION_ID, version_id):
-        with runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             if version_id is None:
                 check_moved(tx, dataset_id)
             elif (moved := moved_derived_version(tx, dataset_id)) is not None:
@@ -237,7 +249,7 @@ def _version_response(
     through `available_version` in the transaction that reads its facts, so a version
     withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
-    with runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         version = available_version(
             tx, dataset_id=version.dataset_id, version_id=version.version_id
         )
@@ -316,7 +328,7 @@ def version_request(body: object) -> tuple[str | None, bool]:
 
 
 def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
-    with runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         return v2_versions.get_version(tx, version_id)
 
 
@@ -337,7 +349,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
-        with runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
@@ -412,7 +424,7 @@ def datasets_router(
                     site=site,
                 )
         if job.status == "failed":
-            raise stored_problem(job.problem)
+            raise stored_problem(job.problem, job_id=job.id)
         body_out = await blocking(job_body, runtime, job)
         headers |= {"Location": job_href(job.id), "Retry-After": str(job_retry_after(job))}
         return json_response(body_out, status_code=202, headers=headers)
@@ -446,7 +458,7 @@ def datasets_router(
                 after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
-        with runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             # A dataset known only by its definition row has no version row, so its page
             # is empty. A quarantined dataset lists the versions it has.
             with contextlib.suppress(DefinitionQuarantined):
@@ -494,7 +506,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
@@ -513,7 +525,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction() as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
@@ -559,17 +571,17 @@ def version_drawing(
     """The drawing operation's answer for `version_id` of `dataset_id`: route 10's body with
     `presentation` (`chart.frame_view`), `no-store`. It admits a caller with the `refresh`
     grant (`LIVE_REFRESH_PRINCIPAL`), which ai and the website send, as every
-    `/internal/presentation/` operation does. A version is resolved and refused as route 10
-    resolves it.
+    `/internal/presentation/` operation does (`callers.admit_operation`). A version is resolved
+    and refused as route 10 resolves it.
 
     Raises:
-        ProblemError: `403 forbidden` for a caller without the `refresh` grant.
+        ProblemError: `401 unauthenticated` for a request with no principal proof, and
+            `403 forbidden` for a proof without the `refresh` grant.
     """
-    if "refresh" not in runtime.principals.parse(request).grants:
-        raise ProblemError("forbidden", detail="The drawing operation is first-party only.")
+    admit_operation(request, principals=runtime.principals)
     _check_dataset_id(runtime, dataset_id, version_id=version_id)
     _check_version_id(dataset_id, version_id)
-    with runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
     body.pop("next_page_token", None)
@@ -717,7 +729,7 @@ def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileForm
     answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
-    with runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction() as tx:
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
         return _file_pending(version, file_format, ready_in(newest))
@@ -725,7 +737,7 @@ def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileForm
     if newest is not None and newest.status == "failed":
         restart_at = file_restart_at(newest)
         if restart_at is None:
-            return stored_problem(newest.problem)
+            return stored_problem(newest.problem, job_id=newest.id)
         wait += max(restart_at - newest.read_at, timedelta(0))
     return _file_pending(version, file_format, math.ceil(wait.total_seconds()))
 
@@ -810,11 +822,10 @@ def _row_offset(page_token: str | None, version: Version) -> int:
     return offset
 
 
-def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[dict[str, Any]], int]:
-    """The rows `offset` to `offset + page_size` of the Parquet file `source`, each `stat_var`
-    the bare dcid (`files.served_stat_vars`), and the file's row count. Only the row groups that
-    contain those rows are read, so a page of a large file reads its footer and a few row
-    groups."""
+def page_table(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Table, int]:
+    """The rows `offset` to `offset + page_size` of the Parquet file `source` as stored, and the
+    file's row count. Only the row groups that contain those rows are read, so a page of a large
+    file reads its footer and a few row groups."""
     parquet = pq.ParquetFile(source)
     metadata = parquet.metadata
     groups: list[int] = []
@@ -828,9 +839,54 @@ def page_rows(source: BinaryIO, *, offset: int, page_size: int) -> tuple[list[di
             groups.append(index)
         start += rows
     if not groups:
-        return [], metadata.num_rows
-    table = served_stat_vars(parquet.read_row_groups(groups).slice(offset - first_row, page_size))
-    return table.to_pylist(), metadata.num_rows
+        return parquet.schema_arrow.empty_table(), metadata.num_rows
+    return parquet.read_row_groups(groups).slice(offset - first_row, page_size), metadata.num_rows
+
+
+def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]]:
+    """The JSON rows of `table`, a page of the canonical Parquet, with the CSV's columns and
+    cells, as the CSV's writer enriches them (`files.enriched_chunks`): each id bare, a unit as
+    its text, then each role's label, code, code system and party columns. A cell the CSV leaves
+    empty is null. The ids, values and units are the version's. The label, code and party
+    columns come from `enrichment`, which route 11 reads from the graph when it serves the page
+    (`_page_enrichment`), so they can differ from the stored CSV's, read at the build. A
+    version kept by `migrate-pins` has empty enrichment columns in its stored CSV and labels in
+    its JSON rows."""
+    frame = Frame(columns=tuple(table.column_names), table=table)
+    return [
+        {
+            column: None if cell == "" else cell
+            for column, cell in zip(chunk.columns, row, strict=True)
+        }
+        for chunk in enriched_chunks(iter([frame]), enrichment)
+        for row in chunk.rows
+    ]
+
+
+def _page_enrichment(runtime: DatasetsRuntime, table: pa.Table) -> CsvEnrichment:
+    """The enrichment of one page, read from the graph when route 11 serves the page: the
+    fields of the nodes the page names (`facts.frame_refs`, `facts.read_entity_fields`), so the
+    read grows with the page and not the version, and the bound release's code index. The
+    page's label, code and party columns come from it; its ids, values and units are the
+    version's.
+
+    Raises:
+        ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
+            read fails.
+    """
+    deps = runtime.definition_deps()
+    frame = Frame(columns=tuple(table.column_names), table=table)
+    try:
+        fields = read_entity_fields(
+            deps.enrichment, frame_refs(lambda: iter([frame])), deadline=deps.deadline
+        )
+    except GraphReadError:
+        raise ProblemError(
+            "service_unavailable",
+            detail="The labels of these rows could not be read.",
+            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+        ) from None
+    return CsvEnrichment(fields=fields, code_index=deps.code_index)
 
 
 def _json_rows(
@@ -868,8 +924,10 @@ def _json_rows(
                     detail="Every row-page read on this instance is busy.",
                     retry_after=PAGE_READS_RETRY_AFTER_SECONDS,
                 )
-            with runtime.files.open(tier, object_name) as source:
-                rows, total = page_rows(source, offset=offset, page_size=page_size)
+            with runtime.request_scope():
+                with runtime.files.open(tier, object_name) as source:
+                    table, total = page_table(source, offset=offset, page_size=page_size)
+                rows = page_rows(table, _page_enrichment(runtime, table)) if table.num_rows else []
     except ObjectMissing:
         raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}
@@ -888,6 +946,7 @@ __all__ = [
     "datasets_router",
     "drawing_router",
     "page_rows",
+    "page_table",
     "served_definition",
     "stored_definition",
     "version_drawing",

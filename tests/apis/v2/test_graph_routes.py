@@ -19,9 +19,8 @@ from dfo_apis.graph.schema.schema_models import SchemaTerm, SchemaTerms
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.v2 import graph as graph_routes
-from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH, internal_graph_router
+from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
-from dfo_apis.v2.problems import include_routes
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -210,10 +209,13 @@ def graph_client(
             )
         ]
     )
-    v2 = build_v2_app([RouteGroup.GRAPH], graph_deps=cell, graph_artifacts=lambda: store)
     principals = Principals(header="x-dfo-principal", secrets=((_SECRET, Grant.refresh),))
-    include_routes(v2, internal_graph_router(cell, principals=lambda: principals))
-    v2.state.private_paths = frozenset({NODES_PATH, NAMES_PATH})
+    v2 = build_v2_app(
+        [RouteGroup.GRAPH],
+        graph_deps=cell,
+        graph_artifacts=lambda: store,
+        datasets=SimpleNamespace(principals=principals),
+    )
     mount_v2(outer, v2)
     assert not cell.is_set
     with TestClient(outer, raise_server_exceptions=False) as client:
@@ -298,13 +300,13 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
 @pytest.mark.parametrize(
     "headers", [{}, {"x-dfo-principal": "not-the-secret"}], ids=["none", "wrong"]
 )
-def test_first_party_graph_reads_refuse_a_caller_without_the_refresh_grant(
+def test_first_party_graph_reads_refuse_a_caller_without_a_principal_proof(
     graph_client, path, params, headers
 ) -> None:
     client, _, _ = graph_client
     refused = client.get(path, params=params, headers=headers)
-    assert refused.status_code == 403, refused.text
-    assert refused.json()["code"] == "forbidden"
+    assert refused.status_code == 401, refused.text
+    assert refused.json()["code"] == "unauthenticated"
 
 
 @pytest.mark.parametrize(

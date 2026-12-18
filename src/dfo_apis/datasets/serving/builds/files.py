@@ -10,7 +10,8 @@ column, in row groups of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page o
 decodes at most two small groups. The canonical Parquet is the frame grammar's, so its
 `stat_var` cells keep the `dcid:` prefix, and a derived build reads it back as its input's
 frame. The CSV has the same columns in the same order (`formats.write_csv`), with each
-`stat_var` cell the bare dcid (`served_stat_vars`) and a unit cell as its text, then the
+`stat_var` cell the bare dcid (`served_ids`) and a unit cell as its text with any `stat_var`
+in it bare (`served_unit_text`), then the
 enrichment columns of every role in column order (`enriched_chunks`): `<role>_label`,
 `<role>_code`, `<role>_code_system` (`CODE_SYSTEMS`), for a role on a flow axis
 `<role>_party_kind`, and the
@@ -41,12 +42,12 @@ import itertools
 import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import VALUE_COLUMN, Frame
-from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
+from dfo_frame_grammar import UNIT_COLUMN, VALUE_COLUMN, Frame
+from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
@@ -71,6 +72,7 @@ from dfo_data_tools.materialise.output.reshape import (
     Table,
     fill_lookup_columns,
 )
+from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
@@ -128,9 +130,25 @@ def standard_code(ref: str, enrichment: CsvEnrichment) -> tuple[str, CodeSystem]
     return None if not iso3 else (iso3, ISO3_SYSTEM)
 
 
-def served_stat_vars(table: pa.Table) -> pa.Table:
+_PREFIXED_STAT_VAR = f'"stat_var":"{STAT_VAR_REF_PREFIX}'
+
+
+def served_unit_text(cell: UnitCell | None) -> str | None:
+    """The text a served file and a JSON row give a `unit` cell: a unit ref as it is, and a
+    converted or composed unit as its JCS (`unit_cell_text`), with the `stat_var` of a composed
+    unit's side the bare dcid. The JCS has no whitespace and escapes every quote inside a string,
+    so `"stat_var":"dcid:` occurs only where a `stat_var` member starts."""
+    if cell is None:
+        return None
+    if isinstance(cell, str):
+        return cell
+    return unit_cell_text(cell).replace(_PREFIXED_STAT_VAR, '"stat_var":"')
+
+
+def served_ids(table: pa.Table) -> pa.Table:
     """`table` with each `stat_var` cell the bare dcid, as served files and responses state
-    a variable. The canonical frame, which the `cv_` hashes, keeps the `dcid:` prefix."""
+    a variable. The canonical frame, which the `cv_` hashes, keeps the `dcid:` prefix. A unit
+    cell's own `stat_var` is stripped where the cell becomes text (`served_unit_text`)."""
     if STAT_VAR_COLUMN not in table.column_names:
         return table
     index = table.column_names.index(STAT_VAR_COLUMN)
@@ -188,7 +206,7 @@ def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
 
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
     """Each chunk in slices of at most `ENRICHMENT_SLICE_ROWS` rows, each `stat_var` cell the
-    bare dcid (`served_stat_vars`), with the enrichment columns of every role appended
+    bare dcid (`served_ids`), with the enrichment columns of every role appended
     (`enrichment_requests`): its label, its standard code and its system (`standard_code`),
     its place type as the graph reads it, and the party fields for the row's
     dataset and year (`fill_lookup_columns`), as a v1 mint fills them. A cell the reads do not
@@ -213,10 +231,24 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
         for start in range(0, chunk.table.num_rows or 1, ENRICHMENT_SLICE_ROWS):
             piece = Frame(
                 columns=chunk.columns,
-                table=served_stat_vars(chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)),
+                table=served_ids(chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)),
             )
             table, _ = fill_lookup_columns(piece, requests=requests, lookup=lookup, parties=parties)
-            yield table
+            yield _served_units(table)
+
+
+def _served_units(table: Table) -> Table:
+    """`table` with each `unit` cell its served text (`served_unit_text`)."""
+    if UNIT_COLUMN not in table.columns:
+        return table
+    index = table.columns.index(UNIT_COLUMN)
+    return Table(
+        columns=table.columns,
+        rows=tuple(
+            (*row[:index], served_unit_text(cast("UnitCell | None", row[index])), *row[index + 1 :])
+            for row in table.rows
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -402,7 +434,7 @@ __all__ = [
     "kept_prefix",
     "read_codebook",
     "recorded_file",
-    "served_stat_vars",
+    "served_ids",
     "standard_code",
     "write_version_files",
 ]

@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -15,8 +16,15 @@ import dfo_apis.graph.app as graph
 import dfo_apis.skills.app as skills
 import dfo_apis.v2.mount as mount
 import tests.apis.stores.database.live_database as live_store
+from dfo_apis.citations import CITE_PREFIX
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+from dfo_apis.v2.components import DRAWING_PATH as COMPONENT_DRAWING
+from dfo_apis.v2.components import LEGACY_PATH
+from dfo_apis.v2.datasets import DRAWING_PATH as VERSION_DRAWING
+from dfo_apis.v2.graph import NAMES_PATH, NODES_PATH
+from dfo_apis.v2.service import CATALOGUE_PATH
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_surface
 from tests.apis.graph.conftest import FakeGraphNodeReader
@@ -41,6 +49,7 @@ from tests.search_catalogue.support import origin_snapshot
 store = versions.store
 _CHILD_DATABASE = "DFO_TEST_V2_WITHOUT_V1_DATABASE"
 _CHILD_TIMEOUT_SECONDS = 120
+_REFRESH = "refresh-secret"
 
 
 def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
@@ -155,6 +164,13 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
     _enable_v2_identity(monkeypatch, request)
     dataset, definition = _promotable()
     rig = _rig(database, tmp_path, sync_budget_rows=1, dataset=dataset)
+    runtime = replace(
+        rig.runtime,
+        principals=Principals(
+            header="x-dfo-principal",
+            secrets=(("first-party-secret", Grant.publish), (_REFRESH, Grant.refresh)),
+        ),
+    )
     _store_definition(database, rig.dataset, definition)
     serve_catalogue(origin_snapshot(tmp_path))
     for group in ("GRAPH", "DATASETS", "SEARCH", "JOBS", "SERVICE", "COMPONENTS"):
@@ -195,7 +211,7 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
     @asynccontextmanager
     async def open_runtime(cell, *, datasets):
         assert datasets.bundle() is rig.deps
-        cell.set(rig.runtime)
+        cell.set(runtime)
         try:
             yield
         finally:
@@ -259,3 +275,22 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
         assert detail.status_code == 200 and detail.json()["label"] == "Kenya", detail.text
         component = client.get(f"/v2/components/{NOTE}")
         assert component.status_code == 200 and component.json()["id"] == NOTE, component.text
+        cv = job.json()["result"]["version"]
+        first_party = {"x-dfo-principal": _REFRESH}
+        # The component store double knows only the `/v2/components` reads, so a drawing it
+        # cannot serve answers 500: the route is mounted either way.
+        probe = TestClient(app, raise_server_exceptions=False)
+        for path, params in (
+            (CATALOGUE_PATH, {}),
+            (COMPONENT_DRAWING.format(component_id=NOTE), {}),
+            (LEGACY_PATH.format(component_id=NOTE), {}),
+            (VERSION_DRAWING.format(dataset_id=rig.dataset, version_id=cv), {}),
+            (NODES_PATH, {"id": "country/KEN"}),
+            (NAMES_PATH, {"name": "Kenya"}),
+        ):
+            served = probe.get(path, params=params, headers=first_party)
+            assert served.status_code != 404, (path, served.text)
+            refused = probe.get(path, params=params)
+            assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), path
+        cited = client.get(f"{CITE_PREFIX}/{cv}")
+        assert cited.status_code != 404, cited.text

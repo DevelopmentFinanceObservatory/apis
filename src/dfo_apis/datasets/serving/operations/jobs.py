@@ -126,6 +126,7 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import can_make_sql, withdrawn_condition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.telemetry.timings import phase
 
 type JobKind = Literal["build", "xlsx", "bundle", "pass", "component_pass"]
 type PassKind = Literal["pass", "component_pass"]
@@ -934,7 +935,7 @@ class LiveJobStore:
         self, action: str, run: Callable[[Transaction, datetime | None], Job | None]
     ) -> Job | None:
         def _run() -> Job | None:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 return run(tx, self._clock())
 
         return _guarded(action, _run)
@@ -966,7 +967,7 @@ class LiveJobStore:
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
         # refusal comes back as a value and is raised past it.
         def _run() -> tuple[Job, bool] | CallerQueueFull | None:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 clock = self._clock()
                 for _ in range(3):
                     found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
@@ -1025,7 +1026,7 @@ class LiveJobStore:
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
 
         def _run() -> tuple[Job, bool] | None:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 clock = self._clock()
                 found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                 if found is None:
@@ -1380,7 +1381,7 @@ class LiveJobStore:
         clock = self._clock()
 
         def _run() -> list[Job]:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 rows = tx.fetch_all(
                     f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
                     f"WHERE {_V2} AND waiting_on = %s AND state = 'pending' "
@@ -1450,7 +1451,7 @@ class LiveJobStore:
         clock = self._clock()
 
         def _run() -> list[Job]:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 rows = tx.fetch_all(
                     f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
                     f"WHERE {_V2} AND kind = ANY(%s) AND {where} "
@@ -1465,7 +1466,7 @@ class LiveJobStore:
         """`retry_failed_file_jobs` in a new transaction."""
 
         def _run() -> list[Job]:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 return retry_failed_file_jobs(tx, limit=limit, kinds=self._kinds, at=self._clock())
 
         return _guarded("restarting the failed v2 file jobs", _run)
@@ -1474,7 +1475,7 @@ class LiveJobStore:
         """`insert_missing_file_jobs` in a new transaction."""
 
         def _run() -> list[Job]:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 return insert_missing_file_jobs(
                     tx, limit=limit, kinds=self._kinds, at=self._clock()
                 )
@@ -1485,7 +1486,7 @@ class LiveJobStore:
         """How many queued jobs `caller` has, the count `CALLER_QUEUED_MAX` caps."""
 
         def _run() -> int:
-            with self._store.transaction() as tx:
+            with phase("pg_job"), self._store.transaction() as tx:
                 return _queued_jobs(tx, caller)
 
         return _guarded(f"counting the queued jobs of {caller!r}", _run)

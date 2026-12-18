@@ -297,9 +297,7 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
     served = rig.client.get(location)
     assert served.status_code == 200, served.text
     facts = served.json()
-    assert not schema_errors("StoredVersionFacts", facts), schema_errors(
-        "StoredVersionFacts", facts
-    )
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
     assert "release" not in facts
     # No codebook, so no bundle until a build completes the row.
     assert set(facts["files"]) == {"parquet", "csv", "xlsx"}

@@ -55,6 +55,7 @@ from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -1408,6 +1409,36 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
 
 
+def test_the_dimension_names_migration_leaves_route_10_strict_valid_and_runs_twice(store, tmp_path):
+    """Facts stored with v1's `label` beside `name` on each dimension, as builds wrote them
+    before `facts.dimension_facts` left it out, break `VersionFacts`;
+    `1023_v2_version_dimension_names.sql` removes it, and a second run rewrites nothing."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{dimensions}', "
+        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
+        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
+        "WHERE id = %s",
+        cv,
+    )
+    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    assert schema_errors("VersionFacts", rig.client.get(path).json())
+    statement = (MIGRATIONS_DIR / "1023_v2_version_dimension_names.sql").read_text()
+
+    _sql(statement)
+
+    facts = rig.client.get(path).json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["dimensions"] == [
+        {"name": "financingRecipient", "count": 2},
+        {"name": "years", "count": 1},
+    ]
+    stored = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    _sql(statement)
+    assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == stored
+
+
 def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):
     """The definition read of route 8's estimate refuses the quarantined id."""
     rig = _rig(store, tmp_path)
@@ -1909,10 +1940,16 @@ def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_p
             "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet",
         }
     ]
-    assert "xlsx" not in rig.post().json()["files"]
-    # Route 10 serves route 8's body, so it lists the files route 8 lists.
+    # A format the version can make with no file and no running job is pending, with no
+    # ready_in, on routes 8 and 10.
+    unmade = {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "pending",
+    }
+    assert rig.post().json()["files"]["xlsx"] == unmade
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
-    assert set(stored["files"]) == {"csv", "parquet", "bundle"}
+    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    assert stored["files"]["xlsx"] == unmade
     assert _file_job_count(cv, "xlsx") == 1
 
 
@@ -1963,9 +2000,14 @@ def test_recover_starts_the_file_job_of_a_version_that_has_none(store, tmp_path,
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
-    assert file_format not in rig.post().json()["files"]
+    unmade = {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}",
+        "state": "pending",
+    }
+    assert rig.post().json()["files"][file_format] == unmade
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
-    assert set(stored["files"]) == {"csv", "parquet"}
+    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    assert stored["files"][file_format] == unmade
     waiting = _data(rig, cv, file_format)
     assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
     assert waiting.headers["retry-after"] == _RECOVER_SECONDS
@@ -1998,7 +2040,10 @@ def test_recover_restarts_a_file_job_that_failed_with_action_retry(store, tmp_pa
     rig.runtime.job_store.fail(
         failed_id, attempt=claimed.attempt_count, problem=jobs_module.BUILD_INTERRUPTED
     )
-    assert "xlsx" not in rig.post().json()["files"]
+    assert rig.post().json()["files"]["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "pending",
+    }
     waiting = _data(rig, cv, "xlsx")
     assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
     assert waiting.headers["retry-after"] == _RECOVER_SECONDS

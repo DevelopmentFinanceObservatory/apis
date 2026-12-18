@@ -936,9 +936,6 @@ def _v2_document(codes: dict[str, Any], routes: dict[str, list[str]]) -> dict[st
     }
 
 
-# A code the website proxy answers itself.
-_PROXY = frozenset({"route_removed"})
-
 _V2_SCHEMA: dict[str, Any] = {
     "$defs": {
         "mapping": {
@@ -974,7 +971,6 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
                 "causes": ["join_output_collision", "growth_gap_year"],
             },
             "method_not_allowed": {"status": 405, "action": "fix"},
-            "route_removed": {"status": 410, "action": "stop"},
             "out_of_scope": {"status": 200, "action": "stop", "in_answer": True},
         },
         {"POST /v2/datasets": ["derive_step_invalid"]},
@@ -985,7 +981,7 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
     ]
     entries[-1]["mappings"] = list(_OLD_MAPPINGS)
 
-    assert validate_registry.write_v2_mappings(entries, document, proxy_codes=_PROXY) == []
+    assert validate_registry.write_v2_mappings(entries, document) == []
     mappings = {entry["code"]: entry["mappings"] for entry in entries}
 
     assert mappings["derive_step_invalid"] == [
@@ -1002,7 +998,6 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
     assert mappings["method_not_allowed"] == [
         {"endpoint": "platform.any", "channel": "problem_details", "http_status": 405}
     ]
-    assert "route_removed" not in validate_registry.v2_mappings(document, proxy_codes=_PROXY)
     assert mappings["widget_missing"] == _OLD_MAPPINGS
     causes = {entry["code"]: entry.get("causes") for entry in entries}
     assert causes == {
@@ -1011,7 +1006,7 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
         "method_not_allowed": None,
         "widget_missing": None,
     }
-    assert validate_registry.check_v2_codes(entries, document, _V2_SCHEMA, proxy_codes=_PROXY) == []
+    assert validate_registry.check_v2_codes(entries, document, _V2_SCHEMA) == []
 
 
 @pytest.mark.parametrize(
@@ -1060,9 +1055,7 @@ def test_check_v2_codes_refuses_a_registry_the_document_disagrees_with(
             code="derive_step_invalid",
         )
     ]
-    problems = validate_registry.check_v2_codes(
-        entries, _v2_document(codes, routes), _V2_SCHEMA, proxy_codes=_PROXY
-    )
+    problems = validate_registry.check_v2_codes(entries, _v2_document(codes, routes), _V2_SCHEMA)
     assert any(expected in problem for problem in problems), problems
 
 

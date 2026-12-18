@@ -142,7 +142,7 @@ def test_refine_options_second_page():
 def test_options_refuse_a_role_the_dataset_does_not_take():
     name = world("R01")
     r = httpx.get(
-        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "no_such_slot"}
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"axis": "no_such_slot"}
     )
     assert r.status_code == 400 and r.json()["code"] == "request_invalid"
     assert "recipient" in r.json()["detail"]
@@ -151,7 +151,7 @@ def test_options_refuse_a_role_the_dataset_does_not_take():
 def test_options_of_an_entity_role_carry_no_parent():
     name = world("R01")
     r = httpx.get(
-        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "recipient"}
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"axis": "recipient"}
     )
     assert r.status_code == 200 and r.json()["items"]
     assert all("parent" not in item for item in r.json()["items"])
@@ -160,25 +160,25 @@ def test_options_of_an_entity_role_carry_no_parent():
 def test_options_list_currencies_and_one_currencys_base_years():
     name = world("R01")
     url = f"{base()}/{name}/v2/datasets/{R01['roles']}/options"
-    currencies = httpx.get(url, params={"role": "currency"})
+    currencies = httpx.get(url, params={"axis": "currency"})
     assert currencies.status_code == 200, currencies.text
     assert [item["id"] for item in currencies.json()["items"]] == ["EUR", "USD"]
-    years = httpx.get(url, params={"role": "base_year", "currency": "EUR"})
+    years = httpx.get(url, params={"axis": "base_year", "currency": "EUR"})
     assert years.status_code == 200, years.text
     assert [item["edit"]["set"]["unit"]["base_year"] for item in years.json()["items"]] == [
         2021,
         2022,
     ]
     for params in (
-        {"role": "base_year"},
-        {"role": "currency", "currency": "EUR"},
-        {"role": "base_year", "currency": "JPY"},
+        {"axis": "base_year"},
+        {"axis": "currency", "currency": "EUR"},
+        {"axis": "base_year", "currency": "JPY"},
     ):
         r = httpx.get(url, params=params)
-        assert (r.status_code, r.json()["code"], r.json()["pointer"]) == (
+        assert (r.status_code, r.json()["code"], r.json()["parameter"]) == (
             400,
             "request_invalid",
-            "/currency",
+            "currency",
         ), params
 
 
@@ -233,7 +233,7 @@ def test_every_example_action_executes_on_the_mock():
     actions = example_actions()
     assert len(actions) >= 4, actions
     for path, action in actions:
-        assert action.keys() <= {"method", "href", "body"}, (path, action)
+        assert action.keys() <= {"method", "href", "body", "body_schema"}, (path, action)
         method, href = action["method"], action["href"]
         if method == "POST" and "body" not in action:
             continue  # the caller writes the body (NextRequest.body)
@@ -342,8 +342,12 @@ def test_filter_membership_and_comparison_types():
     assert result.structured["series_total"] == 1 and "France" in result.text
     for column, value in [("period", 2015), ("value", "foo")]:
         result = filtered({"column": column, "comparison": ">", "value": value})
-        assert result.structured["code"] == "filter_predicate_type_mismatch", result.text
-        assert result.structured["status"] == 422
+        body = result.structured
+        assert (body["code"], body["cause"]) == (
+            "derive_step_invalid",
+            "filter_predicate_type_mismatch",
+        ), result.text
+        assert body["status"] == 422
 
 
 def test_missing_json_response_fails_validation():
@@ -432,11 +436,15 @@ def test_share_refuses_a_partially_matched_population():
     args = steps({"as": "s", "op": "share", "input": "aid", "of": "dac", "by": "provider"})
     args["inputs"]["dac"] = "spec_e3c61e80b31feb2753904b3865557ade"
     result = run("run_steps", args, world("T12"))
-    assert result.structured["code"] == "share_of_key_unmatched", result.text
+    body = result.structured
+    assert (body["code"], body["cause"]) == ("derive_step_invalid", "share_of_key_unmatched"), (
+        result.text
+    )
     assert "next" not in result.api.last_body
     args["steps"][0]["operation"] = "quotient"
     result = run("run_steps", args, world("T12"))
-    assert result.structured["code"] == "share_of_key_unmatched"
+    body = result.structured
+    assert (body["code"], body["cause"]) == ("derive_step_invalid", "share_of_key_unmatched")
     assert "next" not in result.api.last_body
 
 
@@ -614,13 +622,14 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
     assert response.text.splitlines() == [
         "stat_var,financingProvider,financingRecipient,time_period,value,unit,"
         "measurementMethod,provenance,status,"
-        "financingProvider_label,financingProvider_code,financingProvider_party_kind,"
-        "financingProvider_type,financingProvider_party_class,financingProvider_party_whole,"
-        "financingRecipient_label,financingRecipient_code,financingRecipient_party_kind,"
-        "financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole",
-        "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
-        "2022,301250000.0,USD,,provenance/OECDDAC2A,,"
-        "Germany,5,party,Country,official,false,Kenya,KEN,party,Country,official,false",
+        "financingProvider_label,financingProvider_code,financingProvider_code_system,"
+        "financingProvider_party_kind,financingProvider_type,financingProvider_party_class,"
+        "financingProvider_party_whole,financingRecipient_label,financingRecipient_code,"
+        "financingRecipient_code_system,financingRecipient_party_kind,financingRecipient_type,"
+        "financingRecipient_party_class,financingRecipient_party_whole",
+        "Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
+        "2022,301250000.0,USD,,provenance/OECDDAC2A,,Germany,5,oecd-dac,party,Country,official,"
+        "false,Kenya,KEN,iso3166-1-alpha3,party,Country,official,false",
     ]
 
 
@@ -918,7 +927,7 @@ def test_a_create_is_identified_by_its_caller_and_idempotency_key():
         assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
     first = create(note, key)
     assert first.status_code == 201, first.text
-    replay = create({**note, "published": True, "cite": False}, key)
+    replay = create({**note, "published": True}, key)
     assert (replay.status_code, replay.json()) == (200, first.json())
     reused = create({**note, "text": "Other"}, key)
     assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
@@ -1253,19 +1262,25 @@ def test_unavailable_derivations_do_not_crash_or_drop_missing_periods():
     cases = [
         (
             {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 1e15}},
-            "population_empty",
+            ("population_empty", None),
         ),
-        ({"op": "growth", "period": {"from": 2013, "to": 2022}}, "growth_gap_year"),
-        ({"op": "rank", "by": "value", "period": 2018}, "population_empty"),
-        ({"op": "rank", "by": "value", "period": {"last": 3}}, "mock_miss"),
-        ({"op": "aggregate", "by": "not-a-role"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "mean"}, "mock_miss"),
-        ({"op": "share", "of": "aid", "by": "wrong"}, "request_invalid"),
+        (
+            {"op": "growth", "period": {"from": 2013, "to": 2022}},
+            ("derive_step_invalid", "growth_gap_year"),
+        ),
+        ({"op": "rank", "by": "value", "period": 2018}, ("population_empty", None)),
+        ({"op": "rank", "by": "value", "period": {"last": 3}}, ("mock_miss", None)),
+        ({"op": "aggregate", "by": "not-a-role"}, ("request_invalid", None)),
+        (
+            {"op": "aggregate", "by": "provider", "operation": "unknown"},
+            ("request_invalid", None),
+        ),
+        ({"op": "aggregate", "by": "provider", "operation": "mean"}, ("mock_miss", None)),
+        ({"op": "share", "of": "aid", "by": "wrong"}, ("request_invalid", None)),
     ]
-    for step, code in cases:
+    for step, expected in cases:
         r = run("run_steps", steps({"input": "aid", "as": "result", **step}), name)
-        assert r.structured["code"] == code, r.text
+        assert (r.structured["code"], r.structured.get("cause")) == expected, r.text
     r = run(
         "run_steps",
         steps({"input": "aid", "as": "result", "op": "aggregate", "by": "provider"}),
@@ -1418,7 +1433,13 @@ def test_a_refusal_states_its_elected_count_as_a_param():
     refusal = {"code": "no_observations", "action": "fix", "detail": "DFO elected 3 readings."}
     assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
     assert schema_errors({**refusal, "params": {"elected_count": "3"}}, "Refusal")
-    problem = {"code": "not_found", "action": "stop", "params": {}}
+    problem = {
+        "type": "https://docs.developmentfinance.org/codes/not_found",
+        "status": 404,
+        "code": "not_found",
+        "action": "stop",
+        "params": {},
+    }
     assert schema_errors(problem, "Problem") == []
 
 

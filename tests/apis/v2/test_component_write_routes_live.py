@@ -18,8 +18,6 @@ from dfo_apis.stores.database.v2_versions import insert_withdrawal
 from dfo_apis.v2.components import (
     DRAWING_PATH,
     LEGACY_PATH,
-    component_drawing_router,
-    component_legacy_router,
 )
 from dfo_apis.v2.datasets import drawing_router
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
@@ -63,6 +61,7 @@ def _writer_client(store, presentation, tmp_path, *, writes=True):
 
 
 _REFRESH = "refresh-secret"
+_PIN = "pin-secret"
 _FIRST_PARTY = {"x-dfo-principal": _REFRESH}
 
 
@@ -80,27 +79,18 @@ def _drawing_client(presentation, rig, *, legacy_frames=None, writes=False):
         legacy_frames=legacy_frames,
         component_writes=writes,
     )
-    include_routes(
-        app,
-        component_drawing_router(
-            presentation=lambda: presentation,
-            datasets=lambda: runtime,
-            legacy_frames=lambda: legacy_frames,
-        ),
-    )
-    include_routes(
-        app,
-        component_legacy_router(presentation=lambda: presentation, datasets=lambda: runtime),
-    )
     return ComponentClient(app)
 
 
 def _dataset_drawing_client(rig):
-    """A `/v2` app over `rig`'s runtime, admitting `_REFRESH` as the `refresh` grant, with the
-    dataset drawing operation (`datasets.drawing_router`) mounted."""
+    """A `/v2` app over `rig`'s runtime, admitting `_REFRESH` as the `refresh` grant and
+    `_PIN` as the `pin` grant, with the dataset drawing operation (`datasets.drawing_router`)
+    mounted."""
     runtime = replace(
         rig.runtime,
-        principals=Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),)),
+        principals=Principals(
+            header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh), (_PIN, Grant.pin))
+        ),
     )
     app = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime)
     include_routes(app, drawing_router(RuntimeCell(runtime)))
@@ -1270,7 +1260,13 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
         drawing_url, params={"dimension": "missing"}, headers={"x-dfo-principal": _REFRESH}
     )
     assert (missing.status_code, missing.json()["code"]) == (400, "request_invalid")
-    assert drawing.get(drawing_url).json()["code"] == "forbidden"
+    for principal, status, code in (
+        ({}, 401, "unauthenticated"),
+        ({"x-dfo-principal": "not-a-secret"}, 401, "unauthenticated"),
+        ({"x-dfo-principal": _PIN}, 403, "forbidden"),
+    ):
+        refused = drawing.get(drawing_url, headers=principal)
+        assert (refused.status_code, refused.json()["code"]) == (status, code), principal
     body = {
         "kind": "table",
         "source": {"dataset": rig.dataset, "version": version},
@@ -1445,6 +1441,10 @@ def test_a_citation_needs_a_fixed_source_and_a_signed_in_or_first_party_owner(
     ):
         failed = client.post(_PATH, json=request, headers=headers)
         assert (failed.status_code, failed.json()["code"]) == (status, code), request
+        if status == 401:
+            assert failed.headers["www-authenticate"] == (
+                'Bearer realm="dfo", error="insufficient_scope", scope="components"'
+            )
     assert _sql("SELECT count FROM datasets.daily_count WHERE class IN ('cite', 'component')") == []
     plain = client.post(_PATH, json={"kind": "source", "source": source}, headers=owner)
     assert plain.status_code == 201 and "version" not in plain.json()["links"]

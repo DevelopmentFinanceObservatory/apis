@@ -46,6 +46,7 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.component_counts import CountRefused
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
 from dfo_apis.v2.checks import json_body
@@ -558,6 +559,7 @@ def _create(
         raise ProblemError(
             "unauthenticated",
             detail="A citation needs a signed-in account or the website's first-party token.",
+            headers=scope_challenge("components"),
         )
     _listed(caller, payload)
     key = _request_key({"key": _idempotency_key(request)})
@@ -1114,7 +1116,7 @@ def component_writes_router(
     router = APIRouter()
     origins = frozenset(allowed_origins)
     checked = json_body(allowed_origins=origins)
-    checked_patch = json_body(cross_site=False)
+    checked_patch = json_body(check_origin=False, media_type="application/merge-patch+json")
 
     @router.post("/v2/components")
     async def create_component(request: Request) -> Response:
@@ -1137,13 +1139,6 @@ def component_writes_router(
         _check_origin(request, origins)
         runtime = datasets()
         admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-        media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if media != "application/merge-patch+json":
-            raise ProblemError(
-                "unsupported_media_type",
-                detail="Send Content-Type: application/merge-patch+json.",
-                headers={"Accept-Patch": "application/merge-patch+json"},
-            )
         patch = _validate(await checked_patch(request), "ComponentPatch")
         return await _run_read(
             _revise,

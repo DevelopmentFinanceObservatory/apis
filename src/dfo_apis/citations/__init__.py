@@ -1,7 +1,7 @@
 """The citation link of a v2 version: `{site}/v/{cv}`, outside the API major, so a citation
 outlives `/v2`. `site` is the public site origin (`PublicSiteSettings.public_site_url`,
 `DFO_PUBLIC_SITE_URL`), so an environment prints links to its own site; production's reads
-`https://developmentfinance.org/v/cv_...`. `citations.routes` serves the path."""
+`https://developmentfinance.org/v/cv_...`. `v2.citation_links` serves the path."""
 
 from __future__ import annotations
 

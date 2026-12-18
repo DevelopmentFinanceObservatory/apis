@@ -471,16 +471,25 @@ def test_older_reader_requires_legacy_authority_and_completed_cleanup(tmp_path, 
         _rollback_across(tmp_path, name, _PRESENTATION + change, table=_PRESENTATION_TABLE)
 
 
-def test_an_older_reader_runs_only_while_no_component_is_a_citation(tmp_path):
+def test_an_older_reader_runs_only_while_no_component_or_open_intent_is_a_citation(tmp_path):
     name = "1005_citation_kind.sql"
     state = (
         "CREATE TABLE presentation.v2_component (id TEXT, kind TEXT);"
+        "CREATE TABLE presentation.component_write (intent_key TEXT, request TEXT, state TEXT);"
         "INSERT INTO presentation.v2_component VALUES ('plain', 'source');"
+        "INSERT INTO presentation.component_write VALUES "
+        """('done', '{"editing_state": {"kind": "citation"}}', 'settled'),"""
+        """('open', '{"editing_state": {"kind": "source"}}', 'pending');"""
     )
     assert _rollback_across(tmp_path, name, state, table=_PRESENTATION_TABLE) == []
     cited = state + "INSERT INTO presentation.v2_component VALUES ('cited', 'citation');"
-    with pytest.raises(RollbackPreconditionError, match=name):
-        _rollback_across(tmp_path, name, cited, table=_PRESENTATION_TABLE)
+    opened = state + (
+        "INSERT INTO presentation.component_write VALUES "
+        """('create', '{"editing_state": {"kind": "citation"}}', 'pending');"""
+    )
+    for refused in (cited, opened):
+        with pytest.raises(RollbackPreconditionError, match=name):
+            _rollback_across(tmp_path, name, refused, table=_PRESENTATION_TABLE)
 
 
 def test_only_a_released_legacy_slot_can_lose_its_map(tmp_path):

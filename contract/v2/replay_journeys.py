@@ -186,10 +186,10 @@ def journey_a(r: Replay) -> str | None:
 
 def journey_b(r: Replay) -> str | None:
     sid = IDS["sector"]
-    o = r.call("GET", f"/v2/datasets/{sid}/options", params={"role": "recipient", "page_size": 20})
+    o = r.call("GET", f"/v2/datasets/{sid}/options", params={"axis": "recipient", "page_size": 20})
     r.check(
         o.status_code == 200 and o.json()["items"][0]["id"] == "country/KEN",
-        "options role=recipient -> 200",
+        "options axis=recipient -> 200",
     )
     e = r.call(
         "POST",

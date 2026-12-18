@@ -25,7 +25,7 @@ _RUNTIME = os.environ.get(
 _FILE = "1005_citation_kind.sql"
 _DATASET = "spec_" + "a" * 32
 _VERSION = "cv_" + "1" * 32
-_CITED, _CLEARED, _NEW, _NOTE = (f"comp_{letter * 26}" for letter in "ABCD")
+_CITED, _CLEARED, _NEW, _NOTE, _UNSETTLED = (f"comp_{letter * 26}" for letter in "ABCDE")
 
 pytestmark = [
     pytest.mark.live,
@@ -89,13 +89,20 @@ def _component(cur, component_id: str, kind: str, revisions: list[dict[str, obje
         )
 
 
-def _intent(cur, component_id: str, request: dict[str, object]) -> None:
+def _intent(cur, component_id: str, request: dict[str, object], *, settled: bool = True) -> None:
     cur.execute(
         "INSERT INTO presentation.component_write (intent_key, actor_key, dedup_key, batch_id, "
         "ordinal, attempt, component_id, base_seq, request, state, lease_until, "
-        "result_revision) VALUES (%s, 'user:account', %s, %s, 0, 1, %s, 0, %s, 'settled', "
-        "now(), 1)",
-        (uuid4().hex * 2, component_id, str(uuid4()), component_id, json.dumps(request)),
+        "result_revision) VALUES (%s, 'user:account', %s, %s, 0, 1, %s, 0, %s, %s, now(), %s)",
+        (
+            uuid4().hex * 2,
+            component_id,
+            str(uuid4()),
+            component_id,
+            json.dumps(request),
+            "settled" if settled else "pending",
+            1 if settled else None,
+        ),
     )
 
 
@@ -139,6 +146,8 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         _component(cur, _NEW, "citation", [state])
         _intent(cur, _NEW, new)
         _component(cur, _NOTE, "note", [{"kind": "note", "text": "Read me"}])
+        unsettled = _citation_request(_UNSETTLED)
+        _intent(cur, _UNSETTLED, _old_form(unsettled, cite=True), settled=False)
         conn.commit()
         untouched = _rows(conn)
         conn.close()
@@ -153,13 +162,14 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
             _NOTE: "note",
         }
         assert after["revisions"] == [
-            (_CITED, 1, state),
+            (_CITED, 1, plain),
             (_CITED, 2, state),
             (_CLEARED, 1, plain),
             (_CLEARED, 2, plain),
             *[row for row in untouched["revisions"] if row[0] in {_NEW, _NOTE}],
         ]
         assert after["intents"][_CITED] == cited
+        assert after["intents"][_UNSETTLED] == unsettled
         assert after["intents"][_NEW] == untouched["intents"][_NEW] == new
         cleared = after["intents"][_CLEARED]
         assert cleared["cite"] is None and cleared["editing_state"] == plain

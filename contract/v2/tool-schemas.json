@@ -95,7 +95,7 @@
                       "exclude": {
                         "type": "boolean",
                         "default": false,
-                        "description": "true leaves the entity out of the part, as in ODA to Africa excluding Egypt."
+                        "description": "true marks a place the question leaves out, as in ODA to Africa excluding Egypt. The place is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it."
                       }
                     },
                     "not": {
@@ -230,7 +230,7 @@
                   "required": [
                     "form"
                   ],
-                  "description": "The form the measure is asked in, such as per person or as a share.",
+                  "description": "The form the measure is asked in, such as per person or as a share. base goes only with rate or share, and scale only with per_head_base; any other pairing answers 400 request_invalid at the quantity.",
                   "properties": {
                     "form": {
                       "type": "string",
@@ -246,14 +246,47 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 120,
-                      "description": "The base a per_head_base or share counts against, in words."
+                      "description": "On rate and share, the quantity divided by, in words, such as GDP. Its words must occur in text; where they do not, the part answers without the base and carries a query_qualifier_dropped warning naming it."
                     },
                     "scale": {
                       "type": "integer",
                       "minimum": 2,
-                      "description": "The count a rate is stated per, such as 1000."
+                      "description": "On per_head_base, the count of people or events the measure is per, such as 1000 for per 1,000 live births."
                     }
-                  }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "required": [
+                          "base"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "form": {
+                            "enum": [
+                              "rate",
+                              "share"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "scale"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "form": {
+                            "const": "per_head_base"
+                          }
+                        }
+                      }
+                    }
+                  ]
                 },
                 "qualifiers": {
                   "type": "array",
@@ -263,7 +296,8 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\r\\n]+$"
+                    "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+                    "description": "One line with a character other than white space, and no control character or line or paragraph separator."
                   }
                 },
                 "breakdowns": {
@@ -274,7 +308,8 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\r\\n]+$"
+                    "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+$",
+                    "description": "One line with a character other than white space, and no control character or line or paragraph separator."
                   }
                 },
                 "purpose_codes": {
