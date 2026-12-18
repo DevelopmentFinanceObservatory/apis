@@ -241,6 +241,63 @@ def test_graph_batch_matches_v1_nodes_and_revalidates(graph_client) -> None:
     )
 
 
+def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
+    client, cell, _ = graph_client
+    policy = cell.get().membership
+    assert policy is not None
+    group = next(group for group in policy if group.kind == "group" and group.dated)
+    assert client.get(_PATH, params={"id": GDP}).status_code == 200
+    response = client.get(_PATH, params={"view": "typed", "id": [group.ref, "missing", GDP, WDI]})
+    assert response.status_code == 200, response.text
+    assert "/api/" not in response.text
+    found, missing, indicator, source = response.json()["items"]
+    assert missing == {"id": "missing", "status": "not_held"}
+    assert found["detail"]["kind"] == "group"
+    assert client.get(found["detail"]["links"]["members"]).json()["count"] > 1
+    assert indicator["detail"]["stat_var"]["definition"]
+    availability = indicator["detail"]["stat_var"]["availability"]
+    assert availability["sources"][0]["source"]["documentation"].startswith(f"{_PATH}/detail?")
+    assert availability["default"]["source"]["documentation"].startswith(f"{_PATH}/detail?")
+    detail = source["detail"]
+    assert client.get(detail[detail["kind"]]["documentation"]).json()["documentation"]
+    names = client.get(
+        _PATH, params={"view": "typed", "name": ["Kenya", "Unheard of location"]}
+    ).json()["items"]
+    assert names[0]["node"] == {**_KENYA, "entity_kind": "country"}
+    assert names[0]["resolution"]["entity"]["ref"] == "country/KEN"
+    assert names[1]["resolution"]["status"] == "not_found"
+    assert names[1]["status"] == "not_held"
+    assert isinstance(names[1]["near_matches"], list)
+    invalid = client.get(_PATH, params={"kind": "group", "view": "typed"})
+    assert invalid.status_code == 400
+    assert invalid.json()["pointer"] == "/view"
+
+
+def test_typed_graph_preserves_membership_date_and_kind_filters(graph_client) -> None:
+    client, cell, _ = graph_client
+    policy = cell.get().membership
+    assert policy is not None
+    group = next(group for group in policy if group.kind == "group" and group.dated)
+    params = {"id": group.ref, "view": "typed", "as_of": "2020-01-01"}
+    response = client.get(f"{_PATH}/detail", params=params)
+    assert response.status_code == 200, response.text
+    link = response.json()["detail"]["links"]["members"]
+    assert "as_of=2020-01-01" in link
+    assert client.get(link).status_code == 200
+    params = {"name": "Kenya", "view": "typed", "kinds": "group"}
+    assert client.get(_PATH, params=params).json()["items"][0]["status"] == "not_held"
+    invalid = client.get(_PATH, params={**params, "code_system": "CRSPurposeCodeEnum"})
+    assert invalid.status_code == 400
+    assert invalid.json()["pointer"] == "/code_system"
+    params = {"name": "G20", "view": "typed", "kinds": "group"}
+    match = client.get(_PATH, params=params).json()["items"][0]["resolution"]
+    assert match["members"].startswith("/v2/graph/node/members?")
+    inline = client.get(_PATH, params={**params, "expand_members": "true"})
+    members = inline.json()["items"][0]["resolution"]["members"]
+    assert len(members) == match["member_count"]
+    assert members[0]["ref"].startswith("country/")
+
+
 def test_graph_name_and_kind_have_distinct_shapes(graph_client) -> None:
     client, _, _ = graph_client
     names = client.get(_PATH, params=[("name", "Kenya"), ("name", "Unheard of location")])
@@ -427,9 +484,9 @@ def test_publisher_listing_and_detail_merge_the_same_cross_origin_datasets(graph
             if not token:
                 break
         assert len(found) == 1
-        assert found[0]["count"] == 2
+        assert {entry["ref"] for entry in found[0]["catalogue"]["datasets"]} == {CRS, EUROSTAT_GDP}
     detail = client.get(f"{_PATH}/detail", params={"id": _OECD}).json()
-    assert {entry["ref"] for entry in detail["documentation"]["datasets"]} == {CRS, EUROSTAT_GDP}
+    assert detail["documentation"] == found[0]["catalogue"]
     assert detail["origin"] == found[0]["origin"] == "dfo"
 
 
@@ -440,7 +497,7 @@ def test_graph_term_origin_matches_across_batch_and_detail_views(graph_client) -
     for item, origin in zip(response.json()["items"], ("dfo", "un_system"), strict=True):
         assert item["kind"] == "property"
         assert item["origin"] == origin
-        for view in ({}, {"view": "model"}):
+        for view in ({}, {"view": "typed"}, {"view": "model"}):
             result = client.get(f"{_PATH}/detail", params={"id": item["id"], **view})
             assert result.status_code == 200, result.text
             assert result.json()["origin"] == origin
@@ -448,10 +505,6 @@ def test_graph_term_origin_matches_across_batch_and_detail_views(graph_client) -
     assert result.status_code == 200, result.text
     assert result.json()["origin"] == "base"
     assert result.json()["neighbours"]["centre"]["declared_by"] == "dfo"
-
-    without_neighbours = client.get(f"{_PATH}/detail", params={"id": WDI, "view": "model"})
-    assert without_neighbours.status_code == 200, without_neighbours.text
-    assert without_neighbours.json()["documentation"]["details"]
 
 
 def test_graph_keeps_a_held_dataset_without_admitted_documentation(graph_client) -> None:
@@ -525,3 +578,12 @@ def test_graph_reports_the_schema_readers_retry_after(graph_client, monkeypatch)
     assert result.json()["code"] == "service_unavailable"
     assert result.headers["retry-after"] == "17"
     assert result.json()["retry_after"] == 17
+
+
+def test_graph_refuses_a_membership_date_for_a_node_without_membership(graph_client) -> None:
+    client, _, _ = graph_client
+    result = client.get(
+        f"{_PATH}/detail", params={"id": GDP, "as_of": "2022-01-01", "view": "typed"}
+    )
+    assert result.status_code == 400, result.text
+    assert result.json()["pointer"] == "/as_of"

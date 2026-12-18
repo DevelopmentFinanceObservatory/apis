@@ -945,6 +945,27 @@ paths:
           style: form
           explode: true
           schema: { type: array, minItems: 1, maxItems: 25, items: { type: string, minLength: 1, maxLength: 200 } }
+        - name: view
+          in: query
+          description: For id, include typed public detail. For name, include exact entity kinds and hints for unresolved names.
+          schema: { type: string, enum: [typed] }
+        - name: kinds
+          in: query
+          description: For typed names only. Defaults to places, organisations and groups. Repeat once per kind.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            items: { type: string, enum: [country, continent, subregion, continental_union, organisation, aggregate, place_other, group, code, other] }
+        - name: code_system
+          in: query
+          description: Restrict typed code matches to this graph id. Requires kinds=code.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: expand_members
+          in: query
+          description: Inline the members of groups and regions in typed name resolutions.
+          schema: { type: boolean, default: false }
         - name: kind
           in: query
           schema: { $ref: "#/components/schemas/NodeBrowseKind" }
@@ -1025,8 +1046,12 @@ paths:
           schema: { $ref: "#/components/schemas/NodeId" }
         - name: view
           in: query
-          description: The model view includes neighbours for any held node, including a value. Use it without place.
-          schema: { type: string, const: model }
+          description: The model view includes neighbours. The typed view returns the public node facts in detail. Use either without place.
+          schema: { type: string, enum: [model, typed] }
+        - name: as_of
+          in: query
+          description: Membership date for view=typed.
+          schema: { type: string, format: date }
         - $ref: "#/components/parameters/IfNoneMatch"
       x-problem-codes: [request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded]
       responses:
@@ -5170,6 +5195,41 @@ components:
         origin: { $ref: "#/components/schemas/NodeOrigin" }
         description: { type: string, description: The prose held on the node. Omitted when absent. }
 
+        entity_kind:
+          description: Exact entity kind for typed name lookups. Null when the resolved id has no held node.
+          type: [string, "null"]
+        detail: { $ref: "#/components/schemas/TypedNode" }
+
+    TypedNode:
+      description: Public graph node returned for an id with view=typed. The block named by kind carries the node's facts, except for other.
+      type: object
+      additionalProperties: false
+      required: [ref, label, kind, types, description, links, gaps, built_from]
+      properties:
+        ref: { $ref: "#/components/schemas/NodeId" }
+        label: { type: [string, "null"] }
+        kind: { type: string, enum: [stat_var, code_system, code, group, country, continent, subregion, continental_union, place_other, organisation, aggregate, unit, source, dataset, provenance, other] }
+        types: { type: array, items: { type: string } }
+        description: { type: [string, "null"] }
+        links: { type: object, additionalProperties: { type: string } }
+        gaps: { type: array, items: { type: string } }
+        built_from: { type: object, additionalProperties: { type: string } }
+        stat_var: { type: object }
+        code_system: { type: object }
+        code: { type: object }
+        group: { type: object }
+        country: { type: object }
+        continent: { type: object }
+        subregion: { type: object }
+        continental_union: { type: object }
+        place_other: { type: object }
+        organisation: { type: object }
+        aggregate: { type: object }
+        unit: { type: object }
+        source: { type: object }
+        dataset: { type: object }
+        provenance: { type: object }
+
     NodeDetail:
       type: object
       additionalProperties: false
@@ -5180,6 +5240,7 @@ components:
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
         description: { type: string, description: The prose held on the node. Omitted when absent. }
+        detail: { $ref: "#/components/schemas/TypedNode" }
         documentation:
           description: The catalogue entry for a publisher or the documentation for a Dataset or Provenance.
           oneOf:
@@ -5249,6 +5310,22 @@ components:
                   id: { $ref: "#/components/schemas/NodeId" }
                   status: { const: not_held }
 
+    NameResolution:
+      description: Full typed name match with explicit nulls for unavailable fields. Members are a v2 path or inline references.
+      type: object
+      required: [input, status, entity, matched, reading, projection, member_count, members, candidates, near_matches]
+      properties:
+        input: { type: string }
+        status: { type: string, enum: [resolved, ambiguous, not_found, not_held] }
+        entity: { type: [object, "null"] }
+        matched: { type: [object, "null"] }
+        reading: { type: [string, "null"] }
+        projection: { type: [string, "null"] }
+        member_count: { type: [integer, "null"] }
+        members: { type: [string, array, "null"], items: { type: object } }
+        candidates: { type: [array, "null"], items: { type: object } }
+        near_matches: { type: [array, "null"], items: { type: object } }
+
     NameLookup:
       type: object
       additionalProperties: false
@@ -5265,6 +5342,7 @@ components:
                 required: [name, status, node]
                 properties:
                   name: { type: string }
+                  resolution: { $ref: "#/components/schemas/NameResolution" }
                   status: { const: found }
                   node: { $ref: "#/components/schemas/Node" }
               - type: object
@@ -5272,6 +5350,7 @@ components:
                 required: [name, status, choices]
                 properties:
                   name: { type: string }
+                  resolution: { $ref: "#/components/schemas/NameResolution" }
                   status: { const: ambiguous }
                   choices:
                     type: array
@@ -5281,7 +5360,19 @@ components:
                 required: [name, status]
                 properties:
                   name: { type: string }
+                  resolution: { $ref: "#/components/schemas/NameResolution" }
                   status: { const: not_held }
+                  node: { $ref: "#/components/schemas/Node" }
+                  near_matches:
+                    description: Suggestions for a typed name lookup with no match. A known but unheld id has node instead.
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, label]
+                      properties:
+                        id: { $ref: "#/components/schemas/NodeId" }
+                        label: { type: string }
 
     NodePage:
       type: object
