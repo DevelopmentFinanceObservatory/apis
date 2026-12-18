@@ -224,8 +224,10 @@ def _legacy_frame(component: ComponentRevision, saved: ReadPageItem | None) -> F
     state = component.editing_state
     if "legacy_component_id" not in state:
         return None
-    dataset = saved.frame_spec_id if saved else state.get("legacy_frame_spec_id")
-    version = saved.frame_content_version if saved else state.get("legacy_frame_content_version")
+    dataset = (saved.frame_spec_id if saved else None) or state.get("legacy_frame_spec_id")
+    version = (saved.frame_content_version if saved else None) or state.get(
+        "legacy_frame_content_version"
+    )
     if isinstance(dataset, str) and isinstance(version, str):
         return FrameRef(spec_id=dataset, content_version=version)
     return None
@@ -277,7 +279,8 @@ def attach_drawing(
             body["drawn_on"] = {"version": version.version_id}
     if version is None:
         return None
-    body["links"] = {"data": data_href(version.dataset_id, version.version_id, "csv")}
+    links = body.setdefault("links", {})
+    links["data"] = data_href(version.dataset_id, version.version_id, "csv")
     if version.expires_at is not None and component.owner_kind in {None, "guest"}:
         body["warnings"] = [
             {
