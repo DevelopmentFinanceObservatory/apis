@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import pyarrow.parquet as pq
@@ -20,7 +21,11 @@ from dfo_apis.presentation.components.selection import (
     read_rows,
 )
 from dfo_apis.presentation.components.selection import encoded as encoded
-from dfo_apis.presentation.store.v2_component_reads import ComponentRevision, ReadPageItem
+from dfo_apis.presentation.store.v2_component_reads import (
+    ComponentRevision,
+    ReadPageItem,
+    SavedDrawing,
+)
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore
@@ -236,3 +241,43 @@ def attach_drawing(
     if body.get("cite") is True:
         links["version"] = version_href(version.dataset_id, version.version_id)
     return version.version_id
+
+
+def attach_saved_history(
+    body: dict[str, Any],
+    drawings: Sequence[SavedDrawing],
+    *,
+    start: datetime,
+    versions: Mapping[tuple[str, str], tuple[str, str]],
+) -> None:
+    """Project served versions alongside a frozen item without replacing its saved drawing."""
+    dataset = (body.get("source") or {}).get("dataset")
+    if not drawings or not isinstance(dataset, str):
+        return
+
+    history: list[dict[str, Any]] = []
+    initial = (body.get("drawn_on") or {}).get("version")
+    if isinstance(initial, str) and len(drawings) < 50 and drawings[-1].since > start:
+        history.append(
+            {
+                "version": initial,
+                "since": start.astimezone(UTC).isoformat(),
+                "revision": body["revision"],
+            }
+        )
+
+    for drawing in reversed(drawings):
+        mapped = versions.get((drawing.frame_spec_id, drawing.frame_content_version))
+        if mapped is None or mapped[0] != dataset:
+            continue
+        version = mapped[1]
+        if not history or history[-1]["version"] != version:
+            history.append(
+                {
+                    "version": version,
+                    "since": drawing.since.astimezone(UTC).isoformat(),
+                    "revision": body["revision"],
+                }
+            )
+    if history:
+        body["history"] = list(reversed(history))

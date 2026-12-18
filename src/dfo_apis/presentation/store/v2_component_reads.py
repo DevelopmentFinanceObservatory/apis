@@ -63,6 +63,14 @@ class ReadPageItem(BaseModel):
     available: bool = True
 
 
+class SavedDrawing(BaseModel):
+    """One frame served by a legacy slot during its page revision."""
+
+    frame_spec_id: str
+    frame_content_version: str
+    since: datetime
+
+
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
 
 
@@ -167,6 +175,62 @@ def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPa
         else:
             recovered.append(item.model_copy(update={"available": False}))
     return recovered
+
+
+def historical_page_drawings(
+    tx: Transaction, page: ComponentRevision, *, before: datetime
+) -> dict[int, list[SavedDrawing]]:
+    """Read the legacy live slot timeline inside the saved page's membership interval."""
+    old_id = page.editing_state.get("legacy_share_id")
+    old_revision = page.editing_state.get("legacy_share_revision")
+    if not isinstance(old_id, str) or not isinstance(old_revision, int):
+        return {}
+    # A legacy edit can precede projection of the next page. A v2 edit can end
+    # the interval without writing a legacy revision at all.
+    rows = tx.fetch_all(
+        """
+        WITH membership AS (
+            SELECT s.*, r.created_at AS starts_at, LEAST(%s, later.created_at) AS ends_at,
+                   row_number() OVER (ORDER BY s.slot) AS position
+            FROM presentation.share_slot s
+            JOIN presentation.share_revision r USING (share_id, revision)
+            LEFT JOIN presentation.share_revision later
+                ON later.share_id = s.share_id AND later.revision = s.revision + 1
+            WHERE s.share_id = %s AND s.revision = %s AND s.component_id IS NOT NULL
+        )
+        SELECT m.position, f.frame_spec_id, f.frame_content_version,
+               GREATEST(m.starts_at, f.first_served_at) AS since
+        FROM membership m
+        CROSS JOIN LATERAL (
+            SELECT timeline.* FROM (
+                (
+                    SELECT * FROM presentation.served_frame f
+                    WHERE f.share_id = m.share_id AND f.slot = m.slot
+                      AND f.first_served_at <= m.starts_at
+                    ORDER BY f.first_served_at DESC, f.id DESC LIMIT 1
+                )
+                UNION ALL
+                (
+                    SELECT * FROM presentation.served_frame f
+                    WHERE f.share_id = m.share_id AND f.slot = m.slot
+                      AND f.first_served_at > m.starts_at AND f.first_served_at < m.ends_at
+                    ORDER BY f.first_served_at DESC, f.id DESC LIMIT 50
+                )
+            ) timeline
+            WHERE timeline.component_id = m.component_id
+              AND timeline.component_revision = m.component_revision
+              AND timeline.frame_spec_id IS NOT NULL
+            ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 50
+        ) f
+        WHERE m.starts_at < m.ends_at
+        ORDER BY m.position, since DESC, f.id DESC
+        """,
+        (before, old_id, old_revision),
+    )
+    drawings: dict[int, list[SavedDrawing]] = {}
+    for row in rows:
+        drawings.setdefault(cast(int, row["position"]), []).append(SavedDrawing.model_validate(row))
+    return drawings
 
 
 def list_components(

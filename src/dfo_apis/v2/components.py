@@ -23,6 +23,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     ReadPageItem,
     RevisionEntry,
     component_revision,
+    historical_page_drawings,
     list_components,
     mapped_revision,
     revision_entries,
@@ -30,6 +31,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     sample_components,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
+from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
@@ -39,6 +41,7 @@ from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
     LegacyFrames,
     attach_drawing,
+    attach_saved_history,
     encoded,
     limited,
 )
@@ -310,7 +313,13 @@ def _get(
         if selected.current and selected.drawn_on is not None:
             tags.append(selected.drawn_on)
         expanded: list[tuple[ReadPageItem, _Read | None]] = []
+        drawings = {}
         if expand and selected.kind == "page":
+            next_revision = next(
+                (entry for entry in read.entries if entry.revision > selected.revision), None
+            )
+            if next_revision is not None:
+                drawings = historical_page_drawings(tx, selected, before=next_revision.created_at)
             for item in read.items:
                 if not item.available:
                     expanded.append((item, None))
@@ -348,7 +357,19 @@ def _get(
         body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
     if expand and selected.kind == "page":
         items: list[dict[str, Any] | str] = []
-        for item, member_read in expanded:
+        start = next(
+            entry.created_at for entry in read.entries if entry.revision == selected.revision
+        )
+        historical_versions = {}
+        if drawings:
+            frames = {
+                (drawing.frame_spec_id, drawing.frame_content_version)
+                for timeline in drawings.values()
+                for drawing in timeline
+            }
+            with runtime.store.transaction() as tx:
+                historical_versions = equivalent_frame_versions(tx, sorted(frames))
+        for position, (item, member_read) in enumerate(expanded, start=1):
             if member_read is None:
                 items.append(item.item_id)
                 continue
@@ -376,6 +397,10 @@ def _get(
             tags.append(item.item_id)
             if version is not None:
                 tags.append(version)
+            if frozen and position in drawings:
+                attach_saved_history(
+                    item_body, drawings[position], start=start, versions=historical_versions
+                )
         body["items"] = items
     cache = (
         CacheClass.NO_STORE

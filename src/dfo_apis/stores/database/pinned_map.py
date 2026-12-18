@@ -78,6 +78,33 @@ def pinned_version_under(
     return None if row is None else PinnedMapping(**cast("dict[str, Any]", row))
 
 
+def equivalent_frame_versions(
+    tx: Transaction, frames: Sequence[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """Resolve v1 or canonical frame pairs to the recorded v2 dataset and version."""
+    if not frames:
+        return {}
+    datasets, versions = zip(*frames, strict=True)
+    rows = tx.fetch_all(
+        """
+        SELECT frame.dataset, frame.version, v.dataset_id, v.id AS version_id
+        FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
+        LEFT JOIN datasets.pinned_version_map m
+            ON m.old_dataset = frame.dataset AND m.old_version = frame.version
+        JOIN datasets.v2_version v ON v.id = COALESCE(m.new_version, frame.version)
+            AND v.dataset_id = COALESCE(m.dataset_id, frame.dataset)
+        """,
+        (list(datasets), list(versions)),
+    )
+    return {
+        (cast(str, row["dataset"]), cast(str, row["version"])): (
+            cast(str, row["dataset_id"]),
+            cast(str, row["version_id"]),
+        )
+        for row in rows
+    }
+
+
 class PinnedPair(NamedTuple):
     """A v1 version record the map maps to the v2 version `version_id`."""
 
