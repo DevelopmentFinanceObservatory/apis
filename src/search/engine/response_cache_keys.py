@@ -225,12 +225,12 @@ def interpreted_key(
     layer 2: its `InterpretedRequest`, every part's every field but `pointer` (each
     part's stated scope as `stated_scope.intake_key_document` states it), with the
     `reader` and whether the query names sources alone (`parser_parts.parsed_sources_alone`),
-    which turns a request whose parts find no measure into a catalogue answer, and the
+    which turns a request whose parts yield no measure into a catalogue answer, and the
     `read_warnings` of what the reading's clamp left out (`parser_read.clamped`), which the
     answer states: a reading clamped to six measures and a reading of those six read as one
     request but warn apart. Two wordings
     share an entry exactly when they read as the same request; the echo, the one place the
-    answer quotes the query whole, is the hit's own (`response_cache_flow`). The request's
+    answer quotes the query whole, belongs to the hit (`response_cache_flow`). The request's
     step `timing` is not read."""
     document: dict[str, object] = {
         "scope": scope,

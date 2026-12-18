@@ -304,7 +304,7 @@ def _worded_names(
     unnamed: list[Unnamed],
 ) -> list[str]:
     """Those of `names` that take a wording: the top candidate past the listed-name gate is
-    `entity_id`, and the name holds no set noun or qualifier (`_unworded_reason`). Each
+    `entity_id`, and the name lacks any set noun or qualifier (`_unworded_reason`). Each
     other name goes to `unnamed` with its reason."""
     worded: list[str] = []
     for name in names:

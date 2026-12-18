@@ -383,8 +383,8 @@ class CacheScope:
         """Look up layer 2 for a request the `reader` read from the raw_text `query`, by
         what its fan-out reads and the `read_warnings` its answer states
         (`interpreted_key`). A hit keeps the stored answer and
-        echoes this request's own `query`, the one place the answer quotes it whole; it
-        reports `llm_usage`, the tokens the read spent. The texts the key holds are each
+        echoes this request's `query`, the one place the answer quotes it whole; it
+        reports `llm_usage`, the tokens the read spent. The texts the key contains are each
         part's measure and role query and the request's query text and unclaimed
         stretches, so an answer whose model call read any other words of the query is not
         stored. The first miss owns the layer-2 lease (`_acquire`)."""
