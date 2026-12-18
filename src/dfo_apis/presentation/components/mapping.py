@@ -204,6 +204,12 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
         WHERE s.old_id > %s AND (m.old_id IS NULL OR (m.authority = 'v1' AND (
             m.legacy_revision < s.revision OR m.legacy_owner IS DISTINCT FROM s.owner
             OR m.legacy_deleted_at IS DISTINCT FROM s.deleted_at
+            OR (s.deleted_at IS NOT NULL AND EXISTS (
+                SELECT 1 FROM presentation.v2_component_map slot
+                JOIN presentation.v2_component c ON c.id = slot.comp_id
+                WHERE slot.kind = 'slot' AND slot.authority = 'v1'
+                  AND starts_with(slot.old_id, s.old_id || ':') AND c.withdrawn_at IS NULL
+            ))
         )))
         ORDER BY s.old_id LIMIT %s
         """,
