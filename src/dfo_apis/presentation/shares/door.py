@@ -160,7 +160,11 @@ answers the slot's card as `GET /api/presentation/components/{component_id}` rea
 `x-dfo-freshness` and `x-dfo-checked-at` headers, strong `ETag`, 304 and caching are the data
 route's, and its `ETag` also covers the frame's retention and, on a newer frame, the vocabulary
 revision the read is worded in. A note's card is its stored read. A slot number the share has
-not had, or an empty slot, answers 404 `not_found`.
+not had, or an empty slot, answers 404 `not_found`. A slot whose frame was taken down answers 404
+`frame_unavailable` with cause `revoked`, before a 304. Both slot routes answer 404 `not_found`
+for a card, or a slot's component, that an operator or owner withdrew (`slots.shown_card`). The
+takedown of a version withdraws a card for every revision, and a slot on a revision that draws
+another version keeps answering.
 
 Both slot routes take `spec_id` and `content_version`, which name a frame together, as the history's
 `frame` and the card read's `frame` state it; one without the other, or either not a well-formed id,
@@ -306,7 +310,7 @@ from dfo_apis.presentation.frames.frame_store import (
 )
 from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import NewestFrames
-from dfo_apis.presentation.reads.retention import stated_retention
+from dfo_apis.presentation.reads.retention import FrameStanding, frame_standing
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
 from dfo_apis.presentation.shares.access import (
     ShareImportNotPermitted,
@@ -362,7 +366,7 @@ from dfo_apis.presentation.shares.slots import (
     serve_slot,
     serve_slot_card,
     serving_frame,
-    slot_card,
+    shown_card,
 )
 from dfo_apis.presentation.store.card_pins import (
     pin_card_frames,
@@ -1507,7 +1511,7 @@ async def read_share_slot_data(
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
-        card = slot_card(share, slot)
+        card = shown_card(share, slot, deps=deps)
         # A note's slot refuses `not_found` in `serve_slot`, with a frame named or not.
         resolved = (
             named_frame(
@@ -1563,7 +1567,7 @@ async def read_share_slot_card(
 
     def job() -> Response:
         share = deps.share_store.read_share(share_id=share_id)
-        card = slot_card(share, slot)
+        card = shown_card(share, slot, deps=deps)
         resolved = (
             named_frame(
                 share=share,
@@ -1584,12 +1588,16 @@ async def read_share_slot_card(
         elif if_none_match is not None:
             state = _settled_state(share, slot=slot, card=card, deps=deps)
             if state is not None:
-                retention = (
-                    stated_retention(state.frame, snapshot_reader=deps.snapshot_reader)
+                standing = (
+                    frame_standing(state.frame, snapshot_reader=deps.snapshot_reader)
                     if state.frame is not None
-                    else None
+                    else FrameStanding(retention=None)
                 )
-                if matches(if_none_match, tag := etag(share, card, state, retention)):
+                # A frame that was taken down is refused or replaced below, whatever the client
+                # has cached.
+                if standing.taken_down is None and matches(
+                    if_none_match, tag := etag(share, card, state, standing.retention)
+                ):
                     headers = slot_headers(share, state=state, etag=tag)
                     return Response(status_code=304, headers=headers)
         data = serve_slot_card(share=share, slot=slot, deps=deps, named=resolved)

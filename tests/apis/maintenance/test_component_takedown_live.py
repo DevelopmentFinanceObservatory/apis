@@ -19,7 +19,7 @@ from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import component_pass, mapping, write
-from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
+from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
 from dfo_apis.presentation.shares import slot_pass
 from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -51,6 +51,7 @@ from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.presentation.store import test_v2_component_map as map_fixtures
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
+    connect_live,
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.test_versions_live import _rig
@@ -810,6 +811,153 @@ def _two_card_share(presentation, old_id, *, mode, owner, revision=1):
         )
 
 
+def _expire(store, version):
+    """Expire a version no one holds any more."""
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.hold SET released_at = now() "
+            "WHERE version_id = %s AND released_at IS NULL",
+            (version,),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_version SET kept_at = NULL, "
+            "expires_at = now() - interval '1 day' WHERE id = %s",
+            (version,),
+        )
+
+
+def _shares_client(presentation, store, frames):
+    surface = presentation_surface(
+        frame_store=frames,
+        revision_store=LivePresentationStore(store=presentation),
+        release_registry=BakedReleaseRegistry(),
+        snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        live_refresh=LiveRefreshPrincipal(header="x-dfo-principal", principal="refresh"),
+        share_store=LiveShareStore(store=presentation),
+        allowances=Allowances(limit=50),
+        caller_settings=CallerSettings(caller_hmac_key=SecretStr("takedown-test-key")),
+    )
+    return TestClient(
+        create_app([surface]),
+        headers={"x-forwarded-for": "203.0.113.7"},
+        raise_server_exceptions=False,
+    )
+
+
+def _stored_card(presentation, frames, monkeypatch, version):
+    """Store a bar chart on `version` and make it the card that `_share` shows."""
+    card = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=LivePresentationStore(store=presentation),
+        release_registry=BakedReleaseRegistry(),
+        frame_ref=FrameRef(_DATASET, version),
+    )
+    monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
+    return card
+
+
+@pytest.mark.parametrize("target", ["card", "slot"])
+def test_a_v1_share_stops_showing_what_an_operator_withdrew(
+    presentation, store, copies, monkeypatch, target
+):
+    frames = FakeFrameStore()
+    card = _stored_card(presentation, frames, monkeypatch, _OTHER)
+    live, fixed, turned = "liveOneA", "oldOneAb", "oldTwoAb"
+    map_fixtures._share(presentation, live, version=_OTHER, mode="live")
+    map_fixtures._share(presentation, fixed, version=_OTHER)
+    map_fixtures._share(presentation, turned, version=_OTHER, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    # v1 retires the slot's component when its share becomes a snapshot, which hides nothing.
+    LiveShareStore(store=presentation).snapshot_share(
+        share_id=turned,
+        revision=1,
+        frames={1: FrameRef(_DATASET, _OTHER)},
+        renderings={},
+    )
+    token = "shw_" + "a" * 43
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
+            (write_token_digest(token), live),
+        )
+
+    def read(client, headers=None):
+        return {
+            (share, route): client.get(
+                f"/api/presentation/shares/{share}/slots/1{route}",
+                headers=(headers or {}).get((share, route)),
+            )
+            for share in (live, fixed, turned)
+            for route in ("", "/data")
+        }
+
+    with _shares_client(presentation, store, frames) as client:
+        before = read(client)
+        assert {reply.status_code for reply in before.values()} == {200}, before
+        old_id = card.component_id if target == "card" else f"{live}:1"
+        component = mapping.mapped_component_id(presentation, old_id)
+        assert component is not None
+        assert withdraw_component(
+            presentation=presentation,
+            datasets=store,
+            component_id=component,
+            cause="admin:the title is wrong",
+            by="operator",
+        )
+        # A client that kept the card from before the withdrawal gets no 304 either.
+        kept = {key: {"if-none-match": reply.headers["etag"]} for key, reply in before.items()}
+        for headers in (None, kept):
+            for (share, route), reply in read(client, headers).items():
+                if target == "card" or share == live:
+                    assert (reply.status_code, reply.json()["code"]) == (404, "not_found"), (
+                        share,
+                        route,
+                    )
+                else:
+                    assert reply.status_code == (200 if headers is None else 304)
+        replaced = client.put(
+            f"/api/presentation/shares/{live}",
+            json={"cards": [{"component_id": card.component_id, "revision": 1}]},
+            headers={"x-dfo-write-token": token},
+        )
+        assert replaced.status_code == (404 if target == "card" else 200), replaced.text
+
+
+@pytest.mark.parametrize("gone", ["withdrawn", "withdrawn-and-deleted", "expired", "deleted"])
+def test_a_slot_card_refuses_only_a_frame_that_was_taken_down(
+    presentation, store, copies, monkeypatch, gone
+):
+    """The card has no v2 component, as on a deployment with the component features off."""
+    frames = FakeFrameStore()
+    _stored_card(presentation, frames, monkeypatch, _OTHER)
+    map_fixtures._share(presentation, "oldOneAb", version=_OTHER)
+    path = "/api/presentation/shares/oldOneAb/slots/1"
+    with _shares_client(presentation, store, frames) as client:
+        before = client.get(path)
+        assert before.status_code == 200, before.text
+        with store.transaction() as tx:
+            if gone.startswith("withdrawn"):
+                v2_versions.insert_withdrawal(
+                    tx, version_id=_OTHER, withdrawn_by="operator", reason="wrong values"
+                )
+        if gone == "expired":
+            _expire(store, _OTHER)
+        if gone.endswith("deleted"):
+            connection = connect_live()
+            connection.cursor().execute("DELETE FROM datasets.v2_version WHERE id = %s", (_OTHER,))
+            connection.commit()
+            connection.close()
+        after = client.get(path)
+        unkept = {key: value for key, value in before.json().items() if key != "retention"}
+        if gone.startswith("withdrawn"):
+            assert (after.status_code, after.json()["code"]) == (404, "frame_unavailable")
+            assert after.json()["cause"]["code"] == "revoked"
+        else:
+            assert after.status_code == 200, after.text
+            assert {k: v for k, v in after.json().items() if k != "retention"} == unkept
+
+
 def _component_client(store, presentation, tmp_path):
     return TestClient(
         build_v2_app(
@@ -823,7 +971,7 @@ def _component_client(store, presentation, tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["snapshot", "live"])
-@pytest.mark.parametrize("gone", ["withdrawn", "expired"])
+@pytest.mark.parametrize("gone", ["withdrawn", "expired", "input-expired"])
 @pytest.mark.parametrize("change", ["revision", "owner", "first-map"])
 def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     presentation, store, copies, tmp_path, monkeypatch, change, gone, mode
@@ -841,12 +989,7 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     if gone == "withdrawn":
         assert not _takedown(store, copies, presentation).failed
     else:
-        with store.transaction() as tx:
-            tx.execute(
-                "UPDATE datasets.v2_version SET kept_at = NULL, "
-                "expires_at = now() - interval '1 day' WHERE id = %s",
-                (_DERIVED,),
-            )
+        _expire(store, _INPUT if gone == "input-expired" else _DERIVED)
     if change == "revision":
         _two_card_share(presentation, old_id, mode=mode, owner="account", revision=2)
     elif change == "owner":
@@ -865,8 +1008,12 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     with _component_client(store, presentation, tmp_path) as client:
         shown = client.get(f"/v2/components/{old_id}?expand=items", headers=headers)
         assert shown.status_code == 200, shown.text
-        missing, available = shown.json()["items"]
-        assert isinstance(missing, str)
+        first, available = shown.json()["items"]
+        if gone == "input-expired":
+            # The saved frame is readable, so the page shows it and holds it.
+            assert first["drawn_on"]["version"] == _DERIVED
+            first = first["id"]
+        assert isinstance(first, str)
         assert available["drawn_on"]["version"] == _OTHER
         path = f"/v2/components/{mapped}"
         etag = client.get(path, headers=headers).headers["etag"]
@@ -881,9 +1028,55 @@ def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
         )
         assert edited.status_code == 200, edited.text
         assert edited.json()["title"] == "Edited"
-        assert edited.json()["items"] == [missing, available["id"]]
+        assert edited.json()["items"] == [first, available["id"]]
     assert ("component", mapped) in _holders(store, _OTHER)
-    assert ("component", mapped) not in _holders(store, _DERIVED)
+    held = gone == "input-expired"
+    assert (("component", mapped) in _holders(store, _DERIVED)) == held
+    with store.transaction() as tx:
+        saved = v2_versions.get_version(tx, _DERIVED)
+    assert (saved.expires_at is None) == held or gone == "withdrawn"
+    assert gone != "input-expired" or _holders(store, _INPUT) == set()
+
+
+def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    body = {"kind": "source", "source": {"dataset": _DATASET, "version": _DERIVED}}
+    with _component_client(store, presentation, tmp_path) as client:
+        created = _write(
+            presentation,
+            store,
+            copies,
+            _SOURCE.model_copy(
+                update={"cite": None, "counts": (), "editing_state": {**body, "published": True}}
+            ),
+        )
+        holder = ("component", created.component_id)
+        _expire(store, _INPUT)
+        path = f"/v2/components/{created.component_id}"
+        shown = client.get(path, headers=headers)
+        assert shown.status_code == 200, shown.text
+        merge = {"Content-Type": "application/merge-patch+json"}
+        edited = client.patch(
+            path,
+            json={"title": "Edited"},
+            headers={**headers, **merge, "If-Match": shown.headers["etag"]},
+        )
+        assert edited.status_code == 200, edited.text
+        assert _holders(store, _DERIVED) == {holder}
+
+        # A new component, and a citation, still need every input.
+        new = client.post("/v2/components", json={**body, "title": "New"}, headers=headers)
+        cited = client.patch(
+            path,
+            json={"cite": True},
+            headers={**headers, **merge, "If-Match": edited.headers["etag"]},
+        )
+        assert {(reply.status_code, reply.json()["code"]) for reply in (new, cited)} == {
+            (410, "version_expired")
+        }
+    assert _holders(store, _DERIVED) == {holder}
 
 
 @pytest.mark.parametrize("mapped_first", [True, False])

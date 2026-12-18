@@ -309,11 +309,45 @@ def hidden_legacy_share(tx: Transaction, share_id: str) -> str | None:
     return cast(str, row["id"]) if row else None
 
 
+def _is_takedown(cause: str) -> bool:
+    """Whether the withdrawal followed the takedown of a version the component drew."""
+    return cause.startswith("takedown:")
+
+
 def can_replace_withdrawn_slot(cause: object) -> bool:
     """A later v1 slot drawing may replace an emptied slot or a removed version."""
-    return isinstance(cause, str) and (
-        cause == "legacy_slot_empty" or cause.startswith("takedown:")
+    return isinstance(cause, str) and (cause == "legacy_slot_empty" or _is_takedown(cause))
+
+
+def hides_v1_drawing(cause: str) -> bool:
+    """Whether a withdrawal of a card, or of a slot's component, closes the v1 slots showing it.
+
+    A takedown withdraws the component for one version it drew, so a slot on another version
+    keeps showing. v1 itself retires a slot's component when the slot is emptied or its share
+    becomes a snapshot, and the share goes on showing what it records. Any other cause is the
+    decision of an operator or owner to withdraw the component.
+    """
+    return not _is_takedown(cause) and cause not in {
+        "legacy_slot_empty",
+        "legacy_share_snapshotted",
+    }
+
+
+def legacy_withdrawals(tx: Transaction, old_ids: Sequence[str]) -> tuple[str, ...]:
+    """The causes of the withdrawals of the components these v1 cards and slots map to. A slot's
+    old id is its share id and number, joined by a colon."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return ()
+    rows = tx.fetch_all(
+        "SELECT w.cause FROM presentation.v2_component_map m "
+        "JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id "
+        "WHERE m.old_id = ANY(%s) AND m.kind IN ('component', 'slot') ORDER BY m.old_id",
+        (list(old_ids),),
     )
+    return tuple(cast(str, row["cause"]) for row in rows)
 
 
 def legacy_stamp(

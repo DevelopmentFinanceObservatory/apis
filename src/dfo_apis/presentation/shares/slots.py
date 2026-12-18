@@ -90,7 +90,7 @@ from dfo_apis.presentation.reads.newest_frames import (
     NewestPending,
     NewestUnreplayable,
 )
-from dfo_apis.presentation.reads.retention import stated_retention
+from dfo_apis.presentation.reads.retention import frame_standing, stated_retention
 from dfo_apis.presentation.store.shares import (
     Freshness,
     ServedPage,
@@ -99,12 +99,12 @@ from dfo_apis.presentation.store.shares import (
     ShareRecord,
     SlotCheck,
 )
+from dfo_apis.presentation.store.v2_components import hides_v1_drawing
 from dfo_apis.presentation.wire.reply import serialize_read_reply
 from dfo_apis.presentation.wire.routes import SHARES_ENDPOINT
 from dfo_apis.presentation.wire.stored_intent import replaying_stored_intent
 from dfo_data_tools.assembler.core.ports import (
     FRAME_UNAVAILABLE_OUTCOME,
-    DraftNotFound,
     FrameRef,
     FrameUnavailable,
     RevisionRecord,
@@ -146,6 +146,7 @@ __all__ = [
     "serve_slot",
     "serve_slot_card",
     "serving_frame",
+    "shown_card",
     "slot_card",
 ]
 
@@ -179,8 +180,8 @@ _CLAIM_TTL = timedelta(seconds=2 * PRESENTATION_COMPONENTS_TIMEOUT_SECONDS)
 
 
 class ShareSlotEmpty(Exception):
-    """The share has no slot at this number, or the slot has no card. Maps to 404
-    `not_found`."""
+    """The share has no slot at this number, or the slot has no card, or an operator or owner
+    withdrew what it shows. Maps to 404 `not_found`."""
 
     def __init__(self, *, share_id: str, slot: int) -> None:
         self.share_id = share_id
@@ -309,6 +310,20 @@ def slot_card(share: ShareRecord, slot: int) -> ShareCard:
         if card is not None:
             return card
     raise ShareSlotEmpty(share_id=share.id, slot=slot)
+
+
+def shown_card(share: ShareRecord, slot: int, *, deps: SharesDeps) -> ShareCard:
+    """The card a read of slot `slot` of `share` may show: `slot_card`, unless an operator or
+    owner withdrew the card or the slot (`hides_v1_drawing`).
+
+    Raises:
+        ShareSlotEmpty: No such slot, it has no card, or its card is withdrawn.
+    """
+    card = slot_card(share, slot)
+    causes = deps.share_store.slot_withdrawals(share_id=share.id, slot=slot, card=card)
+    if any(map(hides_v1_drawing, causes)):
+        raise ShareSlotEmpty(share_id=share.id, slot=slot)
+    return card
 
 
 def serving_frame(*, share: ShareRecord, slot: int, card: ShareCard, deps: SharesDeps) -> FrameRef:
@@ -676,7 +691,8 @@ def serve_slot_card(
 
     Raises:
         ShareSlotEmpty: No such slot, or it has no card.
-        Any refusal of drawing the card on the frame it serves.
+        FrameUnavailable: The frame it serves was taken down.
+        Any other refusal of drawing the card on the frame it serves.
     """
     card = slot_card(share, slot)
     record = read_stored_revision(
@@ -688,7 +704,7 @@ def serve_slot_card(
         retention = (
             named.retention
             if named is not None
-            else stated_retention(on, snapshot_reader=deps.snapshot_reader)
+            else _shown_retention(card, share=share, slot=slot, frame=on, deps=deps)
         )
         return {**document, "retention": retention}
 
@@ -729,28 +745,25 @@ def serve_slot_card(
     )
 
 
-def _require_shown_frame(card: ShareCard, *, frame: FrameRef, deps: SharesDeps) -> None:
-    """Refuse the stored read of a withdrawn card unless `frame` is still available. A stored
-    read loads no frame, so nothing else would refuse the values of a withdrawn version.
+def _shown_retention(
+    card: ShareCard, *, share: ShareRecord, slot: int, frame: FrameRef, deps: SharesDeps
+) -> dict[str, object] | None:
+    """The retention the slot card states for `frame`, the frame it is drawn on. The card's
+    stored read loads no frame, so this read is what refuses the values of one taken down.
 
     Raises:
-        FrameUnavailable: The card is withdrawn and `frame` is withdrawn or gone (`revoked`).
-        RetentionUnavailable: The card is withdrawn and the standing of `frame` cannot be read.
+        FrameUnavailable: `frame` was taken down (`revoked`).
+        RetentionUnavailable: The standing of `frame` cannot be read, and the card or its slot
+            was withdrawn for a takedown, which may have been of `frame`.
     """
-    try:
-        deps.revision_store.read_revision(component_id=card.component_id, revision=card.revision)
-    except DraftNotFound:
-        pass
-    else:
-        return
-    try:
-        retention = frame_retentions.frame_retention(frame, snapshot_reader=deps.snapshot_reader)
-    except RetentionUnreadable as exc:
-        raise FrameUnavailable(reason="revoked", detail=str(exc)) from exc
-    except V2RecordUnreadable:
-        raise RetentionUnavailable from None
-    if retention is None:
+    standing = frame_standing(frame, snapshot_reader=deps.snapshot_reader)
+    if standing.taken_down is not None:
+        raise FrameUnavailable(reason="revoked", detail=standing.taken_down)
+    if not standing.known and deps.share_store.slot_withdrawals(
+        share_id=share.id, slot=slot, card=card
+    ):
         raise RetentionUnavailable
+    return standing.retention
 
 
 def _card_document(
@@ -758,14 +771,8 @@ def _card_document(
 ) -> dict[str, object]:
     """The components door's read of the card revision on `frame`: its stored read on the
     frame it is stored on, or with none, else drawn on `frame`. The caller adds the frame's
-    retention.
-
-    Raises:
-        FrameUnavailable, RetentionUnavailable: `_require_shown_frame` refuses the stored read.
-    """
+    retention."""
     if frame is None or record.stored_intent.get("frame_ref") == _frame_body(frame):
-        if frame is not None:
-            _require_shown_frame(card, frame=frame, deps=deps)
         document = dict(
             get_component(
                 component_id=card.component_id,

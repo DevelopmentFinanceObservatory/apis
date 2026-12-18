@@ -19,17 +19,22 @@ when the version has no record, is revoked, links no stored frame, or the Datase
 answer, and answers the card as stored. A revocation under a served id the frame ref does not
 name is checked through the spec registry, which these doors do not read, so retention states
 such a frame while its load refuses `revoked`.
+
+A share's slot card reads its frame's standing with the same read (`frame_standing`), because the
+card's stored read loads no frame and would otherwise show the values of one taken down.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds import frame_record
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
@@ -41,7 +46,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
 
-__all__ = ["frame_retention", "stated_retention"]
+__all__ = ["FrameStanding", "frame_retention", "frame_standing", "stated_retention"]
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,7 @@ def frame_retention(
             subject_id=frame_ref.spec_id,
             content_version=frame_ref.content_version,
             reason=str(exc),
+            taken_down=isinstance(exc, SnapshotRevoked),
         ) from exc
     if isinstance(found, frame_record.V2Frame):
         return _v2_retention(frame_ref, found)
@@ -111,6 +117,7 @@ def _v2_retention(frame_ref: FrameRef, found: frame_record.V2Frame) -> dict[str,
             subject_id=frame_ref.spec_id,
             content_version=frame_ref.content_version,
             reason=f"it was withdrawn: {found.withdrawal.reason}",
+            taken_down=True,
         )
     expires_at = found.version.expires_at
     retention = (
@@ -121,15 +128,48 @@ def _v2_retention(frame_ref: FrameRef, found: frame_record.V2Frame) -> dict[str,
     return retention.model_dump(mode="json")
 
 
+@dataclass(frozen=True, slots=True)
+class FrameStanding:
+    """What a reply states of a frame it draws without loading it: its retention, `None` when it
+    cannot be stated, why the frame was taken down, `None` when it was not, and whether the
+    Datasets store answered."""
+
+    retention: dict[str, object] | None
+    taken_down: str | None = None
+    known: bool = True
+
+
 def stated_retention(
     frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None
 ) -> dict[str, object] | None:
     """`frame_retention`, or `None` when it cannot be read for any reason, for a reply that
     states a card's frame rather than refusing over it."""
+    return frame_standing(frame_ref, snapshot_reader=snapshot_reader).retention
+
+
+def _withdrawn_without_record(
+    frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None
+) -> bool:
+    """Whether a version with no servable record has a withdrawal, which outlives the version's
+    row."""
+    if not isinstance(snapshot_reader, LiveSnapshotReader):
+        return False
+    with snapshot_reader.store.transaction() as tx:
+        return v2_versions.get_withdrawal(tx, frame_ref.content_version) is not None
+
+
+def frame_standing(frame_ref: FrameRef, *, snapshot_reader: SnapshotReader | None) -> FrameStanding:
+    """The standing of the stored frame `frame_ref` names, which never raises."""
     try:
-        return frame_retention(frame_ref, snapshot_reader=snapshot_reader)
-    except RetentionUnreadable:
-        return None
+        try:
+            retention = frame_retention(frame_ref, snapshot_reader=snapshot_reader)
+        except RetentionUnreadable as exc:
+            if exc.taken_down or _withdrawn_without_record(
+                frame_ref, snapshot_reader=snapshot_reader
+            ):
+                return FrameStanding(retention=None, taken_down=str(exc))
+            return FrameStanding(retention=None)
+        return FrameStanding(retention=retention, known=retention is not None)
     except Exception:
         # Retention is advisory, so a Datasets store that cannot answer leaves the card's
         # reply standing with none, as every other failure to read it does.
@@ -139,4 +179,4 @@ def stated_retention(
             frame_ref.content_version,
             exc_info=True,
         )
-        return None
+        return FrameStanding(retention=None, known=False)

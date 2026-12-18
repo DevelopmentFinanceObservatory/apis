@@ -260,6 +260,7 @@ def _candidate(
             pointer="/cite",
         )
     fallback = None
+    saved: tuple[str, ...] = ()
     source = body.get("source") or {}
     prior = (current.editing_state.get("source") or {}) if current is not None else {}
     if current is not None and (
@@ -270,6 +271,7 @@ def _candidate(
         )
     ):
         dataset, fixed, drawn = source.get("dataset"), source.get("version"), current.drawn_on
+        saved = (drawn,) if drawn is not None else ()
         selection_changed = body.get("select") != current.editing_state.get("select")
         if fixed is None and not selection_changed:
             fallback = current.fallback
@@ -323,6 +325,7 @@ def _candidate(
         fallback=fallback,
         preserve_legacy_hold=preserve_legacy_hold,
         versions=(drawn,) if kept and drawn is not None else (),
+        saved_versions=saved,
         cite=fixed if cite_requested else None,
         counts=component_count_keys(caller, cite=cite_requested),
         items=items,
@@ -926,11 +929,13 @@ def _edit_batch(
                 if item.frame_spec_id and item.frame_content_version
             }
             saved = archived | frozen_versions
-            carried = v2_versions.available_roots(tx, sorted(saved))
-        # Keep archived references in the index. New drawings must still pass reservation checks.
+            carried = v2_versions.saved_frames(tx, sorted(saved)).keepable
+        # Keep archived references in the index. The reservation refuses a frozen item's drawing
+        # that cannot be kept.
         root = root.model_copy(
             update={
                 "versions": tuple(sorted(carried.union(versions))),
+                "saved_versions": tuple(sorted(carried.union(versions))),
                 "snapshot_versions": tuple(sorted(saved.union(versions))),
             }
         )

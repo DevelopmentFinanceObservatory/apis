@@ -36,7 +36,7 @@ from dfo_apis.presentation.components.write import Edit, EditConflict, write_com
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
-from dfo_apis.presentation.store.revisions import SlotRevisionStore
+from dfo_apis.presentation.store.revisions import MappedRevisionStore
 from dfo_apis.presentation.store.v2_components import Row, SubjectInactive, owner_of
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads
 from dfo_apis.stores.artifacts.store import Tier
@@ -164,6 +164,7 @@ def switch_component(*, deps: PassDeps, component_id: str, dataset_id: str, targ
             expected_owner=owner,
             source_dataset=dataset_id,
             drawn_on=drawn_on,
+            saved_versions=(drawn_on,) if reason is not None else (),
             fallback={"wanted": target, "reason": reason} if reason is not None else None,
         )
         try:
@@ -338,7 +339,7 @@ class LiveComponentPass:
                 revision=cast(int, state["legacy_revision"]),
                 format="parquet",
                 bundle=False,
-                revision_store=SlotRevisionStore(store=store),
+                revision_store=MappedRevisionStore(store=store),
                 frame_store=frames,
                 site_url=PublicSiteSettings().public_site_url,
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),

@@ -53,11 +53,15 @@ from dfo_apis.stores.dataset_records.snapshot import (
 
 class RetentionUnreadable(Exception):
     """The version a door only served has no record, or has neither a frame nor a listed data
-    artefact, so no retention can be stated. A door maps it to `internal_error`."""
+    artefact, so no retention can be stated. A door maps it to `internal_error`. `taken_down`
+    says the version was revoked or withdrawn."""
 
-    def __init__(self, *, subject_id: str, content_version: str, reason: str) -> None:
+    def __init__(
+        self, *, subject_id: str, content_version: str, reason: str, taken_down: bool = False
+    ) -> None:
         self.subject_id = subject_id
         self.content_version = content_version
+        self.taken_down = taken_down
         super().__init__(
             f"no retention for subject_id {subject_id!r} content_version {content_version!r}: "
             f"{reason}"

@@ -134,13 +134,22 @@ def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None
 
 
 def _store_outage(exc: Exception) -> bool:
-    """Whether a store cannot be reached, which fails every id alike, as opposed to one id's
-    stored projection or statement failing."""
+    """Whether the error looks like a store that cannot be reached, which fails every id alike,
+    as opposed to one id's stored projection or statement failing."""
     return (
         default_is_broken(exc)
         or isinstance(exc, PoolTimeoutError)
         or (extract_sqlstate(exc) or "").startswith(_OUTAGE_SQLSTATES)
     )
+
+
+def _answers(store: DatasetStore) -> bool:
+    """Whether the store answers a query now."""
+    try:
+        with store.transaction() as tx:
+            return tx.fetch_one("SELECT 1 AS up") is not None
+    except Exception:
+        return False
 
 
 def map_components(
@@ -157,7 +166,8 @@ def map_components(
     frame leaves the old id on its v1 reader. A withdrawn or expired frame is recorded
     without a hold, so a page that shows one still maps. Search and conversation shares
     stay on that reader because they have no page representation. An id that fails
-    is logged and deferred, and a store outage raises.
+    is logged and deferred. An error that looks like a store outage raises when a store also
+    fails a probe, and otherwise defers its id alone.
     """
     if limit < 1:
         raise ValueError("the mapping limit must be positive")
@@ -194,7 +204,7 @@ def map_components(
             deferred += 1
             logger.info("component_mapping_deferred id=%s reason=%s", old_id, str(exc))
         except Exception as exc:
-            if _store_outage(exc):
+            if _store_outage(exc) and not (_answers(presentation) and _answers(datasets)):
                 # The cursor stays before this batch, so the next run starts it again.
                 raise
             deferred += 1
@@ -509,9 +519,9 @@ class _Mapper:
         return source.mapped_id
 
     def available(self, versions: Set[str]) -> set[str]:
-        """The versions that a component can hold, with every input readable."""
+        """The versions that a component can keep (`v2_versions.SavedFrames`)."""
         with self.datasets.transaction() as tx:
-            return v2_versions.available_roots(tx, sorted(versions))
+            return v2_versions.saved_frames(tx, sorted(versions)).keepable
 
     def withdraw_empty_slot(self, old_slot: str, *, revision: int) -> None:
         source = self.source(old_slot, kind="slot")

@@ -296,6 +296,31 @@ def test_pass_skips_expired_fallback_and_updates_later_subscription(
     assert writer_fixtures._component(presentation, expired.component_id)["drawn_on"] == _D
 
 
+def test_a_fallback_keeps_the_frame_it_draws_after_an_input_expires(
+    presentation, store, copies, monkeypatch
+):
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    jobs = LiveJobStore(store=store, backlog_max=20)
+    _publish(store, copies, jobs, _A)
+    item = _component(presentation, store, copies, Owner(kind="user", subject="account"))
+    with store.transaction() as tx:
+        # The input's own row went after it expired.
+        tx.execute(
+            "UPDATE datasets.v2_version SET inputs = %s WHERE id = %s",
+            ({"member": "cv_" + "f" * 32}, _A),
+        )
+    _run(
+        presentation,
+        store,
+        copies,
+        jobs,
+        _publish(store, copies, jobs, _B, series="sector", step=1),
+    )
+    row = writer_fixtures._component(presentation, item.component_id)
+    assert (row["drawn_on"], row["fallback"]["wanted"]) == (_A, _B)
+    assert _holders(store, _A) == {("component", item.component_id)}
+
+
 def test_pass_retries_transient_keep_without_advancing_cursor(
     presentation, store, copies, monkeypatch
 ):

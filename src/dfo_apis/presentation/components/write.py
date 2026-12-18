@@ -113,6 +113,9 @@ class Edit(BaseModel):
     drawn_on: str | None = None
     fallback: dict[str, object] | None = None
     versions: tuple[str, ...] = ()
+    # The versions among those this edit keeps that the component or page shows already. An
+    # expired input does not refuse them. Every version of a legacy projection is one.
+    saved_versions: tuple[str, ...] = ()
     # Saved page roots can outlive their current availability for retention.
     snapshot_versions: tuple[str, ...] | None = None
     cite: str | None = None
@@ -515,6 +518,11 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         component_id=intent.component_id,
         state_seq=_intent_seq(edit),
         versions=() if withdraw else versions,
+        saved=()
+        if withdraw
+        else versions
+        if edit.legacy is not None
+        else tuple(sorted(set(edit.saved_versions).intersection(versions))),
         keep=keep,
         keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
         moving=edit.operation == "move",

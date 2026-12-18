@@ -477,7 +477,10 @@ def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withd
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(presentation, store, copies):
+@pytest.mark.parametrize("version", [_OTHER, _DERIVED], ids=["current", "input-expired"])
+def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(
+    presentation, store, copies, version
+):
     _card_revision(presentation, 1, _OTHER)
     _share(presentation, "oldOneAb", mode="live")
     assert _map(presentation, store, copies).deferred == 0
@@ -487,14 +490,21 @@ def test_a_new_v1_drawing_replaces_a_slot_withdrawn_for_takedown(presentation, s
         presentation=presentation,
         datasets=store,
         component_id=old_slot,
-        cause=f"takedown:{_DERIVED}",
+        cause="takedown:cv_removed",
         by="operator",
     )
-    _share(presentation, "oldOneAb", revision=2, version=_OTHER)
+    if version == _DERIVED:
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+                (_INPUT,),
+            )
+    _share(presentation, "oldOneAb", revision=2, version=version)
     assert _map(presentation, store, copies).deferred == 0
     new_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
     assert new_slot and new_slot != old_slot
-    assert writer_fixtures._component(presentation, new_slot)["drawn_on"] == _OTHER
+    assert writer_fixtures._component(presentation, new_slot)["drawn_on"] == version
+    assert ("component", new_slot) in _holders(store, version)
     assert writer_fixtures._component(presentation, old_slot)["withdrawn_at"] is not None
 
 
@@ -677,8 +687,18 @@ def test_scheduled_mapping_continues_past_an_unexpected_error(
         (pg8000.exceptions.DatabaseError({"C": "57P01"}), True),
         (pg8000.exceptions.DatabaseError({"C": "57014"}), False),
         (pg8000.exceptions.DatabaseError({"C": "22P02"}), False),
+        (pg8000.exceptions.InterfaceError("network error"), False),
+        (pg8000.exceptions.DatabaseError({"C": "53200"}), False),
     ],
-    ids=["broken", "pool", "shutdown", "cancelled-statement", "invalid-data"],
+    ids=[
+        "broken",
+        "pool",
+        "shutdown",
+        "cancelled-statement",
+        "invalid-data",
+        "broken-once",
+        "out-of-memory-on-one-id",
+    ],
 )
 def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
     presentation, store, copies, monkeypatch, error, outage
@@ -691,8 +711,13 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
     def map_share(mapper, old_id):
         visited.append(old_id)
         if old_id == "oldOneAb":
+            if outage:
+                patched.setattr(store, "transaction", unreachable)
             raise error
         return original(mapper, old_id)
+
+    def unreachable():
+        raise error
 
     def scan():
         return mapping.map_scheduled_components(

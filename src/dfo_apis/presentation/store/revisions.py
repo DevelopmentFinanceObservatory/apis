@@ -19,8 +19,10 @@ raises `EditConflict`. Other store failures become `PresentationStoreUnavailable
 records whether the driver failure meant a dead connection so the presentation pool discards it.
 
 `LivePresentationStore` serves a card's own v1 routes, so it refuses to read or revise a card
-whose mapped v2 component is withdrawn. `SlotRevisionStore` reads the same revisions for a slot
-or share that shows one, which keeps showing a revision drawn on an available version.
+whose mapped v2 component is withdrawn. `SlotRevisionStore` reads the same revisions for a v1
+slot or share that shows one, and refuses a card withdrawn for any cause but a takedown, so a
+revision drawn on an available version stays. `MappedRevisionStore` reads them for a v2
+component copied from a card, whose own withdrawal its callers check.
 
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
@@ -46,7 +48,11 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
-from dfo_apis.presentation.store.v2_components import guard_legacy_write
+from dfo_apis.presentation.store.v2_components import (
+    guard_legacy_write,
+    hides_v1_drawing,
+    legacy_withdrawals,
+)
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
@@ -64,6 +70,7 @@ __all__ = [
     "DrawnCards",
     "FrameHead",
     "LivePresentationStore",
+    "MappedRevisionStore",
     "SlotRevisionStore",
     "count_drawing_cards",
     "described_heads",
@@ -625,12 +632,24 @@ def _wrap_unavailable[T](
 
 
 class SlotRevisionStore(LivePresentationStore):
-    """Reads the immutable card revisions that slots and shares show.
+    """Reads the immutable card revisions that v1 slots and shares show.
 
-    A card's withdrawal can come from another revision's version, so these reads go through.
-    Their callers check the withdrawal of the slot or share and of the version it draws.
-    Writes keep the card's refusal.
+    The takedown of a version withdraws every card that drew it, and a slot can show a revision
+    drawn on another version, so a card withdrawn for a takedown stays readable here. A card
+    withdrawn for any other cause (`hides_v1_drawing`) is refused. The share routes check the
+    slot's own component (`ShareStore.slot_withdrawals`) and the version drawn. Writes keep the
+    card's refusal.
     """
+
+    @override
+    def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
+        if any(map(hides_v1_drawing, legacy_withdrawals(tx, [component_id]))):
+            raise DraftNotFound(subject_kind="component", subject_id=component_id)
+
+
+class MappedRevisionStore(LivePresentationStore):
+    """Reads the immutable card revision a mapped v2 component copies. The component has its own
+    withdrawal, which its callers check, so the card's does not close the read."""
 
     @override
     def _admit_read(self, tx: Transaction, *, component_id: str) -> None:
@@ -638,20 +657,7 @@ class SlotRevisionStore(LivePresentationStore):
 
 
 def _refuse_withdrawn_legacy_card(tx: Transaction, *, component_id: str) -> None:
-    if (
-        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
-        is None
-    ):
-        return
-    if (
-        tx.fetch_one(
-            "SELECT 1 FROM presentation.v2_component_map m "
-            "JOIN presentation.v2_component c ON c.id = m.comp_id "
-            "WHERE m.old_id = %s AND m.kind = 'component' AND c.withdrawn_at IS NOT NULL",
-            (component_id,),
-        )
-        is not None
-    ):
+    if legacy_withdrawals(tx, [component_id]):
         raise DraftNotFound(subject_kind="component", subject_id=component_id)
 
 

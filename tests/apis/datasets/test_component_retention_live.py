@@ -122,17 +122,55 @@ def _permanent_bytes(store):
         return tx.fetch_one("SELECT total FROM datasets.permanent_bytes")["total"]
 
 
-def test_source_preflight_refuses_an_expired_transitive_input(store, copies):
+def _expire(store, version):
     with store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
-            (_INPUT,),
+            (version,),
         )
+
+
+def test_source_preflight_refuses_an_expired_transitive_input(store, copies):
+    _expire(store, _INPUT)
     with pytest.raises(keeping.VersionExpired) as preflight:
         component_retention.check_sources(store, [_DERIVED])
     with pytest.raises(keeping.VersionExpired) as reservation:
         component_retention.reserve(store, copies, write=_WRITE)
     assert preflight.value.version_id == reservation.value.version_id == _INPUT
+
+
+@pytest.mark.parametrize("gone", ["expired", "object-lost"])
+def test_a_saved_source_is_held_without_an_input_that_cannot_be_copied(store, copies, gone):
+    if gone == "expired":
+        _expire(store, _INPUT)
+    else:
+        for path in (copies.source.root / _INPUT).rglob("*"):
+            if path.is_file():
+                path.unlink()
+    saved = replace(_WRITE, saved=(_DERIVED,))
+    for refused in (
+        replace(_WRITE, intent_key="new"),
+        replace(_CITE, intent_key="cited", saved=(_DERIVED,)),
+    ):
+        with pytest.raises(keeping.VersionExpired) as refusal:
+            component_retention.reserve(store, copies, write=refused)
+        assert refusal.value.version_id == _INPUT
+        _settle(store, refused, "lost")
+
+    component_retention.reserve(store, copies, write=saved)
+    assert _settle(store, saved).state == "settled"
+    assert _holders(store, _DERIVED) == {("component", saved.component_id)}
+    assert _holders(store, _INPUT) == set()
+    assert _version(store, _DERIVED).expires_at is None
+
+    # The rule still needs the source itself.
+    _expire(store, _OTHER)
+    with pytest.raises(keeping.VersionExpired):
+        component_retention.reserve(
+            store,
+            copies,
+            write=replace(saved, intent_key="gone", versions=(_OTHER,), saved=(_OTHER,)),
+        )
 
 
 def test_repair_before_reserve_leaves_a_tombstone(store, copies):
