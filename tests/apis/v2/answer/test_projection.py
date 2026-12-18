@@ -61,6 +61,7 @@ from search.eval.runner import build_request
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import build_materialise_double, offline_events
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
+from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, recorded_request
 from tests.apis.v2.support import contract
 
 pytestmark = pytest.mark.usefixtures("unchecked_edits")
@@ -170,8 +171,12 @@ def test_every_definition_row_of_the_panel_hashes_to_its_id() -> None:
 
 @cache
 def _offline(case_id: str) -> ResolveResponse | None:
-    (case,) = [c for c in load_cases() if c.id == case_id]
-    request = ResolveRequest.model_validate(build_request(case))
+    if case_id in RECORDED_QUESTIONS:
+        body = recorded_request(case_id)
+    else:
+        (case,) = [c for c in load_cases() if c.id == case_id]
+        body = build_request(case)
+    request = ResolveRequest.model_validate(body)
     materialise_graph, materialise_sdmx, _ = build_materialise_double({})
     try:
         events = offline_events(
