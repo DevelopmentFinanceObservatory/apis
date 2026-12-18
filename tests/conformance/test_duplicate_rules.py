@@ -27,15 +27,9 @@ _RULES = (
     ),
     Rule("year window", "dfo_data_tools.platform.vocabulary.window:in_window", 0, ()),
     Rule("five-tuple type", "dfo_data_tools.indexes.statvar_members.types:FiveTuple", 0, ()),
-    Rule(
-        "facet election",
-        "dfo_data_tools.materialise.facets.group_facets:elect_group",
-        2,
-        (
-            "dfo_apis.search.retrieval.plans.facet_election:rank_role_candidates",
-            "dfo_apis.search.families.values.bound_values:elect_five_tuple_family",
-        ),
-    ),
+    # Bulk previews adapt rank_group. The five-tuple family election picks a
+    # query interpretation before read planning.
+    Rule("facet election", "dfo_data_tools.materialise.facets.group_facets:elect_group", 0, ()),
     Rule(
         "withheld recent years",
         "dfo_data_tools.indexes.source_facts.held_back:held_back",

@@ -25,6 +25,8 @@ from dfo_apis.search.retrieval.plans.facet_election import (
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.materialise.facets.facets import RankedPool
+from dfo_data_tools.materialise.facets.group_facets import rank_group
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.search.support._role_candidates import ListedRolePairs, role_candidate
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -182,6 +184,41 @@ def _role_order(candidates: list) -> list[str]:
 
 def _pairs(*recipients: str, n_obs: int = 1) -> dict:
     return {(("creditor", "creditor/X"), ("debtor", recipient)): n_obs for recipient in recipients}
+
+
+def test_role_preview_preserves_the_shared_group_ranking(monkeypatch: pytest.MonkeyPatch):
+    candidates = merge_role_candidates(
+        {
+            _SV: [
+                role_candidate(facet_id="wide", role_tuples=_pairs(*_PLACES), latest_date="2020"),
+                role_candidate(
+                    facet_id="narrow", role_tuples=_pairs(_PLACES[0]), latest_date="2020"
+                ),
+            ]
+        },
+        [_SV],
+    )
+    window = RequestedWindow(kind="range", start_year=2019, end_year=2020)
+
+    def shared_ranking(members, *, stat_vars, window, index_sourced, policies, breadth):
+        assert stat_vars == [_SV]
+        assert window.start_year == 2019
+        assert index_sourced
+        assert policies is None
+        assert breadth.counts == {"wide": 3, "narrow": 1}
+        (facets,) = members
+        wide, narrow = facets
+        assert (wide.facet_id, narrow.facet_id) == ("wide", "narrow")
+        return RankedPool(
+            pool=(wide, narrow), precedence=frozenset(), ranked=(narrow, wide), groups=()
+        )
+
+    assert facet_election.rank_group is rank_group
+    monkeypatch.setattr(facet_election, "rank_group", shared_ranking)
+
+    ranked = rank_role_candidates(candidates, stat_vars=[_SV], window=window, index_sourced=True)
+
+    assert [candidate.facet_id for candidate in ranked] == ["narrow", "wide"]
 
 
 def test_role_ranking_leads_with_pairs_then_observations_then_recency():
