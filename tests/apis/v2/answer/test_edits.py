@@ -15,13 +15,13 @@ import pytest
 
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
+from dfo_apis.search.scope import stored_scope
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.entry import dataset_resubmit
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
 from tests.apis.search.support._harness import offline_resolve
@@ -48,7 +48,7 @@ def dac1(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def _counting_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     reads: list[str] = []
-    real = dataset_resubmit.read_stored_scope
+    real = stored_scope.read_stored_scope
 
     def counted(identity, *, coverage):
         reads.append(identity.model_dump_json())

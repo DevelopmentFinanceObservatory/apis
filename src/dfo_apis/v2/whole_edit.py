@@ -4,7 +4,7 @@
 the same figure with every other choice of the base kept and one axis widened. The provider
 axis widens to the option that counts every stream the base counts, and a flow side (`donor`,
 `recipient`) to its published total or its members summed. The base is described as stored
-(`dataset_resubmit.read_stored_scope`), its whole derived with the records and facts that scope
+(`stored_scope.read_stored_scope`), its whole derived with the records and facts that scope
 is built over (`scope.whole.derive_whole`). The identity the whole compiles to is the
 edited dataset, in its identity version 2 public form (`scope_edit.public_v2`). No model is
 called. `option` names an option the axis offers as its whole or in its place, and its
@@ -31,6 +31,7 @@ from dfo_apis.search.models.terms.vocab import ScopeAxis
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.search.scope.rules import AXIS_RULES
 from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.search.scope.vocabulary import option_axis
 from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry
@@ -42,7 +43,6 @@ from dfo_data_tools.indexes.series_coverage.shared import (
     CoverageSnapshot,
     get_coverage_service,
 )
-from search.engine.entry.dataset_resubmit import read_stored_scope
 from search.scope.whole import SIDE_RULES, WholeRefusal, derive_whole
 
 _WHOLE_MEMBERS = frozenset({"axis", "option"})
@@ -150,7 +150,7 @@ def stored_whole(
     base: BaseIdentity, request: WholeRequest, *, coverage: CoverageSnapshot
 ) -> StoredWhole | WholeRefusal:
     """The whole of the stored definition `base` on `request.axis`, or its refusal. The part
-    is `base` described as stored (`dataset_resubmit.StoredScope.compile`), and the whole
+    is `base` described as stored (`stored_scope.StoredScope.compile`), and the whole
     derives over the records, facts and stored options that scope is built over. Call it with
     the release bound."""
     stored = read_stored_scope(base, coverage=coverage)

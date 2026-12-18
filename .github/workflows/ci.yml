@@ -19,7 +19,7 @@ on:
     # and reports no checks at all, which reads as "not yet run" rather than as
     # a failure. Adding a prefix here is part of adopting it for a branch that
     # anything can stack on.
-    branches: [dev, v2, main, "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
+    branches: [dev, v2, main, "codex/**", "feat/**", "fix/**", "perf/**", "refactor/**", "test/**", "eval/**", "docs/**", "build/**", "ci/**", "chore/**"]
     # `edited` is deliberately absent, and a stacked PR pays for it: when its
     # base is retargeted (GitHub does this automatically when the PR it was
     # stacked on merges and its branch is deleted) the only activity emitted is

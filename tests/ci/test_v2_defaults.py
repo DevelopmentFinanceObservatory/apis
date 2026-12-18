@@ -96,6 +96,15 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
     assert "v2" in _triggers(_workflow("ci.yml"))["push"]["branches"]
 
 
+@pytest.mark.parametrize("workflow", ["ci.yml", "migrations.yml"])
+def test_stacked_pull_requests_run_when_ready(workflow: str) -> None:
+    from tests.ci.test_deploy_workflows import _triggers, _workflow
+
+    request = _triggers(_workflow(workflow))["pull_request"]
+    assert "codex/**" in request["branches"]
+    assert "ready_for_review" in request["types"]
+
+
 def test_v2_live_eval_is_on_demand_like_dev() -> None:
     from tests.ci.test_deploy_workflows import _triggers, _workflow
 
