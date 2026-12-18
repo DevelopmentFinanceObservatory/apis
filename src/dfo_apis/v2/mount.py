@@ -30,7 +30,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 import dfo_apis.search.runtime.config as search_config
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2.access import token_verifier
 from dfo_apis.v2.datasets import datasets_router
@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     # Route 4 imports the Search engine, which the search group alone loads.
     from dfo_apis.graph.reads.deps import GraphDepsCell
     from dfo_apis.v2.answer.route import AnswerServices
+    from dfo_apis.v2.component_render import LegacyFrames
 
 PREFIX = "/v2"
 
@@ -63,6 +64,7 @@ class RouteGroup(StrEnum):
     JOBS = "jobs"
     SEARCH = "search"
     GRAPH = "graph"
+    COMPONENTS = "components"
 
 
 def build_v2_app(
@@ -76,6 +78,8 @@ def build_v2_app(
     graph_artifacts: Callable[[], ArtifactStore] | None = None,
     search_answers: AnswerServices | None = None,
     edit_checks: Callable[[], EditChecks] | None = None,
+    component_store: DatasetStore | None = None,
+    legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
@@ -123,7 +127,8 @@ def build_v2_app(
     if RouteGroup.SERVICE in groups and release_id is None:
         served = ServedRelease()
         release_id = served.release_id
-    builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups
+    serves_components = RouteGroup.COMPONENTS in groups
+    builds = RouteGroup.DATASETS in groups or RouteGroup.JOBS in groups or serves_components
     origins = frozenset(allowed_origins)
     cell = RuntimeCell(datasets)
     searches = RouteGroup.SEARCH in groups
@@ -140,8 +145,21 @@ def build_v2_app(
         def edit_checks() -> EditChecks:
             return _edit_checks_of(cell)
 
+    def _clear_presentation_store() -> None:
+        nonlocal component_store, legacy_frames
+        component_store = legacy_frames = None
+
+    def saved_frames() -> LegacyFrames | None:
+        return legacy_frames
+
+    def presentation() -> DatasetStore:
+        if component_store is None:
+            raise ProblemError("service_unavailable", detail="The component store is not ready.")
+        return component_store
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        nonlocal component_store, legacy_frames
         if graph_deps is not None and serves_graph and not graph_deps.is_set:
             raise RuntimeError("the /v2 graph group starts before the Graph surface's lifespan")
         token_verifier()
@@ -154,6 +172,30 @@ def build_v2_app(
             settings = search_config.settings()
             check_priced([settings.engine_model, settings.jev_model, settings.move_decision_model])
         async with AsyncExitStack() as stack:
+            if serves_components and component_store is None:
+                from dfo_apis.presentation.config import PresentationSettings
+                from dfo_apis.presentation.reads.live import build_live_frame_store
+                from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
+                from dfo_apis.stores.database.provider import (
+                    close_shared_pool as close_datasets_pool,
+                )
+                from dfo_apis.v2.component_render import LegacyFrames
+                from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+
+                pool = shared_pool()
+                stack.callback(close_shared_pool)
+                stack.callback(_clear_presentation_store)
+                component_store = LiveDatasetStore(connections=pool)
+                live_frames = build_live_frame_store(
+                    settings=PresentationSettings.from_env(), allowances=None
+                )
+                stack.callback(close_datasets_pool)
+                stack.callback(live_frames.graph.close)
+                legacy_frames = LegacyFrames(
+                    store=live_frames.frame_store,
+                    presentation=component_store,
+                    site=PublicSiteSettings.from_env(),
+                )
             if searches:
                 stack.callback(close_live_ledger)
             if identity_runtime.mint_version() == 2:
@@ -201,6 +243,15 @@ def build_v2_app(
         from dfo_apis.v2.graph import graph_router
 
         include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
+    if serves_components:
+        from dfo_apis.v2.components import components_router
+
+        include_routes(
+            app,
+            components_router(
+                presentation=presentation, datasets=cell.get, legacy_frames=saved_frames
+            ),
+        )
     app.state.route_groups = frozenset(groups)
     return app
 

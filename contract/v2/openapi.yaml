@@ -1169,7 +1169,8 @@ paths:
         - { class: no-store, when: owner=me }
         - { class: short, when: listed=true }
       x-caller: owner for owner=me, any for listed=true
-      x-param-rule: owner and listed together answer 400 request_invalid.
+      x-metered: read-heavy
+      x-param-rule: Exactly one of owner=me or listed=true is required.
       x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       security:
         - {}
@@ -1185,7 +1186,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of components.
@@ -1201,6 +1202,7 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1212,9 +1214,10 @@ paths:
       x-route: 18
       x-cache-class:
         - { class: no-store, when: unpublished }
-        - { class: stored, when: published and revision= given }
-        - { class: short, when: published and no revision= }
+        - { class: stored, when: published older revision without expansion }
+        - { class: short, when: published current revision or expanded page }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
+      x-metered: read-heavy
       x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
       x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       security:
@@ -1235,7 +1238,7 @@ paths:
           description: json by default. png is the image of a published component. csv is payload.rows as CSV for every kind that shows rows, rendered on request from at most the rows I-66 allows, under the cache class of the component read.
           schema: { type: string, enum: [json, png, csv] }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, invalid_api_key, not_found, component_withdrawn, version_withdrawn, internal_error, service_unavailable, version_expired]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, not_found, component_withdrawn, version_withdrawn, version_replaced, binding_invalid, select_limit_exceeded, capacity_exhausted, internal_error, service_unavailable, version_expired]
       responses:
         "200":
           description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. A component read always has its ETag, an owner's read of an unpublished one included.
@@ -1253,7 +1256,7 @@ paths:
               x-note: payload.rows as CSV (format=csv).
               schema: { type: string }
             image/png:
-              x-ruling: C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.
+              x-ruling: C1 ruling 10. The image bytes of a published component use the cache class of the selected component read.
               schema: { type: string, contentMediaType: image/png }
         "304": { $ref: "#/components/responses/NotModified" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -1261,6 +1264,8 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
@@ -4067,29 +4072,29 @@ components:
       - requested_window
       title: BaseIdentity
       description: 'The spec1 identity-core projection document for one Spec: exactly what
-    
+
         gets hashed to produce its spec_id, serialised once and echoed back
-    
+
         verbatim -- never re-derived by a second, parallel implementation.
-    
-    
+
+
         Every Spec carries one, on `Spec.definition.identity` (see
-    
+
         `SpecDefinition`). A dataset_resubmit identity entry posts a prior Spec''s own
-    
+
         `definition.identity` byte-for-byte as its edited `identity`. Directional
-    
+
         entities live directly in `identity.entities.origin` and
-    
+
         `identity.entities.destination`. StatVar members are graph state, derived from the
-    
+
         identity, and no member here.
-    
-    
+
+
         The document is hashed whole. `"spec_"` plus the first 32 hex digits of
-    
+
         the SHA-256 of its RFC 8785 serialisation, with null members omitted, is
-    
+
         the Spec''s spec_id.'
     DefinitionV1_HeldKind:
       type: string
@@ -4114,17 +4119,17 @@ components:
       - ref
       title: IdentityBindingExact
       description: 'A single bound dcid, denoting that code alone -- never its subtree,
-    
+
         even where the code is a hierarchical (non-leaf) code (see
-    
+
         `docs/identity-v1.md` in `spec-kit` for the denotation rule: `value`
-    
+
         denotes a hierarchical code''s whole subtree, `exact` denotes the code
-    
+
         alone). Slot-only: `_build_facet_binding` refuses `exact` on a facet.
-    
+
         No engine `Binding` arm maps onto this state and no minting site
-    
+
         produces it -- see `IdentityBinding`''s own docstring.'
     DefinitionV1_IdentityBindingSet:
       properties:
@@ -4193,11 +4198,11 @@ components:
       - role
       title: IdentityCurrencyRole
       description: 'The role-shaped form of a unit request''s `currency`: the currency of
-    
+
         the entity bound to this spec role, resolved per row. Field-for-field mirror
-    
+
         of the identity core''s own `_CURRENCY_ROLE_KEYS`/`_CURRENCY_ROLES`
-    
+
         (`dfo_spec_kit.identity`''s `_build_currency`, the object arm).'
     DefinitionV1_IdentityFacetValueAbsent:
       properties:
@@ -4216,17 +4221,17 @@ components:
       - ref
       title: IdentityFacetValueAbsent
       description: 'A measurementMethod or unit facet bound to no declared value:
-    
+
         `{"state": "value", "ref": null}` asks for the facets that declare no value
-    
+
         on the axis, the ones Data Commons serves without that member. An unbound
-    
+
         axis admits every facet; this binding admits only those without a value.
-    
+
         Mirrors the identity core''s null facet ref (`docs/identity-v1.md` in
-    
+
         `spec-kit`). `ref` serialises as `null` even under `exclude_none`, since
-    
+
         the identity core refuses a value binding with neither `ref` nor `request`.'
     DefinitionV1_IdentityFacetValueNationalCurrency:
       properties:
@@ -4244,17 +4249,17 @@ components:
       - national_currency
       title: IdentityFacetValueNationalCurrency
       description: 'A unit-axis facet bound to each entity''s own currency: at each entity bound to
-    
+
         `national_currency.role`, the facets whose unit is the one currency the graph''s
-    
+
         `nationalCurrencyOf` names for that entity, served as published and never converted.
-    
+
         The conversion request naming the same role (`IdentityFacetValueRequest` with an
-    
+
         `IdentityCurrencyRole` currency) converts each row instead, and mints a different id.
-    
+
         Mirrors the identity core''s national-currency binding (`docs/identity-v1.md` in
-    
+
         `spec-kit`).'
     DefinitionV1_IdentityFacetValueRequest:
       properties:
@@ -4272,15 +4277,15 @@ components:
       - request
       title: IdentityFacetValueRequest
       description: 'A unit-axis facet bound via the request form: "serve whatever facet
-    
+
         honours this completed currency/prices/base_year request" rather than a
-    
+
         literal graph ref. `state` reuses the value-state spelling since this is
-    
+
         still a single-valued binding to the identity core -- `request` is what
-    
+
         distinguishes it from `IdentityBindingValue`''s `ref` form (see
-    
+
         `_facet_binding_tag`, this union''s discriminator).'
     DefinitionV1_IdentityShapeDenominatorRef:
       properties:
@@ -4307,11 +4312,11 @@ components:
       type: object
       title: IdentityShapeDenominatorUnresolved
       description: 'The described arm''s `measurement_denominator`, present on the graph but
-    
+
         never resolved to a dcid (e.g. a dcid-less ProvisionalNode) -- distinct
-    
+
         from the member being absent entirely, which means no denominator arc
-    
+
         exists at all.'
     DefinitionV1_IdentityShapePin:
       properties:
@@ -4331,11 +4336,11 @@ components:
       - id
       title: IdentityShapePin
       description: 'The pinned-ask arm of the identity core''s `shape` union
-    
+
         (`kind: "stat_var"`): a single StatVar dcid, minted by Datasets''
-    
+
         statvar_set. See `BaseIdentity`''s cross-member validator -- when this arm
-    
+
         is chosen, `slots` must be empty.'
     DefinitionV1_IdentityShapeSchema:
       properties:
@@ -4385,22 +4390,22 @@ components:
       type: object
       title: IdentityShapeSchema
       description: 'The described-ask arm of the identity core''s `shape` union
-    
+
         (`kind: "statvar_schema"`): up to five sparse schema members mapping 1:1
-    
+
         onto Search''s FiveTuple (see `engine.shape.identity_shape_for`, the
-    
+
         adapter that builds this from a ShapeDraft''s or a grounded wire Shape''s
-    
+
         five-tuple dcids). Minted by Search for every standard and family shape.
-    
-    
+
+
         Every member is optional and sparse -- an absent member contributes no
-    
+
         bytes, the same sparse rule the facets map follows -- but an arm
-    
+
         describing nothing is invalid: at least one member must be present (see
-    
+
         `_at_least_one_schema_member`).'
     DefinitionV1_IdentitySlot:
       properties:
@@ -4431,16 +4436,16 @@ components:
       - binding
       title: IdentitySlot
       description: 'One what/how slot''s identity contribution: property dcid + binding state.
-    
-    
+
+
         Never a where/when/source slot: `where` is carried by entity roles instead,
-    
+
         `when` is carried by `requested_window` instead, and `source` is carried by
-    
+
         `facets.provenance` instead -- all three would otherwise hash resolved
-    
+
         graph state rather than what was actually asked. Every IdentitySlot here
-    
+
         carries a real constraint property by construction of the shape grammar.'
     DefinitionV1_IdentityUnitRequest:
       properties:
@@ -4473,58 +4478,58 @@ components:
       - prices
       title: IdentityUnitRequest
       description: 'A completed unit-conversion request, in the identity core''s own wire
-    
+
         shape (`dfo_spec_kit.identity`''s `_build_unit_request`) -- legal only
-    
+
         inside a unit-axis facet binding''s `request` member
-    
+
         (`IdentityFacetValueRequest`; see `BaseIdentity`''s model validator, which
-    
+
         refuses this form on any other axis).
-    
-    
+
+
         Field-for-field mirror of the identity core''s own `_UNIT_REQUEST_KEYS`
-    
+
         schema: `currency` is upper-case ISO 4217 or a role object naming
-    
+
         the spec role whose bound entity''s currency to use (see
-    
+
         `IdentityCurrency`; the identity core NFC-normalises a string spelling
-    
+
         but does not case-fold, so a lower-case currency refuses here rather
-    
+
         than silently normalising to a different meaning at hash time), `prices`
-    
+
         is current (nominal) or constant (real, anchored to
-    
+
         `base_year`), and `base_year` is present exactly when `prices=="constant"`
-    
+
         -- both directions enforced below, matching the identity core''s own
-    
+
         `invalid_unit_request` pair of checks. `base_year` is `StrictInt`,
-    
+
         matching `_require_integral_number`''s own exclusion of `bool` (a Python
-    
+
         `int` subclass) and of numeric strings -- a lax `int` field would coerce
-    
+
         JSON `true` to `1` and `"2023"` to `2023`, hashing a malformed request
-    
+
         under an unintended base year instead of refusing it. Under simultaneous
-    
+
         violations
-    
+
         (e.g. a lower-case currency together with a missing base_year) the two
-    
+
         layers can report a different invariant first: this model''s per-field
-    
+
         `currency` pattern validates ahead of `_base_year_matches_prices` (a
-    
+
         `mode="after"` validator, which never runs once a field has already
-    
+
         failed), while the identity core checks `prices`-vs-`base_year` before
-    
+
         the currency regex. Same HTTP status/code either way -- message content
-    
+
         only.'
     DefinitionV1_IdentityWindowAll:
       properties:

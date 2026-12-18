@@ -79,6 +79,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_jobs: bool = False
     v2_mount_search: bool = False
     v2_mount_graph: bool = False
+    v2_mount_components: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -95,6 +96,7 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_jobs",
         "v2_mount_search",
         "v2_mount_graph",
+        "v2_mount_components",
         mode="before",
     )
     @classmethod
@@ -266,6 +268,7 @@ _V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
     ("v2_mount_jobs", "jobs"),
     ("v2_mount_search", "search"),
     ("v2_mount_graph", "graph"),
+    ("v2_mount_components", "components"),
 )
 
 

@@ -2910,7 +2910,8 @@
      }
     ],
     "x-caller": "owner for owner=me, any for listed=true",
-    "x-param-rule": "owner and listed together answer 400 request_invalid.",
+    "x-metered": "read-heavy",
+    "x-param-rule": "Exactly one of owner=me or listed=true is required.",
     "x-reads-headers": [
      "Authorization",
      "X-API-Key",
@@ -2957,6 +2958,8 @@
      "request_invalid",
      "unauthenticated",
      "invalid_api_key",
+     "rate_limited",
+     "allowance_exhausted",
      "internal_error",
      "service_unavailable"
     ],
@@ -2994,6 +2997,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -3018,14 +3024,15 @@
      },
      {
       "class": "stored",
-      "when": "published and revision= given"
+      "when": "published older revision without expansion"
      },
      {
       "class": "short",
-      "when": "published and no revision="
+      "when": "published current revision or expanded page"
      }
     ],
     "x-caller": "any with the id; owner when unpublished, and 404 not_found to anyone else",
+    "x-metered": "read-heavy",
     "x-edge": "A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.",
     "x-reads-headers": [
      "Authorization",
@@ -3083,10 +3090,17 @@
     ],
     "x-problem-codes": [
      "request_invalid",
+     "unauthenticated",
      "invalid_api_key",
+     "rate_limited",
+     "allowance_exhausted",
      "not_found",
      "component_withdrawn",
      "version_withdrawn",
+     "version_replaced",
+     "binding_invalid",
+     "select_limit_exceeded",
+     "capacity_exhausted",
      "internal_error",
      "service_unavailable",
      "version_expired"
@@ -3118,7 +3132,7 @@
         }
        },
        "image/png": {
-        "x-ruling": "C1 ruling 10. The image bytes of a published component, stored class with revision=, short class without.",
+        "x-ruling": "C1 ruling 10. The image bytes of a published component use the cache class of the selected component read.",
         "schema": {
          "type": "string",
          "contentMediaType": "image/png"
@@ -3143,6 +3157,12 @@
      },
      "500": {
       "$ref": "#/components/responses/Problem"
+     },
+     "422": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
