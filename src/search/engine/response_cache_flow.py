@@ -85,8 +85,8 @@ from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
-from search.engine.region.promote_relaunch import without_relaunches
-from search.engine.region.result import RegionResult
+from search.engine.region.observations.party_totals import leaves_party_totals_out
+from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import (
     KeyedExclusion,
@@ -456,6 +456,7 @@ class CacheScope:
                 definition_rows=self._rows_first,
                 bundle=trailing,
                 studio_routing=studio_routing,
+                party_totals_left_out=leaves_party_totals_out(),
             )
             if self.active or durable is not None
             else None
@@ -661,7 +662,8 @@ class CacheScope:
         source the text names that nothing read (`source_scan.SourceScan.unread`). This
         lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
-        A binder that reads the query's text looks up nothing here (`CacheScope`).
+        A binder that reads the query's text looks up nothing here (`CacheScope`), nor does
+        any request under reduced cache layers (`ResponseCache.reduced_layers`).
 
         Hits record the leader's health verdict. `observe` can then cache the
         request's literal query at layer 1 using that verdict. Layer-2 hits
@@ -669,8 +671,8 @@ class CacheScope:
         """
         if not self._local or self._reads_query_text:
             return None
-        assert self._scope is not None
-        if not self._can_share():
+        assert self._cache is not None and self._scope is not None
+        if self._cache.reduced_layers or not self._can_share():
             return None
         signals = compute_layer2_signals(
             query=query if text is None else text,
@@ -1208,6 +1210,7 @@ class PartMemoScope:
             origin_catalogue=self._origin_catalogue,
             un_system_enabled=self._un_system_enabled,
             today=self._today,
+            party_totals_left_out=leaves_party_totals_out(),
         )
 
     def lookup(self, key: str) -> RegionResult | None:

@@ -140,8 +140,10 @@ _MEMBER_REFUSALS = (
 class SourceOffer:
     """A dataset of the origin's quantity, offered as a ready request.
 
-    `entry` is the dataset_resubmit identity entry that answers it, including the origin, and
-    `spec_id` the Spec it answers. `origin` is true for the origin's dataset, whose
+    `identity` is the identity minted for it, and `entry` the dataset_resubmit identity entry
+    that posts it, including the origin, and echoes the part's words. It is None for a
+    part with no words, such as a described dataset, which a request cannot post. `spec_id`
+    is the Spec it answers. `origin` is true for the origin's dataset, whose
     entry posts the origin identity as it is. `measure_label` names the measure the
     request reads. `measure_differs` means the target lacks the origin's measure and the
     election chose a different measure. `years` contains the first and last years with data
@@ -151,7 +153,8 @@ class SourceOffer:
     whole table (`Quantity.scopes`), covers less, more or other than the origin's."""
 
     dataset: str
-    entry: ResubmitIdentityEntry
+    identity: BaseIdentity
+    entry: ResubmitIdentityEntry | None
     spec_id: str
     origin: bool
     measure_label: str | None
@@ -180,7 +183,7 @@ type MintedSource = SourceOffer | GreyedSource
 def mint_sources(
     origin: PartOrigin,
     *,
-    variable_text: str,
+    variable_text: str | None,
     operations: Sequence[Operation] = (),
     excluded: frozenset[str] = frozenset(),
     coverage: CoverageSnapshot,
@@ -190,9 +193,10 @@ def mint_sources(
     offer (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
     a `StatVar`, reads no dataset or measures no declared quantity.
 
-    `variable_text` and `operations` are the part's, which each entry echoes, and so is
-    `excluded`, the provenances the part's source mentions exclude that a composite reads as
-    a component table (`DefinitePart.excluded_sources`). A minted identity is served with
+    `variable_text` and `operations` are the part's, which each entry echoes. A part with no
+    words (`variable_text` None) mints every row's identity and posts no entry.
+    `excluded` is also the part's, the provenances the part's source mentions exclude that a
+    composite reads as a component table (`DefinitePart.excluded_sources`). A minted identity is served with
     no composite reading one (`PartFacts.excluded`), as the part's search served it. A
     dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
     `source_excluded`. A dataset
@@ -231,7 +235,7 @@ def mint_sources(
         return rows
     return tuple(
         dataclasses.replace(row, entry=row.entry.model_copy(update={"origin": offering}))
-        if isinstance(row, SourceOffer)
+        if isinstance(row, SourceOffer) and row.entry is not None
         else row
         for row in rows
     )
@@ -270,7 +274,7 @@ class _Context:
     """What every row of one menu reads."""
 
     origin: PartOrigin
-    variable_text: str
+    variable_text: str | None
     operations: tuple[Operation, ...]
     coverage: CoverageSnapshot
     index: CodeIndex
@@ -288,9 +292,11 @@ class _Context:
 
     def entry(
         self, identity: BaseIdentity, groups: Mapping[EntityRoleKey, EntityGroup] | None
-    ) -> ResubmitIdentityEntry:
+    ) -> ResubmitIdentityEntry | None:
         """The identity entry posting `identity` with `groups`, including the origin and the
-        part's exclusions."""
+        part's exclusions, or None for a part with no words, which an entry cannot echo."""
+        if self.variable_text is None:
+            return None
         return ResubmitIdentityEntry(
             variable_text=self.variable_text,
             identity=identity,
@@ -320,12 +326,13 @@ def _origin_row(context: _Context) -> MintedSource:
     origin = context.origin
     values = _asked_values(context)
     partition = tuple((axis.axis, values.get(axis.axis)) for axis in context.axes)
-    entry = context.entry(origin.identity, origin.entity_groups).model_copy(
-        update={"assumptions": list(origin.assumptions) or None}
-    )
+    entry = context.entry(origin.identity, origin.entity_groups)
+    if entry is not None:
+        entry = entry.model_copy(update={"assumptions": list(origin.assumptions) or None})
     return _offer(
         context,
         dataset=context.home,
+        identity=origin.identity,
         entry=entry,
         partition=partition,
         caveats=context.quantity.caveats.get(context.home, ()),
@@ -414,6 +421,7 @@ def _mint(context: _Context, target: str) -> MintedSource:
     return _offer(
         context,
         dataset=target,
+        identity=minted,
         entry=context.entry(minted, groups),
         partition=wanted,
         caveats=tuple(caveats),
@@ -867,7 +875,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
     (`provider.with_bilateral_default`), and with each open flow side bound to `target`'s
     containing total as the door binds it (`resubmit_request.served_posted_identity`)."""
     index = context.index
-    unpinned = _identity(index, document)
+    unpinned = _identity(index, document, target=target)
     if _dataset_of(index, unpinned) == target:
         identity = unpinned
     else:
@@ -875,7 +883,7 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
             **cast("Mapping[str, object]", document.get("facets") or {}),
             "provenance": {"state": "value", "ref": target},
         }
-        identity = _identity(index, {**document, "facets": facets})
+        identity = _identity(index, {**document, "facets": facets}, target=target)
     identity = with_bilateral_default(identity, context.facts)
     identity, _ = served_posted_identity(
         identity, None, excluded=context.excluded, coverage=context.coverage
@@ -883,9 +891,14 @@ def _served(context: _Context, document: Mapping[str, object], target: str) -> B
     return identity
 
 
-def _identity(index: CodeIndex, document: Mapping[str, object]) -> BaseIdentity:
+def _identity(
+    index: CodeIndex, document: Mapping[str, object], *, target: str | None = None
+) -> BaseIdentity:
+    """`document` as a canonical identity. An identity version 2 document states the family
+    of the variables `target`, the dataset a request reads them from, publishes."""
     if document.get("identity_version") == 2:
-        return BaseIdentity.model_validate(import_search_query(document))
+        sources = () if target is None else (target,)
+        return BaseIdentity.model_validate(import_search_query(document, sources=sources))
     return BaseIdentity.model_validate(canonical_identity(index, document))
 
 
@@ -898,14 +911,15 @@ def _offer(
     context: _Context,
     *,
     dataset: str,
-    entry: ResubmitIdentityEntry,
+    identity: BaseIdentity,
+    entry: ResubmitIdentityEntry | None,
     partition: tuple[tuple[str, str | None], ...],
     caveats: Sequence[str],
     measure_differs: bool,
     origin: bool,
 ) -> MintedSource:
-    """The row for `entry`, read as the door reads it: the window the latest-year election
-    serves (`provider.elect_latest_window`), the table identity a composite reads
+    """The row for `identity`, posted as `entry`, read as the door reads it. The window the
+    latest-year election serves (`provider.elect_latest_window`), the table identity a composite reads
     (`composite_table_identity`), its served members (`bound_values.served_members`), the
     partition's measure label (`spec_build.measure_label_for_partition`, a composite's
     through `CompositeMint.measure_label`), and the years and observation-group count
@@ -914,7 +928,7 @@ def _offer(
     as `no_data` if it has no members or years, or `facet_not_available` if its facet pins
     exclude all available rows."""
     caveats = tuple(dict.fromkeys(caveats))
-    served = elect_latest_window(entry.identity, context.facts)
+    served = elect_latest_window(identity, context.facts)
     try:
         table = composite_table_identity(served, pointer="", coverage=context.coverage).identity
         members = served_members(table)
@@ -941,6 +955,7 @@ def _offer(
     years, series = held
     return SourceOffer(
         dataset=dataset,
+        identity=identity,
         entry=entry,
         spec_id=identity_spec_id(served),
         origin=origin,

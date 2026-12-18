@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
+import search.engine.region.observations.party_totals as party_totals_rules
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
@@ -141,6 +142,13 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.events import EntityOptionsEvent, FacetOptionsEvent, SlotOptionsEvent
 from search.engine.facet_refusals import pin_admitted, pins_admit_facet
 from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
+from search.engine.region.observations.party_totals import (
+    LeftOutTotals,
+    TotalsCut,
+    mask_bits,
+    retain,
+    retained_with_facets,
+)
 from search.engine.region.probe_results import (
     _OptionEvent,
     _OptionProbeResult,
@@ -334,6 +342,18 @@ class RoleServedFilter:
     this test does not apply. A unit request instead keeps of each observation group the years its
     `conversion` keeps (`unit.conversion.CountedConversion`), and its counts are exact by
     the same rule as the answer's download (`unit.conversion.counted_exact`).
+
+    `party_totals`, for an answer whose definition leaves party totals out, counts the rows a
+    build keeps: the coverage rows the read selects are cut as a build cuts its frame
+    (`party_totals.coverage_cut`), and a group the cut empties is not served. Where the cut
+    cannot be decided from coverage (a unit `conversion`, which a build applies before its
+    cut, a facet whose period is not a year, or a read of more than
+    `party_totals.SAMPLED_CUT_ROWS` coverage rows) or a variable's rows sit in more than one
+    facet group, the count is the uncut one, marked an upper bound where the group's party on
+    an open party role is a total the code index declares in the dataset of one of its kept
+    facets (`party_totals.holds_declared_total`). The cut never empties an observation group
+    (`dfo_apis.datasets.frames.party_totals`), so a pick counted above zero has data once
+    built.
     """
 
     probe_entities: Mapping[str, Sequence[str]]
@@ -345,6 +365,7 @@ class RoleServedFilter:
     facets_pinned: bool = False
     bulk_read: bool = False
     conversion: CountConversion = None
+    party_totals: LeftOutTotals | None = None
 
     def served(self, member_facts: Mapping[str, MemberFacts]) -> Mapping[str, ServedSeriesRows]:
         """Return the served observation groups and their rows for each covered member."""
@@ -397,16 +418,29 @@ class RoleServedFilter:
                     coverage_kept_years(counted, role_names) if counted is not None else None
                 ),
                 include=window.opt_in if window is not None else frozenset(),
+                with_facets=self._totals_cut(names) is not None
+                and retained_with_facets(self.party_totals, converted=conversion is not None),
+                facets_limit=party_totals_rules.SAMPLED_CUT_ROWS,
             )
             if found is None:
                 continue
-            for (sv, recipient, donor), years in zip(found.keys(), found.year_bits(), strict=True):
+            retained = retain(
+                found,
+                role_names=role_names,
+                totals=self.party_totals,
+                facet_metadata=metadata,
+                horizon=self.coverage.horizon,
+                converted=conversion is not None,
+            )
+            for at, (sv, recipient, donor) in enumerate(found.keys()):
                 kept = found.variables[sv]
-                exact = kept.groups == 1
+                years = mask_bits(retained.masks[at].tolist())
+                if not years:
+                    continue
                 served.setdefault(sv, {})[(sv, f"{recipient}|{donor}")] = SeriesRows(
                     rows=years.bit_count(),
                     exact=counted_exact(
-                        exact and not self.facets_pinned,
+                        bool(retained.group_exact[at]) and not self.facets_pinned,
                         conversion,
                         units=(
                             found_facet.unit if (found_facet := metadata.get(f)) else None
@@ -417,6 +451,14 @@ class RoleServedFilter:
                     bulk_facets=kept.facet_ids if self.bulk_read else frozenset(),
                 )
         return served
+
+    def _totals_cut(self, names: RoleNames) -> TotalsCut | None:
+        """The party-totals cut of the observation groups of roles `names`, `None` where the
+        answer keeps totals or the roles have no open party role."""
+        if self.party_totals is None:
+            return None
+        roles = tuple((name, "") for name in (names.recipient, names.donor) if name is not None)
+        return self.party_totals.cut([roles])
 
     def _bound(self, names: RoleNames) -> BoundRoles:
         roles: tuple[tuple[Role, str | None], ...] = (
@@ -440,6 +482,7 @@ def role_served_filter(
     facets_pinned: bool,
     plan: ReadPlan | None,
     conversion: CountConversion = None,
+    party_totals: LeftOutTotals | None = None,
 ) -> RoleServedFilter | None:
     """The in-memory served test of an answer over `shape` read by `plan` under
     `conversion` (`RoleServedFilter`), or None for a subject-place family, whose served
@@ -454,6 +497,7 @@ def role_served_filter(
         facets_pinned=facets_pinned,
         bulk_read=isinstance(plan, BulkPlan),
         conversion=conversion,
+        party_totals=party_totals,
     )
 
 
@@ -927,13 +971,16 @@ def merged_served_filter(filters: Sequence[RoleServedFilter | None]) -> RoleServ
     entities unioned in first-seen order, as the merged identity binds them. The merged
     test pins facets and reads in bulk when any answer's does, and keeps the years their
     conversions keep (`unit.conversion.merged_conversion`). None when an answer has no
-    test or the answers read different years, coverage or open axes."""
+    test or the answers read different years, coverage, open axes or party-totals cuts."""
     if not filters or any(f is None for f in filters):
         return None
     tests = [f for f in filters if f is not None]
     first = tests[0]
     if any(
-        t.years != first.years or t.coverage is not first.coverage or t.open_axes != first.open_axes
+        t.years != first.years
+        or t.coverage is not first.coverage
+        or t.open_axes != first.open_axes
+        or t.party_totals != first.party_totals
         for t in tests
     ):
         return None
@@ -950,6 +997,7 @@ def merged_served_filter(filters: Sequence[RoleServedFilter | None]) -> RoleServ
         facets_pinned=any(t.facets_pinned for t in tests),
         bulk_read=any(t.bulk_read for t in tests),
         conversion=merged_conversion([t.conversion for t in tests]),
+        party_totals=first.party_totals,
     )
 
 

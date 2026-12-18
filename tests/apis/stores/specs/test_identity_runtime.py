@@ -217,17 +217,13 @@ def _check_services():
         stored = recompute_identity(document.model_dump(exclude_none=True))
         assert stored.spec_id == spec_id
         from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-        from dfo_apis.search.runtime.errors import EngineInputError
-        from search.engine.region.resubmit import resolve_spec_resubmit
+        from dfo_apis.search.models.terms.identity import legacy_read_identity
+        from search.engine.region.resubmit import _member_query_payload
 
-        with pytest.raises(EngineInputError, match="v2 data path") as refusal:
-            resolve_spec_resubmit(
-                inp=ResubmitIdentityPayload(identity=document, entity_groups=None),
-                graph=None,
-                sdmx=None,
-                coverage=None,
-            )
-        assert refusal.value.code == "request_invalid"
+        read = _member_query_payload(ResubmitIdentityPayload(identity=document, entity_groups=None))
+        assert read.identity == legacy_read_identity(document)
+        assert read.identity.identity_version == "spec1"
+        assert read.minted_as == document
         assert stored.identity["family"] == "test-flow"
         assert stored.identity["party_totals"] == "left_out"
         assert stored.identity["slots"] == [

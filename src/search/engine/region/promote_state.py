@@ -87,6 +87,7 @@ if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.scope.composite import CompositeMint
+    from dfo_apis.stores.specs.definition_plan import DefinitionPlan
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.option_coverage import RoleServedFilter
 
@@ -225,8 +226,11 @@ class _PromoteState:
     timing: dict[str, int] = dataclasses.field(default_factory=dict)
     # The posted source-axis constraint's ref dcid(s) (slot or facets.provenance).
     source_dcids: list[str] = dataclasses.field(default_factory=list)
-    # _build_observations' facet_filter, built from source_dcids and
-    # identity.facets.
+    # The definition plan of the posted definition (`resubmit_request.payload_definition_plan`),
+    # whose datasets limit `facet_filter`'s provenance axis. None for a spec1 read.
+    definition_plan: DefinitionPlan | None = None
+    # _build_observations' facet_filter, built from source_dcids, identity.facets and
+    # definition_plan.
     facet_filter: Mapping[str, FacetAxisFilter] | None = None
     # The memoised opposite-role label lookup the materialised warnings were built with
     # (`grounding.memoised_labels`). Grounding restates them through it.

@@ -32,6 +32,8 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
+    ROW_IDENTITY,
+    ROW_IDENTITY_CONTEXT,
     NoDataPart,
     Part,
     ResolveResponse,
@@ -135,6 +137,7 @@ def scope_document(
     definition_rows: bool,
     bundle: bool = False,
     studio_routing: Mapping[str, object] | None = None,
+    party_totals_left_out: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -164,9 +167,12 @@ def scope_document(
     same response and share one entry. `studio_routing` is the routing a routed request runs
     under (`studio_router.StudioRouting.key_document`), None for any other request, so a
     routed answer is never served to a request that did not ask for routing, nor to one
-    routed under other thresholds or questions.
+    routed under other thresholds or questions. `party_totals_left_out` is whether the
+    request's fresh answers leave party totals out of their previews
+    (`observations.party_totals.leaves_party_totals_out`), as route 4's do; the member
+    appears only when it is true, so a version 1 request keys as it did without it.
     """
-    return {
+    document = {
         "schema_version": schema_version,
         "response_options": _resolved_options(options, max_candidates=max_candidates),
         "seam_default": seam_default,
@@ -187,6 +193,9 @@ def scope_document(
         "bundle": bundle,
         "studio_routing": dict(studio_routing) if studio_routing is not None else None,
     } | ({"definition_rows": True} if definition_rows else {})
+    if party_totals_left_out:
+        document["party_totals_left_out"] = True
+    return document
 
 
 def _digest(prefix: str, document: dict) -> str:
@@ -546,6 +555,7 @@ def part_memo_key(
     origin_catalogue: str,
     un_system_enabled: bool,
     today: str,
+    party_totals_left_out: bool = False,
 ) -> str:
     """Key one resubmitted identity's region in the part memo.
 
@@ -555,7 +565,9 @@ def part_memo_key(
     commit and the graph generation fix its members, so a role read open within a population
     and one naming the same parties key apart. A payload binding none adds nothing to the
     key. The composite a payload answers as enters whole, so a table answer stored for its
-    table identity never serves the composite. `preview_years`, the years a composite's
+    table identity never serves the composite. The identity a payload is minted as
+    (`ResubmitIdentityPayload.minted_as`) enters whole too, so two stored definitions with
+    one member query never serve each other's Spec. `preview_years`, the years a composite's
     component preview reads rows in (`EngineOptions.preview_years`), enters sorted where set,
     so a preview read in one composite's years never serves another's.
     `engine_flags` are the four enrichment flags of the call's `EngineOptions`. The build commit covers the
@@ -563,7 +575,9 @@ def part_memo_key(
     origin catalogue build with its UN System setting, and UTC day cover what the graph,
     coverage and conversion reads return and what the answer admits. Its entries come from
     regions that do not make any model call (`region.resolve_spec_resubmit`), so the binder a
-    request was routed to is not in the key."""
+    request was routed to is not in the key. `party_totals_left_out`, whether the request's
+    fresh answers leave party totals out (`observations.party_totals.leaves_party_totals_out`),
+    which a spec1 payload's preview reads, enters only when true."""
     document: dict[str, object] = {
         "payload": payload.model_dump(mode="json"),
         "engine_flags": dict(engine_flags),
@@ -582,8 +596,12 @@ def part_memo_key(
         }
     if payload.composite is not None:
         document["composite"] = payload.composite.model_dump(mode="json")
+    if payload.minted_as is not None:
+        document["minted_as"] = payload.minted_as.model_dump(mode="json")
     if preview_years is not None:
         document["preview_years"] = sorted(preview_years)
+    if party_totals_left_out:
+        document["party_totals_left_out"] = True
     return _digest("m", document)
 
 
@@ -595,11 +613,12 @@ def part_memo_key(
 def to_entry(response: ResolveResponse) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its retained byte length.
 
-    The bytes include `kind`, so `from_entry` restores the same kind. The store
-    keeps these bytes. A parsed-dict size estimate would undercount
+    The bytes include `kind`, so `from_entry` restores the same kind, and each source
+    row's `identity` (`ROW_IDENTITY_CONTEXT`), so a restored row posts the identity it
+    minted. The store keeps these bytes. A parsed-dict size estimate would undercount
     memory by 2.65 to 2.75 times on recorded responses.
     """
-    encoded = response.model_dump_json().encode("utf-8")
+    encoded = response.model_dump_json(context=ROW_IDENTITY_CONTEXT).encode("utf-8")
     return encoded, len(encoded)
 
 
@@ -673,7 +692,8 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
     """Encode a finished SSE stream from its `response` event to its `done` event.
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
-    event serialises to the frame the first run sent.
+    event serialises to the frame the first run sent, and keep each source row's
+    `identity` (`ROW_IDENTITY`), which that frame omits.
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)
@@ -681,7 +701,8 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
         events=streamed,
         done=_StoredDone(warnings=done.warnings, late_departures=done.late_departures),
     )
-    encoded = bundle.model_dump_json(exclude_none=True, context={"surface": "sse"}).encode()
+    context = {"surface": "sse", ROW_IDENTITY: True}
+    encoded = bundle.model_dump_json(exclude_none=True, context=context).encode()
     return encoded, len(encoded)
 
 

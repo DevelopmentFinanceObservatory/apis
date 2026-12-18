@@ -4,7 +4,7 @@ A `dataset_resubmit` request re-resolves every part of an answer, so on a websit
 untouched identity part repeats the resolution it ran on the request before. The memo stores
 each identity entry's region under `response_cache_keys.part_memo_key`, and a hit costs a
 lookup. Stored regions have no task and no relaunch closure
-(`promote_relaunch.without_relaunches`). A hit binds the closures over the request it serves.
+(`result.without_relaunches`). A hit binds the closures over the request it serves.
 The memo keeps the in-memory objects, so private attributes on a Spec survive a hit.
 
 Each entry is weighed once, when it is stored, by the heap occupied by its region (`region_bytes`),

@@ -772,7 +772,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
         sdmx=None,
         shape_draft=None,
         bindings=[],
-        place=SimpleNamespace(roles=None),
+        place=SimpleNamespace(roles=SimpleNamespace(open_axes=frozenset())),
         default_presence=None,
         date_request=None,
         deadline=None,

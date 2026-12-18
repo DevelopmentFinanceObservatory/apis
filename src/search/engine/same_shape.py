@@ -72,6 +72,7 @@ from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
@@ -1297,9 +1298,9 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
     statistical variables and member facts unioned, and their entities unioned by role, each in group
     order. The preview reads the variables `plan` serves from that union
     (`fetch._build_observations`). The facet filter, the places a scope-defaulted bulk read
-    names, the request-form unit and the elected unit selections apply to the whole merged
-    identity, so the members must agree on each. The result is None where a member has no
-    preview read, the members name different roles, or they disagree on any of those four."""
+    names, the request-form unit, the elected unit selections and the party-totals cut apply to
+    the whole merged identity, so the members must agree on each. The result is None where a member has no
+    preview read, the members name different roles, or they disagree on any of those five."""
     reads = [region.preview_read for region in group]
     if any(read is None for read in reads):
         return None
@@ -1310,6 +1311,7 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
         or read.bulk_places != first.bulk_places
         or read.unit_request != first.unit_request
         or read.elected != first.elected
+        or read.party_totals != first.party_totals
         for read in rest
     ):
         return None
@@ -1330,6 +1332,7 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
         unit_request=first.unit_request,
         elected=first.elected,
         years=None,
+        party_totals=first.party_totals,
     )
 
 
@@ -1755,6 +1758,8 @@ def _run_together(
         return [None if task in running else task.result() for task in tasks]
 
     loop = asyncio.new_event_loop()
+    # A context-carrying pool, so each thread a read starts is held as the platform's are.
+    loop.set_default_executor(ContextCarryingExecutor(thread_name_prefix="same-shape"))
     try:
         return loop.run_until_complete(every())
     finally:

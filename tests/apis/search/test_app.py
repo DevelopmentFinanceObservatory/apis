@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -18,6 +19,7 @@ import dfo_apis.search.models.terms.vocab
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, UNMETERED
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -1605,3 +1607,32 @@ def test_sse_route_ends_at_the_hard_cap_with_the_timeout_error_event(monkeypatch
     assert deadlines_seen == [budget.hard]
     # The timer is armed at the budget's hard deadline, less the time since the route read it.
     assert armed == [pytest.approx(budget.hard, abs=0.1)]
+
+
+class _ScopeSeeingLLM(FakeLLM):
+    """`FakeLLM` that records the spend scope each model call runs under."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.scopes: list[object] = []
+
+    async def generate_structured(self, *, prompt, system, schema):
+        self.scopes.append(SPEND_SCOPE.get(None))
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.parametrize("sse", [False, True], ids=["buffered", "stream"])
+def test_a_v1_resolve_runs_its_model_calls_unmetered(sse):
+    """The v1 route sets `UNMETERED` at its entry, on both transports, so its model calls
+    reserve nothing and none runs outside a scope. The test runs in an empty context, so the
+    scope is the route's own."""
+    llm = _ScopeSeeingLLM()
+    client = make_client(llm=llm)
+    headers = {"Accept": "text/event-stream"} if sse else {}
+    payload = {"input": {"kind": "raw_text", "query": "health ODA grants from USA to Ethiopia"}}
+    reply = contextvars.Context().run(
+        client.post, "/api/search/resolve", json=payload, headers=headers
+    )
+    assert reply.status_code == 200
+    assert llm.scopes
+    assert set(llm.scopes) == {UNMETERED}

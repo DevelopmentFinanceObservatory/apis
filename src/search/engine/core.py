@@ -107,6 +107,7 @@ from search.engine.assemble import (
 )
 from search.engine.definition_rows import DefinitionWriter, definitions_first
 from search.engine.entry import dataset_resubmit, parsed, raw_text
+from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
     _terminal_events,
@@ -115,7 +116,13 @@ from search.engine.envelope import (
     now_ms,
     with_step_timing,
 )
-from search.engine.events import DoneEvent, Event, ResponseEvent
+from search.engine.events import (
+    DoneEvent,
+    Event,
+    InterpretationEvent,
+    ResponseEvent,
+    RouteEvent,
+)
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.parser_replay import ReplayRecord
 from search.engine.region.index_reads import scheduling_index_reads
@@ -521,7 +528,7 @@ def _build_live_graph_client() -> LiveGraphClient:
 
 
 async def resolve_events(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
@@ -715,12 +722,14 @@ def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
     )
 
 
-def _routing_text(inp: ResolveInput) -> str:
+def _routing_text(inp: ResolveInput | DescribeInput) -> str:
     """The text a request is routed to its binder on, which is what resolution reads: a
-    raw-text request's query, else the canonical JSON of a parsed or resubmitted request's
-    input less `raw_query`, which is for echo only."""
+    raw-text request's query, a described dataset's id, else the canonical JSON of a parsed
+    or resubmitted request's input less `raw_query`, which is for echo only."""
     if isinstance(inp, RawTextInput):
         return inp.query
+    if isinstance(inp, DescribeInput):
+        return inp.entry.dataset_id
     return json.dumps(
         inp.model_dump(mode="json", exclude={"raw_query"}),
         sort_keys=True,
@@ -775,7 +784,7 @@ def _with_stale_catalogue_warning(event: Event) -> Event:
 
 
 async def _resolve_pipeline_events(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     graph: EngineGraphClient,
     resolver: EntityResolver,
@@ -807,12 +816,13 @@ async def _resolve_pipeline_events(
 
     SDMX, materialise clients, and the rate cache reach entry handlers and
     variable fan-out. Resolvers and admissions handle named entities.
-    Resubmitted identities use posted dcids and bypass recall.
+    Resubmitted identities use posted dcids and bypass recall. A ``DescribeRequest``'s
+    stored dataset runs through the resubmit door (``entry.describe``).
 
     The response ``CacheScope`` is built after ``max_candidates`` and PAC are
-    resolved. The raw-text and parsed branches use it, and the resubmit branch reads
-    the part memo through a ``PartMemoScope``. Their outcomes are request-local,
-    while ``stats()`` reports cumulative cache counters. Each scope reads one
+    resolved. The raw-text and parsed branches use it, and the resubmit branch, a describe
+    request's included, reads the part memo through a ``PartMemoScope``. Their outcomes are
+    request-local, while ``stats()`` reports cumulative cache counters. Each scope reads one
     generation stamp at construction. Both key on the UTC day.
 
     Read ``shared_skills_index`` once. Every stage uses that request snapshot.
@@ -871,12 +881,66 @@ async def _resolve_pipeline_events(
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
     # joins the cache key, so routed and unrouted answers never serve each other.
-    studio_routing = routing_for(inp)
+    studio_routing = None if isinstance(inp, DescribeInput) else routing_for(inp)
     if studio_routing is not None:
         record.studio_route = RouteRecord()
-    elif asks_for_routing(inp):
+    elif not isinstance(inp, DescribeInput) and asks_for_routing(inp):
         record.studio_route = RouteRecord.router_off()
 
+    params = EntryParams(
+        deadline=deadline,
+        max_candidates=_max_cand,
+        pac=pac,
+        stream_option_coverage=_trailing,
+        include_option_coverage=_include_option_coverage,
+        stream_observations=_obs_trailing,
+        include_observations=include_observations,
+        include_skills=include_skills,
+        skills_index=skills_index,
+        coverage=coverage_snapshot,
+        binder=binder,
+        extract_llm=extract_llm,
+        studio_routing=studio_routing,
+    )
+
+    if isinstance(inp, DatasetResubmitInput | DescribeInput):
+        memo = PartMemoScope(
+            part_memo,
+            request_reads=request_reads,
+            build_commit=build_commit(),
+            today=today,
+            coverage=coverage_snapshot,
+            generation=generation,
+        )
+        resubmitted = dataset_resubmit.handle(
+            inp,
+            graph=graph,
+            resolver=resolver,
+            admission=admission,
+            llm=llm,
+            sdmx=sdmx,
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            start_ms=start_ms,
+            params=params,
+            rate_cache=rate_cache,
+            population_memo=population_memo,
+            place_options_pool=place_options_pool,
+            memo=memo,
+        )
+        day_token = request_day.set(day)
+        try:
+            async with aclosing(resubmitted):
+                async for ev in resubmitted:
+                    yield _with_index_drift_warning(ev, warn=warn_index_drift)
+        finally:
+            request_day.reset(day_token)
+            if memo.active:
+                record.memo_hits, record.memo_misses = memo.hits, memo.misses
+        return
+
+    # A describe request answers through the resubmit door above, so this is a resolve one.
+    assert isinstance(request, ResolveRequest)
     # The cache key includes the resolved candidate cap and PAC setting. A transport that
     # streams trailing events stores the events from `response` to `done`, since the
     # response event lacks the trailing ones.
@@ -917,59 +981,6 @@ async def _resolve_pipeline_events(
             and await mixer_verified(generation)
         ),
     )
-
-    params = EntryParams(
-        deadline=deadline,
-        max_candidates=_max_cand,
-        pac=pac,
-        stream_option_coverage=_trailing,
-        include_option_coverage=_include_option_coverage,
-        stream_observations=_obs_trailing,
-        include_observations=include_observations,
-        include_skills=include_skills,
-        skills_index=skills_index,
-        coverage=coverage_snapshot,
-        binder=binder,
-        extract_llm=extract_llm,
-        studio_routing=studio_routing,
-    )
-
-    if inp.kind == "dataset_resubmit":
-        assert isinstance(inp, DatasetResubmitInput)
-        memo = PartMemoScope(
-            part_memo,
-            request_reads=request_reads,
-            build_commit=build_commit(),
-            today=today,
-            coverage=coverage_snapshot,
-            generation=generation,
-        )
-        resubmitted = dataset_resubmit.handle(
-            inp,
-            graph=graph,
-            resolver=resolver,
-            admission=admission,
-            llm=llm,
-            sdmx=sdmx,
-            materialise_graph=materialise_graph,
-            materialise_sdmx=materialise_sdmx,
-            start_ms=start_ms,
-            params=params,
-            rate_cache=rate_cache,
-            population_memo=population_memo,
-            place_options_pool=place_options_pool,
-            memo=memo,
-        )
-        day_token = request_day.set(day)
-        try:
-            async with aclosing(resubmitted):
-                async for ev in resubmitted:
-                    yield _with_index_drift_warning(ev, warn=warn_index_drift)
-        finally:
-            request_day.reset(day_token)
-            if memo.active:
-                record.memo_hits, record.memo_misses = memo.hits, memo.misses
-        return
 
     if inp.kind not in ("raw_text", "parsed"):
         # Defensive fallback for an unknown input kind.
@@ -1106,7 +1117,7 @@ async def _settle_replay_agreement(
 
 
 async def resolve_async(
-    request: ResolveRequest,
+    request: ResolveRequest | DescribeRequest,
     *,
     graph: EngineGraphClient | None = None,
     resolver: EntityResolver | None = None,
@@ -1128,6 +1139,7 @@ async def resolve_async(
     record: ResolveRecord | None = None,
     binder: Binder | None = None,
     definition_rows: DefinitionWriter | None = None,
+    on_offer: Callable[[RouteEvent, InterpretationEvent], None] | None = None,
 ) -> ResolveResponse:
     """Drain ``resolve_events`` into one buffered response.
 
@@ -1138,6 +1150,10 @@ async def resolve_async(
     ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
     ``definition_rows`` stores the definition rows of the ids each event names before the
     event is read (``definition_rows.definitions_first``), so before the response returns.
+    ``on_offer`` is called once with a raw-text request's Studio offer (``RouteEvent``) and
+    the interpretation that follows it, both sent before the fan-out, so a caller can act on
+    the offer while the run goes on. A run without an offer, a cache hit's included,
+    skips it.
 
     Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
     variable.
@@ -1168,11 +1184,18 @@ async def resolve_async(
     )
     if definition_rows is not None:
         events = definitions_first(events, definition_rows)
+    offer: RouteEvent | None = None
     async for event in events:
         if isinstance(event, ResponseEvent):
             response = event.response
         elif isinstance(event, DoneEvent):
             timed_out = event.timed_out
+        elif isinstance(event, RouteEvent):
+            offer = event
+        elif isinstance(event, InterpretationEvent) and offer is not None:
+            if on_offer is not None:
+                on_offer(offer, event)
+            offer = None
     assert response is not None, "resolve_events must yield exactly one response event"
     diagnostics = response.diagnostics.model_copy(update={"timed_out": timed_out})
     return response.model_copy(update={"diagnostics": diagnostics})

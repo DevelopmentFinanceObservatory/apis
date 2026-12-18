@@ -19,7 +19,6 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match, Route
 
-from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.contract import code_rules
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
@@ -225,6 +224,9 @@ def install_problem_handlers(app: FastAPI) -> None:
     as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, a
     connection borrow that timed out as `service_unavailable`, and any other exception as
     `internal_error`."""
+    # Imported here: the search surface sends problems without loading the store packages.
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+
     app.add_exception_handler(ProblemError, _on_problem)
     app.add_exception_handler(PoolTimeoutError, _on_pool_timeout)
     app.add_exception_handler(StarletteHTTPException, _on_http)

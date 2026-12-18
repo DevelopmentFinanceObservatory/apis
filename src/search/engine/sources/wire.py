@@ -610,7 +610,7 @@ def _sources(
     if any(entry is None for entry in others.values()):
         return []
     inputs = {
-        "variable_text": part.variable_text or "",
+        "variable_text": part.variable_text,
         "operations": part.operations,
         "excluded": reading.excluded,
     }
@@ -643,7 +643,7 @@ def _sources(
     answered = _answered_spec_id(part, reading)
     rows = [_minted_row(row, part, answered, request=request) for row in minted]
     own = reading.entry
-    if isinstance(part, DefinitePart) and isinstance(own, ResubmitIdentityEntry):
+    if isinstance(part, DefinitePart) and (own is None or isinstance(own, ResubmitIdentityEntry)):
         rows.extend(
             _same_series(
                 part,
@@ -705,6 +705,7 @@ def _default_row(
         current=False,
         status="offered",
         request=request(entry),
+        identity=entry.identity,
     )
 
 
@@ -764,7 +765,10 @@ def _minted_row(
     row: MintedSource, part: DefinitePart | NoDataPart, answered: str | None, *, request: _Request
 ) -> PartSource:
     """The wire row of a minted row. An offer is current when it is the origin's row of a
-    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`). A current or greyed row posts nothing."""
+    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`).
+    A current or greyed row posts nothing. An offer has its minted
+    identity (`PartSource.identity`), and posts no request on a part with no words, whose
+    rows have no entry (`mint.SourceOffer.entry`)."""
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
         return PartSource(
@@ -788,14 +792,15 @@ def _minted_row(
         years=None if row.years is None else PartSourceYears(first=row.years[0], last=row.years[1]),
         series=row.series,
         caveats=list(row.caveats),
-        request=None if current else request(row.entry),
+        request=None if current or row.entry is None else request(row.entry),
+        identity=row.identity,
     )
 
 
 def _same_series(
     part: DefinitePart,
     reading: PartReading,
-    own: ResubmitIdentityEntry,
+    own: ResubmitIdentityEntry | None,
     named: set[str],
     *,
     mark_current: bool,
@@ -811,12 +816,15 @@ def _same_series(
     origin's publishers publish other statistical variables and are left out. Its request posts the
     part's entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
     including the origin the rows read, which a part that is its origin leaves off its entry.
-    Where `mark_current`, no minted row being current, the row on the answer's
+    A part with no words, a described dataset, has no entry (`own` None). Its rows have
+    the origin's identity, the stored definition, with the provenance pinned, and post no
+    request. Where `mark_current`, no minted row being current, the row on the answer's
     provenance is current and posts nothing."""
     origin = cast("PartOrigin", reading.origin)
     spec = part.spec
     shown = spec.resolved.facets.get("provenance")
-    same = _unpinned(own.identity) == _unpinned(_origin_entry_identity(origin))
+    answered = origin.identity if own is None else own.identity
+    same = own is None or _unpinned(own.identity) == _unpinned(_origin_entry_identity(origin))
     carried = origin.publishers if same else []
     index = get_index()
     rows: list[PartSource] = []
@@ -826,7 +834,12 @@ def _same_series(
             continue
         named.add(ref)
         here = mark_current and shown is not None and shown.ref == ref
-        entry = own.model_copy(update={"identity": _pinned(own.identity, ref), "origin": origin})
+        identity = _pinned(answered, ref)
+        entry = (
+            None
+            if here or own is None
+            else own.model_copy(update={"identity": identity, "origin": origin})
+        )
         rows.append(
             PartSource(
                 key=ref,
@@ -835,7 +848,8 @@ def _same_series(
                 current=here,
                 status="offered",
                 measure_label=spec.resolved.measure_label,
-                request=None if here else request(entry),
+                request=None if entry is None else request(entry),
+                identity=identity,
             )
         )
     return rows

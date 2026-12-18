@@ -661,6 +661,7 @@ def test_relaunch_closure_forwards_unit_request_and_elected_to_conversion():
                     unit_request=unit_request,
                     elected=elected,
                     years=None,
+                    party_totals=None,
                 ),
                 graph=FakeGraph(),
                 sdmx=None,
