@@ -833,22 +833,20 @@ def _close_batch(
     return [_close_intent(presentation, datasets, intent) for intent in intents]
 
 
-def _page_references(presentation: DatasetStore, intent: _Intent) -> bool:
+def _page_roots(presentation: DatasetStore, intent: _Intent) -> tuple[str, ...] | None:
     edit = intent.edit
     if not edit.versions or any((edit.source_dataset, edit.source_version, edit.drawn_on)):
-        return False
+        return None
     if edit.operation != "move":
-        return edit.editing_state.get("kind") == "page"
+        return edit.versions if edit.editing_state.get("kind") == "page" else None
     # Guest moves preserve the revision and older intents did not store its kind.
     with presentation.transaction() as tx:
-        return (
-            tx.fetch_one(
-                "SELECT 1 FROM presentation.v2_component_revision "
-                "WHERE component_id = %s AND revision = %s AND editing_state->>'kind' = 'page'",
-                (intent.component_id, intent.revision),
-            )
-            is not None
+        page = tx.fetch_one(
+            "SELECT 1 FROM presentation.v2_component_revision "
+            "WHERE component_id = %s AND revision = %s AND editing_state->>'kind' = 'page'",
+            (intent.component_id, intent.revision),
         )
+    return edit.versions if page is not None else None
 
 
 def _close_intent(
@@ -866,7 +864,7 @@ def _close_intent(
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
-        page_references=committed and _page_references(presentation, intent),
+        page_roots=_page_roots(presentation, intent) if committed else None,
     )
     if result.withdrawal is not None:
         withdraw_component(

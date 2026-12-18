@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+from dataclasses import replace
 
 import pytest
 
@@ -14,7 +16,9 @@ from dfo_apis.presentation.components.write import Edit, PageItem, recover_compo
 from dfo_apis.presentation.store.shares import LiveShareStore
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.datasets.test_component_retention_live import (
     _DATASET,
     _DERIVED,
@@ -45,6 +49,7 @@ pytestmark = [
 
 _SOURCE = writer_fixtures._SOURCE
 _write = writer_fixtures._write
+_SECOND_INPUT = "cv_" + "4" * 32
 
 
 def _takedown(store, copies, presentation):
@@ -173,9 +178,35 @@ def test_writers_racing_takedown_cannot_acknowledge_a_citation(
 
 @pytest.mark.parametrize("transition", ["mapped-edit", "guest-move"])
 @pytest.mark.parametrize("crash", [False, True])
+@pytest.mark.parametrize("save_input", [False, True], ids=["orphan-input", "saved-input"])
 def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
-    presentation, store, copies, monkeypatch, transition, crash
+    presentation, store, copies, monkeypatch, transition, crash, save_input
 ):
+    name = f"{_SECOND_INPUT}/job_1.1/csv"
+    data = (_SECOND_INPUT + "\n").encode()
+    with copies.source.create(
+        name, grant=grant_for(copies.source, name), content_type="text/csv"
+    ) as sink:
+        sink.write(data)
+    with store.transaction() as tx:
+        seed = v2_versions.get_version(tx, _INPUT)
+        assert seed is not None
+        v2_versions.insert_version(
+            tx,
+            replace(
+                seed,
+                version_id=_SECOND_INPUT,
+                files={
+                    "csv": v2_versions.RecordedFile(
+                        name, len(data), hashlib.sha256(data).hexdigest()
+                    )
+                },
+            ),
+        )
+        tx.execute(
+            "UPDATE datasets.v2_version SET inputs = %s WHERE id = %s",
+            ({"member": _INPUT, "second": _SECOND_INPUT}, _DERIVED),
+        )
     owner = Owner(kind="user", subject="account")
     survivor = _write(
         presentation,
@@ -189,6 +220,33 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
         frame_spec_id=_DATASET,
         frame_content_version=_OTHER,
     )
+    survivor_refs = (survivor_ref,)
+    roots = (_DERIVED, _OTHER)
+    second_input_holders = set()
+    if save_input:
+        second = _write(
+            presentation,
+            store,
+            copies,
+            _SOURCE.model_copy(
+                update={
+                    "dedup_key": "saved-input",
+                    "source_version": _SECOND_INPUT,
+                    "cite": None,
+                    "counts": (),
+                }
+            ),
+        )
+        survivor_refs += (
+            PageItem(
+                id=second.component_id,
+                revision=second.revision,
+                frame_spec_id=_DATASET,
+                frame_content_version=_SECOND_INPUT,
+            ),
+        )
+        roots += (_SECOND_INPUT,)
+        second_input_holders.add(("component", second.component_id))
     old_id = "oldOneAb"
     if transition == "mapped-edit":
         map_fixtures._card_revision(presentation, 1, _DERIVED)
@@ -203,9 +261,9 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
             base_seq=1,
             owner=owner,
             expected_owner=owner,
-            editing_state={"kind": "page", "items": [survivor.component_id]},
-            items=(survivor_ref,),
-            versions=(_DERIVED, _OTHER),
+            editing_state={"kind": "page", "items": [item.id for item in survivor_refs]},
+            items=survivor_refs,
+            versions=roots,
         )
     else:
         guest = Owner(kind="guest", subject="visitor")
@@ -226,10 +284,10 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
                 owner=guest,
                 editing_state={
                     "kind": "page",
-                    "items": [archived.component_id, survivor.component_id],
+                    "items": [archived.component_id, *(item.id for item in survivor_refs)],
                 },
-                items=(archived_ref, survivor_ref),
-                versions=(_DERIVED, _OTHER),
+                items=(archived_ref, *survivor_refs),
+                versions=roots,
             ),
         )
         page_id = page.component_id
@@ -243,7 +301,7 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
             operation="move",
             owner=owner,
             expected_owner=guest,
-            versions=(_DERIVED, _OTHER),
+            versions=roots,
         )
 
     commit = write._commit_batch
@@ -275,11 +333,14 @@ def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
         assert LiveShareStore(store=presentation).read_share(share_id=old_id).id == old_id
     assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
     assert _holders(store, _OTHER) == {("component", page_id), ("component", survivor.component_id)}
+    if save_input:
+        second_input_holders.add(("component", page_id))
+    assert _holders(store, _SECOND_INPUT) == second_input_holders
     with store.transaction() as tx:
         retained = tx.fetch_one(
             "SELECT drawn FROM datasets.component_hold WHERE component_id = %s", (page_id,)
         )
-    assert retained == {"drawn": [_OTHER]}
+    assert retained == {"drawn": [_OTHER, _SECOND_INPUT] if save_input else [_OTHER]}
 
 
 def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
