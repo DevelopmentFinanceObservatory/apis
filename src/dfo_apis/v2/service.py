@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from fastapi import APIRouter, FastAPI, Request, Response
 
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.contract import document, input_bounds, openapi_bytes
+from dfo_apis.v2.contract import document, input_bounds
 
 if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import ReleaseService
@@ -102,7 +102,9 @@ def _presentation_release() -> dict[str, object]:
 
 
 def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
-    """Routes 1 and 2. `release_id` returns the id of the release the process serves."""
+    """Routes 1 and 2. `release_id` returns the id of the release the process serves. Route 2
+    serves the app's `state.openapi_bytes`, the document `mount.build_v2_app` cuts to the
+    operations it mounts."""
     router = APIRouter()
 
     @router.get("/v2")
@@ -121,6 +123,6 @@ def service_router(*, release_id: Callable[[], str | None]) -> APIRouter:
 
     @router.get("/v2/openapi.json")
     def get_openapi(request: Request) -> Response:
-        return cached_response(request, openapi_bytes(), CacheClass.SHORT)
+        return cached_response(request, request.app.state.openapi_bytes, CacheClass.SHORT)
 
     return router

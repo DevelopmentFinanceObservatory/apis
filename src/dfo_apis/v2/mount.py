@@ -58,6 +58,7 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2 import timings
 from dfo_apis.v2.access import INVALID_TOKEN_CHALLENGE, token_verifier
 from dfo_apis.v2.callers import resolved_caller
+from dfo_apis.v2.contract import served_openapi_bytes
 from dfo_apis.v2.datasets import datasets_router
 from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
 from dfo_apis.v2.edit_checks import EditChecks
@@ -263,6 +264,9 @@ def build_v2_app(
     checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
+
+    Route 2 serves the packaged document cut to the method and path pairs of the routes the app
+    includes (`contract.served_openapi_bytes`), computed once as the app is built.
     """
     serves_graph = RouteGroup.GRAPH in groups
     if serves_graph and graph_deps is None:
@@ -436,6 +440,14 @@ def build_v2_app(
     )
     app.state.private_prefixes = operation_prefixes(groups)
     app.state.route_groups = frozenset(groups)
+    app.state.openapi_bytes = served_openapi_bytes(
+        [
+            (method, route.path)
+            for route in app.state.offered_routes
+            if isinstance(route, APIRoute)
+            for method in route.methods
+        ]
+    )
     return app
 
 

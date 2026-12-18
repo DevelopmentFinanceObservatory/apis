@@ -485,3 +485,73 @@ def test_the_service_app_refuses_to_build_with_a_setting_that_does_nothing(
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     with pytest.raises(RuntimeError, match="DFO_V2_COMPONENT_WRITES"):
         composed()
+
+
+def _every_group(monkeypatch: pytest.MonkeyPatch, *, writes: bool = True, off=()) -> FastAPI:
+    """The `/v2` app of every group but `off`, with identity version 2 on for route 5."""
+    from dfo_apis.graph.reads.deps import GraphDepsCell
+    from dfo_apis.stores.specs import runtime as identity_runtime
+
+    monkeypatch.setattr(identity_runtime, "mint_version", lambda: 2)
+    groups = [group for group in RouteGroup if group not in off]
+    return build_v2_app(
+        groups,
+        release_id=lambda: None,
+        search_deps=SearchDepsCell(),
+        graph_deps=GraphDepsCell(),
+        edit_checks=fake_graph_checks(),
+        component_writes=writes,
+    )
+
+
+def _served(app: FastAPI) -> dict[str, dict[str, object]]:
+    response = TestClient(app).get("/v2/openapi.json")
+    assert response.status_code == 200
+    return response.json()["paths"]
+
+
+_DOCUMENTED_WITHOUT_A_ROUTE = {
+    ("/v2/datasets/{id}/versions/{cv}/data", "post"),
+    ("/v2/mcp", "get"),
+    ("/v2/mcp", "post"),
+}
+"""The documented operations with no route in this package. The test fails when a route is
+built for one or one leaves the document, and when a documented operation loses its route."""
+
+
+def test_with_every_group_on_the_served_document_is_the_packaged_one(monkeypatch) -> None:
+    from dfo_apis.v2.contract import document, openapi_bytes
+    from dfo_data_tools.platform.web.static_response import strong_etag
+
+    app = _every_group(monkeypatch)
+    response = TestClient(app).get("/v2/openapi.json")
+    served = {(path, method) for path, item in response.json()["paths"].items() for method in item}
+    listed = {(path, method) for path, item in document()["paths"].items() for method in item}
+    assert listed - served == _DOCUMENTED_WITHOUT_A_ROUTE
+    if not _DOCUMENTED_WITHOUT_A_ROUTE:
+        assert response.content == openapi_bytes()
+    assert response.headers["etag"] == strong_etag(response.content)
+    assert {k: v for k, v in response.json().items() if k != "paths"} == {
+        k: v for k, v in document().items() if k != "paths"
+    }
+
+
+def test_a_group_that_is_off_leaves_its_paths_out(monkeypatch) -> None:
+    every = _served(_every_group(monkeypatch))
+    paths = _served(_every_group(monkeypatch, off=(RouteGroup.GRAPH,)))
+    graph = {"/v2/graph/node", "/v2/graph/node/detail", "/v2/graph/node/members"}
+    assert graph <= every.keys()
+    assert every.keys() - paths.keys() == graph
+    assert all(paths[path] == every[path] for path in paths)
+
+
+def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_items(
+    monkeypatch,
+) -> None:
+    every = _served(_every_group(monkeypatch))
+    paths = _served(_every_group(monkeypatch, writes=False))
+    assert every["/v2/components"].keys() >= {"get", "post"}
+    assert paths["/v2/components"].keys() == {"get"}
+    assert every["/v2/components/{id}"].keys() >= {"get", "patch", "delete"}
+    assert paths["/v2/components/{id}"].keys() == {"get"}
+    assert paths["/v2/components"]["get"] == every["/v2/components"]["get"]
