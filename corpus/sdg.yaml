@@ -570,8 +570,8 @@
 
 - id: tb-incidence-global
   query: global tuberculosis incidence rate
-  why: Global tuberculosis incidence rate resolves to undata/sdg/SH_TBS_INCD with no place bound.
-  tags: {theme: health, entity: none, direction: none, door: raw_text, conjunction: none}
+  why: Global tuberculosis incidence rate resolves to undata/sdg/SH_TBS_INCD for the World, a place (Earth) under the parser conventions.
+  tags: {theme: health, entity: region_group, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -582,7 +582,7 @@
           measurement_qualifier: null
           measurement_denominator: null
         stat_vars: [undata/sdg/SH_TBS_INCD]
-      entities: []
+      entities: [{dcid: Earth, role: observationAbout}]
 
 - id: tb-incidence-kenya
   query: tuberculosis incidence in Kenya

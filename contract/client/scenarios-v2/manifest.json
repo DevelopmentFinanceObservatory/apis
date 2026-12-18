@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "6c6868520b558fdcd1ec3503654352faceaaff134bdceffbea4bf5add4727a08",
+ "contract_sha256": "d7b401d89002675081c36155f2933151e99774266ec915a0b633461e3dc56835",
  "counts": {
   "not_projected": 16,
   "valid": 88
@@ -2176,7 +2176,7 @@
   "choose-refused-unknown-label.exchanges_0_response_json.json": "47a47d52410db0bf879e115454abcce55823c3d8ae9405e55cce3b1acae180e2",
   "choose-refused-unknown-part.exchanges_0_response_json.json": "b6ca400aad79915c33e29c17d62937b7dfc9e7f23db02f353388c51bee548306",
   "ent-congo-ambiguous.v1.json": "8f5d1afc040b33506017d7bce28c85e7b04cd57cb0544e69cb2b79389fa5f0e2",
-  "equality.json": "32d4d77272fde66c4fbcd2e27087c82a4a4ca19d20546cac9ab602ab089c5ba4",
+  "equality.json": "2f1226fdd9155d7978e05f7bce2ddd7e0a680e07253cdeeb8cf339ad2adfc3f6",
   "fetch-frame-several-readings.exchanges_0_response_json.json": "fc3505ffbddbd8656535a7633bb29569326d47e48db7edab7f832c0653761b4e",
   "fetch-null-member.exchanges_0_response_json.json": "6d2e4426cf038d7199b2ffb08501fcddf2c6b9b57e63848a23357bc1f08ede4d",
   "fetch-partial-nothing-answered.exchanges_0_response_json.json": "47a47d52410db0bf879e115454abcce55823c3d8ae9405e55cce3b1acae180e2",
@@ -2216,8 +2216,6 @@
   "urban-population-count.v1.json": "c9b7ab601745c62d064b9803fdc8cf56ae4622313907cc0bbbac58966257d70b"
  },
  "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
- "route_auto": 0.6,
- "route_offer": 0.3,
  "rows": [
   {
    "detail": "1 errors; resolution/parts/0/candidates/candidates/specs: Input should be a valid list",

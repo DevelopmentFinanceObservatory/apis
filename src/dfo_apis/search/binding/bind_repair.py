@@ -46,7 +46,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+    from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
 
 
 def label_named_in_text(label: str, text: str) -> bool:
@@ -209,21 +209,6 @@ def names_trigger_word(default_when_named: tuple[str, ...], text: str) -> bool:
     return any(
         label_named_in_text(word, text) and not label_negated_in_text(word, text)
         for word in default_when_named
-    )
-
-
-def declared_default_words_named(text: str, *, index: CodeIndex) -> tuple[tuple[str, str], ...]:
-    """Return named default triggers in declaration order, then ``when_named`` order.
-
-    The response cache key includes these matches because equal extraction can produce
-    different defaults from different query text.
-    """
-    return tuple(
-        (code_system, word)
-        for code_system, declaration in index.declarations.items()
-        for default in declaration.defaults
-        for word in default.when_named
-        if names_trigger_word((word,), text)
     )
 
 
@@ -787,18 +772,3 @@ def _code_label(dcid: str, *, index: CodeIndex) -> str:
     """The code index's full label for `dcid`, or the dcid where it has no row."""
     row = index.code_by_dcid(dcid)
     return row.label if row is not None else dcid
-
-
-def declared_default_slots_named(text: str, *, index: CodeIndex) -> tuple[str, ...]:
-    """Return, in declaration order, each code system with a declared default whose plain
-    name ``text`` names.
-
-    The response cache key includes these because ``defaulted_slots_named`` reads the raw
-    query, so equal extractions of "aid to Kenya" and "aid flows to Kenya" warn
-    differently.
-    """
-    return tuple(
-        code_system
-        for code_system, declaration in index.declarations.items()
-        if declaration.defaults and names_plain_name(text, declaration.plain_name)
-    )

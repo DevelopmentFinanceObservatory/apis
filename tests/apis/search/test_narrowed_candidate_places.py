@@ -18,13 +18,12 @@ import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_candidate_place_roles import GNI_PPP
 from tests.apis.search.test_candidate_place_roles import NODES as _GNI_NODES
 from tests.apis.search.test_role_class_shapes import (
@@ -85,8 +84,6 @@ class _BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return (
             elected_reply(0, bindings=self._bindings, also_plausible=[1]),
             None,

@@ -395,6 +395,34 @@ refs = ["provenance/OECDClimateRelatedDevelopmentFinance"]
 names = ["Climate-related Development Finance", "CRDF", "OECD CRDF"]
 
 [[alias]]
+refs = ["provenance/ONEClimateFinance"]
+names = ["ONE Data Climate Finance"]
+
+[[alias]]
+refs = ["dc/s/SouthKoreaStatisticsAgencyKosa"]
+names = ["KOSA"]
+
+[[alias]]
+refs = ["dc/s/IndiaMinistryOfStatisticsAndProgrammeImplementation"]
+names = ["MOSPI"]
+
+[[alias]]
+refs = ["dc/s/ReserveBankOfIndia"]
+names = ["RBI"]
+
+[[alias]]
+refs = ["dc/s/UnitedNationsOfficeForTheCoordinationOfHumanitarianAffairsUnOcha"]
+names = ["OCHA"]
+
+[[alias]]
+refs = ["undata/p/IOM_DTM"]
+names = ["DTM"]
+
+[[alias]]
+refs = ["undata/p/UNDP_HDRO"]
+names = ["HDRO"]
+
+[[alias]]
 refs = ["provenance/IMFWorldEconomicOutlook"]
 names = ["World Economic Outlook", "IMF WEO"]
 

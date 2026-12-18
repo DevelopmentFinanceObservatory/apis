@@ -252,10 +252,8 @@ markers = [
 [tool.ty.src]
 # Type-check the shipped packages only. The suite leans on mocks, partially
 # populated fixtures, and deliberately ill-typed inputs, so checking it reports
-# noise rather than defects; pytest is what guards the tests. promptlab is a
-# development tool, not shipped (see [tool.uv.build-backend]), but it is
-# still real source worth checking.
-include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "packages/spec-kit/src", "packages/frame-grammar/src", "packages/descriptions/src", "packages/provenance-docs/src", "packages/client-contract/src", "packages/dfo-spec-kit-components/src", "promptlab"]
+# noise rather than defects; pytest is what guards the tests.
+include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "packages/spec-kit/src", "packages/frame-grammar/src", "packages/descriptions/src", "packages/provenance-docs/src", "packages/client-contract/src", "packages/dfo-spec-kit-components/src"]
 
 [tool.ty.environment]
 # Resolve imports against the project venv (python 3.12 + engine extras) rather
@@ -277,8 +275,10 @@ python = ".venv"
 # is French for "years" in the relative-date phrases time_bind reads.
 # "exclues" is French query text in tests/apis/search/reading/matches/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
-skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
-ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
+# The parser contract's prompt.md and schema.json are search-ft's export, compared byte for
+# byte, and hold query text in several languages. "bloc" is a group of countries.
+skip = "tests/apis/search/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json,*/parser_contract/prompt.md,*/parser_contract/schema.json"
+ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues,bloc"
 
 [tool.ruff]
 target-version = "py312"

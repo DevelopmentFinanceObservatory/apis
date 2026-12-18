@@ -33,7 +33,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
@@ -48,6 +48,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -821,10 +822,10 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
     from search.engine.core import resolve_events
-    from search.engine.entry import raw_text
+    from search.engine.entry import parsed
 
     real_option_coverage = standard_option_coverage
-    real_stream_slot_options = raw_text._stream_slot_options
+    real_stream_slot_options = parsed._stream_slot_options
     release_probe = threading.Event()
 
     def _hanging_option_coverage(*args, **kwargs):
@@ -839,7 +840,8 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     monkeypatch.setattr(
         "search.engine.region.option_coverage.standard_option_coverage", _hanging_option_coverage
     )
-    monkeypatch.setattr(raw_text, "_stream_slot_options", _expired_stream_slot_options)
+    # The raw_text door answers through the parsed door, which streams the slot options.
+    monkeypatch.setattr(parsed, "_stream_slot_options", _expired_stream_slot_options)
 
     async def _body():
         try:

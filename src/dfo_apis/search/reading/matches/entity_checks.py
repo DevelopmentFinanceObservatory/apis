@@ -38,6 +38,18 @@ def _member_entities_for_part(part: ParsedPart, *, pointer_prefix: str) -> froze
     return frozenset(identity for identity, ends in asked.items() if any(ends.values()))
 
 
+def _whole_entities_for_part(part: ParsedPart) -> frozenset[str]:
+    """The identities of the entities the part states are read whole: a row posts
+    `ParsedEntity.members` false and none posts it true. A row that leaves `members` out
+    states nothing, so an identity no row posts a value for is in neither this set nor the
+    members one, and its words decide."""
+    stated: dict[str, bool] = {}
+    for entity in part.entities or ():
+        if entity.members is not None:
+            stated[entity.identity] = stated.get(entity.identity, False) or entity.members
+    return frozenset(identity for identity, asked in stated.items() if not asked)
+
+
 def _refuse_both_readings(identity: str, *, pointer_prefix: str) -> NoReturn:
     """Raise `request_invalid` at the part's entities for `identity` posted with both
     `members` values on one end."""
@@ -113,7 +125,7 @@ def resolver_names(
 ) -> list[tuple[str, str | None]]:
     """The distinct names the request's one resolver call reads, in first-seen order: each
     entity identity a part leaves out of its `pinned` identities, with the part's surface
-    for it from `surfaces`, or `None` (`entry.parsed.per_part_pre_resolved`)."""
+    for it from `surfaces`, or `None` (`entity_count`)."""
     return list(
         dict.fromkeys(
             (entity.identity, part_surfaces.get(entity.identity))
@@ -169,13 +181,15 @@ class PartEntities:
     """What one part's entities hand its fan-out leg beside their identities."""
 
     member_entities: frozenset[str]
+    whole_entities: frozenset[str]
     surfaces: dict[str, str]
     words: dict[str, str]
 
 
 def part_entities(part: ParsedPart, *, pointer_prefix: str) -> PartEntities:
     """Check one part's entities as the parsed door does and read what its leg needs of
-    them: the identities asked for as members (`_member_entities_for_part`), the texts
+    them: the identities asked for as members (`_member_entities_for_part`), those stated
+    to be read whole (`_whole_entities_for_part`), the texts
     resolution reads (`_entity_surfaces_for_part`), and the request's words for each
     (`_entity_words_for_part`).
 
@@ -186,6 +200,7 @@ def part_entities(part: ParsedPart, *, pointer_prefix: str) -> PartEntities:
     _check_no_name_is_a_pin(part, pointer_prefix=pointer_prefix)
     return PartEntities(
         member_entities=_member_entities_for_part(part, pointer_prefix=pointer_prefix),
+        whole_entities=_whole_entities_for_part(part),
         surfaces=_entity_surfaces_for_part(part, pointer_prefix=pointer_prefix),
         words=_entity_words_for_part(part),
     )

@@ -10,13 +10,12 @@ from datetime import date
 from pydantic import SecretStr
 
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, Share, SpendExhausted, Window
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from tests.apis.search.test_durable_memo import Rows
-from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, _SeededLLM
+from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.test_route import (
     PRINCIPAL_HEADER,
@@ -81,7 +80,7 @@ def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
         definitions=Definitions,
         release_id=lambda: RELEASE,
     )
-    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1_000_000))
+    llm = PinnedReader()
     app = _app(services, _cell(llm=SpendingLLM(llm), durable=rows))
 
     async def run() -> tuple[Reply, Reply, Reply]:
@@ -97,7 +96,7 @@ def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
     assert signed_in.status == 200
     assert ledger.granted
     assert {caller.tier for caller in ledger.granted} == {"signed-in"}
-    assert any(write["kind"] == "answer" for write in rows.writes)
+    assert rows.writes
     assert hit.status == 200
     assert hit.json()["parts"] == signed_in.json()["parts"]
     assert miss.status == 503

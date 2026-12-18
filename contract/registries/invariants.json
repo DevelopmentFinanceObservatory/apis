@@ -201,7 +201,7 @@
     "id": "I-26",
     "statement": "Apply an explicit qualifier or explain why the request cannot be met. Never silently substitute a different qualifier.",
     "tests": [
-      "tests/apis/search/test_operations_e2e.py::test_a_cue_away_from_its_place_leaves_its_qualifier_unapplied_with_a_departure",
+      "tests/apis/search/test_operations_e2e.py::test_a_requested_edition_posted_as_a_qualifier_is_disclosed_as_not_applied",
       "tests/apis/search/test_qualifier_admission.py::test_a_code_only_another_datasets_rows_hold_is_unavailable_on_a_crs_shape"
     ]
   },

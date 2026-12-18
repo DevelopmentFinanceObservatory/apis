@@ -14,12 +14,10 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResolveRequest,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -85,8 +83,6 @@ def _member_arcs(node_arcs: dict) -> dict[str, tuple[str, ...]]:
 
 class _SetBindLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,

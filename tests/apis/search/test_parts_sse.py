@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.core import resolve_events
 from search.engine.events import (
     ResponseEvent,
@@ -22,8 +21,8 @@ from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     offline_resolve,
 )
-from tests.fixtures import FakeGraph, FakeLLM, _load_json
-from tests.fixtures.keys import fixture_key
+from tests.apis.search.support._reading import ReadingLLM, target
+from tests.fixtures import FakeGraph, _load_json
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -32,10 +31,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def _run(coro):
@@ -54,18 +49,8 @@ _THREE_VAR_QUERY = "population and left-handedness and GDP in Brazil"
 _THREE_VARS = ["population", "left-handedness", "GDP"]
 
 
-def _fake_llm_for_three_var_query() -> FakeLLM:
-    return FakeLLM(
-        responses={
-            **_load_json("llm_responses.json"),
-            _extract_key(_THREE_VAR_QUERY): {
-                "kind": "resolution",
-                "variables": _THREE_VARS,
-                "entities": [{"text": "Brazil"}],
-                "dates": [],
-            },
-        }
-    )
+def _fake_llm_for_three_var_query() -> ReadingLLM:
+    return ReadingLLM(target(measures=_THREE_VARS, entities=["Brazil"]))
 
 
 def test_sse_variable_index_joins_step_shape_sentence_onto_response_parts():
@@ -113,17 +98,7 @@ def test_sse_trailing_per_spec_events_join_on_spec_id():
     """
     query = "population and fertility rate and left-handedness in Brazil"
     variables = ["population", "fertility rate", "left-handedness"]
-    fake_llm = FakeLLM(
-        responses={
-            **_load_json("llm_responses.json"),
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": variables,
-                "entities": [{"text": "Brazil"}],
-                "dates": [],
-            },
-        }
-    )
+    fake_llm = ReadingLLM(target(measures=variables, entities=["Brazil"]))
     obs = _load_json("graph_obs.json")
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {_FERTILITY_KEY: obs[_FERTILITY_KEY]}

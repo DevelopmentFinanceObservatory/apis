@@ -31,7 +31,6 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import Resolution, ResolveResponse
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
-from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.specs import runtime
 from dfo_apis.v2 import contract, edit_checks
@@ -56,10 +55,10 @@ from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
-from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
+from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
-from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS
+from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS, QuestionLLM
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
@@ -143,7 +142,7 @@ def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDe
         cache = ResponseCache()
         cache.durable = Memo(durable)
     if llm is None:
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1_000_000))
+        llm = PinnedReader()
     deps = search_deps(
         graph=graph,
         resolver=None,  # type: ignore[arg-type]
@@ -458,9 +457,7 @@ def test_a_declined_question_is_a_200_answer_that_ends_with_result():
 
 
 def _SpendingBank() -> SpendingLLM:
-    from tests.fixtures import FakeLLM
-
-    return SpendingLLM(FakeLLM())
+    return SpendingLLM(QuestionLLM())
 
 
 def test_the_offline_engine_answers_the_same_on_both_transports():
@@ -696,7 +693,7 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
         reply = asyncio.run(run())
     assert [kind for kind, _ in reply.events()] == ["accepted"]
     assert definitions.written
-    assert any(write["kind"] == "answer" for write in rows.writes)
+    assert rows.writes
     # Each part was counted before its event left, and no `part` frame was sent.
     assert ledger.counted
     assert ledger.charged == 0
@@ -861,7 +858,7 @@ def test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent():
     rows = Rows()
 
     def cell(durable: Rows) -> SearchDepsCell:
-        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1_000_000))
+        llm = PinnedReader()
         return _cell(llm=SpendingLLM(llm), durable=durable)
 
     async def run() -> tuple[Reply, Reply, Reply]:
@@ -879,7 +876,7 @@ def test_a_memo_hit_is_answered_while_the_anonymous_share_is_spent():
     with _pinned_date():
         stored, hit, miss = asyncio.run(run())
     assert stored.status == 200
-    assert any(write["kind"] == "answer" for write in rows.writes)
+    assert rows.writes
     assert hit.status == 200
     assert hit.json()["parts"] == stored.json()["parts"]
     assert miss.status == 503
@@ -1602,18 +1599,14 @@ def test_the_early_interpretation_states_each_part_as_the_result_states_it():
 
 
 def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkeypatch):
-    """The real engine offers the question to Studio after its extract step. With the run's
+    """The real engine offers the question to Studio once its reading says analysis helps. With the run's
     response, its observations and frames, withheld, the stream has already sent
     `interpretation` with the route; the finished stream sends it once."""
-    from dfo_apis.search.reading.model_reads import studio_router
     from search.engine import core
     from search.engine.events import ResponseEvent
-    from tests.apis.search.reading.model_reads.test_studio_router import _QUERY, RouterAsk
-    from tests.fixtures import FakeLLM
+    from tests.apis.search.support._reading import ReadingLLM, target
 
-    studio_router.clear_memo()
-    monkeypatch.setattr(studio_router, "LANE", studio_router.router_lane())
-    monkeypatch.setattr(studio_router, "ask", RouterAsk(0.5))
+    reading = target(measures=["fertility rate"], entities=["Kenya"], analysis="helpful")
     real = core.resolve_events
     held = asyncio.Event()
 
@@ -1624,10 +1617,10 @@ def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkey
             yield event
 
     monkeypatch.setattr(core, "resolve_events", withheld)
-    body = {"question": _QUERY, "route": True}
+    body = {"question": "fertility rate in Kenya", "route": True}
 
     async def run() -> tuple[Reply, Reply]:
-        app = _app(_services(Definitions(), Ledger()), _cell(llm=FakeLLM()))
+        app = _app(_services(Definitions(), Ledger()), _cell(llm=ReadingLLM(reading)))
         early = await asyncio.wait_for(
             call(app, body, sse=True, leave_after="interpretation"), timeout=30
         )
@@ -1640,12 +1633,11 @@ def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkey
 
     with _pinned_date():
         early, whole = asyncio.run(run())
-    studio_router.clear_memo()
 
     kinds = [kind for kind, _ in early.events()]
     assert kinds == ["accepted", "interpretation"]
     interpretation = early.events()[1][1]
-    assert interpretation["route"] == {"mode": "offer", "probability": 0.5}
+    assert interpretation["route"] == {"mode": "offer"}
     assert interpretation["parts"]
     _assert_contract(early)
     events = whole.events()

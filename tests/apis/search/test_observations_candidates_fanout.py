@@ -12,7 +12,6 @@ import pytest
 
 import search.engine.region.candidate_options as candidate_options_module
 import search.engine.region.observations.dispatch as region_dispatch
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -28,7 +27,6 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     materialise_double_from_obs,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -75,8 +73,6 @@ class _CandidateUnitBindLLM:
         self._chosen_shape_index = chosen_shape_index
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(self._chosen_shape_index, also_plausible=self._also_plausible), None
 

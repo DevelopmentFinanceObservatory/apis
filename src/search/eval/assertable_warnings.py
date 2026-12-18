@@ -26,11 +26,11 @@ CASE_DOORS: frozenset[str] = frozenset(get_args(EntryPath))
 ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
     {
         # role_scope_defaulted: parsed and dataset_resubmit read bound entities from
-        # the request. raw_text depends on extraction output.
+        # the request. raw_text depends on the query's reading.
         ("role_scope_defaulted", "parsed"),
         ("role_scope_defaulted", "dataset_resubmit"),
         # conjoin.combine_regions emits binding_folded when same-shape regions fold.
-        # Parsed doors post each leg. raw_text depends on extraction.
+        # Parsed doors post each leg. raw_text depends on the query's reading.
         ("binding_folded", "parsed"),
         ("binding_folded", "dataset_resubmit"),
         # assemble.py emits observations_omitted from the request's
@@ -39,7 +39,7 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         ("observations_omitted", "parsed"),
         ("observations_omitted", "dataset_resubmit"),
         # _ground_answer resolves labels from graph content. Parsed and resubmit
-        # entity dcids come from the request. raw_text depends on extraction.
+        # entity dcids come from the request. raw_text depends on the query's reading.
         ("entity_label_unresolved", "parsed"),
         ("entity_label_unresolved", "dataset_resubmit"),
         # dispatch._deflator_projected_warning fires when a converted indicator has projected
@@ -63,14 +63,13 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         ("query_qualifier_dropped", "parsed"),
         # region.source_choice.organisation_exclusion_warning emits query_qualifier_dropped
         # with params for an organisation an exclusion left out as a source that the answer
-        # counts or may count as a party. The exclusion read is model output, two samples of it must agree
-        # before it is stored, and the warning follows from the read, the answer's bindings
-        # and the code index. A case asserts it only through `exclusions`, by its params.
+        # counts or may count as a party. The warning follows from the query's reading, the
+        # answer's bindings and the code index. A case asserts it only through `exclusions`, by its params.
         ("query_qualifier_dropped", "raw_text"),
         # scope_decision.stated_scope_warnings emits stated_choice_not_applied where a parsed
         # part's user_message states a scope option the data cannot serve on the part. The
         # entry is read from the words by rule (`stated_scope`) and the cause from the code
-        # index and coverage. On raw_text the part's identity depends on extraction.
+        # index and coverage. On raw_text the part's identity depends on the query's reading.
         ("stated_choice_not_applied", "parsed"),
     }
 )

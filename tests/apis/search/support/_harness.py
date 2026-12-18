@@ -47,7 +47,7 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     TimeWindow,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, RoleFacetIndex
@@ -126,6 +126,12 @@ async def observe_answer(scope: CacheScope, response: ResolveResponse) -> None:
     without trailing events streams them (`CacheScope.observe`)."""
     for event in _terminal_events(response, start_ms=now_ms(), degraded_leg=False):
         await scope.observe(event)
+
+
+def wire_parts(response: ResolveResponse) -> list[dict]:
+    """`response`'s parts as v1 serves them. A fresh answer's rows hold identities the wire
+    leaves out, and so does an entry of a process without `/v2` (`PartSource.identity`)."""
+    return [part.model_dump() for part in response.parts]
 
 
 def door_roles_for_test_query(query: str, names: Sequence[str]) -> dict[str, list[DoorRole]]:
@@ -1230,9 +1236,7 @@ def _offline(pac: bool | None) -> Iterator[None]:
         if pac is None:
             yield
             return
-        base = config.settings().model_dump(
-            exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
-        )
+        base = config.settings().model_dump(exclude={"capability_version_override", "jev_api_key"})
         overridden = config.SearchSettings.model_validate({**base, "seam_default": pac})
         with patch.object(config, "SETTINGS", overridden):
             yield

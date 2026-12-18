@@ -569,7 +569,6 @@ ignore_imports =
     dfo_apis.search.families.values.measure_families -> dfo_apis.search.reading.matches.qualifier_match
     dfo_apis.search.families.values.walked_members -> dfo_apis.search.reading.matches.qualifier_match
     dfo_apis.search.reading.matches.quantity -> dfo_apis.search.retrieval.clients.graph
-    dfo_apis.search.runtime.clients.llm -> search.engine.parser_replay
     dfo_apis.search.render.parts.no_data -> dfo_apis.search.binding.source_code
     dfo_apis.search.scope.axes.sector -> dfo_apis.search.reading.matches.qualifier_match
 
@@ -726,48 +725,35 @@ containers = dfo_apis.search.reading
 exhaustive = True
 layers =
     frame
-    model_reads
     matches
     interpretation | words
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.search.reading.interpretation -> dfo_apis.search.reading.matches.qualifier_match
-    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
 
 [importlinter:contract:search-reading-matches-layers]
-name = Search reading.matches: quantity on top, qualifier_lookup, stated_scope at the bottom
+name = Search reading.matches: exclusion_admission, quantity on top, qualifier_lookup, stated_scope at the bottom
 type = layers
 containers = dfo_apis.search.reading.matches
 exhaustive = True
 layers =
-    quantity
+    exclusion_admission | quantity
     entity_checks | measure_verdict | source_scan | source_spans
     qualifier_match | surface_resolution
     qualifier_lookup | stated_scope
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
-
-[importlinter:contract:search-reading-model_reads-layers]
-name = Search reading.model_reads: exclusion_read, extract on top, extracted, quantity_read, studio_router at the bottom
-type = layers
-containers = dfo_apis.search.reading.model_reads
-exhaustive = True
-layers =
-    exclusion_read | extract
-    extracted | quantity_read | studio_router
-ignore_imports =
-    # ReplayRecord is imported under TYPE_CHECKING for the replay client's annotation.
-    dfo_apis.search.runtime.clients.llm -> search.engine.parser_replay
+    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.matches.exclusion_admission
 
 [importlinter:contract:search-reading-words-layers]
-name = Search reading.words: negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom
+name = Search reading.words: posted_unit on top, dates, negation, time_bind, unit_text below it, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
 type = layers
 containers = dfo_apis.search.reading.words
 exhaustive = True
 layers =
-    negation | time_bind | unit_text
-    entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | written_phrase
+    posted_unit
+    dates | negation | time_bind | unit_text
+    entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | word_runs | written_phrase
 
 [importlinter:contract:search-render-layers]
 name = Search render: parts on top, facts at the bottom
@@ -884,7 +870,7 @@ layers =
     base_year | departures | unit_refs
 
 [importlinter:contract:search-runtime-layers]
-name = Search runtime: clients on top, errors, extraction_store, observation_settings at the bottom
+name = Search runtime: clients on top, errors, observation_settings at the bottom
 type = layers
 containers = dfo_apis.search.runtime
 exhaustive = True
@@ -892,7 +878,7 @@ layers =
     clients
     budgets | response_cache
     config | degraded_reads
-    errors | extraction_store | observation_settings
+    errors | observation_settings
     durable_memo
 
 [importlinter:contract:search-runtime-budgets-layers]
@@ -904,14 +890,15 @@ layers =
     concurrency | deadline | heap_weight | leg_phase
 
 [importlinter:contract:search-runtime-clients-layers]
-name = Search runtime.clients: llm on top, jev_split, loop_local, sent at the bottom
+name = Search runtime.clients: parser_fallback on top, jev_split, loop_local, parser_contract, sent, spend at the bottom
 type = layers
 containers = dfo_apis.search.runtime.clients
 exhaustive = True
 layers =
+    parser_fallback
     llm
-    jev_client | llm_clients
-    jev_split | loop_local | sent | spend
+    jev_client | llm_clients | parser_service
+    jev_split | loop_local | parser_contract | sent | spend
 
 [importlinter:contract:search-scope-layers]
 name = Search scope: stored_scope on top, edits, sources, state, vocabulary at the bottom
@@ -979,3 +966,6 @@ ignore_imports =
     dfo_apis.v2.options -> dfo_apis.v2.search
     dfo_apis.v2.options -> search.engine.app
     dfo_apis.v2.options -> search.engine.deps
+    # Route 7 shares route 4's projection, which words a re-ask by the parsed door's own rules.
+    dfo_apis.v2.answer.part_ask -> search.engine.entry.operations
+    dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields

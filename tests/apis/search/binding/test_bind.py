@@ -37,8 +37,7 @@ from dfo_apis.search.reading.matches.quantity import (
     quantity_requirement,
     with_stated_form,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
@@ -60,7 +59,6 @@ from tests.apis.search.support._binders import elected_reply, keep_the_pick
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._index_slots import CRS, IATI, dataset_flow_slot_keys
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -153,8 +151,6 @@ class _StubLLM:
         self._output = output
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return self._output, {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
@@ -616,8 +612,6 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
                     also_plausible=None,
                     ask="Variable is completely off-topic.",
                 ), None
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             raise AssertionError(f"unexpected schema {schema.__name__!r}")
 
     graph = FakeGraph(nodes=RESOLVE_NODES, detect=_RESOLVE_DETECT, resolve=RESOLVE_RESOLVE, obs={})
@@ -644,8 +638,6 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
 
 class _OutOfRangeLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return _UniversalBindOutput(
             chosen_shape_index=99, bindings=[], also_plausible=None, ask=None
         ), None
@@ -656,8 +648,6 @@ class _SchemaRefusedLLM:
     schema refuses it, and the parsed response is empty."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         raise LLMOutputRefused(
             "LLM output failed schema validation; response.parsed is None", usage=_USAGE
         )
@@ -670,8 +660,6 @@ class _ForeignSlotLLM:
         self.drafts = drafts
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, bindings=self.drafts, also_plausible=None), _USAGE
 
 
@@ -1534,23 +1522,23 @@ def _ghana_debt_frame(
             "debt to GDP",
             "rate",
             NamedDenominator(ref=GraphRef(ref="Amount_GDP", label="GDP"), base_words="GDP"),
-            "  form: rate [model]\n  base: GDP [model]\n",
+            "  form: rate [caller]\n  base: GDP [caller]\n",
         ),
         (
             "debt to export earnings",
             "rate",
             NamedDenominator(ref=None, base_words="export earnings"),
-            "  form: rate [model]\n  base: export earnings [model]\n",
+            "  form: rate [caller]\n  base: export earnings [caller]\n",
         ),
     ],
-    ids=["reader-form", "model-form-and-listed-base", "model-form-and-unlisted-base"],
+    ids=["reader-form", "posted-form-and-listed-base", "posted-form-and-unlisted-base"],
 )
 def test_the_frame_opens_the_prompt_as_fixed_context(
     variable, stated_form, named_denominator, normalisation
 ):
-    """The form line says who stated the form: a wording pattern ("ratio"), or the quantity
-    read where no pattern names one, which also names the base by its graph name, else by
-    the phrase's words."""
+    """The form line says who stated the form: a wording pattern ("ratio"), or the caller
+    who posted the part's quantity where no pattern names one, which also names the base by
+    its graph name, else by the phrase's words."""
     frame = _ghana_debt_frame(
         variable, stated_form=stated_form, named_denominator=named_denominator
     )

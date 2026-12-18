@@ -12,7 +12,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -30,7 +29,6 @@ from tests.apis.search.support._harness import (
     csv_row,
     facet_from_fixture,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
@@ -74,8 +72,6 @@ _USD_FIXTURE = ObsFacetFixture(
 
 class _FixedBindLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

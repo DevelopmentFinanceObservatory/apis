@@ -1861,12 +1861,12 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
 def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_tasks(
     monkeypatch,
 ):
-    """`_run_variables_streaming` itself raises the `EngineInfraError` a
+    """`run_parts` itself raises the `EngineInfraError` a
     failing leg's `resolve_variable` call raised (`fanout._stream_one_variable`
     routes ANY `EngineInfraError` straight to a `_TaskFailed` marker, never
     degrading it to a no_data placeholder even under `degrade_on_error=True`)
     -- after every leg has finished, one (GDP growth) via that error, its
-    sibling (fertility rate) via a real `RegionResult`. `_run_variables_streaming`
+    sibling (fertility rate) via a real `RegionResult`. `run_parts`
     raises before ever reaching its own `out.regions` assignment, so the
     completed sibling's already-live trailing tasks are reachable to no
     caller at all: the fan-out cancels them itself on that exit -- see its

@@ -32,10 +32,11 @@ from dfo_apis.search.runtime.budgets.concurrency import (
 )
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.core import resolve_events
-from search.engine.fanout import _FanOutResult, _run_variables_streaming
+from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._interpreted import interpreted_part, interpreted_request
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -111,7 +112,7 @@ def test_create_owned_task_without_a_scope_raises_and_never_schedules_the_corout
     asyncio.run(_scenario())
 
 
-def test_run_variables_streaming_use_semaphore_without_a_scope_raises():
+def test_run_parts_use_semaphore_without_a_scope_raises():
     """The N>=2 streaming path requires `core.resolve_events` to open its scope."""
 
     async def _scenario() -> None:
@@ -123,25 +124,25 @@ def test_run_variables_streaming_use_semaphore_without_a_scope_raises():
         out = _FanOutResult()
 
         with pytest.raises(MissingConcurrencyScope):
-            async for _ev in _run_variables_streaming(
-                ["v0", "v1"],
-                entities=[],
-                date_request=None,
-                query="",
-                pac=False,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=llm,
-                binder=GeminiBinder(),
-                sdmx=sdmx,
-                base_timing={},
-                pre_resolved=None,
-                deadline=time.monotonic() + 3600,
-                degrade_on_error=True,
-                use_semaphore=True,
+            async for _ev in run_parts(
+                interpreted_request(
+                    interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
+                ),
+                deps=FanOutDeps(
+                    graph=graph,
+                    resolver=resolver,
+                    admission=admission,
+                    llm=llm,
+                    binder=GeminiBinder(),
+                    sdmx=sdmx,
+                    coverage=empty_coverage_snapshot(),
+                ),
+                policy=RunPolicy(
+                    deadline=time.monotonic() + 3600,
+                    degrade_on_error=True,
+                    use_semaphore=True,
+                ),
                 out=out,
-                coverage=empty_coverage_snapshot(),
             ):
                 pass
 
@@ -160,25 +161,25 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
         out = _FanOutResult()
 
         async with scoped_concurrency():
-            async for _ev in _run_variables_streaming(
-                ["v0", "v1"],
-                entities=[],
-                date_request=None,
-                query="",
-                pac=False,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=llm,
-                binder=GeminiBinder(),
-                sdmx=sdmx,
-                base_timing={},
-                pre_resolved=None,
-                deadline=time.monotonic() + 3600,
-                degrade_on_error=True,
-                use_semaphore=True,
+            async for _ev in run_parts(
+                interpreted_request(
+                    interpreted_part("v0"), interpreted_part("v1", pointer="/input/parts/1")
+                ),
+                deps=FanOutDeps(
+                    graph=graph,
+                    resolver=resolver,
+                    admission=admission,
+                    llm=llm,
+                    binder=GeminiBinder(),
+                    sdmx=sdmx,
+                    coverage=empty_coverage_snapshot(),
+                ),
+                policy=RunPolicy(
+                    deadline=time.monotonic() + 3600,
+                    degrade_on_error=True,
+                    use_semaphore=True,
+                ),
                 out=out,
-                coverage=empty_coverage_snapshot(),
             ):
                 pass
         assert len(out.regions) == 2

@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime
 from time import monotonic
-from typing import Literal, Protocol, runtime_checkable
+from typing import Literal, Protocol
 
 import rfc8785
 from pydantic import BaseModel
@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
-from dfo_data_tools.platform.memo import MemoRow, memo_deadline, normalise_query
+from dfo_data_tools.platform.memo import memo_deadline, normalise_query
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
 _log = logging.getLogger(__name__)
@@ -32,6 +32,15 @@ request_day: ContextVar[date | None] = ContextVar("request_day", default=None)
 
 def current() -> MemoRequest | None:
     return active_request.get()
+
+
+def note_sample_refused() -> None:
+    """Mark the running request's answer as resting on a refused model sample
+    (`MemoRequest.sample_refused`). Tasks and threads that copied the request's context share
+    its one `MemoRequest`, so a mark made in any of them reaches the request. Does nothing
+    without an active memo."""
+    if (memo := current()) is not None:
+        memo.sample_refused = True
 
 
 def today() -> date:
@@ -57,13 +66,6 @@ class Store(Protocol):
         datasets: tuple[str, ...],
         kind: Literal["answer", "extraction"] = "answer",
         generation: int | None = None,
-    ) -> None: ...
-
-
-@runtime_checkable
-class BatchStore(Protocol):
-    async def put_many(
-        self, rows: tuple[MemoRow, ...], *, question: str, generation: int | None
     ) -> None: ...
 
 
@@ -149,7 +151,11 @@ class MemoRequest:
     today: str
     dated: bool = True
     read_day: bool = False
-    pending: dict[str, bytes] = field(default_factory=dict)
+    # Whether the run had a model sample refused (`note_sample_refused`): the fallback's one
+    # reading of the query (`parser_read.QueryRead.request`), or the bind reply of any pass of
+    # a part, whether or not that pass answers. Another sample may be accepted, so neither
+    # the shared memo nor layer 2 keeps the answer (`CacheScope._publish`).
+    sample_refused: bool = False
     failed: bool = False
     outage_epoch: str | None = None
     outage_generation: int | None = None
@@ -195,18 +201,10 @@ class MemoRequest:
         self.failed = True
         self.memo.failures += 1
 
-    def _key(self, reading: str | None, day: str | None) -> str:
-        return memo_key(
-            scope=self.scope,
-            query=self.query,
-            as_of=day,
-            reading=reading,
-        )
+    def _key(self, day: str | None) -> str:
+        return memo_key(scope=self.scope, query=self.query, as_of=day)
 
-    async def reading(self, key: str) -> bytes | None:
-        return await self.load(key)
-
-    async def load(self, reading: str | None = None) -> bytes | None:
+    async def load(self) -> bytes | None:
         if self.failed:
             return None
         started = monotonic()
@@ -218,7 +216,7 @@ class MemoRequest:
                 self._join_outage(epoch)
                 result = "backoff"
                 return None
-            keys = tuple(self._key(reading, day) for day in (None, self.today))
+            keys = tuple(self._key(day) for day in (None, self.today))
             async with asyncio.timeout(self.memo.timeout):
                 rows, generation = await self.memo.store.candidates(keys)
             result = "miss"
@@ -249,25 +247,18 @@ class MemoRequest:
             return None
         finally:
             elapsed = round(1000 * (monotonic() - started), 3)
-            if reading is None:
-                if result == "backoff":
-                    _report(memo_result=result)
-                else:
-                    _report(memo_result=result, memo_lookup_ms=elapsed)
+            if result == "backoff":
+                _report(memo_result=result)
             else:
-                _report(memo_reading=result)
+                _report(memo_result=result, memo_lookup_ms=elapsed)
 
     def invalid_answer(self) -> None:
         self.fault()
         _report(memo_result="fault")
 
-    def stage_reading(self, key: str, payload: bytes) -> None:
-        self.pending[key] = payload
-
     async def publish(self, answer: bytes | None) -> None:
-        if self.unavailable or not self.can_share or (answer is None and not self.pending):
+        if self.unavailable or not self.can_share or answer is None:
             return
-        day = self.today if self.dated or self.read_day else None
         deadline = min(memo_deadline.get(), monotonic() + self.memo.timeout)
         token = memo_deadline.set(deadline)
         try:
@@ -275,48 +266,22 @@ class MemoRequest:
             if remaining <= 0:
                 raise TimeoutError
             async with asyncio.timeout(remaining):
-                datasets = (
-                    await asyncio.to_thread(_answer_datasets, answer) if answer is not None else ()
-                )
+                datasets = await asyncio.to_thread(_answer_datasets, answer)
                 if not self.can_share:
                     return
-
-                def row(reading: str | None, payload: bytes) -> MemoRow:
-                    # UN has no serving revision. Scope only the answer to today.
-                    as_of = (
-                        self.today
-                        if reading is None and self.scope.get("un_system_enabled")
-                        else day
-                    )
-                    key = self._key(reading, as_of)
-                    data = _Header(key=key).model_dump_json().encode() + b"\n" + payload
-                    return MemoRow(
-                        key, data, datasets, "answer" if reading is None else "extraction"
-                    )
-
-                rows = [row(None, answer)] if answer is not None else []
-                rows.extend(row(key, value) for key, value in self.pending.items())
+                # UN has no serving revision, so an answer read from it belongs to today.
+                dated = self.dated or self.read_day or self.scope.get("un_system_enabled")
+                key = self._key(self.today if dated else None)
+                header = _Header(key=key).model_dump_json().encode()
                 if monotonic() >= deadline:
                     raise TimeoutError
-                store = self.memo.store
-                if isinstance(store, BatchStore):
-                    await store.put_many(
-                        tuple(rows), question=self.query, generation=self.generation
-                    )
-                else:
-                    # The offline replay and injected stores implement single puts.
-                    async with asyncio.TaskGroup() as tasks:
-                        for item in rows:
-                            tasks.create_task(
-                                store.put(
-                                    item.key,
-                                    item.payload,
-                                    question=self.query,
-                                    datasets=item.datasets,
-                                    generation=self.generation,
-                                    kind=item.kind,
-                                )
-                            )
+                await self.memo.store.put(
+                    key,
+                    header + b"\n" + answer,
+                    question=self.query,
+                    datasets=datasets,
+                    generation=self.generation,
+                )
         except Exception:
             # Publication can fail under contention while generation reads still
             # succeed. Only a failed read should isolate the local caches.
@@ -349,18 +314,7 @@ def _datasets(value: object) -> tuple[str, ...]:
     return tuple(sorted(ids))
 
 
-def memo_key(
-    *,
-    scope: dict,
-    query: str,
-    as_of: str | None,
-    reading: str | None = None,
-) -> str:
-    """Key a complete answer or one reading, dated only when a day is supplied."""
-    document = {
-        "scope": scope,
-        "query": normalise_query(query),
-        "as_of": as_of,
-        "reading": reading,
-    }
+def memo_key(*, scope: dict, query: str, as_of: str | None) -> str:
+    """Key a complete answer, dated only when a day is supplied."""
+    document = {"scope": scope, "query": normalise_query(query), "as_of": as_of}
     return hashlib.sha256(rfc8785.dumps(document)).hexdigest()

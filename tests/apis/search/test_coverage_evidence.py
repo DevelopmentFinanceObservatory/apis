@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard, plan_years
@@ -28,6 +28,7 @@ from tests.apis.search.test_parts_shape import ETHIOPIA_POP_OBS, mixed_obs_app, 
 from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",

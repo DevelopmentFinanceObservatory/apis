@@ -35,6 +35,7 @@
 !src/dfo_apis/v2/openapi.json
 !src/dfo_apis/search/families/series/equivalent_series.json
 !src/dfo_apis/search/families/series/equivalent_series.schema.json
+!src/dfo_apis/search/runtime/clients/parser_contract/schema.json
 !src/search/catalogue/examples.toml
 !src/dfo_apis/stores/specs/definition.schema.json
 !src/dfo_apis/stores/specs/taxonomy/aliases.json

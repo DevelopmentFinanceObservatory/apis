@@ -64,6 +64,11 @@ os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
 # A test worker starts thousands of apps over one large heap, and the startup freeze's full
 # collection costs each of them 0.6 to 0.8 s there. The freeze tests turn it on.
 os.environ["DFO_FREEZE_HEAP"] = "false"
+# The recorded bind fixtures are Gemini's and no test holds a TypeSafe key, so every test
+# binds on Gemini unless it sets another binder; the code default is Jev
+# (`SearchSettings.binder`). Set unconditionally, so a developer's SEARCH_BINDER does not
+# reach the tests.
+os.environ["SEARCH_BINDER"] = "gemini"
 
 # Surfaces acquire the catalogue and release services at construction, some during collection,
 # so both are in place for the whole session. Tests of either service isolate its singleton.
@@ -81,11 +86,6 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "unbound_release: runs with no graph release bound, opting out of "
         "`_bound_fixture_index_release`",
-    )
-    config.addinivalue_line(
-        "markers",
-        "reads_exclusions: the raw-text door's exclusion read runs for real on every client, "
-        "opting out of `_doubles_read_no_exclusion`",
     )
     _session_services.enter_context(
         catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service())
@@ -321,37 +321,20 @@ def _fresh_family_memo() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Read nothing left out on every LLM client but a `FakeLLM` replaying the recorded bank
-    (`FakeLLM.recorded`). Other LLM doubles, a `FakeLLM` holding scripted responses among them,
-    answer the calls their test scripts and assert on the schema they receive, so the door's
-    extra call stays off them. A run that never imported the door has none to
-    replace, and installs without the engine extras cannot import it.
-
-    It patches by hand: an autouse fixture holding `monkeypatch` would undo a test's own patches
-    (a scripted `time.monotonic`) only after the other autouse fixtures have torn down."""
-    raw_text = sys.modules.get("search.engine.entry.raw_text")
-    if raw_text is None or request.node.get_closest_marker("reads_exclusions"):
+def _fresh_parser_breaker() -> Iterator[None]:
+    """Give each test a closed parser circuit breaker (`parser_service.BREAKER`), so no test
+    finds it opened by another test's failed parser calls. A run that never imported the
+    client has none to replace."""
+    parser_service = sys.modules.get("dfo_apis.search.runtime.clients.parser_service")
+    if parser_service is None:
         yield
         return
-    from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
-    from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
-    from tests.fixtures import FakeLLM
-
-    read_exclusions = raw_text.read_exclusions
-
-    async def read(
-        query: str, *, llm: object, sources: object = None
-    ) -> tuple[ExclusionRead, None, AnyAgreement]:
-        if isinstance(llm, FakeLLM) and llm.recorded:
-            return await read_exclusions(query, llm=llm, sources=sources)
-        return ExclusionRead(exclusions=[]), None, FixedAgreement(True)
-
-    raw_text.read_exclusions = read
+    shared = parser_service.BREAKER
+    parser_service.BREAKER = parser_service.ParserBreaker()
     try:
         yield
     finally:
-        raw_text.read_exclusions = read_exclusions
+        parser_service.BREAKER = shared
 
 
 @pytest.fixture(autouse=True)
@@ -512,9 +495,7 @@ def search_settings(monkeypatch: pytest.MonkeyPatch) -> "Callable[..., SearchSet
                 )
                 shared_overrides.update(module_overrides)
         search_overrides = {k: v for k, v in overrides.items() if k not in shared_overrides}
-        base = config.settings().model_dump(
-            exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
-        )
+        base = config.settings().model_dump(exclude={"capability_version_override", "jev_api_key"})
         updated = SearchSettings.model_validate({**base, **search_overrides})
         monkeypatch.setattr(config, "SETTINGS", updated)
         return updated

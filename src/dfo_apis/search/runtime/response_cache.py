@@ -111,6 +111,9 @@ class ResponseCache:
         self.durable: Memo | None = None
         # Whether this cache runs reduced cache layers (`reduced_cache_layers`), read once.
         self.reduced_layers = reduced_cache_layers() if reduced_layers is None else reduced_layers
+        # Whether a search entry stores its source rows' identities, which `/v2` reads. Set at
+        # startup by the cell that gives `/v2` this cache (`SearchDepsCell.set`).
+        self.row_identities = False
         self._max_bytes = (
             config.settings().response_cache_max_bytes if max_bytes is None else max_bytes
         )
@@ -382,7 +385,7 @@ def reduced_cache_layers() -> bool:
     """Whether `DFO_SEARCH_CACHE_LAYERS` is `reduced`.
 
     `all`, the default, runs every layer. `reduced` builds no part memo and skips the
-    extraction-keyed layer 2 (`CacheScope.lookup_parsed`). Layer 1 and the parsed-input
+    layer 2 of a raw_text query (`CacheScope.lookup_interpreted`). Layer 1 and the parsed-input
     layer 2 (`CacheScope.lookup_parsed_input`) keep serving, since the parsed-input layer
     is the only cache a parsed request has. Search's startup reads it once, into
     `ResponseCache.reduced_layers`, which both the part memo and layer 2 follow.
