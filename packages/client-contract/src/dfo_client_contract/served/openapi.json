@@ -6006,7 +6006,7 @@
           "Presentation"
         ],
         "summary": "Post Share Snapshot",
-        "description": "Turn a live share into a snapshot under the same URLs. Each slot keeps the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. A snapshot answers as it is. No route turns a snapshot live. A live share of a v2 answer refuses share_not_convertible. Each new pinned copy spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
+        "description": "Turn a live share into a snapshot under the same URLs. Each slot keeps the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. A snapshot answers as it is. No route turns a snapshot live. Each new pinned copy spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
         "operationId": "presentation_post_share_snapshot",
         "parameters": [
           {
@@ -12302,17 +12302,6 @@
           "payload": {
             "$ref": "#/components/schemas/JsonValue",
             "description": "website-owned JSON stored with the share as given and read back on GET, at most 10485760 bytes as compact UTF-8"
-          },
-          "answer": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SearchAnswerBody"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a v2 answer to share, with kind search and no payload: the door reads each part's dataset definition, keeps the version each part names for a snapshot (latest=false), and writes the payload itself. A live share keeps nothing and opens each dataset at its latest version"
           },
           "write_token": {
             "anyOf": [
@@ -26931,85 +26920,6 @@
         ],
         "title": "AnswerScopeSource",
         "description": "A data source a catalogue or declined answer was scoped to: its dcid, its origin\ncatalogue label and the kind of node the dcid names."
-      },
-      "SearchAnswerBody": {
-        "properties": {
-          "query": {
-            "type": "string",
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Query",
-            "description": "the question asked"
-          },
-          "parts": {
-            "items": {
-              "$ref": "#/components/schemas/SearchAnswerPart"
-            },
-            "type": "array",
-            "maxItems": 6,
-            "minItems": 1,
-            "title": "Parts",
-            "description": "the answer's parts; two parts may name the same dataset"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "query",
-          "parts"
-        ],
-        "title": "SearchAnswerBody",
-        "description": "The v2 answer a search share stores, with its query and its parts. The door reads every\ndataset's definition and latest version and writes the share's payload from them."
-      },
-      "SearchAnswerPart": {
-        "properties": {
-          "part_index": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Part Index",
-            "description": "the part's position in the answer"
-          },
-          "dataset": {
-            "type": "string",
-            "pattern": "^spec_[0-9a-f]{32}$",
-            "title": "Dataset",
-            "description": "the identity version 2 dataset id the part answers with"
-          },
-          "question": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 500
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Question",
-            "description": "the part's question, stored as its variable_text"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^cv_[0-9a-f]{32}$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version",
-            "description": "the version of the dataset the part was drawn from. A snapshot keeps it and needs one per part; a live share opens each dataset at its latest version and reads none"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "part_index",
-          "dataset"
-        ],
-        "title": "SearchAnswerPart",
-        "description": "One part of a v2 answer a search share stores."
       },
       "SearchCapabilities": {
         "properties": {
