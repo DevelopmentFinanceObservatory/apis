@@ -4,19 +4,16 @@ The parser writes every place under its English name with the spelling fixed, so
 misspelt name can come back as a confident, wrong country: a GNI question with "bangladseh"
 read as Canada. An entity text that is a name resolvekit's geo modules (`GEO_MODULE_IDS`)
 store for a country is checked; anything else ("World", "Sub-Saharan Africa", "World Bank")
-passes. The query is split into words, and every run of words that is a name the geo modules
-store (country, region or group, in any language), an ISO3 code or an English adjective or
-people form (`country_adjectives`: "German", "Germans") is a match. Matches are taken longest
-first without overlap, so "Papua New Guinea" claims "Guinea" and "Dominican Republic" claims
-"Dominican". A country passes when a taken match is one of its names. Matching ignores casing,
-accents and punctuation, except that a name of three letters or fewer ("US", "DRC", "KEN")
-counts only in capitals.
+passes. The query is split into words, and every run of words that is a country's stored name
+(in any language), its ISO3 code or an English adjective or people form (`country_adjectives`:
+"German", "Germans") is a match. Matches are taken longest first without overlap, so "Papua New
+Guinea" claims "Guinea" and "Dominican Republic" claims "Dominican". A country passes when a
+taken match is one of its names. Matching ignores casing, accents and punctuation, except that a
+name of three letters or fewer ("US", "DRC", "KEN") counts only in capitals.
 
 Known and accepted: typos, lower-case codes and unspaced scripts send a correct reading to the
-fallback, and so does a stored region name that lists countries ("Australia and New Zealand",
-"England and Wales"). A region phrase the geo modules do not store passes through its adjective:
-"Latin American", "North American" and "South American" name the United States, "Indian Ocean"
-names India.
+fallback. A region phrase passes the country inside it: "Latin American" names the United
+States, "Indian Ocean" India, "Latin America" the United States through its alias "America".
 """
 
 from __future__ import annotations
@@ -55,34 +52,34 @@ def _fold(text: str, *, casefold: bool = True) -> str:
 
 @cache
 def country_names() -> dict[str, tuple[frozenset[str], ...]]:
-    """Every folded name resolvekit's geo modules store, ISO3 code or adjective form, with the
-    folded names of every country it names (none for a region or group name). The app builds it
-    at startup, so a failure stops startup."""
+    """Every folded country name, ISO3 code or adjective form, with the folded names of every
+    country it names. The app builds it at startup, so a failure stops startup."""
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     resolver = Resolver.lite(
         module_ids=list(GEO_MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, warm=False
     )
     try:
-        store = resolver.store_for("geo")
-        entities = store.bulk_get_entities(list(store.all_entity_ids())).values()
+        countries = resolver.store_for("geo").list_entities_by_type("geo.country")
     finally:
         resolver.close()
     table: defaultdict[str, list[frozenset[str]]] = defaultdict(list)
-    for entity in entities:
-        texts = [n.value for n in entity.names]
-        if entity.entity_type != "geo.country":
-            for name in filter(None, map(_fold, texts)):
-                table.setdefault(name, [])
-            continue
-        codes = [c.value for c in entity.codes if c.system == "iso3"]
+    for country in countries:
+        texts = [n.value for n in country.names]
+        codes = [c.value for c in country.codes if c.system == "iso3"]
         texts += codes
         texts += (form for code in codes for form in ADJECTIVES.get(code, ()))
         names = frozenset(filter(None, map(_fold, texts)))
         for name in names:
             table[name].append(names)
-    if not any(table.values()):
+    if not table:
         raise RuntimeError("resolvekit's geo modules list no countries")
     return {name: tuple(entries) for name, entries in table.items()}
+
+
+@cache
+def _longest_name() -> int:
+    """The word count of the longest key of `country_names`, which bounds the runs to try."""
+    return max(len(name.split()) for name in country_names())
 
 
 def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
@@ -90,10 +87,11 @@ def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[s
     first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea"."""
     written = _fold(query, casefold=False).split()
     words = [word.casefold() for word in written]
+    longest = _longest_name()
     runs = [
         (end - start, start, end, key)
         for start in range(len(words))
-        for end in range(start + 1, len(words) + 1)
+        for end in range(start + 1, min(start + longest, len(words)) + 1)
         if (key := " ".join(words[start:end])) in table
         and (len(key) > _SHORT_NAME or " ".join(written[start:end]) == key.upper())
     ]
