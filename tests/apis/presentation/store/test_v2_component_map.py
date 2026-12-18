@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import os
+from shutil import copyfile
+from urllib.parse import urlsplit
 
+import pg8000.legacy
 import pytest
 
 from dfo_apis.presentation.components import mapping
+from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, write_component
+from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
 from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.test_component_retention_live import _DATASET, _DERIVED, _OTHER, _holders
@@ -99,6 +105,34 @@ def _share(
 
 def _map(presentation, store, copies):
     return mapping.map_components(presentation=presentation, datasets=store, copies=copies)
+
+
+def _preflight_legacy_reader(presentation, image):
+    image.mkdir(exist_ok=True)
+    for migration in MIGRATIONS_DIR.glob("*.sql"):
+        if migration.name < "1000":
+            copyfile(migration, image / migration.name)
+    with presentation.transaction() as tx:
+        database = tx.fetch_one("SELECT current_database() AS name")["name"]
+    dsn = urlsplit(os.environ["DFO_PRESENTATION_STORE_LIVE_DSN"])
+
+    def connect():
+        return pg8000.legacy.connect(
+            database=database,
+            host=dsn.hostname,
+            port=dsn.port or 5432,
+            user=dsn.username,
+            password=dsn.password,
+            timeout=5,
+        )
+
+    return verify_rollback(
+        connect=connect,
+        migrations_dir=image,
+        substitutions={},
+        bookkeeping_schema="presentation",
+        bookkeeping_table="presentation.presentation_store_schema_migrations",
+    )
 
 
 @pytest.mark.live
@@ -210,9 +244,12 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
-def test_legacy_store_deletion_updates_the_map_and_releases_the_page(presentation, store, copies):
+@pytest.mark.parametrize("mode", ["snapshot", "live"])
+def test_legacy_store_deletion_updates_the_map_and_releases_the_page(
+    presentation, store, copies, tmp_path, mode
+):
     _card_revision(presentation, 1, _DERIVED)
-    _share(presentation, "oldOneAb")
+    _share(presentation, "oldOneAb", mode=mode)
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
@@ -226,6 +263,7 @@ def test_legacy_store_deletion_updates_the_map_and_releases_the_page(presentatio
         )
     assert row["released_at"] is not None
     assert ("component", first) not in _holders(store, _DERIVED)
+    assert _preflight_legacy_reader(presentation, tmp_path / "previous") == []
 
 
 @pytest.mark.live
@@ -300,7 +338,7 @@ def test_mapping_resumes_slot_withdrawal_after_deletion_was_recorded(
 @pytest.mark.usefixtures("live_database")
 @pg
 def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withdrawn(
-    presentation, store, copies
+    presentation, store, copies, tmp_path
 ):
     _card_revision(presentation, 1, _DERIVED)
     _share(presentation, "oldOneAb", mode="live")
@@ -311,6 +349,7 @@ def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withd
     assert _map(presentation, store, copies).deferred == 0
     assert mapping.mapped_component_id(presentation, "oldOneAb:1") is None
     assert ("component", old_slot) not in _holders(store, _DERIVED)
+    assert _preflight_legacy_reader(presentation, tmp_path / "previous") == []
 
     _share(presentation, "oldOneAb", revision=3)
     assert _map(presentation, store, copies).deferred == 0
@@ -390,3 +429,41 @@ def test_replay_sample_preserves_saved_frames_and_excludes_private_items(
         )
         tx.execute("UPDATE presentation.v2_component SET published=false WHERE id=%s", (card,))
         assert "frames" not in pages()["fixed"]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_admin_withdrawal_blocks_legacy_reader_rollback_after_release(
+    presentation, store, copies, tmp_path
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb")
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert page is not None
+    image = tmp_path / "previous"
+    assert _preflight_legacy_reader(presentation, image) == []
+
+    assert withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=page,
+        cause="admin:operator withdrawal",
+        by="operator",
+    )
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            """
+            SELECT m.authority, w.released_at IS NOT NULL AS released, s.deleted_at
+            FROM presentation.v2_component_map m
+            JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
+            JOIN presentation.share s ON s.id = m.old_id
+            WHERE m.old_id = 'oldOneAb'
+            """
+        ) == {"authority": "v1", "released": True, "deleted_at": None}
+    assert ("component", page) not in _holders(store, _DERIVED)
+    with pytest.raises(
+        RollbackPreconditionError, match=r"1003_component_withdrawal\.sql refused: 1 row"
+    ):
+        _preflight_legacy_reader(presentation, image)
