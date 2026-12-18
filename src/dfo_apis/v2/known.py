@@ -168,8 +168,8 @@ def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
 
 
 def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
-    """Read the definition under its own id, including the owner of a fixed version
-    that still lives under a moved id. Apply the same quarantine and existence checks."""
+    """Read the definition by its stored id. A fixed version can refer to the
+    old id after a move. Apply the same quarantine and existence checks."""
     quarantined_ids, found = read_stored_definitions(tx, [dataset_id])
     if quarantined_ids:
         raise DefinitionQuarantined(dataset_id)

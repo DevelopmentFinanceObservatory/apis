@@ -229,7 +229,7 @@ def input_lines(
     versions: Mapping[str, InputVersion] | None = None,
 ) -> dict[str, Lines]:
     """Read each input's lines from its owner's definition. A build follows the versions
-    it actually reads, including nested derives. A definition check has no versions yet."""
+    it reads, including nested derives. A definition check has no versions yet."""
     aliases = enabled_rules().aliases
     cache: dict[tuple[str, str | None], Lines] = {}
 
