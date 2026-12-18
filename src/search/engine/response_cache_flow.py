@@ -159,7 +159,7 @@ class CacheScope:
     `done`. Cache clearing belongs to app wiring.
     Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
     stores its answer only when that reader read it (`note_reader`). Layer 2 keys a reading
-    on the reader that made it (`lookup_parsed_input`). A fallback reading therefore never
+    on the reader that made it (`lookup_interpreted`). A fallback reading therefore never
     serves a request the parser reads, nor a parser reading one the fallback reads.
     `studio_routing` is whether the request routes to Studio (`studio_routing.routes`), and
     joins the scope, so routed and unrouted answers never serve each other.
@@ -346,16 +346,13 @@ class CacheScope:
         parsed: ParsedInput,
         *,
         stated_scopes: Sequence[ScopeIntake] = (),
-        reader: str | None = None,
-        llm_usage: dict | None = None,
     ) -> ResolveResponse | None:
-        """Look up layer 2 by a parsed request's input (`parsed_key`) and the scope each
-        part is posted with, `stated_scopes`, in part order (`stated_scope.part_scope_intakes`),
-        and for a raw_text query the `reader` that read it.
+        """Look up layer 2 by a client's parsed request's input (`parsed_key`) and the
+        scope each part is posted with, `stated_scopes`, in part order
+        (`stated_scope.part_scope_intakes`).
 
-        A hit skips binding and keeps the stored echo. It reports `llm_usage`, the tokens
-        the read spent, and no tokens without it. The first miss owns the layer-2 lease
-        (`_acquire`).
+        A hit skips binding, keeps the stored echo and reports no tokens. The first miss
+        owns the layer-2 lease (`_acquire`).
         """
         if not self.active:
             return None
@@ -366,13 +363,11 @@ class CacheScope:
                 parsed=parsed,
                 scope=self._scope,
                 stated_scopes=[intake_key_document(intake) for intake in stated_scopes],
-                reader=reader,
             )
         )
         if value is None:
             return None
-        usage = llm_usage if llm_usage is not None else dict(_NO_USAGE)
-        return self._hit_layer2(value, query=None, llm_usage=usage)
+        return self._hit_layer2(value, query=None, llm_usage=dict(_NO_USAGE))
 
     async def lookup_interpreted(
         self,

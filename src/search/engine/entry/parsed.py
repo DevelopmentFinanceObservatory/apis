@@ -1146,9 +1146,7 @@ async def _answer(
     # A client's post keys layer 2 on what it posts. A reader's request keys it on what
     # its fan-out reads, once it is read (`CacheScope.lookup_interpreted`).
     if scope is not None and reader is None:
-        cached = await scope.lookup_parsed_input(
-            inp, stated_scopes=scope_intakes, llm_usage=_read_usage(params)
-        )
+        cached = await scope.lookup_parsed_input(inp, stated_scopes=scope_intakes)
         if cached is not None:
             async with aclosing(hit_events(cached)) as hit:
                 async for ev in hit:

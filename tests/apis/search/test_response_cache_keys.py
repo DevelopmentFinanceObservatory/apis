@@ -23,11 +23,14 @@ from dfo_apis.search.reading.words.normalise import (
     normalise_query,
 )
 from dfo_apis.search.runtime.config import settings
+from search.engine.entry.parsed import interpret_parts
 from search.engine.response_cache_keys import (
+    interpreted_key,
     layer1_key,
     parsed_key,
     scope_document,
 )
+from tests.apis.search.support._reading import reader_of
 
 # The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
 READER = "parser:test-model"
@@ -145,13 +148,16 @@ _FALLBACK = "fallback:gemini-test@0123456789ab"
 
 def test_each_reader_keys_its_reading_apart_on_both_layers() -> None:
     """A raw_text query keys layer 1 on the reader expected to read it, and a reading keys
-    layer 2 on the reader that made it, apart from a parsed client's same post, so a
-    fallback reading never serves a parser request, nor the reverse."""
-    parsed = ParsedInput(parts=[ParsedPart(variable_text="ODA")])
-    layer2 = {
-        reader: parsed_key(parsed=parsed, scope=_scope(), reader=reader)
-        for reader in (_PARSER, _FALLBACK, None)
+    layer 2 on the reader that made it (`interpreted_key`), apart from a parsed client's
+    same post (`parsed_key`), so a fallback reading never serves a parser request, nor the
+    reverse."""
+    part = ParsedPart(variable_text="ODA")
+    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"], reader=reader_of("ODA"))
+    layer2: dict[str | None, str] = {
+        reader: interpreted_key(request=request, scope=_scope(), reader=reader, sources_alone=False)
+        for reader in (_PARSER, _FALLBACK)
     }
+    layer2[None] = parsed_key(parsed=ParsedInput(parts=[part]), scope=_scope())
     assert len(set(layer2.values())) == 3
     layer1 = {
         reader: layer1_key(reader=reader, query="gdp kenya", scope=_scope())
