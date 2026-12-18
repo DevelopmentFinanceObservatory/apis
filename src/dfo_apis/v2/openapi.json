@@ -4390,14 +4390,14 @@
        "steps": [
         {
          "verb": "rank",
-         "phrase": "ten largest",
+         "phrase": "ten largest donors",
          "over": "origin"
         }
        ],
        "departures": [
         {
          "code": "operation_not_applied",
-         "asked": "ten largest",
+         "asked": "ten largest donors",
          "detail": "You asked for a ranking. Search does not compute rankings."
         }
        ],
