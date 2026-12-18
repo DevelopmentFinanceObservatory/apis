@@ -1,17 +1,17 @@
-"""The definition plan of a stored definition: the one statement of what every reader of it reads.
+"""The definition plan of a stored definition is the one statement of what every reader of it reads.
 
-A build (`dfo_apis.datasets.serving.builds.engine_query`), a describe and the options it
+A build (`dfo_apis.datasets.serving.builds.engine_query`) reads a version 2 definition through `read_plan`.
+So do a describe and the options it
 lists (`search.engine.region.resubmit`), and the describe's stored-id mint check
-(`search.engine.region.promote_ground.minted_answer`) all read a version 2 definition through
-`read_plan`, so a facet one of them admits is one every other admits:
+(`search.engine.region.promote_ground.minted_answer`). A facet one of them admits is one every other admits:
 
 - `query`, the member query the legacy engine reads (`runtime.legacy_member_document`),
-- `datasets`, the datasets the definition's family admits, namely the family's `datasets`, and
-  where the definition pins a declared composite the family lists in `composite_sources`,
-  the dataset of each of the composite's component recipes (`DECLARED_COMPOSITES`), since a
+- `datasets`, the datasets the definition's family admits, namely the family's `datasets`. Where
+  the definition pins a declared composite the family lists in `composite_sources`,
+  they include the dataset of every one of the composite's component recipes (`DECLARED_COMPOSITES`). A
   composite reads its components' tables, which may lie outside the family's datasets
   (the CRS-inclusive composite reads ONE's imputed multilateral table beside the CRS),
-- `provenances`, the facet provenances those datasets admit: each dataset and every member
+- `provenances`, the facet provenances those datasets admit: every dataset and every member
   provenance the bound release's code index lists for it (`CodeIndex.provenances_of`), the one
   set the describe's catalogue scope and every facet filter read, and
 - `party_totals_left_out`, whether a read leaves the group totals of the open party roles out
@@ -80,7 +80,7 @@ class DefinitionPlan:
 
     @cached_property
     def provenances(self) -> frozenset[str] | None:
-        """The facet provenances the plan admits, `None` when it limits no facet: each of
+        """The facet provenances the plan admits, `None` when it limits no facet: every one of
         `datasets` and every member provenance the bound release's code index lists for it
         (`CodeIndex.provenances_of`). A family with no datasets admits graph reads alone, so
         it limits none. Read from the release bound at the first call.

@@ -344,12 +344,12 @@ class RoleServedFilter:
     the same rule as the answer's download (`unit.conversion.counted_exact`).
 
     `party_totals`, for an answer whose definition leaves party totals out, counts the rows a
-    build keeps: the coverage rows the read selects are cut as a build cuts its frame
+    build keeps. The coverage rows the read selects are cut as a build cuts its frame
     (`party_totals.coverage_cut`), and a group the cut empties is not served. Where the cut
-    cannot be decided from coverage (a unit `conversion`, which a build applies before its
-    cut, a facet whose period is not a year, or a read of more than
-    `party_totals.SAMPLED_CUT_ROWS` coverage rows) or a variable's rows sit in more than one
-    facet group, the count is the uncut one, marked an upper bound where the group's party on
+    cannot be decided from coverage, the count is the uncut one. That is so for a unit `conversion`, which a build applies before its
+    cut. It is also so for a facet whose period is not a year, a read of more than
+    `party_totals.SAMPLED_CUT_ROWS` coverage rows, or a variable whose rows sit in more than one
+    facet group. The count is marked an upper bound where the group's party on
     an open party role is a total the code index declares in the dataset of one of its kept
     facets (`party_totals.holds_declared_total`). The cut never empties an observation group
     (`dfo_apis.datasets.frames.party_totals`), so a pick counted above zero has data once

@@ -13,13 +13,13 @@ Until `/v2` verifies tokens, the tier comes from what v1 already recognises:
 A vouched Studio conversation counts under the caller it serves, which the harness names in
 `x-dfo-end-caller` (`END_CALLER_HEADER`): the `user:` account or `ip:` visitor the website
 identified for the turn. An account is `signed-in` and a visitor `anonymous`, keyed as the
-website named them, so a Studio call spends the allowance a call to `/v2` through the website
+website named them, so a Studio call spends the limit a call to `/v2` through the website
 spends. A conversation that names no end caller counts as an anonymous caller keyed by the
 conversation. The conversation stays the request's caller in its delivery log line.
 
-The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under:
-a first-party principal's label, else the resolved caller key, with an anonymous caller's IPv6
-address keyed by its /56 (`IPV6_PREFIX`, the contract's `x-limits`), else `unresolved` for a
+The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under.
+It is a first-party principal's label, else the resolved caller key, with an anonymous caller's IPv6
+address keyed by its /56 (`IPV6_PREFIX`, the contract's `x-limits`). Otherwise it is `unresolved` for a
 caller the service cannot name by address, as v1's analysis share does. A key an upstream names
 in `x-dfo-caller` is the upstream's digest, taken as named.
 

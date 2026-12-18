@@ -1,11 +1,11 @@
 """The definitions one answer names, and the rows route 4 writes before it sends an id.
 
 `Named` is the request's map from dataset id to the definition row
-(`stores.database.definition_rows`) that keeps it. The projection puts each id it mints (`projection._named`),
+(`stores.database.definition_rows`) that keeps it. The projection puts every id it mints (`projection._named`),
 and the described part puts the stored definition it reads (`described.described_part`), so
 the map has every id the answer can name with the document the id hashes. Route 4 sends
-each event through one emit function (`route.emitted`), which walks the event's data for every
-dataset id (`named_ids`), takes each one's row from the map (`Named.unwritten`) and writes the
+every event through one emit function (`route.emitted`), which walks the event's data for every
+dataset id (`named_ids`), takes every one's row from the map (`Named.unwritten`) and writes the
 rows before the event leaves. An id missing from the map raises `UnnamedDataset`, so no
 event names an id without its row.
 
@@ -13,7 +13,7 @@ event names an id without its row.
 part that names one with a refusal (`base.withhold_quarantined`) before any event leaves.
 `write_named` writes the rows in one statement, and both run their connection borrow and their
 statements under the time the answer's hard deadline leaves (`definition_rows.bound_statement`,
-`LiveDatasetStore.transaction`), so neither holds the answer's permit past it. A store fault
+`LiveDatasetStore.transaction`), so neither keeps the answer's permit past it. A store fault
 answers `503 upstream_unavailable`. A route that later needs a registry row promotes the
 definition row (`builds.stored_dataset`), which recomputes the identity and applies the
 quarantine.

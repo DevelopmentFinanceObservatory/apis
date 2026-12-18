@@ -1,15 +1,15 @@
 """The model price table and the spend settings of `/v2`.
 
 Spend is counted in integer micro-USD. A price per million tokens in US dollars is the price
-per token in micro-USD, so a call's cost is its tokens times the prices, plus the per-call
+per token in micro-USD. So a call's cost is its tokens times the prices, plus the per-call
 fee, rounded up to a whole micro-USD.
 
 Every row bounds a call's cost by construction: its input is bounded, and its output is either
 capped by the client or not billed. A Gemini generate_content call is sent with the row's
-output-token limit as its `max_output_tokens`, which covers thinking and answer together
-(`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there; Flash-Lite
+output-token limit as its `max_output_tokens`. That limit covers thinking and answer together
+(`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there. Flash-Lite
 bills thinking tokens at its output price. A client that
-sends no cap can use a row only when the row bills no output, as the Gemini Decisions API's
+puts no cap on output can use a row only when the row bills no output, as the Gemini Decisions API's
 and Jev's do. A call settles to its reported tokens at the row's prices. The ledger charges a
 settlement at most its reservation, so no settlement passes a ceiling, and a cost above the
 reservation is logged as an overshoot, a broken bound (`dfo_apis.v2.limits.spend`).
@@ -45,9 +45,9 @@ class TokenPrice:
         return self.output_usd_per_million > 0
 
 
-# Jev's documented list price: US$0.042 per million input tokens, output free, no call fee
-# (docs.typesafe.ai/models, "Current models"). The rows bill no output, so the client sends
-# no cap, and each request reserves Jev's documented per-request maximum input
+# Jev's documented list price is US$0.042 per million input tokens, output free, no call fee
+# (docs.typesafe.ai/models, "Current models"). The rows bill no output, so the client puts
+# no cap on output, and every request reserves Jev's documented per-request maximum input
 # (`jev_split.JEV_REQUEST_TOKENS`).
 _JEV = TokenPrice(
     input_usd_per_million=Decimal("0.042"),
@@ -55,9 +55,9 @@ _JEV = TokenPrice(
     max_output_tokens=0,
 )
 
-# The Gemini rows are Google's list prices (aistudio.google.com/docs/pricing): Flash-Lite at
-# US$0.30 input and US$2.50 output per million tokens, thinking tokens billed as output; the
-# Decisions API at US$0.10 input, output not billed.
+# The Gemini rows are Google's list prices (aistudio.google.com/docs/pricing). Flash-Lite is
+# # US$0.30 input and US$2.50 output per million tokens, thinking tokens billed as output. The
+# # Decisions API is US$0.10 input, output not billed.
 PRICES: dict[str, TokenPrice] = {
     # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
     # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
@@ -123,7 +123,7 @@ def cost_micros(price: TokenPrice, *, input_tokens: int, output_tokens: int, cal
 
 
 def max_cost_micros(price: TokenPrice, *, input_tokens: int, calls: int = 1) -> int:
-    """The most `calls` calls can cost in micro-USD, each with at most `input_tokens` of input
+    """The most `calls` calls can cost in micro-USD, with at most `input_tokens` of input
     and the row's output-token limit."""
     return cost_micros(
         price,

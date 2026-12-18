@@ -42,9 +42,9 @@ from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict, Scop
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class PartTables:
-    """The axis tables of a part, read once over its base: `base` with the options a binder
-    settled that set its source applied (`_with_recorded_composites`), the `records` it then
-    contains, and the table of every axis whose rule reads one off it, in `SCOPE_AXES`
+    """The axis tables of a part, read once over its base. `base` is the base with the options a binder
+    settled that set its source applied (`_with_recorded_composites`). `records` are the records it then
+    contains, and `tables` the table of every axis whose rule reads one off it, in `SCOPE_AXES`
     order."""
 
     base: BaseIdentity
@@ -53,7 +53,7 @@ class PartTables:
 
     @property
     def held(self) -> tuple[HeldEntry, ...]:
-        """The option `base` has on each axis (`AxisTable.held`), as `HeldEntry` values."""
+        """The option `base` has on every axis (`AxisTable.held`), as `HeldEntry` values."""
         return tuple(HeldEntry(axis, table.held) for axis, table in self.tables.items())
 
 
@@ -64,8 +64,8 @@ def part_tables(
     facts: ScopeFacts,
     rules: Mapping[ScopeAxis, AxisRule] | None = None,
 ) -> PartTables:
-    """The axis tables of a part whose identity is `base`: each rule (`rules.AXIS_RULES`
-    unless `rules` is given) reads `base`, its axis's record and `facts`, and reads them
+    """The axis tables of a part whose identity is `base`. Every rule (`rules.AXIS_RULES`
+    unless `rules` is given) reads `base`, its axis's record and `facts`. It reads them
     again off `base` with the composites its records settled applied, where they settled
     one."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
@@ -125,10 +125,10 @@ def build_part_scope(
     A composite asking for the latest year compiles to the one year its tables both cover
     (`provider.elect_latest_window`), while the base keeps the `latest` window. `held` are
     the options a stored `base` has (`PartTables.held`), which compile ranks below every
-    entry and above defaults (`compile.HeldEntry`): a stored dataset compiled with its stored
+    entry and above defaults (`compile.HeldEntry`). A stored dataset compiled with its stored
     options alone compiles to itself, and one that conflicts with an entry moves as a
     default does. With `stored`, `base` is a stored dataset, which elects no year while its
-    source stays the one it has, so a stored `latest` composite compiles to itself, and
+    source stays the one it has, so a stored `latest` composite compiles to itself. It
     elects one only where its entries switch it onto another source, such as a composite,
     whose mint refuses a `latest` window. A posted base elects one whenever it compiles to a
     `latest` composite, since a version 1 resubmit posts the scope's `latest` base.

@@ -145,8 +145,8 @@ class Taxonomy(BaseModel, frozen=True):
     @model_validator(mode="before")
     @classmethod
     def share_records(cls, data: Any) -> Any:
-        """Read the stored form, which lists each variable's constraint map once
-        (`variables`) and each broader code's reading once (`expansions`), with every
+        """Read the stored form, which lists every variable's constraint map once
+        (`variables`) and every broader code's reading once (`expansions`), with every
         family naming its variables by position in that list."""
         if not isinstance(data, dict) or "variables" not in data:
             return data
@@ -192,7 +192,7 @@ class Taxonomy(BaseModel, frozen=True):
 
     def check_extension(self, frozen: Taxonomy) -> None:
         """Confirm that additions preserve existing placements and invariants. A family may gain
-        members and datasets, never lose them."""
+        members and datasets and keeps all it has."""
         by_id = {family.id: family for family in self.families}
         for old in frozen.families:
             current = by_id.get(old.id)
@@ -291,7 +291,7 @@ class IdentityRules:
         """Keep cutover elections, including ambiguous ones, for a family that serves the read.
 
         `sources` are the datasets an engine read the variables of `document` from, where
-        the caller knows them: a family serves them when it publishes every one.
+        the caller knows them. A family serves them when it publishes every one.
         `near_family` are the datasets of a base or sibling family the document derives
         from: a family serves them when it publishes any. A document binding no provenance
         that no cutover family serves reads a source unknown at cutover, as one binding it
@@ -391,7 +391,7 @@ def admitted_variables(
     """The constraint maps of `variables` the legacy query `doc` admits.
 
     A legacy query admits a variable whose constraint properties are all among its slots,
-    bound or unbound, and whose value on each bound slot is one the slot reads: the code
+    bound or unbound, and whose value on every bound slot is one the slot reads. That is the code
     itself for an `exact` binding, and the code and the codes beneath it (`expansions`, as
     `Family.expansions` records them) for a `value` or `set` binding. A property the query
     omits excludes every variable that has it."""
@@ -452,7 +452,7 @@ def select_family(
     some do. Among several, the family publishing every variable
     the query admits (`admitting_families`) is elected. Where several admit it, a slot of the
     query, bound or unbound, that only one admitting family's schema has names that family
-    (`_named_by_slots`), as a version 1 source row states each property of the dataset it
+    (`_named_by_slots`). That follows a version 1 source row, which states every property of the dataset it
     reads. Slots naming several families place nothing. With no such slot, an opt-in family
     (`Family.opt_in`) a query naming no provenance admits beside another is left out. Raises
     `IdentityError` when the admitted variables fall in several families or in none."""

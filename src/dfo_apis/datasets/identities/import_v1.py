@@ -41,12 +41,12 @@ class Held(Exception):
 
 def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     """The version 2 draft of `ref`'s legacy definition, placed in one family of the frozen
-    taxonomy `frozen`, with each property of that family the definition omits written absent.
+    taxonomy `frozen`, with every property of that family the definition omits written absent.
 
-    The family is the one that has the variables the definition reads (`select_family`): a
-    provenance it binds keeps the families publishing it; among several admitting families,
-    a slot, bound or unbound, that only one of their schemas has names that family, as a
-    version 1 source row states each property of the dataset it reads; with no such slot,
+    The family is the one that has the variables the definition reads (`select_family`). A
+    provenance it binds keeps the families publishing it. Among several admitting families,
+    a slot, bound or unbound, that only one of their schemas has names that family. That follows a
+    version 1 source row, which states every property of the dataset it reads. With no such slot,
     an opt-in family is left out beside another. A definition no single family has,
     because its slots name several or its variables fall in several families or in none, is
     set aside as `placement_error` and placed in no default family."""

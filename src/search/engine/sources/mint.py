@@ -193,7 +193,7 @@ def mint_sources(
     offer (`SourceOffer`) or a greyed row (`GreyedSource`). Empty where the origin's identity pins
     a `StatVar`, reads no dataset or measures no declared quantity.
 
-    `variable_text` and `operations` are the part's, which each entry echoes. A part with no
+    `variable_text` and `operations` are the part's, which every entry echoes. A part with no
     words (`variable_text` None) mints every row's identity and posts no entry.
     `excluded` is also the part's, the provenances the part's source mentions exclude that a
     composite reads as a component table (`DefinitePart.excluded_sources`). A minted identity is served with
@@ -918,9 +918,9 @@ def _offer(
     measure_differs: bool,
     origin: bool,
 ) -> MintedSource:
-    """The row for `identity`, posted as `entry`, read as the door reads it. The window the
+    """The row for `identity`, posted as `entry`, read as the door reads it. The row has the window the
     latest-year election serves (`provider.elect_latest_window`), the table identity a composite reads
-    (`composite_table_identity`), its served members (`bound_values.served_members`), the
+    (`composite_table_identity`), and its served members (`bound_values.served_members`). It also has the
     partition's measure label (`spec_build.measure_label_for_partition`, a composite's
     through `CompositeMint.measure_label`), and the years and observation-group count
     from the coverage snapshot. Count observation groups across a composite's served

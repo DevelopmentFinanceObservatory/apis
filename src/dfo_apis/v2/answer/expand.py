@@ -54,9 +54,9 @@ class _Sink:
 
 
 async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: float) -> Expanded:
-    """`response` with the readings of each `entity_ambiguous` part, read by `run` before
-    `deadline` (a `time.monotonic()` value). Runs still going at the deadline are cancelled,
-    and each part with a run cut there is marked partial."""
+    """`response` with the readings of every `entity_ambiguous` part, read by `run` before
+    `deadline` (a `time.monotonic()` value). Runs unfinished at the deadline are cancelled,
+    and every part with a run cut there is marked partial."""
     if not isinstance(response, Resolution):
         return Expanded(response=response)
     cap = MAX_CANDIDATES_ALONE if len(response.parts) == 1 else MAX_CANDIDATES
@@ -92,7 +92,7 @@ async def expand_candidates(response: ResolveResponse, *, run: Run, deadline: fl
 
 def _ambiguous_groups(part: object) -> list[list[NoDataOption]]:
     """The re-asks of an `entity_ambiguous` part, one list per ambiguous name in query
-    order, each in resolver order. Empty for every other part."""
+    order, in resolver order. Empty for every other part."""
     if not isinstance(part, NoDataPart) or part.no_data.reason != "entity_ambiguous":
         return []
     groups: dict[int, list[NoDataOption]] = {}
@@ -109,7 +109,7 @@ async def _read(
     run: Run,
     sink: _Sink,
 ) -> None:
-    """Read the first name's choices concurrently, each with as many of the later names'
+    """Read the first name's choices concurrently, with as many of the later names'
     readings as `budget` leaves it, in product order."""
     first, rest = groups[0], groups[1:]
     per_choice = math.prod(len(g) for g in rest)

@@ -1,10 +1,10 @@
 """The one definition of a sent model request, which the Gemini client (`llm_clients`) and
-the Jev client (`jev_client`) share: a request counts as sent once httpcore's
+the Jev client (`jev_client`) share. A request counts as sent once httpcore's
 `send_request_headers.started` trace event fires for it. A request that failed while it
 waited for the pool or opened its connection never reached that event, so the provider never
 saw it and it cannot bill.
 
-A transport attaches a `SentRequests` to each request it sends (`attach`), as the request's
+A transport attaches a `SentRequests` to every request it sends (`attach`), as the request's
 httpcore `trace` extension. httpcore and httpcore2 call the extension alike.
 """
 

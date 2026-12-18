@@ -5,7 +5,7 @@ Work that counts the threads it starts binds a holder with `holding_threads`. Ev
 future submitted under it, from the block or from tasks and threads that inherit its context,
 goes to the holder: through the default executor (`SaturationTrackingExecutor`), a
 `ContextCarryingExecutor`, `submit_with_context`, `submit_detached` and
-`run_in_executor_with_context`. A bare `submit` to another pool is not held, so the answer
+`run_in_executor_with_context`. A bare `submit` to another pool is not tracked, so the answer
 path submits through these: graph reads and their hedges (`read_policy.ReadPolicy.run`), the
 place-check probes (`place_scope.check_lists`) and same-shape reads, whose private loop runs
 on a `ContextCarryingExecutor`. A thread started outside any pool passes its future to
@@ -39,7 +39,7 @@ _holder: contextvars.ContextVar[ThreadHolder | None] = contextvars.ContextVar(
 
 @contextmanager
 def holding_threads(hold: ThreadHolder) -> Generator[None]:
-    """Pass each thread future submitted inside the block to `hold` (module docstring).
+    """Pass every thread future submitted inside the block to `hold` (module docstring).
     `hold` may be called from any thread."""
     token = _holder.set(hold)
     try:
@@ -56,8 +56,8 @@ def hold_thread(future: Future[Any]) -> None:
 
 
 def hold_submitted(executor: Executor, future: Future[Any]) -> None:
-    """Pass `future`, just submitted to `executor`, to the bound holder, unless `executor`
-    holds the futures it makes itself."""
+    """Pass `future`, submitted to `executor`, to the bound holder, unless `executor`
+    tracks the futures it makes itself."""
     if not _holds_its_threads(executor):
         hold_thread(future)
 

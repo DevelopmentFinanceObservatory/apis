@@ -43,8 +43,8 @@ The key has the read identity of the population's reader too
 a release serving the same views from another import keeps the coverage cache key and can
 turn the catalogue's walk table off, which changes the members a walk finds.
 For an identity version 2 definition whose plan states a family or leaves party totals out,
-the key has the plan's `DefinitionPlan.read_key`, the digest of every input that changes
-what a read under the plan returns, so options computed with party totals kept never answer
+the key has the plan's `DefinitionPlan.read_key`. That is the digest of every input that changes
+what a read under the plan returns. So options computed with party totals kept never answer
 for a definition that leaves them out. The caller passes the one plan it computes under
 (`compute_options(plan=...)`). A spec1 key, and a version 2 one whose plan states neither,
 keep the bytes they had without it.

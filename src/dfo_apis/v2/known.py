@@ -1,4 +1,4 @@
-"""What a `/v2` dataset or version id names: the lookups the datasets routes make.
+"""What a `/v2` dataset or version id names, the lookups the datasets routes make.
 
 `known_definition` is the one dataset lookup, and writes nothing. It reads, in order, the id
 map (`DatasetMoved`), the quarantine (`DefinitionQuarantined`), the registry, and last the
@@ -146,7 +146,7 @@ class KnownDefinition:
 
 
 class DefinitionQuarantined(Exception):
-    """The definition of `dataset_id` is quarantined: two definitions hash to it."""
+    """The definition of `dataset_id` is quarantined, since two definitions hash to it."""
 
     def __init__(self, dataset_id: str) -> None:
         super().__init__(dataset_id)
@@ -182,7 +182,7 @@ def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
 def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None:
     """The definition row of `dataset_id` as the registry would store it, or `None` when no
     row is stored, the row does not hash to `dataset_id`, or it states identity version 2
-    while version 2 is off, the rows promotion refuses (`builds.promote_definition`)."""
+    while version 2 is off. Promotion refuses those rows (`builds.promote_definition`)."""
     row = definition_rows.read_definition_row(tx, dataset_id)
     if row is None:
         return None

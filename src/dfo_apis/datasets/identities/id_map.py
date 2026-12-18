@@ -14,7 +14,7 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
   one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
 - An old id whose publishable references name more than one target maps to nothing.
 
-Each kept mapping has its target's `support`, and each set-aside old id its reason.
+Every kept mapping has its target's `support`, and every set-aside old id its reason.
 """
 
 from __future__ import annotations
@@ -54,9 +54,9 @@ def _rendered(reference: Reference) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Reduction:
-    """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of each old id
-    dropped for a `held` reference, the old ids dropped for naming more than one target, and
-    `unpublishable`, the old ids with no `held` reference dropped for a reference with another
+    """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of every old id
+    dropped for a `held` reference, and the old ids dropped for naming more than one target.
+    `unpublishable` is the old ids with no `held` reference dropped for a reference with another
     status, or none."""
 
     mapped: Mapping[str, MappedId]

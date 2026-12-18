@@ -842,9 +842,9 @@ class CoverageIndex:
         facets: Collection[str] | None = None,
         include: frozenset[str] | None = None,
     ) -> dict[str, tuple[int, int]]:
-        """The dcids `open_axis` gives, each with the first and last year any of its rows
+        """The dcids `open_axis` gives, with the first and last year any of its rows
         has data within the window, counting only the rows of the facet ids `facets` when
-        given. With `include`, the years are those a read serves after the held-back cut
+        given. With `include`, the years are those a read serves after the withheld-period cut
         (`HeldBackCut.cut`), as `series_years` reads them."""
         if include is not None:
             found = self.axis_facet_years(
@@ -904,8 +904,8 @@ class CoverageIndex:
         facets: Collection[str] | None = None,
         include: frozenset[str] | None = None,
     ) -> FacetYears | None:
-        """The coverage rows `axis_years` reads, each with its years within the window
-        (`FacetYears`), after the held-back cut with `include` (`HeldBackCut.cut`). None
+        """The coverage rows `axis_years` reads, with its years within the window
+        (`FacetYears`), after the withheld-period cut with `include` (`HeldBackCut.cut`). None
         when no row has a year there."""
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
@@ -1366,8 +1366,8 @@ class CoverageIndex:
         (`elected_family_year`). Serve only groups with data in that variable's
         elected year, or its latest year across all groups when it elects none.
         `HeldBackCut.cut` drops source partial periods and projected facets unless
-        enabled in `include`. `with_facets` also lists each kept coverage row with the
-        years it holds among those its group serves (`SeriesYears.facets`), unless the read
+        enabled in `include`. `with_facets` also lists every kept coverage row with the
+        years it has among those its group serves (`SeriesYears.facets`), unless the read
         keeps more than `facets_limit` coverage rows, which leaves `facets` None. Return None
         when no group has a remaining year.
         """
