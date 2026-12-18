@@ -235,6 +235,16 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
     return _visitor(claims, kid=kid)
 
 
+def valid_subject(sub: object, *, guest: bool) -> bool:
+    """Check a subject in the same namespace as the signed visitor credential."""
+    return (
+        isinstance(sub, str)
+        and sub.isprintable()
+        and bool(_SUB.fullmatch(sub))
+        and bool(_GUEST_SUB.fullmatch(sub)) == guest
+    )
+
+
 def _visitor(claims: dict[str, Any], *, kid: str) -> Visitor:
     tier = claims.get("tier")
     if not isinstance(tier, str) or tier not in _SCOPES:
@@ -246,10 +256,8 @@ def _visitor(claims: dict[str, Any], *, kid: str) -> Visitor:
     if not scopes <= _SCOPES[tier]:
         _unauthenticated("The token scope is invalid for its tier.")
     sub = claims["sub"]
-    if not isinstance(sub, str) or not sub.isprintable() or not _SUB.fullmatch(sub):
-        _unauthenticated("The token subject is invalid.")
     guest = tier == "guest"
-    if bool(_GUEST_SUB.fullmatch(sub)) != guest or (sub == "website" and tier == "user"):
+    if not valid_subject(sub, guest=guest) or (sub == "website" and tier == "user"):
         _unauthenticated("The token subject is invalid for its tier.")
     adr = claims.get("adr")
     if (guest and (not isinstance(adr, str) or not ADDRESS_KEY.fullmatch(adr))) or (

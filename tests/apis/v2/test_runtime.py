@@ -1,12 +1,16 @@
-"""`dfo_apis.v2.runtime`: the open waits per process and the GCS version files."""
+"""`dfo_apis.v2.runtime`: capacity and live storage wiring."""
 
+import asyncio
 import json
 from contextlib import ExitStack
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
 from google.cloud import storage
 
+from dfo_apis.datasets.doors.deps import Deps, DepsCell
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -88,3 +92,50 @@ def test_a_version_file_is_read_before_a_cached_url_is_reused(monkeypatch):
     with pytest.raises(ObjectMissing):
         signed()
     assert signings == ["v/cv_a.csv"]
+
+
+def test_inline_builds_read_versions_from_both_storage_tiers(monkeypatch):
+    client = FakeGCSClient()
+    storage_tiers = {StorageTier.working: "working", StorageTier.pinned: "pinned"}
+    artifacts = LiveArtifactStore(
+        buckets=storage_tiers,
+        inventory=RecordingArtifactInventory(),
+        client=cast("storage.Client", client),
+    )
+    name = "v/cv_input.parquet"
+    client.bucket("working")._land(name, b"working frame")
+    client.bucket("pinned")._land(name, b"pinned frame")
+    deps = DepsCell(
+        cast(
+            "Deps",
+            SimpleNamespace(
+                artifact_store=artifacts,
+                task_client=None,
+                settings=DatasetsBuildSettings(),
+                enrichment=None,
+            ),
+        )
+    )
+    monkeypatch.setattr("dfo_apis.stores.database.provider.shared_pool", object)
+    monkeypatch.setattr("dfo_apis.stores.database.provider.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.v2.runtime.mint_version", lambda: 1)
+    monkeypatch.setattr(
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service", object
+    )
+    monkeypatch.setattr(
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.release_catalogue_service",
+        lambda _: None,
+    )
+    monkeypatch.setattr("dfo_data_tools.release.serving.service.get_release_service", object)
+    monkeypatch.setattr(
+        "dfo_data_tools.release.serving.service.release_release_service", lambda _: None
+    )
+
+    async def read_built_files():
+        cell = v2_runtime.RuntimeCell()
+        async with v2_runtime.open_live_runtime(cell, datasets=deps):
+            readers = cell.get().build_services.reads
+            assert readers[StorageTier.working].read(name) == b"working frame"
+            assert readers[StorageTier.pinned].read(name) == b"pinned frame"
+
+    asyncio.run(read_built_files())

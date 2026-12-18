@@ -79,6 +79,7 @@ def build_v2_app(
     search_answers: AnswerServices | None = None,
     edit_checks: Callable[[], EditChecks] | None = None,
     component_store: DatasetStore | None = None,
+    component_writes: bool = False,
     legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
 ) -> FastAPI:
@@ -244,9 +245,14 @@ def build_v2_app(
 
         include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
     if serves_components:
+        from dfo_apis.v2.component_accounts import DELETE_ACCOUNT, MOVE_GUEST, account_router
         from dfo_apis.v2.components import SAMPLE_PATH, component_sample_router, components_router
 
-        app.state.private_paths = frozenset({SAMPLE_PATH})
+        app.state.private_paths = frozenset({SAMPLE_PATH, DELETE_ACCOUNT, MOVE_GUEST})
+        include_routes(
+            app,
+            account_router(presentation=presentation, datasets=cell.get, writes=component_writes),
+        )
         include_routes(app, component_sample_router(presentation=presentation, datasets=cell.get))
         include_routes(
             app,

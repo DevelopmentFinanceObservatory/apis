@@ -310,6 +310,7 @@ class Grant(StrEnum):
     refresh = "refresh"
     share_import = "share_import"
     verify = "verify"
+    component_accounts = "component_accounts"
 
 
 class PrincipalSource(StrEnum):
