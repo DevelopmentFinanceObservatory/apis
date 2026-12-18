@@ -131,13 +131,7 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
 
 
 def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPageItem]:
-    """Use the frozen members when a projected live page is no longer the head."""
-    if page.current:
-        return page_items(tx, page.id, page.revision)
-    saved = page.editing_state.get("legacy_saved_items")
-    if isinstance(saved, list):
-        return [ReadPageItem.model_validate(item) for item in saved]
-
+    """Use the saved members of a past revision or a retired live projection."""
     items = page_items(tx, page.id, page.revision)
     old_id = page.editing_state.get("legacy_share_id")
     old_revision = page.editing_state.get("legacy_share_revision")
@@ -145,6 +139,19 @@ def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPa
         return items
     if all(item.item_revision is not None for item in items):
         return items
+    if (
+        page.current
+        and tx.fetch_one(
+            "SELECT 1 FROM presentation.share s JOIN presentation.v2_component_map m ON m.old_id = s.id "
+            "WHERE s.id = %s AND s.mode = 'snapshot' AND m.comp_id = %s AND m.authority = 'v1'",
+            (old_id, page.id),
+        )
+        is None
+    ):
+        return items
+    saved = page.editing_state.get("legacy_saved_items")
+    if isinstance(saved, list):
+        return [ReadPageItem.model_validate(item) for item in saved]
 
     # Earlier mappers recorded only the moving slot id. Recover its saved pair
     # from the append-only v1 slots and the canonical card's immutable revision.

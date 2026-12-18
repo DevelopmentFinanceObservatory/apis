@@ -309,7 +309,8 @@ _ROLLBACK_SAFE = {
         precondition=(
             "SELECT component_id FROM presentation.component_withdrawal WHERE released_at IS NULL "
             "OR NOT (withdrawn_by = 'v1' "
-            "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty')) "
+            "AND cause IN ('legacy_deleted', 'legacy_share_deleted', 'legacy_slot_empty', "
+            "'legacy_share_snapshotted')) "
             "UNION ALL SELECT c.id FROM presentation.v2_component c WHERE c.withdrawn_at IS NOT NULL "
             "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id) "
             "AND NOT EXISTS (SELECT 1 FROM presentation.component_withdrawal w "

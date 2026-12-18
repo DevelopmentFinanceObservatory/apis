@@ -237,12 +237,13 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
             WHERE s.deleted_at IS NULL AND s.owner IS NOT NULL
             GROUP BY sl.component_id
         ), source AS (
-            SELECT h.component_id AS old_id, 'component' AS kind, h.revision, o.owner, NULL::timestamptz AS deleted_at
+            SELECT h.component_id AS old_id, 'component' AS kind, h.revision, o.owner,
+                   NULL::timestamptz AS deleted_at, NULL::text AS mode
             FROM (SELECT component_id, max(revision) AS revision FROM presentation.component_revision
                   GROUP BY component_id) h
             LEFT JOIN card_owner o ON o.component_id = h.component_id
             UNION ALL
-            SELECT s.id, 'share', h.revision, s.owner, s.deleted_at
+            SELECT s.id, 'share', h.revision, s.owner, s.deleted_at, s.mode
             FROM presentation.share s JOIN share_head h ON h.share_id = s.id
             WHERE s.kind IN ('card', 'canvas')
         )
@@ -251,7 +252,7 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
         WHERE s.old_id > %s AND (m.old_id IS NULL OR (m.authority = 'v1' AND (
             m.legacy_revision < s.revision OR m.legacy_owner IS DISTINCT FROM s.owner
             OR m.legacy_deleted_at IS DISTINCT FROM s.deleted_at
-            OR (s.deleted_at IS NOT NULL AND EXISTS (
+            OR ((s.deleted_at IS NOT NULL OR s.mode = 'snapshot') AND EXISTS (
                 SELECT 1 FROM presentation.v2_component_map slot
                 JOIN presentation.v2_component c ON c.id = slot.comp_id
                 WHERE slot.kind = 'slot' AND slot.authority = 'v1'
@@ -333,6 +334,8 @@ class _Mapper:
         return source.mapped_id
 
     def share(self, old_id: str) -> str:
+        with self.presentation.transaction() as tx:
+            v2_components.record_legacy_snapshot_slots(tx, old_id)
         source = self.source(old_id, kind="share")
         while not source.includes(source.head):
             revision = min(source.head, source.mapped_revision + 1)
