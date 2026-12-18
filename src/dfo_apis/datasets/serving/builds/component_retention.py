@@ -23,6 +23,7 @@ from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Withdrawal
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 type SettlementState = Literal["settled", "refunded", "withdrawn"]
 
@@ -95,7 +96,7 @@ class Settlement:
 
 def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
     """Check that sources exist and are available without writing a `hold` row."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.lock_retention(tx)
         inputs = v2_versions.input_closure(tx, versions)
         v2_versions.lock_input_versions(tx, inputs)
@@ -108,8 +109,8 @@ def reserve(
     """Charge and record every planned `hold` row, then copy and keep its versions.
 
     Retry the same intent after an unfinished keep. After cancellation the same
-    intent can neither charge nor write another `hold` row. The reservation's own transactions
-    end their connection borrows by `deadline`, a `time.monotonic` instant, when one is given.
+    intent can neither charge nor write another `hold` row. Every connection borrow, the keeps'
+    included, ends by `deadline`, a `time.monotonic` instant, when one is given.
     """
     with store.transaction(deadline=deadline) as tx:
         component = _lock_component(tx, write.component_id)
@@ -148,6 +149,7 @@ def reserve(
                 version_id=version_id,
                 holder=keeping.Holder("component_attempt", write.intent_key),
                 before_hold=partial(_require_active_reservation, write=write),
+                deadline=deadline,
             )
         except (keeping.VersionExpired, keeping.VersionUnknown):
             if not _drop_saved_input(store, write=write, version_id=version_id, deadline=deadline):
@@ -222,7 +224,7 @@ def settle(
 
 def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
     """Reconcile the component's `hold` rows against its settled draw and pending attempts."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
         v2_versions.lock_versions(tx, [version for version, _ in holds])
@@ -233,7 +235,7 @@ def reconcile_page_holds(
     store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
 ) -> None:
     """Release settled page inputs that only served a now-withdrawn frame."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = _lock_component(tx, component_id)
         if component["withdrawn_at"] is not None or component["drawn_seq"] != state_seq:
             return
@@ -268,7 +270,7 @@ def release_withdrawn(
 
 def forget_caller(store: DatasetStore, caller_key: str) -> None:
     """Remove a deleted caller's daily counts and stored charge keys."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         tx.execute(
             """
             WITH affected AS (

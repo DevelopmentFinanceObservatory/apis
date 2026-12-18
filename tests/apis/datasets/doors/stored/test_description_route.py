@@ -665,8 +665,8 @@ def _description_transactions(store: FakeVersionRecordDatasetStore) -> list[int]
     transaction = store.transaction
 
     @contextmanager
-    def counting():
-        with transaction() as tx:
+    def counting(**kwargs):
+        with transaction(**kwargs) as tx:
             fetch_all = tx.fetch_all
             reads: list[str] = []
 

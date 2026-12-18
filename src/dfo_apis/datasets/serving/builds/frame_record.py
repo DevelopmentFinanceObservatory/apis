@@ -39,6 +39,7 @@ from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound
 from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 __all__ = [
@@ -116,7 +117,7 @@ def read_v2_frame(
     """The `datasets.v2_version` row `version_id`, with its withdrawal, when its `dataset_id` is
     one of `dataset_ids`, else `None`, read in one transaction. A store failure raises as the
     store raises it."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         version = v2_versions.get_version(tx, version_id)
         if version is None or version.dataset_id not in dataset_ids:
             return None

@@ -84,6 +84,7 @@ from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import pinned_map, v2_versions, withdrawals, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,7 @@ def take_down(
     outcome = Takedown(version_id=version_id, replaced_by=replaced_by)
     waits: list[str] = []
     try:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             reached = _withdraw_closure(
                 tx, outcome, reason=reason, withdrawn_by=withdrawn_by, waits=waits
             )
@@ -208,7 +209,7 @@ def take_down(
         entry for entry in reconciled.overwritten if entry.startswith(f"{Tier.pinned.value}:")
     ]
     outcome.failed = reconciled.failed
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         outcome.withdrawing = [row.version_id for row in withdrawals.unpurged(tx, reached)]
     return outcome
 
@@ -327,7 +328,7 @@ def reconcile_withdrawn(
         ValueError: `buckets` lacks a tier, so no purge can be proven.
     """
     _require_every_tier(buckets)
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         unpurged = {row.version_id: row for row in withdrawals.unpurged(tx, versions)}
         if versions is None:
             purged = withdrawals.purged_within(tx, RELIST_AFTER_PURGE)
@@ -353,7 +354,7 @@ def reconcile_withdrawn(
         if not clean:
             outcome.unpurged.append(version_id)
             continue
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             withdrawals.insert_purge(
                 tx,
                 version_id=version_id,
@@ -386,7 +387,7 @@ def _pass(
     listed object that is not a tombstone to `live`. Return the database clock read before the
     first listing, and whether every listing and read succeeded and every name was a
     tombstone."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         listed_at = withdrawals.database_clock(tx)
         registered = write_grants.registered_writes(tx, version_id)
     prefixes = sorted({version_id, *(write.version_id for write in registered)})
@@ -427,7 +428,7 @@ def unwithdrawn_revocations(store: DatasetStore) -> list[pinned_map.PinnedPair]:
     """Every v1 revocation of a pair whose kept v2 version has no withdrawal
     (`pinned_map.revoked_unwithdrawn`), for the `recover` task to report: a revocation
     written outside `take_down`, which an `admin takedown` of the version pairs."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         return pinned_map.revoked_unwithdrawn(tx)
 
 

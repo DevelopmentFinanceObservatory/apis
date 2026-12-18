@@ -384,7 +384,7 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
         raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"))
 
     row = SimpleNamespace(dataset_id="ds_input", version_id="cv_1")
-    store = SimpleNamespace(transaction=lambda: nullcontext(None))
+    store = SimpleNamespace(transaction=lambda **_: nullcontext(None))
     monkeypatch.setattr(v2_jobs, "_estimated_inputs", lambda *_: {})
     monkeypatch.setattr(
         v2_jobs, "_inputs_estimate", lambda *_args, **_kwargs: SimpleNamespace(estimate=None)

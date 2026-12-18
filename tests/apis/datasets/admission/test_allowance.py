@@ -365,8 +365,8 @@ def test_spends_and_refunds_lock_rows_in_one_order_whatever_order_they_are_named
     transaction = store.transaction
 
     @contextmanager
-    def spied():
-        with transaction() as tx:
+    def spied(**kwargs):
+        with transaction(**kwargs) as tx:
             yield _Tx(tx)
 
     monkeypatch.setattr(store, "transaction", spied)
@@ -627,10 +627,10 @@ def test_a_pin_spends_and_settles_in_two_ledger_transactions_and_refuses_in_one(
     opened = 0
     transaction = store.transaction
 
-    def counted():
+    def counted(**kwargs):
         nonlocal opened
         opened += 1
-        return transaction()
+        return transaction(**kwargs)
 
     monkeypatch.setattr(store, "transaction", counted)
 

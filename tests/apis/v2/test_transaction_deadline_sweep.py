@@ -1,6 +1,8 @@
-"""Every store transaction `/v2` and the component code open names the deadline its connection
-borrow ends by (`deadline=`), so a route that binds a request deadline gives up a borrow the
-pool cannot serve by then, and a new call site cannot leave the argument out unseen."""
+"""Every store transaction that `/v2`, the component code and the build steps they call
+(`datasets.serving.builds`: keeping, component retention, share holds) open names the deadline
+its connection borrow ends by (`deadline=`), so a route that binds a request deadline gives up
+a borrow the pool cannot serve by then, and a new call site cannot leave the argument out
+unseen."""
 
 from __future__ import annotations
 
@@ -10,7 +12,11 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[3] / "src" / "dfo_apis"
-_PACKAGES = (_ROOT / "v2", _ROOT / "presentation" / "components")
+_PACKAGES = (
+    _ROOT / "v2",
+    _ROOT / "presentation" / "components",
+    _ROOT / "datasets" / "serving" / "builds",
+)
 _BORROWS = frozenset({"transaction", "borrow"})
 
 

@@ -9,6 +9,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ def add(tx: Transaction, size: int) -> int:
 
 def reconcile(store: DatasetStore) -> int | None:
     """Count current files, excluding withdrawals whose objects are verified gone."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         # The maintenance image can run before the citation schema is applied.
         if (
             tx.fetch_one("SELECT 1 WHERE to_regclass('datasets.permanent_bytes') IS NOT NULL")
