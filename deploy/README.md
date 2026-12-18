@@ -475,6 +475,8 @@ The last command points the three scheduled jobs at the digest the older revisio
 
 Each task below is a `datasets-maintenance` subcommand run as the maintenance Cloud Run job. `src/dfo_apis/maintenance/cli.py` documents every argument, output line and exit status.
 
+Use the operator guides for [version takedown](takedown.md), [component withdrawal](withdraw.md), [memo and file purges](purge.md) and [restoring service or recipes](restore.md).
+
 ### Answer memo and the mixer
 
 With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, Search admits and publishes answer-memo entries only while the live mixer serves the bound release's `dc_serving_revision` alone. Search reads the mixer's revision from the Cloud Run Admin API through `DFO_GRAPH_GENERATION_SERVICE`, refreshes it at most once a minute while memo requests arrive, and trusts a read for at most 300 seconds. An unknown read, split traffic or another revision turns the memo off for those requests until a read matches, and the requests still resolve live. A fixed `DFO_GRAPH_GENERATION` token never matches, so set `DFO_GRAPH_GENERATION_SERVICE` before turning both settings on. The conversion catalogue reloads after a release swap commits.
