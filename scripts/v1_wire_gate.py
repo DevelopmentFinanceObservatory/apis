@@ -389,6 +389,19 @@ def allowances_of(data: Path) -> dict[str, str]:
     return found
 
 
+def ratchet_list_error(path: Path) -> str | None:
+    """Why `path` cannot serve as the target branch's `uncovered.json`, or `None`."""
+    if not path.is_file():
+        return f"--ratchet-list {path} does not exist"
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return f"--ratchet-list {path} is not JSON"
+    if not isinstance(listed, dict) or not isinstance(listed.get("operations"), dict):
+        return f"--ratchet-list {path} holds no operations object"
+    return None
+
+
 def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[str]:
     """Each operation the head's `uncovered.json` lists that the base tree's does not: the
     list only shrinks. When the base tree has no list, as a pull request into a branch
@@ -396,7 +409,7 @@ def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[s
     sets the ratchet; with neither there is none."""
     listed = base_tree / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     if not listed.exists():
-        if target_list is None or not target_list.exists():
+        if target_list is None:
             return []
         listed = target_list
     before = set(read_json(listed)["operations"])
@@ -719,6 +732,9 @@ def main(argv: list[str] | None = None) -> int:
         help="the target branch's uncovered.json, for a base tree that has none",
     )
     args = parser.parse_args(argv)
+    if args.ratchet_list is not None and (error := ratchet_list_error(args.ratchet_list)):
+        print(f"FAIL {error}")
+        return 1
     base_tree, head_tree = args.base.resolve(), args.head.resolve()
 
     env = read_env(DATA / "env") | {"V1_WIRE_GATE_BASE_COMMIT": commit_of(base_tree)}

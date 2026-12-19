@@ -622,16 +622,24 @@ def test_a_probe_that_exits_non_zero_is_a_gate_error(tmp_path: Path) -> None:
         gate.run_probe(tmp_path, {}, tmp_path, "dump")
 
 
-def test_a_miss_the_app_swallows_still_fails_the_leg(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [(b"unrecorded", "unrecorded |"), (b"x" * 3000, "x" * 400 + " (2600 characters cut) |")],
+    ids=["short", "long"],
+)
+def test_a_miss_the_app_swallows_still_fails_the_leg(
+    tmp_path: Path, body: bytes, shown: str
+) -> None:
     path = transport.recording_path(tmp_path, "leg")
     transport.save(recorded(NODE_URL, b"{}"), path, commits=["c0ffee"], day="2026-12-18")
     # The miss surfaces on leaving the recording, after the app absorbed the read failure.
     with (
-        pytest.raises(transport.ExchangeMiss, match="replay missed"),
+        pytest.raises(transport.ExchangeMiss, match="replay missed") as missed,
         transport.leg_recording(tmp_path, "leg", recording=False),
         contextlib.suppress(httpx.TransportError),
     ):
-        httpx.post(NODE_URL, content=b"unrecorded")
+        httpx.post(NODE_URL, content=body)
+    assert f"replay missed POST {NODE_URL} {shown}" in str(missed.value)
 
 
 SUBCLASSES = {"Thing": ["A", "B"], "A": ["A1", "A2"], "B": ["B1"], "A1": [], "A2": [], "B1": []}
@@ -944,6 +952,35 @@ def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_pa
     assert gate.ratchet_failures(base, target) == [
         f"uncovered.json adds {dropped}, which {target} does not hold"
     ]
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (None, "does not exist"),
+        ("", "is not JSON"),
+        ("{not json", "is not JSON"),
+        ("{}", "holds no operations object"),
+        ('{"operations": []}', "holds no operations object"),
+    ],
+    ids=["missing", "empty", "invalid", "no-operations", "operations-list"],
+)
+def test_a_bad_ratchet_list_fails_before_the_legs_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str | None, reason: str
+) -> None:
+    listed = tmp_path / "target-uncovered.json"
+    if content is not None:
+        listed.write_text(content, encoding="utf-8")
+    with patch.object(gate, "run_probe", side_effect=AssertionError("a leg ran")):
+        exit_code = gate.main([str(tmp_path), str(tmp_path), f"--ratchet-list={listed}"])
+    assert exit_code == 1
+    assert capsys.readouterr().out == f"FAIL --ratchet-list {listed} {reason}\n"
+
+
+def test_a_ratchet_list_with_operations_is_accepted(tmp_path: Path) -> None:
+    listed = tmp_path / "target-uncovered.json"
+    listed.write_text('{"operations": {}}', encoding="utf-8")
+    assert gate.ratchet_list_error(listed) is None
 
 
 def test_a_settings_model_only_the_head_has_fails_unless_named() -> None:

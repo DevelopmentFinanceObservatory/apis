@@ -376,7 +376,7 @@ class Exchanges:
         if found is not None:
             count(request)
         if found is None:
-            body = request.content.decode("utf-8", "replace")
+            body = shown_body(request.content.decode("utf-8", "replace"))
             self.misses.append(f"{request.method} {request.url} {body}".rstrip())
             raise miss_error(request, f"no recorded exchange for {request.method} {request.url}")
         return found
@@ -472,6 +472,18 @@ def load(path: Path, *, day: str | None = None) -> Exchanges:
         commits=tuple(document["commits"]),
         day=document["day"],
     )
+
+
+MISS_BODY_CHARS = 400
+"""The most characters of a missed request's body a miss line shows: enough to name the
+nodes or query a read asks for."""
+
+
+def shown_body(body: str) -> str:
+    """`body` cut to `MISS_BODY_CHARS`, saying how many characters were cut."""
+    if len(body) <= MISS_BODY_CHARS:
+        return body
+    return f"{body[:MISS_BODY_CHARS]} ({len(body) - MISS_BODY_CHARS} characters cut)"
 
 
 def raise_for_misses(exchanges: Exchanges, leg: str) -> None:
