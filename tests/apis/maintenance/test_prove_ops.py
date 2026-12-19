@@ -1,16 +1,66 @@
 """`datasets-maintenance admin prove-ops` (`dfo_apis.maintenance.prove_ops.prove_ops_command`):
-a failure of the run, past reading the snapshot, exits 1 with one `datasets_maintenance_failed`
-line and no report."""
+the snapshot is an object of a bucket pinned by its SHA-256, refused before the database opens
+when the bucket lacks it or it has other bytes, and a failure of the run, past reading the
+snapshot, exits 1 with one `datasets_maintenance_failed` line and no report."""
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from dfo_apis.datasets.identities.import_v1 import Reference
-from dfo_apis.maintenance import prove_ops
+from dfo_apis.maintenance import conversation_export, prove_ops
+from tests.apis.datasets.serving.builds._support import DirectoryObjects
+
+
+def _bucket(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Serve the files under `root` as the bucket `inputs` (`conversation_export.bucket_reads`)."""
+
+    @contextmanager
+    def reads(bucket: str) -> Generator[DirectoryObjects]:
+        assert bucket == "inputs"
+        yield DirectoryObjects(root, tier="inputs")
+
+    monkeypatch.setattr(conversation_export, "bucket_reads", reads)
+
+
+@pytest.mark.parametrize(
+    ("present", "pinned", "reason"),
+    [(True, b"other bytes", "digest_mismatch"), (False, b"{}", "unreadable")],
+    ids=["other-bytes", "absent"],
+)
+def test_a_snapshot_object_absent_or_of_other_bytes_is_refused_before_the_database_opens(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    present: bool,
+    pinned: bytes,
+    reason: str,
+):
+    if present:
+        (tmp_path / "snapshot.json").write_bytes(b"{}")
+    _bucket(monkeypatch, tmp_path)
+    monkeypatch.setattr(prove_ops, "shared_pool", lambda: pytest.fail("opened the database"))
+    lines: list[tuple[str, dict]] = []
+    monkeypatch.setattr(prove_ops, "emit", lambda event, **fields: lines.append((event, fields)))
+
+    status = prove_ops.prove_ops_command(
+        bucket="inputs",
+        snapshot="snapshot.json",
+        snapshot_sha256=hashlib.sha256(pinned).hexdigest(),
+        dry_run=False,
+    )
+
+    assert status == 1
+    assert [(event, fields["task"], fields["reason"]) for event, fields in lines] == [
+        ("datasets_maintenance_failed", "prove-ops", reason)
+    ]
+    assert capsys.readouterr().out == ""
 
 
 def test_a_run_that_raises_exits_1_with_one_failure_line_and_no_report(
@@ -18,6 +68,7 @@ def test_a_run_that_raises_exits_1_with_one_failure_line_and_no_report(
 ):
     snapshot = tmp_path / "snapshot.json"
     snapshot.write_bytes(b"{}")
+    _bucket(monkeypatch, tmp_path)
     reference = Reference(key="r", spec_id="ops_" + "1" * 32, definition=None)
     monkeypatch.setattr(prove_ops, "ops_references", lambda data: ("rel", [reference]))
     monkeypatch.setattr(
@@ -39,7 +90,15 @@ def test_a_run_that_raises_exits_1_with_one_failure_line_and_no_report(
     lines: list[tuple[str, dict]] = []
     monkeypatch.setattr(prove_ops, "emit", lambda event, **fields: lines.append((event, fields)))
 
-    assert prove_ops.prove_ops_command(snapshot=snapshot, dry_run=False) == 1
+    assert (
+        prove_ops.prove_ops_command(
+            bucket="inputs",
+            snapshot=snapshot.name,
+            snapshot_sha256=hashlib.sha256(b"{}").hexdigest(),
+            dry_run=False,
+        )
+        == 1
+    )
 
     assert [(event, fields["task"]) for event, fields in lines] == [
         ("datasets_maintenance_failed", "prove-ops")

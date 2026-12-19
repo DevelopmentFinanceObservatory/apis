@@ -37,8 +37,8 @@ from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds
 from dfo_apis.datasets.identities.import_v1 import Reference
+from dfo_apis.maintenance import conversation_export, upkeep
 from dfo_apis.maintenance import prove_ops as prove_ops_module
-from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.prove_ops import prove_ops
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
@@ -50,6 +50,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
+from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -90,6 +91,31 @@ def _live[F: Callable[..., object]](test: F) -> F:
     for mark in marks:
         test = mark(test)
     return test
+
+
+def _read_rehearsal(report: Path, snapshot: Path) -> upkeep.Rehearsal:
+    return upkeep.read_rehearsal(report.read_bytes(), snapshot.read_bytes())
+
+
+def _bucket(monkeypatch: pytest.MonkeyPatch, root: Path) -> DirectoryObjects:
+    """Serve the files under `root` as the bucket `inputs` every maintenance input is read
+    from (`conversation_export.bucket_reads`)."""
+    objects = DirectoryObjects(root, tier="inputs")
+
+    @contextmanager
+    def reads(bucket: str) -> Generator[DirectoryObjects]:
+        assert bucket == "inputs"
+        yield objects
+
+    monkeypatch.setattr(conversation_export, "bucket_reads", reads)
+    return objects
+
+
+def _pinned(flag: str, path: Path, *, sha256: str | None = None) -> list[str]:
+    """`--FLAG NAME --FLAG-sha256 HEX` for the file `path`, named relative to its bucket root,
+    with its own SHA-256 unless `sha256` is given."""
+    digest = sha256 or hashlib.sha256(path.read_bytes()).hexdigest()
+    return [f"--{flag}", path.name, f"--{flag}-sha256", digest]
 
 
 def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> str:
@@ -156,7 +182,7 @@ def _rehearsal(
 
 
 def test_a_rehearsal_reduces_to_its_publishable_bare_ids(tmp_path: Path):
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path))
 
     mapped = rehearsal.reduction.mapped
     assert {old: (m.new_id, m.support) for old, m in mapped.items()} == {
@@ -206,7 +232,7 @@ def test_a_rehearsal_it_cannot_read_is_refused(tmp_path: Path, spoil: str):
         report.write_text(json.dumps(bound))
 
     with pytest.raises(ValueError):
-        upkeep.read_rehearsal(report, snapshot)
+        _read_rehearsal(report, snapshot)
 
 
 @pytest.mark.parametrize(
@@ -239,9 +265,78 @@ def test_the_command_refuses_a_rehearsal_before_opening_the_database(
         report.write_text(json.dumps(bound))
     monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
 
-    assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
+    _bucket(monkeypatch, tmp_path)
+
+    assert (
+        main(
+            [
+                "admin",
+                "load-id-map",
+                "--bucket",
+                "inputs",
+                *_pinned("report", report),
+                *_pinned("snapshot", snapshot),
+            ]
+        )
+        == 1
+    )
     (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert line["refusal"] == refusal
+
+
+@pytest.mark.parametrize(
+    ("spoil", "reason"),
+    [
+        ("report", "digest_mismatch"),
+        ("snapshot", "digest_mismatch"),
+        ("absent", "unreadable"),
+    ],
+)
+def test_the_command_refuses_an_input_object_of_other_bytes_before_opening_the_database(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    spoil: str,
+    reason: str,
+):
+    """Each input is an object of the bucket pinned by the SHA-256 of its bytes. A pin that
+    names other bytes, or an object the bucket lacks, refuses before any row is read."""
+    report, snapshot = _rehearsal(tmp_path)
+    _bucket(monkeypatch, tmp_path)
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
+    wrong = hashlib.sha256(b"other bytes").hexdigest()
+    report_pin = _pinned("report", report, sha256=wrong if spoil == "report" else None)
+    snapshot_pin = _pinned("snapshot", snapshot, sha256=wrong if spoil == "snapshot" else None)
+    if spoil == "absent":
+        snapshot.unlink()
+        snapshot_pin = ["--snapshot", snapshot.name, "--snapshot-sha256", wrong]
+
+    status = main(["admin", "load-id-map", "--bucket", "inputs", *report_pin, *snapshot_pin])
+
+    assert status == 1
+    (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (line["event"], line["task"], line["reason"]) == (
+        "datasets_maintenance_failed",
+        "load-id-map",
+        reason,
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "pins"),
+    [
+        ("load-id-map", ["--report-sha256", "--snapshot-sha256"]),
+        ("prove-ops", ["--snapshot-sha256"]),
+    ],
+)
+def test_the_help_lists_the_bucket_and_each_inputs_pin(capsys, command, pins):
+    with pytest.raises(SystemExit):
+        main(["admin", command, "--help"])
+
+    usage = capsys.readouterr().out
+    assert "--bucket" in usage and "DATASETS_ARTIFACT_BUCKET_WORKING" in usage
+    for pin in pins:
+        assert pin in usage
 
 
 @pytest.fixture
@@ -269,7 +364,7 @@ def test_a_load_stores_each_target_so_the_redirect_answers_200_and_reruns_write_
     rig = _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
     source_id, dataset_id, definition = _imported(rig)
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
 
     first = upkeep.load_id_map(store, rehearsal)
     second = upkeep.load_id_map(store, rehearsal)
@@ -312,7 +407,7 @@ def test_a_mapping_whose_source_imports_elsewhere_is_refused_and_stores_nothing(
     rig = _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
     source_id, _, _ = _imported(rig)
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=_NEW))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=_NEW))
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
@@ -332,7 +427,7 @@ def test_a_mapping_the_map_has_elsewhere_rolls_back_its_target(
         v2.insert_id_mapping(
             tx, v2.IdMapping(old_id=source_id, new_id=_OTHER_NEW, kind="spec_v1", support="single")
         )
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
@@ -363,7 +458,7 @@ def test_an_old_id_is_mapped_or_held_never_both(
         else:
             # The mapped old id of the rehearsal is already held.
             v2.put_held_id(tx, source_id, v2.HeldId("merge_unverified", "0" * 64))
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
@@ -438,7 +533,7 @@ def test_a_held_record_made_under_another_taxonomy_is_replaced(
     rig = _rig(store, tmp_path)
     digest_b = _enable_v2_identity(monkeypatch, request)
     source_id, dataset_id, _ = _imported(rig)
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
     digest_a = "0" * 64 if recorded == "taxonomy-a" else digest_b
     with store.transaction() as tx:
         v2.put_held_id(tx, _HELD, v2.HeldId("merge_unverified", digest_a))
@@ -460,7 +555,7 @@ def test_a_source_the_registry_lacks_is_refused(
 ):
     _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path))
+    rehearsal = _read_rehearsal(*_rehearsal(tmp_path))
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
@@ -498,7 +593,7 @@ def test_an_ops_id_the_report_calls_publishable_with_no_proof_is_refused(
         )
     report, snapshot = _rehearsal(tmp_path, source=_OPS, target=dataset_id)
 
-    outcome = upkeep.load_id_map(store, upkeep.read_rehearsal(report, snapshot))
+    outcome = upkeep.load_id_map(store, _read_rehearsal(report, snapshot))
 
     assert (outcome.unproven, outcome.loaded, outcome.conflicting) == (1, 0, 0)
     assert _mappings() == []
@@ -737,7 +832,10 @@ def _prove_ops_command(
     monkeypatch.setattr(prove_ops_module, "shared_pool", object)
     monkeypatch.setattr(prove_ops_module, "close_shared_pool", lambda: None)
     monkeypatch.setattr(prove_ops_module, "LiveDatasetStore", lambda connections: store)
-    status = main(["admin", "prove-ops", str(snapshot), "--map"])
+    _bucket(monkeypatch, snapshot.parent)
+    status = main(
+        ["admin", "prove-ops", "--bucket", "inputs", *_pinned("snapshot", snapshot), "--map"]
+    )
     # The report is the first line; the run's log lines follow it.
     return status, json.loads(capsys.readouterr().out.splitlines()[0])
 
@@ -904,7 +1002,7 @@ def test_load_id_map_writes_no_ops_mapping_from_a_stored_row(
     outcomes = prove_ops(proved.prover, [reference])
     assert outcomes["recipe"]["status"] == "publishable"
     assert _sql("SELECT count(*) FROM datasets.ops_proof") == [(1,)]
-    rehearsal = upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes))
+    rehearsal = _read_rehearsal(*_ops_rehearsal(tmp_path, outcomes))
 
     refused = upkeep.load_id_map(store, rehearsal)
 
@@ -1138,7 +1236,7 @@ def test_a_population_bound_to_a_selection_is_held_and_maps_nothing(
     outcomes = prove_ops(rerun, [reference])
 
     assert outcomes == {"recipe": {"status": "held", "reason": "population"}}
-    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
+    loaded = upkeep.load_id_map(store, _read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
     assert (loaded.loaded, loaded.skipped_held) == (0, 1)
     assert _mappings() == []
     assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code != 308
