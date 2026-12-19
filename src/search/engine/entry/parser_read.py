@@ -7,7 +7,7 @@ The parser service reads the query, its country and region names written in Engl
 (`Settings.parser_service_url`), the breaker is open, the call times out or the request's
 deadline cuts it, it fails to connect, gets a 5xx, a 429, a 422, a body it cannot read or a
 reply from another model, its reading names a country or region the query does not
-(`entity_guard.unsupported_entities`), its reading has no place though the query has a country
+(`entity_guard.unsupported_entities`), its reading has no place though the query has one
 (`entity_guard.drops_every_place`), or its reading is one the parsed door refuses before any read (`parsed.refuse_unanswerable`). Either reading reaches the parsed door through `parser_contract.to_parsed`, so both take one path from there.
 
 Each reading names its reader (`ReadRecord.reader`): ``parser:<model>`` for the service on
@@ -262,7 +262,7 @@ def _parser_reading(
 
     The fallback reads it when the reading names a country or region the query does not
     (`ENTITY_UNSUPPORTED`, `entity_guard.unsupported_entities`), when it has no place though the
-    query has a country (`ENTITY_DROPPED`, `entity_guard.drops_every_place`) or when the parsed
+    query has one (`ENTITY_DROPPED`, `entity_guard.drops_every_place`) or when the parsed
     door refuses the reading (`REFUSED`)."""
     if unsupported := unsupported_entities(reply.target, query):
         logger.info("parser reading names places the query does not: %s", ", ".join(unsupported))

@@ -4,7 +4,7 @@
 another language under its English name, the form the parser reads best. Two checks run on the
 reading, against the query as the user wrote it: `unsupported_entities` finds the countries and
 regions it names that the query does not, and `drops_every_place` a reading with no place for a
-query that names a country.
+query that names one.
 
 The parser writes every place under its English name with the spelling fixed, so a badly misspelt
 name can come back as a confident, wrong country: a GNI question with "bangladseh" read as Canada.
@@ -12,12 +12,12 @@ An entity text that is a name resolvekit's geo modules (`GEO_MODULE_IDS`) store 
 a name in `region_names`, is checked; anything else ("World", "ASEAN", "World Bank") passes. The
 query is split into words, and every run of words that is a country's stored name (in any
 language), its ISO3 code or an English adjective or people form (`country_adjectives`: "German",
-"Germans"), or a region's name, is a match. Matches are taken longest first without overlap, so
-"Papua New Guinea" claims "Guinea" and "West Africa" claims "Africa". No match crosses a comma or
-other list mark (`_LIST_BREAK`), so "Korea, South Africa" names two countries. A place passes when
-a taken match is one of its names. Matching ignores casing, accents and punctuation, except that a
-name of three letters or fewer ("US", "KEN") counts only in capitals, since many are everyday
-words ("can", "per", "us"). The few in `_ANY_CASING` count in any casing.
+"Germans"), or a region's name or adjective, is a match. Matches are taken longest first without
+overlap, so "Papua New Guinea" claims "Guinea" and "West Africa" claims "Africa". No match crosses
+a comma or other list mark (`_LIST_BREAK`), so "Korea, South Africa" names two countries. A place
+passes when a taken match is one of its names. Matching ignores casing, accents and punctuation,
+except that a name of three letters or fewer ("US", "KEN") counts only in capitals, since many are
+everyday words ("can", "per", "us"). The few in `_ANY_CASING` count in any casing.
 
 A misspelt word is first replaced by the word of a country's name closest to it (`_spelt`), so
 "bangladseh" names Bangladesh and "Republic of Kennya" names Kenya alone. A word some name uses is
@@ -27,14 +27,15 @@ never replaced, so "Austria" does not name Australia.
 included, and a name two countries share ("Congo"). It leaves a misspelt name too, since a word
 `_spelt` corrects can be an ordinary one: "salmon" is one letter from "Salomon". "DRC" is the one
 abbreviation it writes out (`_WRITTEN_OUT`): the parser reads "DRC's debt" as debt data from a
-source called DRC.
+source called DRC. In a query that names a body, such as a bank or a union (`_BODIES`), it leaves
+the regions as typed, since one may be part of the body's name.
 
 Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
 shared names ("North and South Sudan", "East and Southern Africa"), a name with a comma ("Bonaire,
-Sint Eustatius and Saba") and unspaced scripts send a correct reading to the fallback. A word
-outside the names that is one letter from one passes that country unless `_NOT_TYPOS` lists it,
-and a longer phrase passes the country inside it: "Indian Ocean" names India, "French-speaking"
-and "French Guiana" France.
+Sint Eustatius and Saba"), a misspelt region ("Sub-Sahran Africa") and unspaced scripts send a
+correct reading to the fallback. A word outside the names that is one letter from one passes that
+country unless `_NOT_TYPOS` lists it, and a longer phrase passes the country inside it: "Indian
+Ocean" names India, "French-speaking" and "French Guiana" France.
 """
 
 from __future__ import annotations
@@ -112,16 +113,45 @@ _LEFT_AS_TYPED = frozenset(
 _LONGER_NAMES = (
     "africa del sur",
     "afrika kusini",
-    "conseil de l europe",
-    "consejo de europa",
-    "conselho da europa",
+    "afrika ya kusini",
     "ocean indien",  # codespell:ignore
     "ilhas virgens dos estados unidos",
     "iles vierges des etats unis",
     "islas virgenes de los estados unidos",
     "jamhuri ya afrika ya kati",
-    "umoja wa afrika",
-    "umoja wa ulaya",
+)
+
+# Words, folded, for a body often named after a region ("Jumuiya ya Afrika Mashariki", the East
+# African Community). `with_english_names` leaves every region of a query with one as typed.
+_BODIES = frozenset(
+    {
+        "asociacion",
+        "associacao",
+        "association",
+        "banco",
+        "bank",
+        "banki",
+        "banque",
+        "comision",  # codespell:ignore
+        "comissao",
+        "commission",
+        "communaute",
+        "comunidad",
+        "comunidade",
+        "conseil",
+        "consejo",
+        "conselho",
+        "corporacion",
+        "entwicklungsbank",
+        "gemeinschaft",
+        "jumuiya",
+        "kommission",
+        "umoja",
+        "uniao",
+        "union",
+        "verband",
+        "zentralbank",
+    }
 )
 
 # What separates the places of a list.
@@ -199,7 +229,7 @@ def place_names() -> dict[str, tuple[Place, ...]]:
     names the region and the Central African Republic. The app builds it at startup."""
     table = dict(country_names())
     for region in REGIONS:
-        english = _folded([region.name, *region.english])
+        english = _folded([region.name, *region.english, *region.forms])
         place = Place(region.name, names=english | _folded(region.other), english=english)
         for name in place.names:
             table[name] = (*table.get(name, ()), place)
@@ -220,8 +250,9 @@ def _folded(texts: Iterable[str]) -> frozenset[str]:
 
 @cache
 def _adjectives() -> frozenset[str]:
-    """Every folded form in `country_adjectives`."""
-    return _folded(form for forms in ADJECTIVES.values() for form in forms)
+    """Every folded form in `country_adjectives` and `region_names`."""
+    regions = (form for region in REGIONS for form in region.forms)
+    return _folded([*(form for forms in ADJECTIVES.values() for form in forms), *regions])
 
 
 @cache
@@ -324,6 +355,7 @@ def with_english_names(query: str) -> str:
     folded = _fold(query)
     longer = [name for name in _LONGER_NAMES if name in folded]
     congo = any(name.key == "congo" for name in found)
+    body = not _BODIES.isdisjoint(folded.split())
     for name in reversed(found):
         places = table[name.key]
         if name.key in _WRITTEN_OUT:
@@ -335,6 +367,7 @@ def with_english_names(query: str) -> str:
                 and name.typed == name.key
                 and name.key not in places[0].english | _LEFT_AS_TYPED
                 and not any(name.key in other for other in longer)
+                and not (body and name.key not in country_names())
             )
         if foreign:
             query = query[: name.start] + places[0].name + query[name.end :]
@@ -342,20 +375,15 @@ def with_english_names(query: str) -> str:
 
 
 def drops_every_place(target: Target, query: str) -> bool:
-    """Whether `target` asks for data with no place at all though `query` names a country.
+    """Whether `target` asks for data with no place at all though `query` names a country or region.
 
     An adjective does not count, since it can name a currency ("GDP in Kenyan shillings"), nor
     does a name of three letters or fewer outside `_ANY_CASING`, since the parts of an indicator
-    code ("NY.GSR.NFCY.KN") are ISO codes too. A region does not count either."""
+    code ("NY.GSR.NFCY.KN") are ISO codes too."""
     if target.kind != "resolution" or target.entities or any(p.entities for p in target.parts):
         return False
     return any(
-        name.key in _ANY_CASING
-        or (
-            len(name.key) > _SHORT_NAME
-            and name.key in country_names()
-            and name.key not in _adjectives()
-        )
+        name.key in _ANY_CASING or (len(name.key) > _SHORT_NAME and name.key not in _adjectives())
         for name in _places_in(query)
     )
 

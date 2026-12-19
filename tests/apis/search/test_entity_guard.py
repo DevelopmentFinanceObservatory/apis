@@ -51,6 +51,10 @@ def _target(*texts: str) -> Target:
         ("Southeast Asia", "desempleo en el sudeste asiático", True),
         ("East Africa", "East African debt", True),
         ("Southern Africa", "deni la Afrika Kusini", False),
+        ("Africa", "Schulden afrikanischer Länder", True),
+        ("Latin America", "deuda de los países latinoamericanos", True),
+        ("North Africa", "deuda del norte de África", True),
+        ("Sub-Saharan Africa", "poverty in sub-Saharan countries", True),
         ("Central Africa", "Auslandsverschuldung Zentralafrika", True),
         ("Central African Republic", "debt of Central Africa", True),
         ("United States", "aid to Latin America", False),
@@ -110,6 +114,10 @@ def _target(*texts: str) -> Target:
         "region-in-spanish",
         "region-adjective",
         "region-inside-a-country",
+        "region-adjective-in-german",
+        "region-adjective-in-spanish",
+        "region-by-direction",
+        "region-short-form",
         "region-shared-with-a-country",
         "country-shared-with-a-region",
         "country-alias-inside-a-region",
@@ -194,7 +202,10 @@ def test_unsupported_entities_points_into_every_list():
         ("aid to European and West African countries", None),
         ("deni la Afrika Kusini", None),
         ("deni la Jamhuri ya Afrika ya Kati", None),
+        ("deni la Afrika ya Kusini", None),
+        ("Schulden in der Zentralafrikanischen Republik", None),
         ("msaada wa Umoja wa Ulaya kwa Kenya", None),
+        ("deni la nchi za Jumuiya ya Afrika Mashariki", None),
     ],
     ids=[
         "two-names-and-punctuation",
@@ -218,7 +229,10 @@ def test_unsupported_entities_points_into_every_list():
         "english-region-names",
         "region-inside-a-country",
         "region-inside-a-republic",
+        "region-inside-a-longer-country",
+        "region-adjective-inside-a-country",
         "region-inside-a-union",
+        "region-inside-a-community",
     ],
 )
 def test_the_parser_reads_country_names_in_english(query, read_as):
@@ -234,7 +248,8 @@ def test_the_parser_reads_country_names_in_english(query, read_as):
         ((), "find NY.GSR.NFCY.KN", False),
         ((), "GDP in Kenyan shillings", False),
         ((), "global GDP", False),
-        ((), "debt of West Africa", False),
+        ((), "debt of West Africa", True),
+        ((), "African Development Bank loans", False),
     ],
     ids=[
         "abbreviation",
@@ -244,9 +259,10 @@ def test_the_parser_reads_country_names_in_english(query, read_as):
         "currency",
         "no-country",
         "region",
+        "region-adjective",
     ],
 )
-def test_a_reading_without_a_place_drops_the_country_the_query_names(places, query, dropped):
+def test_a_reading_without_a_place_drops_the_place_the_query_names(places, query, dropped):
     assert drops_every_place(_target(*places), query) is dropped
 
 
