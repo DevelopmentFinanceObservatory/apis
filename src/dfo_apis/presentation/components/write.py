@@ -328,7 +328,7 @@ def _run_intents(
     except PoolTimeoutError:
         if not all(intent.state in _COMMITTED for intent in intents):
             raise
-        # The edits are committed; recover_component_writes settles the open intents.
+        # The edits are committed. `recover_component_writes` settles the open intents.
         logger.warning("component_write_unsettled batch=%s", intents[0].batch_id, exc_info=True)
         return _written(intents, replayed)
     if any(result.state == "refunded" for result in results):

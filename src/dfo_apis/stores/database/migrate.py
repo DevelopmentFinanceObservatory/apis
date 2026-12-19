@@ -385,10 +385,10 @@ class StateCheck:
             object.__setattr__(self, "created_by", self.trigger)
 
 
-# A trigger file stands for the code that reads its state: every image built from a deploying
-# branch (`v2`, `dev`, `main`) that carries the trigger carries that code, so an image whose
-# manifest has the trigger can read the state, and one that lacks it may not. Commits on other
-# branches can carry a trigger without the code; no deploy builds from them.
+# A trigger file stands for the code that reads its state. Every image built from a deploying
+# branch (`v2`, `dev`, `main`) that has the trigger has that code, so an image whose manifest
+# has the trigger can read the state, and one that lacks it may not. Commits on other branches
+# can have a trigger without the code, and no deploy builds from them.
 V2_STATE: dict[str, tuple[StateCheck, ...]] = {
     _BOOKKEEPING_TABLE: (
         # The earlier image claims an operation row by id and runs it as a v1 operation.
@@ -404,7 +404,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.v2_version",
         ),
         # An image without the v1 reader's identity filter serves a v2 identity as a v1
-        # definition. Every deploying-branch image that carries 1001 carries that filter.
+        # definition. Every deploying-branch image that has 1001 has that filter.
         StateCheck(
             "v2_definitions_present",
             "1001_reference_gate_registry.sql",
@@ -412,7 +412,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             created_by="0002_spec_registry.sql",
         ),
         # An image without account labelling hashes every `account:` pin principal in `settle`,
-        # for good. Every deploying-branch image that carries 1021 carries the labelling.
+        # for good. Every deploying-branch image that has 1021 has the labelling.
         StateCheck(
             "account_pin_principals",
             "1021_v2_live_components.sql",
@@ -422,9 +422,9 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         ),
     ),
     _PRESENTATION_TABLE: (
-        # An image without v2 answer shares reads one as a v1 search share. A live one keeps no
-        # version, so `v2_versions_present` can miss it. Every deploying-branch image that
-        # carries 1000 reads v2 answer shares.
+        # An image without v2 answer shares reads one as a v1 search share. A live one does not
+        # keep a version, so `v2_versions_present` can miss it. Every deploying-branch image
+        # that has 1000 reads v2 answer shares.
         StateCheck(
             "answer_shares_present",
             "1000_v2_component.sql",
@@ -767,7 +767,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Configuration and migration errors exit 1. `verify-compatible` exits as
     `run_compatibility_check` returns, and prints its `config_invalid` line and exits
-    `UNCHECKED_EXIT` on a configuration error. It checks the store's own bookkeeping table, so
+    `UNCHECKED_EXIT` on a configuration error. It checks the store's bookkeeping table, so
     it refuses `--bookkeeping-schema` and `--bookkeeping-table` as a usage error.
     """
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.stores.database.migrate")
