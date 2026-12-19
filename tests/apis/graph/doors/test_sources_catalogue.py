@@ -370,7 +370,7 @@ class _TripleGraph:
         self.arcs = arcs
 
     def post(self, path, payload, *, deadline=None):
-        assert (path, payload["property"]) == ("/v2/node", "->[source]")
+        assert (path, payload["property"]) == ("/v2/node", "->[source,typeOf]")
         return source_arcs(self.arcs, payload["nodes"])
 
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):

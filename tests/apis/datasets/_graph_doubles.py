@@ -194,7 +194,7 @@ class FakeMintGraphReader:
         return _FakeSubjectPage(dcids=tuple(matches[:max_results]), truncated=truncated)
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
-        assert (path, payload["property"]) == ("/v2/node", "->[source]")
+        assert (path, payload["property"]) == ("/v2/node", "->[source,typeOf]")
         return source_arcs(self._arcs, payload["nodes"])
 
     def node_arcs_many(

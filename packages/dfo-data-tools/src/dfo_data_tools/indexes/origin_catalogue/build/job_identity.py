@@ -79,11 +79,11 @@ STATE_FILE = "catalogue_state.json"
 
 
 REFUSAL_FILE: Final[str] = "catalogue_refusal.json"
-"""The last recorded refusal, beside `STATE_FILE` at the format root."""
+"""The last refused build and whether it holds its identity, beside `STATE_FILE` at the format root."""
 
 
 REFUSAL_RETRY_SECONDS: Final[float] = 6 * 3600.0
-"""How long a recorded refusal stands for its identity. The graph can be
+"""How long an identity is held after its last refused build. The graph can be
 corrected without a change to the identity, so the build runs again after it."""
 
 
@@ -149,7 +149,7 @@ truncated one would silently drop provenances."""
 
 
 SOURCE_NODES_PER_REQUEST: Final[int] = 500
-"""Nodes one `->source` read names, as many as the arc stage's `->typeOf` read."""
+"""Nodes one read of provenance sources names, as many as the arc stage's `->typeOf` read."""
 
 
 UN_PROBE_VARIABLE: Final[str] = "undata/who/MORT_U5_RATE"

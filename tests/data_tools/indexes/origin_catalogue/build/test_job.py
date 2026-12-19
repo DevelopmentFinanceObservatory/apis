@@ -158,6 +158,7 @@ class FakeGraph:
     from `arcs` reads as a missing node. An observation read naming a place
     in `refused` finds it blocked, as the UN front door's refusal does; one
     naming a place in `refused_once` finds it blocked the first time only.
+    A source read naming several nodes answers one in `empty_when_shared` empty.
     A read whose method is in `failing` raises `GraphReadError`. `calls`
     records every read but the `/v2/node` POSTs, which `un` answers and
     records."""
@@ -176,6 +177,7 @@ class FakeGraph:
         self.un = un or FakeUn()
         self.refused_once: frozenset[str] = frozenset()
         self.failing: frozenset[str] = frozenset()
+        self.empty_when_shared: frozenset[str] = frozenset()
         self.named: set[str] = set()
         self.blocked: frozenset[str] = frozenset()
         self.calls: list[tuple[str, tuple[str, ...]]] = []
@@ -192,9 +194,11 @@ class FakeGraph:
 
     def post(self, path, payload, *, deadline=None):
         self._fail("post")
-        if payload["property"] == "->[source]":
-            self.calls.append(("sources", tuple(payload["nodes"])))
-            return source_arcs(self.arcs, payload["nodes"])
+        if payload["property"] == "->[source,typeOf]":
+            nodes = payload["nodes"]
+            self.calls.append(("sources", tuple(nodes)))
+            emptied = self.empty_when_shared if len(nodes) > 1 else frozenset()
+            return source_arcs({n: a for n, a in self.arcs.items() if n not in emptied}, nodes)
         return self.un.post(path, payload, deadline=deadline)
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
@@ -1761,13 +1765,15 @@ def test_a_new_base_provenance_rebuilds_the_base_tables(tmp_path, capsys):
 
 def test_a_provenance_either_end_of_the_source_arc_names_is_admitted(tmp_path, capsys):
     """`<-source` of the OECD lists a provenance with no variables and leaves
-    out the one that holds them, whose own `->source` names the OECD. The
-    World Bank's exclusion covers a provenance found the same way."""
+    out the one that holds them, whose own `->source` names the OECD and
+    which a read naming several nodes answers empty. The World Bank's
+    exclusion covers a provenance found the same way."""
     served = "dc/base/OECD_Served"
     graph = mixer()
     graph.subjects[WORLD_BANK] = (WDI, IDS)
     graph.arcs[WB_IDS]["source"] = (WORLD_BANK,)
     graph.arcs[served] = _provenance("https://stats.oecd.org/served", source=OECD)
+    graph.empty_when_shared = frozenset({served})
     graph.arcs["dc/base/Unregistered"] = _provenance("https://example.org", source="dc/s/Other")
     tables = base_tables(
         base_variables={POPULATION: BaseVariable(provenances=(WDI, served), places=0b11)}
@@ -1778,10 +1784,10 @@ def test_a_provenance_either_end_of_the_source_arc_names_is_admitted(tmp_path, c
 
     assert events(capsys)[0]["event"] == "origin_catalogue_job_published"
     assert builder.calls[0]["provenances"] == [OECD_MAIN, served, WDI]
-    # One read names every provenance, and one more those it answered with no source.
-    listed, unanswered = [dcids for method, dcids in graph.calls if method == "sources"]
+    # WDI names no source and answers with its type, so only `served` is read again.
+    listed, alone = [dcids for method, dcids in graph.calls if method == "sources"]
     assert {served, WDI} <= set(listed)
-    assert set(unanswered) == {WDI, OECD_MAIN}
+    assert alone == (served,)
     rows = load_catalogue(tmp_path.as_uri()).tables.provenances
     assert rows[served].source.ref == OECD
 
@@ -2425,20 +2431,26 @@ def _no_oecd_variables() -> FakeBuilder:
     )
 
 
-def test_a_refused_identity_is_not_built_again_until_the_retry_interval_passes(tmp_path, capsys):
-    """The skipped run fails as the refused one did, with no graph or UN read,
-    and still reports the stale identity and the heartbeat."""
+def _held(tmp_path: Path, capsys, **kwargs: Any) -> list[dict[str, Any]]:
+    """Runs the job over an identity it holds, which fails with no graph or
+    UN read; returns what it logged."""
+    graph, un_graph, builder = mixer(), un_deployment(), FakeBuilder()
+    with pytest.raises(job_identity.CatalogueRefusedError):
+        run(tmp_path, **{**kwargs, "graph": graph, "un_graph": un_graph, "builder": builder})
+    assert graph.calls == un_graph.calls == builder.calls == []
+    return logged(capsys)
+
+
+def test_two_builds_refused_alike_hold_the_identity_until_the_interval_passes(tmp_path, capsys):
+    """A held run fails as the refused builds did, and still reports the
+    stale identity and the heartbeat."""
     clock = Clock()
-    refused = _refused(tmp_path, capsys, builder=_no_oecd_variables(), clock=clock)
+    for _ in range(2):
+        refused = _refused(tmp_path, capsys, builder=_no_oecd_variables(), clock=clock)
 
     clock.offset = 901.0
-    graph, un_graph, builder = mixer(), un_deployment(), FakeBuilder()
-    with pytest.raises(job_identity.CatalogueRefusedError) as raised:
-        run(tmp_path, graph=graph, un_graph=un_graph, builder=builder, clock=clock)
+    stale, skipped, heartbeat = _held(tmp_path, capsys, clock=clock)
 
-    assert [(r.kind, r.subject) for r in raised.value.refusals] == refused
-    assert graph.calls == un_graph.calls == builder.calls == []
-    stale, skipped, heartbeat = logged(capsys)
     assert (stale["event"], stale["reason"]) == (
         "origin_catalogue_publish_stale",
         "identity_unpublished",
@@ -2447,12 +2459,79 @@ def test_a_refused_identity_is_not_built_again_until_the_retry_interval_passes(t
         "origin_catalogue_job_skipped",
         "identity_refused",
     )
+    assert [(r["kind"], r["subject"]) for r in skipped["refusals"]] == refused
     assert heartbeat["event"] == _HEARTBEAT
     _assert_unpublished(tmp_path)
 
     clock.offset = job_identity.REFUSAL_RETRY_SECONDS + 60
     run(tmp_path, clock=clock)
     assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+
+
+def _assert_the_next_run_publishes(tmp_path: Path, capsys, **kwargs: Any) -> None:
+    run(tmp_path, **kwargs)
+    assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+
+
+def _without_source() -> FakeGraph:
+    """The mixer before it has an ingested provenance's `source` arc."""
+    graph = mixer()
+    del graph.arcs[CRS]["source"]
+    return graph
+
+
+def _without_root_group() -> FakeGraph:
+    un_graph = un_deployment()
+    del un_graph.arcs[WHO_GROUP]
+    return un_graph
+
+
+@pytest.mark.parametrize(
+    "short_answer",
+    [
+        {"graph": _without_source},
+        {"un_graph": _without_root_group},
+        {"builder": _no_oecd_variables},
+    ],
+    ids=["mixer_behind", "un_group_absent", "partial_scan"],
+)
+def test_one_refused_build_does_not_hold_the_identity(tmp_path, capsys, short_answer):
+    _refused(tmp_path, capsys, **{name: make() for name, make in short_answer.items()})
+
+    _assert_the_next_run_publishes(tmp_path, capsys)
+
+
+def test_a_build_refused_for_other_reasons_counts_as_the_first(tmp_path, capsys):
+    _refused(tmp_path, capsys, builder=_no_oecd_variables())
+    _refused(tmp_path, capsys, graph=_without_source())
+    _refused(tmp_path, capsys, builder=_no_oecd_variables())
+
+    _assert_the_next_run_publishes(tmp_path, capsys)
+
+
+def test_a_refused_build_an_ingestion_overlapped_is_not_recorded(tmp_path, capsys):
+    """The load takes the lock and releases it with no new history row, so
+    the identity stays the same."""
+    bq = FakeBigQuery(bq_responses())
+    locked = _no_oecd_variables()
+    locked.during = lambda: bq._responses.update(import_key_responses(lock_owner="ingestion"))
+    _refused(tmp_path, capsys, bq=bq, builder=locked)
+    _refused(tmp_path, capsys, builder=_no_oecd_variables())
+
+    _assert_the_next_run_publishes(tmp_path, capsys)
+
+
+def _unavailable(*args: Any, **kwargs: Any) -> Any:
+    raise OSError("service unavailable")
+
+
+@pytest.mark.parametrize("call", ["write_uri_bytes", "read_import_key_bq"])
+def test_a_refusal_that_cannot_be_recorded_is_still_raised(tmp_path, capsys, monkeypatch, call):
+    builder = _no_oecd_variables()
+    builder.during = lambda: monkeypatch.setattr(catalogue_job, call, _unavailable)
+
+    assert _refused(tmp_path, capsys, builder=builder) == [("base_source_without_variables", OECD)]
+    _assert_unpublished(tmp_path)
 
 
 def _failing_reads(un_graph: FakeGraph) -> None:
@@ -2467,35 +2546,28 @@ def _failing_reads(un_graph: FakeGraph) -> None:
     ],
     ids=["read_failed", "enumeration_incomplete"],
 )
-def test_a_refusal_a_un_fault_can_cause_is_recorded_only_beside_another(
+def test_a_refusal_a_un_fault_can_cause_holds_only_beside_another(
     tmp_path, capsys, hazard, registry
 ):
     run(tmp_path)
     capsys.readouterr()
-    record = root(tmp_path) / job_identity.REFUSAL_FILE
-    un_graph, bq = un_deployment(), FakeBigQuery(bq_responses(execution="wf-4"))
+    un_graph, week = un_deployment(), Clock()
     hazard(un_graph)
+    kwargs: dict[str, Any] = {"un_graph": un_graph, "registry": registry}
 
-    _refused(tmp_path, capsys, bq=bq, un_graph=un_graph, registry=registry)
-    assert not record.exists()
+    # Each run builds: a held one would log a skip.
+    for _ in range(3):
+        _refused(tmp_path, capsys, bq=FakeBigQuery(bq_responses(execution="wf-4")), **kwargs)
 
     # A source without variables refuses the next build whatever the UN answers.
-    week = Clock()
     week.offset = _WEEK
-    kinds = _refused(
-        tmp_path,
-        capsys,
-        bq=bq,
-        un_graph=un_graph,
-        registry=registry,
-        builder=_no_oecd_variables(),
-        clock=week,
-    )
-    assert ("base_source_without_variables", OECD) in kinds
-    assert record.exists()
+    for _ in range(2):
+        refused = _refused(tmp_path, capsys, builder=_no_oecd_variables(), clock=week, **kwargs)
+        assert ("base_source_without_variables", OECD) in refused
+    _held(tmp_path, capsys, registry=registry, clock=week)
 
 
-def test_a_registry_refusal_beside_an_incomplete_enumeration_is_not_recorded(
+def test_a_registry_refusal_beside_an_incomplete_enumeration_is_never_held(
     tmp_path, capsys, monkeypatch
 ):
     """One agency's incomplete answer can be why another's series is missing."""
@@ -2508,26 +2580,31 @@ def test_a_registry_refusal_beside_an_incomplete_enumeration_is_not_recorded(
     )
     monkeypatch.setattr(job_stages, "build_un_mirror", lambda *args, **kwargs: built)
 
-    assert len(_refused(tmp_path, capsys)) == 2
-
-    assert not (root(tmp_path) / job_identity.REFUSAL_FILE).exists()
-
-
-def test_a_new_identity_builds_past_a_recorded_refusal(tmp_path, capsys):
-    _refused(tmp_path, capsys, builder=_no_oecd_variables())
-
-    run(tmp_path, bq=FakeBigQuery(bq_responses(execution="wf-2")))
-
-    assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+    for _ in range(3):
+        assert len(_refused(tmp_path, capsys)) == 2
 
 
-def test_a_malformed_refusal_record_lets_the_build_run(tmp_path, capsys):
-    _refused(tmp_path, capsys, builder=_no_oecd_variables())
-    (root(tmp_path) / job_identity.REFUSAL_FILE).write_text("{")
+def test_a_new_identity_builds_past_a_held_one(tmp_path, capsys):
+    for _ in range(2):
+        _refused(tmp_path, capsys, builder=_no_oecd_variables())
 
-    run(tmp_path)
+    _assert_the_next_run_publishes(
+        tmp_path, capsys, bq=FakeBigQuery(bq_responses(execution="wf-2"))
+    )
 
-    assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+
+@pytest.mark.parametrize("fault", ["malformed", "unavailable"])
+def test_a_refusal_record_that_cannot_be_read_lets_the_build_run(
+    tmp_path, capsys, monkeypatch, fault
+):
+    for _ in range(2):
+        _refused(tmp_path, capsys, builder=_no_oecd_variables())
+    if fault == "malformed":
+        (root(tmp_path) / job_identity.REFUSAL_FILE).write_text("{")
+    else:
+        monkeypatch.setattr(catalogue_job, "read_uri_bytes", _unavailable)
+
+    _assert_the_next_run_publishes(tmp_path, capsys)
 
 
 def test_a_refused_run_logs_no_heartbeat(tmp_path, capsys):
