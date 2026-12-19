@@ -292,9 +292,11 @@ _ROLLBACK_SAFE = {
     # `inputs`, adds `facts_format` 1, and drops `codes` from `files`. The prior image serves
     # the stored facts as the body, except `files`, which it renders from the row, so the
     # missing `codes` changes nothing it serves. Beside rewritten rows its routes 8 and 10
-    # serve every version with no `trace` and a derived one with no `inputs`. Its schema
-    # requires neither, so its responses stay valid, and nothing is lost: the row's `manifest`
-    # and `inputs` hold both, and this image renders them.
+    # serve every version with no `trace` and a derived one with no `inputs`, which its schema
+    # does not require, and with `facts_format`, a member its closed response schema does not
+    # declare. A client that validates those two responses against the prior image's document
+    # refuses them until this image serves again. Nothing is lost: the row's `manifest` and
+    # `inputs` contain `trace` and `inputs`, and this image renders them.
     (_BOOKKEEPING_TABLE, "1023_v2_version_stored_facts.sql"): RollbackApproval(
         "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4"
     ),

@@ -1415,9 +1415,9 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
 def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twice(store, tmp_path):
     """Facts in the shapes stored before today's writers, with v1's `label` beside `name` on
     each dimension, `trace` and `inputs`, no `facts_format`, and a derived build's `codes` file
-    in `files`, fail route 10 loudly;
-    `1023_v2_version_stored_facts.sql` rewrites them to the stored shape, after which route
-    10 is strict-valid, and a second run rewrites nothing."""
+    in `files`, fail route 10 loudly on the missing `facts_format` and on `trace` and `inputs`;
+    `1023_v2_version_stored_facts.sql` rewrites them to the stored shape, `files` included,
+    after which route 10 is strict-valid, and a second run rewrites nothing."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     ((built,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
