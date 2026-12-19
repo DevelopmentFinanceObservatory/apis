@@ -244,17 +244,16 @@ def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, Ori
     """The `/v2` component routes' reader of saved legacy cards: a frame store over the datasets
     pool (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`,
     with the graph client the frame store reads. Success registers one datasets pool borrow,
-    which the caller releases with the graph client."""
+    which the caller releases with the graph client. Both settings are read before the frame
+    store is built, so a settings error opens neither the borrow nor the graph client."""
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
 
-    live = build_live_frame_store(
-        settings=PresentationSettings.from_env(), allowances=None, wrap_store=RequestBoundStore
-    )
+    settings = PresentationSettings.from_env()
+    site = PublicSiteSettings.from_env()
+    live = build_live_frame_store(settings=settings, allowances=None, wrap_store=RequestBoundStore)
     frames = LegacyFrames(
-        store=live.frame_store,
-        presentation=RequestBoundStore(presentation),
-        site=PublicSiteSettings.from_env(),
+        store=live.frame_store, presentation=RequestBoundStore(presentation), site=site
     )
     return frames, live.graph
 
