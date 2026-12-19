@@ -3536,7 +3536,7 @@ components:
           description: The form the measure is asked in, such as per person or as a share. base goes only with rate or share, and scale only with per_head_base; any other pairing answers 400 request_invalid with pointer /parts/N/quantity/form.
           properties:
             form: { type: string, enum: [per_person, per_head_base, per_area, rate, share] }
-            base: { type: string, minLength: 1, maxLength: 120, description: "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it." }
+            base: { type: string, minLength: 1, maxLength: 120, description: "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part whose text writes only a publisher series code answers that series and reads no quantity, and a part whose share_of step spans its whole measure takes its base from the step." }
             scale: { type: integer, minimum: 2, description: "On per_head_base, the count of people or events the measure is per, such as 1000 for per 1,000 live births." }
           allOf:
             - if: { required: [base] }

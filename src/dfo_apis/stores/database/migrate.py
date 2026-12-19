@@ -291,7 +291,7 @@ _ROLLBACK_SAFE = {
     # Rewrites `facts.dimensions` entries to drop `label` beside `name`. The prior image serves
     # `dimensions` as stored and reads no member of an entry.
     (_BOOKKEEPING_TABLE, "1023_v2_version_dimension_names.sql"): RollbackApproval(
-        "baf8a9f3db215f2962f5ded2df503f23f23bb56cdd4e1f2f22f55cfd1ae6a9a9"
+        "f80ebbfe351193605580dd501351168fdf50cfb793e845df14f668d59d466a7c"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
@@ -335,7 +335,7 @@ _ROLLBACK_SAFE = {
     # The earlier image reads a citation as an uncited component of an unknown kind, and its
     # recovery refuses an unsettled citation intent, which may have no component row yet.
     (_PRESENTATION_TABLE, "1005_citation_kind.sql"): RollbackApproval(
-        "426ff4bf6fa38803861649e14ed1edac5389fe9c23adb75569aefc27b3f7d54b",
+        "fcb8e2d9666742f3ec6f574941f44d787e79117bdc13ed2ba94a5bb449c52b39",
         precondition=(
             "SELECT id FROM presentation.v2_component WHERE kind = 'citation' "
             "UNION ALL SELECT intent_key FROM presentation.component_write "

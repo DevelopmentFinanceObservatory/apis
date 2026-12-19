@@ -7718,7 +7718,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 120,
-        "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it."
+        "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part whose text writes only a publisher series code answers that series and reads no quantity, and a part whose share_of step spans its whole measure takes its base from the step."
        },
        "scale": {
         "type": "integer",

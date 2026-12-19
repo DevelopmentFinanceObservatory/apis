@@ -954,6 +954,5 @@ __all__ = [
     "page_table",
     "served_definition",
     "stored_definition",
-    "version_drawing",
     "version_request",
 ]

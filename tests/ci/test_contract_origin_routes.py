@@ -1,11 +1,14 @@
 """The v2 contract lists exactly the routes whose handlers refuse a foreign Origin.
 
-A handler refuses one when it calls `_check_origin` or reads its body through a `json_body`
-dependency built without `check_origin=False`, directly or through a helper defined beside it.
+Every Origin check under `src/dfo_apis/v2` is found: a `_check_origin` call, or a `json_body`
+built without `check_origin=False`, in any shape. Each is attributed to the route handlers that
+reach it, directly or through a function or a name defined in the same module. A check no
+handler reaches fails the test with its file and line.
 """
 
 import ast
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -16,34 +19,22 @@ DOCUMENT = yaml.safe_load((_ROOT / "contract" / "v2" / "openapi.yaml").read_text
 # Documented and served by the MCP servers, outside this repository.
 _SERVED_ELSEWHERE = {("post", "/v2/mcp")}
 _METHODS = {"get", "post", "put", "patch", "delete"}
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+# `json_body` itself calls `_check_origin` for every body it checks.
+_CHECK_IMPLEMENTATION = ("checks.py", "json_body")
+
+
+@dataclass
+class Scan:
+    """The documented routes whose handlers refuse a foreign Origin, and each check no handler
+    reaches, as `file:line`."""
+
+    routes: set[tuple[str, str]] = field(default_factory=set)
+    unattributed: list[str] = field(default_factory=list)
 
 
 def _template(path: str) -> str:
     return re.sub(r"\{[^}]+\}", "{}", path)
-
-
-def _origin_checkers(factory: ast.FunctionDef) -> set[str]:
-    """The names in `factory` bound to a `json_body(...)` that checks Origin."""
-    names = set()
-    for node in ast.walk(factory):
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Call)
-            and getattr(node.value.func, "id", None) == "json_body"
-        ):
-            skips = any(
-                k.arg == "check_origin"
-                and isinstance(k.value, ast.Constant)
-                and k.value.value is False
-                for k in node.value.keywords
-            )
-            if not skips:
-                names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
-    return names
-
-
-def _names(node: ast.AST) -> set[str]:
-    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
 
 def _path(node: ast.expr, constants: dict[str, str]) -> str:
@@ -57,58 +48,128 @@ def _path(node: ast.expr, constants: dict[str, str]) -> str:
     raise AssertionError(f"cannot read a route path from {ast.dump(node)}")
 
 
-def _route(decorator: ast.expr, constants: dict[str, str]) -> tuple[str, str] | None:
-    """The (method, path) a `@router.<method>(path)` decorator declares, or None for any other
-    decorator and for a route left out of the schema."""
-    if not (
-        isinstance(decorator, ast.Call)
-        and isinstance(decorator.func, ast.Attribute)
-        and decorator.func.attr in _METHODS
-    ):
-        return None
-    if any(
+def _call_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Call):
+        func = node.func
+        return func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+    return None
+
+
+def _checks_origin(node: ast.AST) -> bool:
+    """Whether `node` is an Origin check: `_check_origin(...)`, or `json_body(...)` without
+    `check_origin=False`."""
+    name = _call_name(node)
+    if name == "_check_origin":
+        return True
+    if name != "json_body":
+        return False
+    return not any(
+        k.arg == "check_origin" and isinstance(k.value, ast.Constant) and k.value.value is False
+        for k in node.keywords
+    )
+
+
+def _in_schema(call: ast.Call) -> bool:
+    return not any(
         k.arg == "include_in_schema" and isinstance(k.value, ast.Constant) and not k.value.value
-        for k in decorator.keywords
-    ):
-        return None
-    (target,) = decorator.args
-    return decorator.func.attr, _template(_path(target, constants))
+        for k in call.keywords
+    )
 
 
-def _code_routes() -> set[tuple[str, str]]:
-    found = set()
-    for module in sorted(_V2_SOURCE.rglob("*.py")):
-        tree = ast.parse(module.read_text(encoding="utf-8"))
-        constants = {
-            t.id: node.value.value
-            for node in tree.body
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
-            for t in node.targets
-            if isinstance(t, ast.Name) and isinstance(node.value.value, str)
-        }
-        for factory in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
-            checkers = _origin_checkers(factory)
-            nested = {
-                n.name: n
-                for n in factory.body
-                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+def _handlers(tree: ast.Module) -> dict[ast.AST, set]:
+    """Each route handler in `tree`, with the documented (method, path node) pairs it serves:
+    a function under `@<router>.<method>(path)`, or one `add_api_route(path, f, methods=...)`
+    registers. A route left out of the schema is a handler with no pair."""
+    functions = {n.name: n for n in ast.walk(tree) if isinstance(n, _FUNCTIONS)}
+    handlers: dict[ast.AST, set] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, _FUNCTIONS):
+            for decorator in node.decorator_list:
+                method = getattr(getattr(decorator, "func", None), "attr", None)
+                if isinstance(decorator, ast.Call) and method in _METHODS:
+                    routes = handlers.setdefault(node, set())
+                    if _in_schema(decorator):
+                        (target,) = decorator.args
+                        routes.add((method, target))
+        elif _call_name(node) == "add_api_route":
+            path, endpoint = node.args[:2]
+            assert isinstance(endpoint, ast.Name) and endpoint.id in functions, ast.dump(node)
+            routes = handlers.setdefault(functions[endpoint.id], set())
+            if _in_schema(node):
+                methods = next(k.value for k in node.keywords if k.arg == "methods")
+                for verb in methods.elts:
+                    routes.add((verb.value.lower(), path))
+    return handlers
+
+
+def scan(source: str, filename: str) -> Scan:
+    """The Origin checks in one module's `source`, attributed to its route handlers."""
+    tree = ast.parse(source)
+    constants = {
+        t.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for t in node.targets
+        if isinstance(t, ast.Name) and isinstance(node.value.value, str)
+    }
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    functions = {n.name: n for n in ast.walk(tree) if isinstance(n, _FUNCTIONS)}
+    handlers = _handlers(tree)
+
+    def reached(handler: ast.AST) -> tuple[set[ast.AST], set[str]]:
+        """The functions and names `handler` reaches through same-module functions."""
+        seen, names, todo = {handler}, set(), [handler]
+        while todo:
+            for node in ast.walk(todo.pop()):
+                if isinstance(node, ast.Name):
+                    names.add(node.id)
+                    target = functions.get(node.id)
+                    if target is not None and target not in seen:
+                        seen.add(target)
+                        todo.append(target)
+        return seen, names
+
+    reach = {handler: reached(handler) for handler in handlers}
+    result = Scan()
+    for node in ast.walk(tree):
+        if not _checks_origin(node):
+            continue
+        enclosing, parent = [], parents.get(node)
+        while parent is not None:
+            if isinstance(parent, _FUNCTIONS):
+                enclosing.append(parent)
+            parent = parents.get(parent)
+        if any((filename, f.name) == _CHECK_IMPLEMENTATION for f in enclosing):
+            continue
+        owner = enclosing[0] if enclosing else None
+        bound = parents.get(node)
+        name = (
+            bound.targets[0].id
+            if isinstance(bound, ast.Assign) and isinstance(bound.targets[0], ast.Name)
+            else None
+        )
+        serving = [
+            handler
+            for handler, (seen, names) in reach.items()
+            if owner in seen or (name is not None and name in names)
+        ]
+        if not serving:
+            result.unattributed.append(f"{filename}:{node.lineno}")
+        for handler in serving:
+            result.routes |= {
+                (method, _template(_path(path, constants))) for method, path in handlers[handler]
             }
-            # A nested helper that reads a checking body, or calls one that does, refuses too.
-            refusing = set(checkers) | {"_check_origin"}
-            grew = True
-            while grew:
-                grew = False
-                for name, helper in nested.items():
-                    if name not in refusing and _names(helper) & refusing:
-                        refusing.add(name)
-                        grew = True
-            for handler in nested.values():
-                if not _names(handler) & refusing:
-                    continue
-                for decorator in handler.decorator_list:
-                    if route := _route(decorator, constants):
-                        found.add(route)
-    return found
+    return result
+
+
+def _code_scan() -> Scan:
+    total = Scan()
+    for module in sorted(_V2_SOURCE.rglob("*.py")):
+        found = scan(module.read_text(encoding="utf-8"), module.name)
+        total.routes |= found.routes
+        where = module.relative_to(_ROOT).parent
+        total.unattributed += [f"{where}/{line}" for line in found.unattributed]
+    return total
 
 
 def _documented() -> dict[tuple[str, str], dict]:
@@ -122,7 +183,9 @@ def _documented() -> dict[tuple[str, str], dict]:
 
 def test_the_document_lists_every_route_that_refuses_a_foreign_origin() -> None:
     documented = _documented()
-    refusing = _code_routes()
+    found = _code_scan()
+    assert not found.unattributed, f"Origin checks no route handler reaches: {found.unattributed}"
+    refusing = found.routes
     assert refusing, "no route refuses a foreign Origin, so the scan found nothing"
     reading = {
         key
@@ -131,11 +194,35 @@ def test_the_document_lists_every_route_that_refuses_a_foreign_origin() -> None:
     }
     assert refusing <= documented.keys(), refusing - documented.keys()
     assert reading - _SERVED_ELSEWHERE == refusing
-    listed = {
-        int(n)
-        # The route numbers before the condition, not the 2 of /v2.
-        for n in re.findall(
-            r"(?<![\w/])\d+", DOCUMENT["x-request-checks"]["origin"].split(" whose ")[0]
-        )
-    }
+    # The route numbers before the condition, not the 2 of /v2.
+    sentence = DOCUMENT["x-request-checks"]["origin"].split(" whose ")[0]
+    listed = {int(n) for n in re.findall(r"(?<![\w/])\d+", sentence)}
     assert listed == {documented[key]["x-route"] for key in refusing}
+
+
+_SYNTHETIC = """
+checked = json_body(allowed_origins=ORIGINS)
+skipped = json_body(check_origin=False)
+unused = json_body(allowed_origins=ORIGINS)
+
+
+@router.post("/v2/served")
+async def served(body=Depends(checked)): ...
+
+
+async def added(body=Depends(json_body(allowed_origins=ORIGINS))): ...
+
+
+async def unrouted(request):
+    _check_origin(request, ORIGINS)
+
+
+def factory(router):
+    router.add_api_route("/v2/added/{id}", added, methods=["PUT"])
+"""
+
+
+def test_an_origin_check_no_handler_reaches_is_reported_with_its_line() -> None:
+    found = scan(_SYNTHETIC, "synthetic.py")
+    assert found.routes == {("post", "/v2/served"), ("put", "/v2/added/{}")}
+    assert found.unattributed == ["synthetic.py:4", "synthetic.py:15"]

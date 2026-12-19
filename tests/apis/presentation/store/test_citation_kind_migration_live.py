@@ -135,13 +135,20 @@ def _rows(conn) -> dict[str, Any]:
     )
     revisions = [(c, r, json.loads(s)) for c, r, s in cur.fetchall()]
     cur.execute(
-        "SELECT dedup_key, component_id, request::text FROM presentation.component_write "
-        "ORDER BY dedup_key"
+        "SELECT dedup_key, component_id, request::text, state, failure "
+        "FROM presentation.component_write ORDER BY dedup_key"
     )
     rows = cur.fetchall()
-    intents = {d: json.loads(r) for d, _, r in rows}
-    components = {d: c for d, c, _ in rows}
-    return {"kinds": kinds, "revisions": revisions, "intents": intents, "components": components}
+    intents = {d: json.loads(r) for d, _, r, _, _ in rows}
+    components = {d: c for d, c, _, _, _ in rows}
+    states = {d: (state, failure) for d, _, _, state, failure in rows}
+    return {
+        "kinds": kinds,
+        "revisions": revisions,
+        "intents": intents,
+        "components": components,
+        "states": states,
+    }
 
 
 def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
@@ -175,6 +182,9 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         }
         for key, request in revises.items():
             _intent(cur, _CITED, _old_form(request, cite=True), settled=key == "revise-settled")
+        # An uncite of a cited source, which no request of the citation kind can make.
+        uncite = _old_form(_revise_request(_CITED, "uncite-unsettled"), cite=False)
+        _intent(cur, _CITED, uncite, settled=False)
         conn.commit()
         untouched = _rows(conn)
         conn.close()
@@ -200,12 +210,16 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         assert after["intents"][_NEW] == untouched["intents"][_NEW] == new
         for key, request in revises.items():
             assert after["intents"][key] == request
+        assert after["states"]["uncite-unsettled"] == ("abandoned", "citation_kind")
+        assert {
+            key: state for key, (state, _) in after["states"].items() if state == "pending"
+        } == {_UNSETTLED: "pending", "revise-unsettled": "pending"}
         cleared = after["intents"][_CLEARED]
         assert cleared["cite"] is None and cleared["editing_state"] == plain
         for key, request in after["intents"].items():
             Edit.model_validate(request)
             component = after["components"][key]
-            if component in after["kinds"]:
+            if component in after["kinds"] and after["states"][key][0] != "abandoned":
                 assert request["editing_state"]["kind"] == after["kinds"][component], key
 
         cur = conn.cursor()

@@ -5,8 +5,9 @@
 --
 -- Only rows with such an entry are rewritten, so the statement changes nothing on a row it has
 -- already rewritten. An image that writes `label` reads `dimensions` back only as the body it
--- serves, so it runs beside rewritten rows. The migration runs once: a row such an image writes
--- after it keeps `label` until a later migration repeats this statement.
+-- serves, so it runs beside rewritten rows. The migration runs once, so a row such an image
+-- writes after it keeps `label`, and rewriting such rows takes a later migration that repeats
+-- this statement.
 SET LOCAL lock_timeout = '5s';
 
 UPDATE datasets.v2_version
