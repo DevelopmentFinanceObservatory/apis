@@ -8,8 +8,9 @@ read:
 - `trace`, from the row's manifest, window end and recorded sources (`facts.trace_facts`), on
   a version a release built from a manifest; `inputs`, the input versions by input name, on a
   derived version.
-- `facts_format`, the stored facts' marker, and 1 for facts with no marker, which predate it
-  and can carry `trace` and `inputs` that this module ignores.
+- `facts_format`, the stored facts' marker. Every writer stores it and no writer stores
+  `trace` or `inputs`, so stored facts with no marker or with either member fail the read
+  (`StoredFactsError`).
 - `retention`: `permanent` once a citation made the version permanent (`cited_at`), `kept`
   while something keeps it (`kept_at` with no `released_at`), else `temporary` with its
   `expires_at` when the row has one.
@@ -58,18 +59,18 @@ from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionSource
 from dfo_apis.v2.problems import ProblemError
 
-# The members a route takes from the row or renders at read, over any of the same name in
-# the stored facts.
-_ROW_MEMBERS = (
-    "id",
-    "dataset",
-    "built_at",
-    "release",
-    "files",
-    "trace",
-    "inputs",
-    "facts_format",
-)
+# The members a route takes from the row or renders at read. The writers also store `release`
+# and `files` in the facts (`facts.files_facts`), and the route serves the row's.
+_ROW_MEMBERS = ("id", "dataset", "built_at", "release", "files")
+
+# Members of a version's body that the stored facts never hold.
+_RENDERED_ONLY = frozenset({"trace", "inputs"})
+
+
+class StoredFactsError(ValueError):
+    """A version's stored facts are in a shape no writer stores: no `facts_format` of
+    `FACTS_FORMAT`, or a `trace` or `inputs` member."""
+
 
 # The `series` entries one body lists.
 SERIES_PAGE_SIZE = 500
@@ -197,7 +198,16 @@ def version_facts(
     `SERIES_PAGE_SIZE` entries of `series` from the entry `series_from`, with the
     `next_page_token` of the next entries when there are more. `sources` are the version's
     recorded sources (`v2_versions.version_sources`), `later` its file jobs (`later_files`)
-    and `site` the public site origin `cite_as` starts with."""
+    and `site` the public site origin `cite_as` starts with.
+
+    Raises:
+        StoredFactsError: the stored facts are in a shape no writer stores.
+    """
+    if version.facts.get("facts_format") != FACTS_FORMAT or _RENDERED_ONLY & set(version.facts):
+        raise StoredFactsError(
+            f"the stored facts of {version.version_id} have no facts_format "
+            f"{FACTS_FORMAT} or hold trace or inputs"
+        )
     body: dict[str, Any] = {
         "id": version.version_id,
         "dataset": dataset_ref(version.dataset_id),
@@ -206,8 +216,6 @@ def version_facts(
     if version.release is not None:
         body["release"] = version.release
     body.update((k, v) for k, v in version.facts.items() if k not in _ROW_MEMBERS)
-    marker = version.facts.get("facts_format")
-    body["facts_format"] = marker if isinstance(marker, int) else FACTS_FORMAT
     if "series" in body:
         series = _series(version)
         end = series_from + SERIES_PAGE_SIZE
@@ -351,6 +359,7 @@ def rebuild_changes(
 
 __all__ = [
     "SERIES_PAGE_SIZE",
+    "StoredFactsError",
     "available_version",
     "data_href",
     "dataset_href",

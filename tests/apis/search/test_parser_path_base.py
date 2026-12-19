@@ -6,6 +6,7 @@ domestic product" by the declared measure that both name."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -20,6 +21,12 @@ from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.v2.answer.projection import project
 from dfo_apis.v2.answer.request_map import to_resolve_request
 from dfo_apis.v2.answer.route import _unread_base_switch
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import resolve_async
 from search.engine.region.unread_base import warning_unread_bases
@@ -33,6 +40,7 @@ from tests.apis.search.test_per_capita_guard_unresolved_denominator import (
     _sv_node,
 )
 from tests.apis.v2.answer.conftest import CONTEXT
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -261,3 +269,46 @@ def test_route_4_leaves_a_question_body_base_the_reading_posted_unwarned(monkeyp
         control = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
     parts = project(control, context=CONTEXT)["parts"]
     assert [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]
+
+
+@pytest.mark.parametrize(
+    ("excluded", "left_out_sources"),
+    [("Togo", []), ("World Bank", [("dc/s/WorldBank", "exclude")])],
+    ids=["place", "organisation"],
+)
+def test_route_4_answers_an_excluded_entity_as_the_contract_states(
+    monkeypatch, bind_catalogue: Callable[[Catalogue], None], excluded: str, left_out_sources
+) -> None:
+    """`AnswerEntity.exclude`: an excluded organisation that publishes a source leaves that
+    source out, with no warning. Any other excluded entity, a place here, is not subtracted:
+    the part answers without it and warns `query_qualifier_dropped` naming it."""
+    rows = [
+        ProvenanceRow(
+            id=f"provenance/{name}",
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{publisher.replace(' ', '')}", label=publisher),
+            name=name,
+            url="https://example.org",
+        )
+        for name, publisher in [("IDS", "World Bank"), ("CRS", "OECD")]
+    ]
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+    _materialise_every_shape(monkeypatch)
+    entities = [{"text": "Ghana"}, {"text": excluded, "exclude": True}]
+    answer = _resolve_parts(
+        [{"text": "debt as a share of GDP", "entities": entities}], elect=_SHARE_OF_GDP
+    )
+    assert isinstance(answer, Resolution)
+    (part,) = answer.parts
+    assert part.restatement is not None
+    sources = [(m.ref, m.polarity) for m in part.restatement.sources or ()]
+    assert sources == left_out_sources
+    (projected,) = project(answer, context=CONTEXT)["parts"]
+    dropped = [
+        w["detail"] for w in projected.get("warnings", ()) if w["code"] == "query_qualifier_dropped"
+    ]
+    assert dropped == (
+        []
+        if left_out_sources
+        else [f'The requested qualifier "except {excluded}" was not applied.']
+    )

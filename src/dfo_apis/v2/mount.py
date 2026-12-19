@@ -183,15 +183,18 @@ def operation_router(name: str, deps: OperationDeps) -> APIRouter:
                 presentation=deps.presentation,
                 datasets=deps.cell.get,
                 legacy_frames=deps.legacy_frames,
+                principals=deps.principals,
             )
         case "component_legacy":
             from dfo_apis.v2.components import component_legacy_router
 
-            return component_legacy_router(presentation=deps.presentation, datasets=deps.cell.get)
+            return component_legacy_router(
+                presentation=deps.presentation, datasets=deps.cell.get, principals=deps.principals
+            )
         case "dataset_drawing":
             from dfo_apis.v2.datasets import drawing_router
 
-            return drawing_router(deps.cell)
+            return drawing_router(deps.cell, principals=deps.principals)
         case "internal_graph":
             from dfo_apis.v2.graph import internal_graph_router
 
@@ -251,7 +254,8 @@ def build_v2_app(
     The datasets and jobs groups read `datasets`, the runtime a test passes. Omitted, the app's
     lifespan builds the live runtime from `datasets_deps`, the Datasets surface's dependency
     cell (`runtime.open_live_runtime`), and its startup fails without one. `allowed_origins` is
-    the first-party allow-list route 8's `Origin` check reads.
+    the first-party allow-list every `Origin` check reads: a route that refuses a foreign
+    `Origin` refuses one outside it.
 
     The search group reads `search_deps`, the cell the Search surface's lifespan fills. Building
     the group without a cell raises `RuntimeError`, and so does the app's startup when the cell
@@ -259,8 +263,7 @@ def build_v2_app(
     `UnpricedModel` when the price table lacks the engine, Jev or decision model the Search
     settings name, since route 4 cannot reserve their spend. Its shutdown releases the
     process's spend ledger (`limits.spend.close_live_ledger`). Route 4 reads
-    `search_answers`, built from the environment when omitted (`search.search_router`), and
-    `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
+    `search_answers`, built from the environment when omitted (`search.search_router`). Route 4's `base` body and the options route read stored definitions
     from the Datasets runtime, and route 4 writes its definition rows there unless
     `search_answers` names another store: `datasets`, or the live runtime built from
     `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.

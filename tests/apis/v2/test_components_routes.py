@@ -802,3 +802,39 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
             "items": [NOTE],
         }
     ]
+
+
+@pytest.mark.parametrize("method", ["post", "patch", "delete"])
+def test_a_foreign_origin_write_is_refused_before_it_counts_in_the_write_window(
+    monkeypatch, method
+):
+    from fastapi import FastAPI
+
+    from dfo_apis.v2 import component_writes
+    from dfo_apis.v2.problems import include_routes, install_problem_handlers
+
+    admitted: list[str] = []
+
+    class _Admission:
+        async def admit(self, request, work_class, **kwargs):
+            admitted.append(request.url.path)
+            raise AssertionError("a foreign Origin reached admission")
+
+    monkeypatch.setattr(component_writes, "_admission", lambda runtime: _Admission())
+    app = FastAPI()
+    install_problem_handlers(app)
+    include_routes(
+        app,
+        component_writes.component_writes_router(
+            presentation=Store,
+            datasets=lambda: SimpleNamespace(),
+            legacy_frames=lambda: None,
+            allowed_origins=["https://site.test"],
+        ),
+    )
+    path = "/v2/components" if method == "post" else f"/v2/components/{NOTE}"
+    refused = TestClient(app).request(
+        method.upper(), path, json={"kind": "note"}, headers={"Origin": "https://evil.test"}
+    )
+    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+    assert admitted == []

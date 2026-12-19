@@ -95,7 +95,7 @@
                       "exclude": {
                         "type": "boolean",
                         "default": false,
-                        "description": "true marks a place the question leaves out, as in ODA to Africa excluding Egypt. The place is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it."
+                        "description": "true marks an entity the question leaves out, as in ODA to Africa excluding Egypt or ODA to Nigeria excluding the World Bank. An organisation that publishes a source, such as the World Bank, leaves that source out of the answer, with no warning. Any other entity, a place included, is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it."
                       }
                     },
                     "not": {

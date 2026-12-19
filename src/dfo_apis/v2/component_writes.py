@@ -1119,11 +1119,12 @@ def component_writes_router(
     """The owner write routes, mounted only when writes have been enabled."""
     router = APIRouter()
     origins = frozenset(allowed_origins)
-    checked = json_body(allowed_origins=origins)
+    checked = json_body(check_origin=False)
     checked_patch = json_body(check_origin=False, media_type="application/merge-patch+json")
 
     @router.post("/v2/components")
     async def create_component(request: Request) -> Response:
+        _check_origin(request, origins)
         runtime = datasets()
         admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
         payload = _validate(await checked(request), "ComponentCreateRequest")

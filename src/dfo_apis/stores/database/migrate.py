@@ -288,10 +288,11 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1022_daily_count_reserved.sql"): RollbackApproval(
         "1232d35c386bccb312fa1eb2a884395187ad1e22a7f7a178c0b600a93ff52dcf"
     ),
-    # Rewrites `facts.dimensions` entries to drop `label` beside `name`. The prior image serves
-    # `dimensions` as stored and reads no member of an entry.
+    # Rewrites stored facts: drops `label` beside `name` in `dimensions`, drops `trace` and
+    # `inputs`, and adds `facts_format` 1. The prior image serves `dimensions` as stored, takes
+    # `trace` and `inputs` from the row, and reads the marker it would otherwise default to 1.
     (_BOOKKEEPING_TABLE, "1023_v2_version_dimension_names.sql"): RollbackApproval(
-        "f80ebbfe351193605580dd501351168fdf50cfb793e845df14f668d59d466a7c"
+        "42f49b94280505cc8d622f22fed173c05d14bbe5794b80baa045a41f8e30e083"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(

@@ -82,6 +82,8 @@ class ProblemError(Exception):
 
 
 _WRITE_METHODS = frozenset({"POST", "PATCH"})
+NEXT_METHODS = frozenset({"GET", "POST", "PATCH", "DELETE"})
+"""The methods a `next` item names."""
 
 
 def next_request(
@@ -108,24 +110,33 @@ def next_request(
     return check_next_request(item)
 
 
-def check_next_request(item: Mapping[str, Any]) -> dict[str, Any]:
-    """`item` as a `next` item, checked by the rule `next_request` states.
+def check_next_request(item: object) -> dict[str, Any]:
+    """`item` as a `next` item, checked by the rule `next_request` states: an object with
+    exactly `NextRequest`'s members, a `method` of `NEXT_METHODS` and a text `href`.
 
     Raises:
-        ValueError: `item` lacks `method` or `href`, has members `NextRequest` lacks, or
-            breaks the rule.
+        ValueError: `item` is not an object, lacks `method` or `href`, holds a member
+            `NextRequest` lacks or a `method` or `href` of another type or value, or breaks the
+            rule.
     """
+    if not isinstance(item, Mapping):
+        raise ValueError(f"a next item is an object: {item!r}")
     missing = {"method", "href"} - set(item)
     if missing:
         raise ValueError(f"a next item needs {sorted(missing)}: {item!r}")
     extra = set(item) - {"method", "href", "body", "body_schema"}
     if extra:
         raise ValueError(f"a next item has no member {sorted(extra)}")
+    method, href = item["method"], item["href"]
+    if not isinstance(method, str) or method not in NEXT_METHODS:
+        raise ValueError(f"a next item's method is one of {sorted(NEXT_METHODS)}: {item!r}")
+    if not isinstance(href, str):
+        raise ValueError(f"a next item's href is text: {item!r}")
     stated = ("body" in item) + ("body_schema" in item)
-    if item["method"] in _WRITE_METHODS and stated != 1:
-        raise ValueError(f"a next {item['method']} has one of body and body_schema: {item!r}")
-    if item["method"] not in _WRITE_METHODS and stated:
-        raise ValueError(f"a next {item['method']} has no body: {item!r}")
+    if method in _WRITE_METHODS and stated != 1:
+        raise ValueError(f"a next {method} has one of body and body_schema: {item!r}")
+    if method not in _WRITE_METHODS and stated:
+        raise ValueError(f"a next {method} has no body: {item!r}")
     return dict(item)
 
 

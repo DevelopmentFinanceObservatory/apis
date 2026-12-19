@@ -233,30 +233,23 @@ def _text(stored: Mapping[str, object], key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-_REQUEST_MEMBERS = ("method", "href", "body", "body_schema")
-"""The members of the contract's `NextRequest`. A stored entry may hold others."""
-
-
 def _next_requests(
     stored: Mapping[str, object], *, job_id: str | None
 ) -> list[Mapping[str, Any]] | None:
-    """The stored `next` items that are ready requests or marked templates. A row stored before
-    that rule can hold an item that is neither, which is left out and logged."""
+    """The stored `next` items that pass `check_next_request`. The writers store only
+    `NextRequest`'s members, so an item that fails the check is left out and logged with
+    `job_id`."""
     value = stored.get("next")
     if not isinstance(value, list):
         return None
     items: list[Mapping[str, Any]] = []
     for entry in value:
-        if not isinstance(entry, Mapping):
-            continue
         try:
-            items.append(
-                check_next_request({key: entry[key] for key in _REQUEST_MEMBERS if key in entry})
-            )
+            items.append(check_next_request(entry))
         except ValueError:
             logger.warning(
                 "v2: a stored next item is not a ready request and is left out",
-                extra={"job_id": job_id, "next_item": dict(entry)},
+                extra={"job_id": job_id, "next_item": entry},
             )
     return items or None
 

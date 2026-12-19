@@ -454,7 +454,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
 
             # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
-            # Search's `SearchDeps`, and route 8's `Origin` check reads the `DFO_CORS_ORIGINS`
+            # Search's `SearchDeps`, and every `Origin` check reads the `DFO_CORS_ORIGINS`
             # allow-list.
             v2 = build_v2_app(
                 [RouteGroup(group) for group in groups],

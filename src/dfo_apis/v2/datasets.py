@@ -88,7 +88,7 @@ import json
 import math
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -98,6 +98,7 @@ from dfo_frame_grammar import Frame
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
@@ -582,16 +583,14 @@ def version_drawing(
     return cached_response(request, _dumps(body), CacheClass.NO_STORE, tags=(found.version_id,))
 
 
-def drawing_router(cell: RuntimeCell | None = None) -> APIRouter:
-    """The dataset drawing operation (`DRAWING_PATH`), reading the runtime in `cell`. Without
-    a cell it declares no route. It admits a caller with the `refresh` grant
-    (`LIVE_REFRESH_PRINCIPAL`), which ai and the website send, before the request is read, as
+def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -> APIRouter:
+    """The dataset drawing operation (`DRAWING_PATH`), reading the runtime in `cell`. It admits
+    a caller of `principals` with the `refresh` grant (`LIVE_REFRESH_PRINCIPAL`), which ai and
+    the website send, before the request is read, as
     every first-party operation does (`service.first_party_route_class`): `401
     unauthenticated` for a request with no principal proof and `403 forbidden` for a proof
     without the grant, whatever its query."""
-    if cell is None:
-        return APIRouter()
-    router = APIRouter(route_class=first_party_route_class(lambda: cell.get().principals))
+    router = APIRouter(route_class=first_party_route_class(principals))
     site = PublicSiteSettings().public_site_url
 
     @router.get(DRAWING_PATH)

@@ -3,8 +3,8 @@
 Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes. They leave
 out the trace and a derived version's inputs: route 10 renders the trace at read
 (`trace_facts`) from the version row's manifest, window end and recorded sources, and the
-inputs from the row's `inputs`. Facts with no marker predate it and can carry `trace` and
-`inputs`, which a reader ignores.
+inputs from the row's `inputs`. Every stored document carries the marker and neither member
+(`1023_v2_version_dimension_names.sql` rewrote the documents stored before it).
 
 The build hands over its materialisation, and `version_facts` describes it with the functions
 v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels

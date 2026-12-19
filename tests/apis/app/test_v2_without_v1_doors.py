@@ -292,5 +292,10 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
             assert served.status_code != 404, (path, served.text)
             refused = probe.get(path, params=params)
             assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), path
+            # The publish secret is a valid proof without the refresh grant.
+            forbidden = probe.get(
+                path, params=params, headers={"x-dfo-principal": "first-party-secret"}
+            )
+            assert (forbidden.status_code, forbidden.json()["code"]) == (403, "forbidden"), path
         cited = client.get(f"{CITE_PREFIX}/{cv}")
         assert cited.status_code != 404, cited.text

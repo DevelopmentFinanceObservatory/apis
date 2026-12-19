@@ -150,8 +150,26 @@ def test_a_stored_problem_keeps_its_params() -> None:
 
 @pytest.mark.parametrize(
     "bad",
-    [{"method": "POST", "href": "/v2/x"}, {"href": "/v2/x"}, {"method": "GET"}],
-    ids=["write-without-body", "no-method", "no-href"],
+    [
+        {"method": "POST", "href": "/v2/x"},
+        {"href": "/v2/x"},
+        {"method": "GET"},
+        {"method": ["GET"], "href": "/v2/x"},
+        {"method": "GET", "href": 7},
+        {"method": "PUT", "href": "/v2/x"},
+        "GET /v2/x",
+        {"method": "GET", "href": "/v2/x", "rel": "self"},
+    ],
+    ids=[
+        "write-without-body",
+        "no-method",
+        "no-href",
+        "method-not-text",
+        "href-not-text",
+        "method-unknown",
+        "not-an-object",
+        "unknown-member",
+    ],
 )
 def test_a_stored_next_item_that_is_not_a_ready_request_is_left_out_and_logged(caplog, bad) -> None:
     ready = {"method": "GET", "href": "/v2/datasets/spec_x"}

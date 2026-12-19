@@ -93,7 +93,7 @@ def _dataset_drawing_client(rig):
         ),
     )
     app = build_v2_app([RouteGroup.COMPONENTS], datasets=runtime)
-    include_routes(app, drawing_router(RuntimeCell(runtime)))
+    include_routes(app, drawing_router(RuntimeCell(runtime), principals=lambda: runtime.principals))
     return ComponentClient(app)
 
 

@@ -34,7 +34,12 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
-from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
+from dfo_apis.datasets.admission.principals import (
+    Grant,
+    Principal,
+    Principals,
+    granted_route_class,
+)
 from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.store.v2_component_reads import (
@@ -671,10 +676,11 @@ def component_drawing_router(
     presentation: Callable[[], DatasetStore],
     datasets: Callable[[], DatasetsRuntime],
     legacy_frames: Callable[[], LegacyFrames | None],
+    principals: Callable[[], Principals],
 ) -> APIRouter:
     """`GET /internal/presentation/components/{id}/drawing?revision=`, admitting a principal
-    of the Datasets runtime's principals with the `refresh` grant."""
-    router = APIRouter(route_class=first_party_route_class(lambda: datasets().principals))
+    of `principals` with the `refresh` grant."""
+    router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get(DRAWING_PATH, include_in_schema=False)
     async def get_component_drawing(
@@ -775,11 +781,14 @@ def component_sample_router(
 
 
 def component_legacy_router(
-    *, presentation: Callable[[], DatasetStore], datasets: Callable[[], DatasetsRuntime]
+    *,
+    presentation: Callable[[], DatasetStore],
+    datasets: Callable[[], DatasetsRuntime],
+    principals: Callable[[], Principals],
 ) -> APIRouter:
     """`GET /internal/presentation/components/{id}/legacy?revision=`, admitting a principal
-    of the Datasets runtime's principals with the `refresh` grant."""
-    router = APIRouter(route_class=first_party_route_class(lambda: datasets().principals))
+    of `principals` with the `refresh` grant."""
+    router = APIRouter(route_class=first_party_route_class(principals))
 
     @router.get(LEGACY_PATH, include_in_schema=False)
     async def get_component_legacy(

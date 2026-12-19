@@ -3495,7 +3495,7 @@ components:
               exclude:
                 type: boolean
                 default: false
-                description: true marks a place the question leaves out, as in ODA to Africa excluding Egypt. The place is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it.
+                description: true marks an entity the question leaves out, as in ODA to Africa excluding Egypt or ODA to Nigeria excluding the World Bank. An organisation that publishes a source, such as the World Bank, leaves that source out of the answer, with no warning. Any other entity, a place included, is not subtracted. The part resolves without it, and the answer carries a query_qualifier_dropped warning naming it.
             not: { required: [node, name] }
         time:
           type: string
@@ -5185,19 +5185,16 @@ components:
           items: { type: string }
 
     StoredVersionFacts:
-      description: The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding files' state and ready_in, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. A stored document with no facts_format predates the marker and can carry trace and inputs, which a reader ignores; route 8 and route 10 state facts_format 1 for it.
-      required: [rows_sha256]
+      description: The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding files' state and ready_in, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. Every stored document carries facts_format 1 and holds no trace or inputs.
+      required: [rows_sha256, facts_format]
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
-        - if: { required: [facts_format] }
-          then:
-            properties:
-              trace: false
-              inputs: false
       properties:
         facts_format: { const: 1 }
         files: { $ref: "#/components/schemas/StoredFiles" }
         cite_as: false
+        trace: false
+        inputs: false
 
     VersionFactsBase:
       type: object

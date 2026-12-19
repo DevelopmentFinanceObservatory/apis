@@ -560,3 +560,23 @@ def test_component_writes_off_leave_the_write_methods_out_of_the_shared_path_ite
     assert every["/v2/components/{id}"].keys() >= {"get", "patch", "delete"}
     assert paths["/v2/components/{id}"].keys() == {"get"}
     assert paths["/v2/components"]["get"] == every["/v2/components"]["get"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/internal/presentation/catalogue",
+        "/internal/presentation/components/cmp_x/drawing",
+        "/internal/presentation/components/cmp_x/legacy",
+        "/internal/presentation/datasets/spec_x/versions/cv_x/drawing",
+        "/internal/graph/nodes?id=country/KEN",
+        "/internal/graph/names?name=Kenya",
+    ],
+    ids=["catalogue", "component-drawing", "legacy", "version-drawing", "nodes", "names"],
+)
+def test_a_first_party_operation_before_the_runtime_starts_answers_service_unavailable(
+    monkeypatch, path
+) -> None:
+    client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
+    response = client.get(path, headers={"x-dfo-principal": "refresh"})
+    assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")

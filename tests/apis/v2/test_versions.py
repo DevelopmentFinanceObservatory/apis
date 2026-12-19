@@ -12,7 +12,7 @@ from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionS
 from dfo_apis.v2.citation_links import prefers_html
 from dfo_apis.v2.datasets import version_request
 from dfo_apis.v2.problems import ProblemError
-from dfo_apis.v2.versions import rebuild_request, version_facts, version_ref
+from dfo_apis.v2.versions import StoredFactsError, rebuild_request, version_facts, version_ref
 
 _DATASET = "spec_" + "d" * 32
 _CV = "cv_" + "c" * 32
@@ -32,7 +32,7 @@ def _version(**changes: object) -> Version:
         "read_at": _AT,
         "release": "rel_1",
         "release_read_at": _AT,
-        "facts": {"rows_sha256": "0" * 64, "series": [], "series_total": 0},
+        "facts": {"facts_format": 1, "rows_sha256": "0" * 64, "series": [], "series_total": 0},
         "files": {"csv": RecordedFile(object_name="x/data.csv", bytes=3, sha256="a" * 64)},
         "manifest": {"trace": _MANIFEST_TRACE},
     }
@@ -48,9 +48,8 @@ def _body(version: Version) -> dict[str, object]:
     )
 
 
-def test_the_body_renders_the_trace_from_the_row_and_marks_unmarked_facts_format_1():
-    # A stored trace from an earlier build is no member of the body: the row's manifest is.
-    body = _body(_version(facts={"trace": {"stale": True}, "series": []}))
+def test_the_body_renders_the_trace_from_the_row_with_the_stored_marker():
+    body = _body(_version())
 
     assert body["facts_format"] == 1
     assert body["trace"] == {
@@ -66,10 +65,25 @@ def test_the_body_renders_the_trace_from_the_row_and_marks_unmarked_facts_format
 def test_a_derived_version_states_its_inputs_and_no_trace():
     inputs = {"aid": "cv_" + "a" * 32}
 
-    body = _body(_version(manifest=None, inputs=inputs, facts={"inputs": {"old": "x"}}))
+    body = _body(_version(manifest=None, inputs=inputs))
 
     assert body["inputs"] == inputs
     assert "trace" not in body
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"series": []},
+        {"facts_format": 2, "series": []},
+        {"facts_format": 1, "trace": {"stale": True}, "series": []},
+        {"facts_format": 1, "inputs": {"old": "x"}, "series": []},
+    ],
+    ids=["unmarked", "other-format", "stored-trace", "stored-inputs"],
+)
+def test_stored_facts_in_a_shape_no_writer_stores_fail_the_read(facts):
+    with pytest.raises(StoredFactsError):
+        _body(_version(facts=facts))
 
 
 @pytest.mark.parametrize(

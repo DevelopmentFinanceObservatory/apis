@@ -53,6 +53,7 @@ from search.engine import core
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
+from search.engine.region.unread_base import warns_unread_bases
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, PinnedReader
@@ -441,6 +442,29 @@ def test_a_question_runs_the_engine_leaving_party_totals_out():
     assert seen
     assert all(seen)
     assert not leaves_party_totals_out()
+
+
+@pytest.mark.parametrize(
+    ("body", "warns"),
+    [({"parts": [{"text": "aid to Kenya"}]}, True), ({"question": "aid to Kenya"}, False)],
+    ids=["parts", "question"],
+)
+def test_route_4_warns_of_an_unread_posted_base_on_a_parts_body_only(body: dict, warns: bool):
+    """A parts body's engine run warns of a posted base no base is read from
+    (`unread_base.warns_unread_bases`). A question body's run does not, since its base is the
+    engine's own reading, and a version 1 run outside the route does not either."""
+    seen: list[bool] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        seen.append(warns_unread_bases())
+        return _PANEL["crs-001"]
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(call(_app(_services(Definitions(), Ledger())), body))
+    assert reply.status == 200
+    assert seen
+    assert all(seen) if warns else not any(seen)
+    assert not warns_unread_bases()
 
 
 def test_a_declined_question_is_a_200_answer_that_ends_with_result():

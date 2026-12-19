@@ -1412,21 +1412,24 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
 
 
-def test_the_dimension_names_migration_leaves_route_10_strict_valid_and_runs_twice(store, tmp_path):
-    """Facts stored with v1's `label` beside `name` on each dimension, as builds wrote them
-    before `facts.dimension_facts` left it out, break `VersionFacts`;
-    `1023_v2_version_dimension_names.sql` removes it, and a second run rewrites nothing."""
+def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twice(store, tmp_path):
+    """Facts in the shapes stored before today's writers, with v1's `label` beside `name` on
+    each dimension, `trace` and `inputs`, and no `facts_format`, fail route 10 loudly;
+    `1023_v2_version_dimension_names.sql` rewrites them to the stored shape, after which route
+    10 is strict-valid, and a second run rewrites nothing."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     _sql(
-        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{dimensions}', "
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
+        "'{dimensions}', "
         '\'[{"name": "financingRecipient", "label": "financingRecipient", '
         '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
-        "WHERE id = %s",
+        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' WHERE id = %s',
         cv,
     )
     path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
-    assert schema_errors("VersionFacts", rig.client.get(path).json())
+    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
+    assert unraised.get(path).status_code == 500
     statement = (MIGRATIONS_DIR / "1023_v2_version_dimension_names.sql").read_text()
 
     _sql(statement)
@@ -1437,9 +1440,11 @@ def test_the_dimension_names_migration_leaves_route_10_strict_valid_and_runs_twi
         {"name": "financingRecipient", "count": 2},
         {"name": "years", "count": 1},
     ]
-    stored = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    ((stored,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    assert stored["facts_format"] == 1
+    assert not {"trace", "inputs"} & set(stored)
     _sql(statement)
-    assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == stored
+    assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
 
 
 def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):
