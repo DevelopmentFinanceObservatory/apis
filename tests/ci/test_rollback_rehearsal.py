@@ -316,3 +316,34 @@ def test_the_workflow_tolerates_only_the_old_layout(
     assert written == (f"rehearse={rehearse}\n" if rehearse else "")
     noted = summary.read_text() if summary.exists() else ""
     assert ("old store layout" in noted) == (status == rehearsal.OLD_LAYOUT_EXIT)
+
+
+@pytest.mark.parametrize("placeholder", [True, False], ids=["placeholder", "no-key"])
+def test_the_smoke_environment_builds_the_search_surface_under_the_default_binder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placeholder: bool
+) -> None:
+    from dfo_apis.search.runtime import config
+    from search.engine import app
+
+    run = rehearsal.Rehearsal(
+        previous=Tree("previous", tmp_path, tmp_path / "python"),
+        head=Tree("head", tmp_path, tmp_path / "python"),
+        server=FakeTrees(),
+        run=FakeTrees().run,
+        store_env={},
+        work=tmp_path,
+    )
+    env = run.env()
+    if not placeholder:
+        del env["TYPESAFE_API_KEY"]
+    for name in ("TYPESAFE_API_KEY", "SEARCH_BINDER"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(config, "SETTINGS", config.SearchSettings())
+
+    if placeholder:
+        app._require_jev_key()
+    else:
+        with pytest.raises(RuntimeError, match="TYPESAFE_API_KEY"):
+            app._require_jev_key()

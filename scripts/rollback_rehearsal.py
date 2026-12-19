@@ -159,11 +159,14 @@ OFFLINE_SETTINGS = {
     "DFO_WORKER_URL": "https://worker.rehearsal.invalid",
     "DFO_WORKER_INVOKER_SERVICE_ACCOUNT": "invoker@rehearsal.invalid",
     "DFO_CALLER_HMAC_KEY": "rehearsal-caller-key",
+    # The Search surface refuses to build under the Jev binder, the default, without a
+    # TypeSafe key. The smoke drops Search before any lifespan, so no leg sends this anywhere.
+    "TYPESAFE_API_KEY": "rollback-rehearsal-placeholder-not-a-key",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
     "DFO_FREEZE_HEAP": "false",
 }
 """Production defaults with every outside service unreachable: graph, SDMX and Cloud Tasks
-hosts that do not resolve, and a storage emulator on a closed port."""
+hosts that do not resolve, a storage emulator on a closed port, and placeholder keys."""
 
 
 class LegFailed(Exception):
