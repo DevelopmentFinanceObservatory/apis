@@ -26,7 +26,6 @@ import dfo_tool
 import gen_identity_schemas
 import httpx
 import jsonschema
-import pytest
 import score_run
 import trial_server
 import validate_mock
@@ -310,21 +309,18 @@ def test_rank_without_by_refused():
     assert route.status_code == 400 and route.json()["code"] == "request_invalid"
 
 
-@pytest.mark.parametrize(
-    ("member", "pointer"),
-    [
+def test_a_schema_refusal_of_a_step_points_at_the_member_written():
+    import mock_server
+
+    for member, pointer in [
         ({"by": "rows"}, "/derive/steps/0/by"),
         ({"period": 20000}, "/derive/steps/0/period"),
         ({"period": {"last": 0}}, "/derive/steps/0/period"),
         ({"order": "sideways"}, "/derive/steps/0/order"),
-    ],
-)
-def test_a_schema_refusal_of_a_step_points_at_the_member_written(member, pointer):
-    import mock_server
-
-    step = {"as": "top", "op": "rank", "input": "aid", "by": "value"} | member
-    body = {"derive": steps(step)}
-    assert mock_server.schema_errors(body, "DatasetCreateRequest") == pointer
+    ]:
+        step = {"as": "top", "op": "rank", "input": "aid", "by": "value"} | member
+        body = {"derive": steps(step)}
+        assert mock_server.schema_errors(body, "DatasetCreateRequest") == pointer, member
 
 
 def test_rank_with_quotient_refused():
