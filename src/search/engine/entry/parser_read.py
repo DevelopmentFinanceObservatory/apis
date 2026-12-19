@@ -1,12 +1,12 @@
 """Read a raw_text query into the parsed door's request: `read_query`.
 
-The parser service reads the query, its country names written in English
+The parser service reads the query, its country and region names written in English
 (`entity_guard.with_english_names`), into the parser contract's `Target`
 (`clients.parser_service.parse`). When it cannot, Gemini reads it on the same contract
 (`clients.parser_fallback.read_with_gemini`): no service is configured
 (`Settings.parser_service_url`), the breaker is open, the call times out or the request's
 deadline cuts it, it fails to connect, gets a 5xx, a 429, a 422, a body it cannot read or a
-reply from another model, its reading names a country the query does not
+reply from another model, its reading names a country or region the query does not
 (`entity_guard.unsupported_entities`), its reading has no place though the query has a country
 (`entity_guard.drops_every_place`), or its reading is one the parsed door refuses before any read (`parsed.refuse_unanswerable`). Either reading reaches the parsed door through `parser_contract.to_parsed`, so both take one path from there.
 
@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 # Why the fallback read a query, beside the parser call's failure kinds
 # (`parser_service.ParserErrorKind`). No service is configured, the parser's reading names a
-# country the query does not or has no place though the query has one (`entity_guard`),
+# country or region the query does not or has no place though the query has one (`entity_guard`),
 # or the parsed door refuses the parser's reading.
 NO_URL = "no_url"
 ENTITY_UNSUPPORTED = "entity_unsupported"
@@ -260,7 +260,7 @@ def _parser_reading(
 ) -> QueryRead | str:
     """The parser's reading `reply` of `query` as its read, or why the fallback reads the query.
 
-    The fallback reads it when the reading names a country the query does not
+    The fallback reads it when the reading names a country or region the query does not
     (`ENTITY_UNSUPPORTED`, `entity_guard.unsupported_entities`), when it has no place though the
     query has a country (`ENTITY_DROPPED`, `entity_guard.drops_every_place`) or when the parsed
     door refuses the reading (`REFUSED`)."""

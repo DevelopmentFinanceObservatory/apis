@@ -1018,8 +1018,8 @@ async def _open_search_deps(
         await asyncio.to_thread(_warm_sources, served)
     owned.callback(release.before_serve(_warm_sources))
 
-    # The parser entity guard's country names, read once; startup fails when they cannot be.
-    await asyncio.to_thread(entity_guard.country_names)
+    # The parser entity guard's country and region names, read once; startup fails when they cannot be.
+    await asyncio.to_thread(entity_guard.place_names)
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
         # The resolver's entity pack has the served release's records, and follows each swap
