@@ -2,6 +2,7 @@
  "as_of": "2026-12-14",
  "next": [
   {
+   "body_schema": "DatasetCreateRequest",
    "href": "/v2/datasets",
    "method": "POST"
   }
@@ -262,46 +263,46 @@
      "kind": "measure",
      "label": "Net disbursements (bilateral flows)",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Ethiopia",
      "node": "country/ETH",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "origin:",
      "kind": "provider",
      "label": "96 providers",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "how:dac2aAidType",
      "kind": "slot",
      "label": "official development assistance",
      "node": "DAC2aAidType206",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "in 2022",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD DAC2a",
      "node": "provenance/ONEDAC2aBilateral",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     }
    ],
    "question": "aid",

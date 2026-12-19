@@ -811,11 +811,11 @@ def _facet_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str,
             if not isinstance(facet, Mapping) or not facet.get("basis"):
                 continue
             kind = _FACET_KIND.get(axis)
-            roles = {n.get("role") for n in names if n.get("kind") == kind}
+            roles = {n.get("origin") for n in names if n.get("kind") == kind}
             if kind == "source":
                 asked = any(
                     n.get("kind") == "source"
-                    and n.get("role") == "asked"
+                    and n.get("origin") == "asked"
                     and n.get("node") == facet.get("ref")
                     for n in names
                 )
@@ -1447,7 +1447,7 @@ def _asked_source_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
         for n in b.get("names") or []
         if n.get("kind") == "source"
         and n.get("node")
-        and (polarity.get(n.get("role") or ""), n["node"]) in restated
+        and (polarity.get(n.get("origin") or ""), n["node"]) in restated
     }
     return [], [f"node:{n}" for n in sorted(nodes)]
 
@@ -2546,7 +2546,7 @@ def v2_measure_named(part: Mapping[str, Any]) -> bool:
         for a in part.get("alternatives") or []
     )
     return offers and any(
-        n.get("kind") == "measure" and n.get("node") and n.get("role") == "asked"
+        n.get("kind") == "measure" and n.get("node") and n.get("origin") == "asked"
         for n in part.get("names") or []
     )
 

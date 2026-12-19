@@ -66,7 +66,7 @@
     {
      "kind": "recipient",
      "label": "Congo",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "aid",

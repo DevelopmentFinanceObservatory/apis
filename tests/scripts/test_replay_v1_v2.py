@@ -268,7 +268,7 @@ def _rows(download: int | None, observations: int, rows: int) -> tuple[dict, dic
 
 def _served(*sources: tuple[str, str]) -> tuple[dict, dict]:
     facets = {"provenance": {"ref": "provenance/DAC2a"}}
-    names = [{"kind": "source", "node": node, "role": role} for node, role in sources]
+    names = [{"kind": "source", "node": node, "origin": origin} for node, origin in sources]
     return {"parts": [{"spec": {"resolved": {"facets": facets}}}]}, {"parts": [{"names": names}]}
 
 
@@ -317,7 +317,7 @@ def _two_parts(refused: list[dict], *, period: str = "2015 to 2020") -> tuple[di
         {"kind": "period", "segment": "heading", "text": period},
         {"kind": "text", "segment": "heading", "text": "."},
     ]
-    names = [{"kind": "place", "label": "Kenya", "role": "asked"}]
+    names = [{"kind": "place", "label": "Kenya", "origin": "asked"}]
     v2 = {
         "parts": [
             {"status": "definite", "dataset": {"id": "d"}, "tokens": definite, "names": names},
@@ -548,8 +548,8 @@ def _members(member_of: str) -> tuple[dict, dict]:
 def _basis(asked: str) -> tuple[dict, dict]:
     facets = {"provenance": {"ref": "p/A", "basis": "bound"}}
     names = [
-        {"kind": "source", "node": "p/A", "role": "provider_reported"},
-        {"kind": "source", "node": asked, "role": "asked"},
+        {"kind": "source", "node": "p/A", "origin": "provider_reported"},
+        {"kind": "source", "node": asked, "origin": "asked"},
     ]
     return _resolved({"facets": facets}, {"names": names})
 
@@ -886,7 +886,7 @@ def _keys(check: str, pair: tuple[dict, dict]) -> tuple[list[str], list[str]]:
 
 def _restated(role: str, polarity: str) -> tuple[dict, dict]:
     restatement = {"sources": [{"ref": "dc/s/WorldBank", "polarity": polarity, "text": "WB"}]}
-    name = {"kind": "source", "node": "dc/s/WorldBank", "role": role, "label": "World Bank"}
+    name = {"kind": "source", "node": "dc/s/WorldBank", "origin": role, "label": "World Bank"}
     return {"parts": [{"restatement": restatement}]}, {"parts": [{"names": [name]}]}
 
 
@@ -1137,7 +1137,7 @@ def test_a_v2_measure_role_is_judged_against_v1s_rule_and_the_named_values(
             {
                 "index": 0,
                 "status": "definite",
-                "names": [{"kind": "measure", "node": "amount", "label": "x", "role": role}],
+                "names": [{"kind": "measure", "node": "amount", "label": "x", "origin": role}],
                 "alternatives": [{"relation": "measure", "axis": "what", "label": "net ODA"}],
             }
         ]

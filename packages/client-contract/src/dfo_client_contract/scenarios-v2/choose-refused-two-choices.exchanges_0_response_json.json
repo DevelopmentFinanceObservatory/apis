@@ -7,7 +7,7 @@
     {
      "kind": "place",
      "label": "Congo's",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "GDP",
@@ -79,12 +79,12 @@
     {
      "kind": "recipient",
      "label": "Congo's",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "provider",
      "label": "Germany",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "ODA disbursements",
