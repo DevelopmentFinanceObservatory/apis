@@ -184,7 +184,7 @@ def _client(
         settings=SimpleNamespace(definition_timeout_seconds=30),
         # A component's rows read their labels from the graph, which knows no node here.
         definition_deps=lambda: SimpleNamespace(
-            enrichment=SimpleNamespace(lookup=lambda refs, **_: dict.fromkeys(refs, {})),
+            enrichment=SimpleNamespace(lookup=lambda refs, **_: {ref: {} for ref in refs}),
             code_index=None,
         ),
         admission=Admission(
