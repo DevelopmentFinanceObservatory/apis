@@ -155,7 +155,31 @@ def schema_errors(instance: Any, name: str) -> str | None:
     error = jsonschema.exceptions.best_match(validator.iter_errors(instance))
     if error is None:
         return None
-    return pointer_of(error)
+    return _written_pointer(error)
+
+
+def _written_pointer(error: jsonschema.ValidationError) -> str:
+    """The pointer of the member the caller wrote. `best_match` stops at a `oneOf` or `anyOf`
+    whose branches' errors tie in depth, as a derive step's union does, since each other branch
+    refuses the step's `op`. When exactly one branch accepts the written `op`, the refusal
+    points at the step's member that branch refuses, as the routes do (`/derive/steps/0/period`),
+    or, for a member the branch does not declare, at that member."""
+    if error.validator not in ("oneOf", "anyOf") or not error.context:
+        return pointer_of(error)
+    branches: dict[object, list[jsonschema.ValidationError]] = {}
+    for sub in error.context:
+        branches.setdefault(sub.relative_schema_path[0], []).append(sub)
+    written = [
+        errors
+        for errors in branches.values()
+        if not any(sub.validator == "const" and list(sub.relative_path) == ["op"] for sub in errors)
+    ]
+    if len(written) != 1 or (found := jsonschema.exceptions.best_match(written[0])) is None:
+        return pointer_of(error)
+    depth = len(error.absolute_path)
+    if len(found.absolute_path) == depth:
+        return pointer_of(found)
+    return pointer_of(error) + f"/{found.absolute_path[depth]}"
 
 
 def pointer_of(error: jsonschema.ValidationError) -> str:
