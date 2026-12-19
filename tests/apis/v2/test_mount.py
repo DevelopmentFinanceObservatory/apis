@@ -89,13 +89,16 @@ def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(v2_mount, "build_v2_app", checked)
 
 
-def test_the_service_group_answers_behind_the_platform_layers_only_when_set(
-    composed, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.conformance_exempt("the v2 group is unmounted, so v1 answers its paths")
+def test_the_service_group_is_unmounted_without_its_setting(composed) -> None:
     unmounted = TestClient(composed()).get("/v2/openapi.json")
     assert unmounted.status_code == 404
     assert "action" not in unmounted.json()
 
+
+def test_the_service_group_answers_behind_the_platform_layers_only_when_set(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
     client = TestClient(composed())
     for path in ("/v2", "/v2/openapi.json"):
@@ -322,6 +325,7 @@ def _stand_in(groups: list[RouteGroup]) -> TestClient:
     return TestClient(outer)
 
 
+@pytest.mark.conformance_exempt("a stand-in /v2 app answers {'by': ...} on the operation paths")
 def test_the_six_first_party_operations_reach_the_v2_app() -> None:
     client = _stand_in([RouteGroup.SERVICE, RouteGroup.GRAPH])
     for path in _OPERATIONS:
@@ -345,6 +349,7 @@ def test_every_other_internal_path_reaches_what_it_reaches_today() -> None:
         assert client.get(path).json() == {"by": "outer"}, path
 
 
+@pytest.mark.conformance_exempt("a stand-in /v2 app answers {'by': ...} on the operation paths")
 def test_the_operations_are_unreachable_with_their_groups_unmounted() -> None:
     client = _stand_in([RouteGroup.SEARCH, RouteGroup.JOBS])
     for path in _OPERATIONS:
@@ -368,6 +373,7 @@ def test_each_group_claims_the_prefix_of_its_operations(groups, prefixes) -> Non
     assert operation_prefixes(groups) == prefixes
 
 
+@pytest.mark.conformance_exempt("a stand-in /v2 app answers {'by': ...} on the operation paths")
 def test_the_citation_links_reach_the_v2_app_while_the_datasets_group_mounts() -> None:
     client = _stand_in([RouteGroup.DATASETS])
     for path in _CITATIONS:
@@ -414,8 +420,11 @@ def test_the_built_v2_app_claims_its_groups_prefixes() -> None:
     assert v2.state.private_prefixes == {PRESENTATION_PREFIX}
 
 
+_RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
+
+
 def _probed() -> FastAPI:
-    v2 = build_v2_app([RouteGroup.SERVICE], release_id=lambda: "rel_1")
+    v2 = build_v2_app([RouteGroup.SERVICE], release_id=lambda: _RELEASE)
 
     def unauthenticated() -> None:
         raise ProblemError("unauthenticated")
@@ -433,6 +442,9 @@ def _probed() -> FastAPI:
     return v2
 
 
+@pytest.mark.conformance_exempt(
+    "the probe routes are test-built", paths=("/v2/probe/unauthenticated", "/v2/probe/scope")
+)
 def test_every_401_sends_a_bearer_challenge() -> None:
     client = TestClient(_probed())
     assert client.get("/v2/probe/unauthenticated").headers["www-authenticate"] == (
@@ -454,6 +466,7 @@ def _lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
     ]
 
 
+@pytest.mark.conformance_exempt("the probe route is test-built", paths=("/v2/probe/spent",))
 def test_each_v2_request_writes_one_line_and_mirrors_its_phases(caplog) -> None:
     caplog.set_level("INFO", logger="dfo_apis.v2.mount")
     client = TestClient(_probed())
@@ -467,7 +480,7 @@ def test_each_v2_request_writes_one_line_and_mirrors_its_phases(caplog) -> None:
         "/v2",
         "GET",
         200,
-        "rel_1",
+        _RELEASE,
     )
     assert (first["code"], first["cause"]) == (None, None)
     assert isinstance(first["duration_ms"], float)

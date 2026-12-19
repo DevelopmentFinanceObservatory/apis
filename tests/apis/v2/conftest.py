@@ -10,6 +10,11 @@ line to the file `DFO_V2_CONFORMANCE_REPORT` names (one file per xdist worker, m
 when the session ends) and fails nothing; `enforce`, which also fails each test with
 violations at teardown. Unset, the mode is `report` when the report variable is set and `off`
 otherwise.
+
+A test whose app is not the service (a test-built route, a stand-in router) carries
+`@pytest.mark.conformance_exempt("<reason>")`, at test or module level. Every response it
+receives then goes unchecked, or with `paths=(...)` only the responses to those exact request
+paths. Each report line counts the exempted responses beside the checked ones.
 """
 
 from __future__ import annotations
@@ -34,9 +39,22 @@ MODE = os.environ.get("DFO_V2_CONFORMANCE", "report" if _REPORT else "off")
 if MODE not in {"off", "report", "enforce"}:
     raise pytest.UsageError(f"DFO_V2_CONFORMANCE must be off, report or enforce, not {MODE!r}")
 
-# The violations and checked-response count of the running test.
+MARKER = "conformance_exempt"
+
+# The running test's violations, its checked and exempted response counts, and the request
+# paths its marker exempts (`ALL` for every path, empty for none).
 _collected: list[conformance.Violation] = []
-_checked = [0]
+_counts = {"checked": 0, "exempted": 0}
+ALL = "*"
+_exempt: set[str] = set()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        f"{MARKER}(reason, paths=()): the test's app is not the service; leave its responses, "
+        "or those to the exact request paths given, out of the served-answer conformance check",
+    )
 
 
 def _worker_report() -> Path:
@@ -57,7 +75,10 @@ def _decoded(response: httpx.Response, body: bytes | None) -> bytes | None:
 
 
 def _record(method: str, path: str, response: httpx.Response, body: bytes | None) -> None:
-    _checked[0] += 1
+    if ALL in _exempt or path in _exempt:
+        _counts["exempted"] += 1
+        return
+    _counts["checked"] += 1
     body = _decoded(response, body)
     _collected.extend(
         conformance.check_parts(method, path, response.status_code, response.headers, body)
@@ -138,15 +159,23 @@ if MODE != "off":
 def _served_conformance(request: pytest.FixtureRequest) -> Iterator[None]:
     """Collects the test's violations; writes them in `report` mode and fails in `enforce`."""
     _collected.clear()
-    _checked[0] = 0
+    _counts.update(checked=0, exempted=0)
+    _exempt.clear()
+    if MODE != "off" and (marker := request.node.get_closest_marker(MARKER)) is not None:
+        reason = marker.args[0] if marker.args else marker.kwargs.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            pytest.fail(f"{MARKER} needs a reason string", pytrace=False)
+        paths = marker.kwargs.get("paths", ())
+        _exempt.update(paths if paths else (ALL,))
     yield
     if MODE == "off":
         return
-    found, checked = list(_collected), _checked[0]
+    found, counts = list(_collected), dict(_counts)
     _collected.clear()
-    if _REPORT and checked:
+    _exempt.clear()
+    if _REPORT and (counts["checked"] or counts["exempted"]):
         with _worker_report().open("a", encoding="utf-8") as report:
-            report.write(json.dumps({"test": request.node.nodeid, "checked": checked}) + "\n")
+            report.write(json.dumps({"test": request.node.nodeid, **counts}) + "\n")
             for violation in found:
                 line = {"test": request.node.nodeid, **violation.record()}
                 report.write(json.dumps(line) + "\n")

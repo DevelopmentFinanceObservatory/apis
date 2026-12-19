@@ -452,7 +452,7 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     store, legacy = mapped_component
     catalogue = object()
     parquet = pa.BufferOutputStream()
-    expected = [{"time_period": "2024", "value": 2}]
+    expected = [{"stat_var": "Amount_ODA", "time_period": "2024", "value": 2}]
     pq.write_table(pa.Table.from_pylist(expected), parquet)
     data = parquet.getvalue().to_pybytes()
 
@@ -524,10 +524,42 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         assert response.headers["retry-after"] == "1"
 
 
+# The original card drawing the `legacy_card` projection gives, in the contract's shape.
+_LEGACY_DRAWING = {
+    "component_id": OLD,
+    "revision": 2,
+    "catalog_version": "catalogue_example",
+    "stored_intent": {"type": "note_narration"},
+    "resolved_payload": {
+        "component_id": OLD,
+        "revision": 2,
+        "component": {"type": "note_narration"},
+        "provenance": {"inputs": []},
+    },
+    "fact_summary": {
+        "changed": [],
+        "series": [],
+        "series_cut": 0,
+        "window": None,
+        "unit": None,
+        "change": None,
+        "source_refs": None,
+        "order": None,
+        "defaults": [],
+    },
+    "period_mode": "fixed",
+    "period_start": None,
+    "period_end": None,
+    "period_grain": None,
+    "latest_periods": None,
+}
+
+
 @pytest.fixture
 def legacy_card(monkeypatch):
-    """A store whose components each have an exact original drawing, which reads as its id
-    and saved record once the presentation transaction has closed."""
+    """A store whose components each have an exact original drawing, `_LEGACY_DRAWING`, drawn
+    once the presentation transaction has closed. `projected` lists the component id and saved
+    record of each drawing."""
     from dfo_apis.v2 import components
 
     store = Store()
@@ -545,13 +577,15 @@ def legacy_card(monkeypatch):
 
     def project(datasets, selected, record):
         assert not active
-        return {"id": selected.id, "record": record}
+        store.projected.append((selected.id, record))
+        return _LEGACY_DRAWING
 
     monkeypatch.setattr(store, "transaction", transaction)
     monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
     monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
     monkeypatch.setattr(components, "legacy_card_projection", project)
     store.deadlines = deadlines
+    store.projected = []
     return store
 
 
@@ -563,7 +597,8 @@ def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy
     started = time.monotonic()
     response = client.get(path, headers=_FIRST_PARTY)
     assert response.status_code == 200, response.text
-    assert response.json() == {"id": NOTE, "record": "saved"}
+    assert response.json() == _LEGACY_DRAWING
+    assert legacy_card.projected == [(NOTE, "saved")]
     finished = time.monotonic()
     # Each presentation transaction borrows by the components timeout the read binds.
     timeout = components.PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
@@ -577,6 +612,7 @@ def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy
         LEGACY_PATH.format(component_id=OLD), headers=_FIRST_PARTY, follow_redirects=False
     )
     assert (old.status_code, old.json()) == (200, response.json())
+    assert legacy_card.projected == [(NOTE, "saved")] * 2
     refused = client.get(path)
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
@@ -692,8 +728,8 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     catalogue = object()
     store.heads[NOTE]["kind"] = "table"
     selected = {
-        1: [{"period": "2020", "value": 12, "label": "Kenya, all"}],
-        2: [{"period": "2024", "value": 27, "label": "Uganda"}],
+        1: [{"stat_var": "Amount_ODA", "time_period": "2020", "value": 12, "label": "Kenya, all"}],
+        2: [{"stat_var": "Amount_ODA", "time_period": "2024", "value": 27, "label": "Uganda"}],
     }
 
     def draw(body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None):
