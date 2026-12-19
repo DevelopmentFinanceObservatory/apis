@@ -19,6 +19,7 @@ from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.v2.answer.projection import project
 from dfo_apis.v2.answer.request_map import to_resolve_request
+from dfo_apis.v2.answer.route import _unread_base_switch
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import resolve_async
 from search.engine.region.unread_base import warning_unread_bases
@@ -240,3 +241,23 @@ def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkey
     v1 = _resolve_parts(parts, elect=_SHARE_OF_GDP)
     assert isinstance(v1, Resolution)
     assert not any('"GDP"' in w.message for part in v1.parts for w in part.warnings)
+
+
+def test_route_4_leaves_a_question_body_base_the_reading_posted_unwarned(monkeypatch) -> None:
+    """A question body's base comes from the engine's reading, so route 4's switch
+    (`_unread_base_switch`) stays off for it: a reading of "debt as a share of exports" that
+    posts base GDP answers with no `query_qualifier_dropped` for GDP. The same reading
+    under the switch itself warns, so the reading does carry an ungrounded base."""
+    query = "Ghana debt as a share of exports"
+    part = {"measure": "debt as a share of exports", "quantity": {"form": "share", "base": "GDP"}}
+    question = ResolveRequest(input=RawTextInput(query=query))
+    with _unread_base_switch(question):
+        answer = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
+    parts = project(answer, context=CONTEXT)["parts"]
+    assert parts
+    assert not [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]
+
+    with warning_unread_bases():
+        control = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
+    parts = project(control, context=CONTEXT)["parts"]
+    assert [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]

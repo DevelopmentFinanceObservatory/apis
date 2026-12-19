@@ -405,6 +405,15 @@ async def stored_rows(
         named.wrote(rows)
 
 
+def _unread_base_switch(request: ResolveRequest) -> contextlib.AbstractContextManager[None]:
+    """Warn on an unread posted base for a parts body only
+    (`unread_base.warning_unread_bases`). A question body's base comes from the engine's own
+    reading of the words, which the caller never posted."""
+    if isinstance(request.input, ParsedInput):
+        return warning_unread_bases()
+    return contextlib.nullcontext()
+
+
 async def _engine_answer(
     request: ResolveRequest,
     *,
@@ -431,8 +440,8 @@ async def _engine_answer(
     caught it, since every model call runs under a reservation. Every definition the answer
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
-    (`party_totals.leaving_party_totals_out`). A part's posted base that no base is read
-    from warns that it was not applied (`unread_base.warning_unread_bases`).
+    (`party_totals.leaving_party_totals_out`). On a parts body, a part's posted base that
+    no base is read from warns that it was not applied (`_unread_base_switch`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -443,7 +452,7 @@ async def _engine_answer(
             ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
         )
 
-    with spending(spend), leaving_party_totals_out(), warning_unread_bases():
+    with spending(spend), leaving_party_totals_out(), _unread_base_switch(request):
         async with _within(budget):
             response = await resolve_async(
                 request, budget=budget, record=record, on_interpretation=on_interpretation, **bound
