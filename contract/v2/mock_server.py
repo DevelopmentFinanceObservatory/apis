@@ -1890,11 +1890,30 @@ def get_node_detail(ctx: Ctx) -> Response:
     return ctx.json(body, cache="short")
 
 
+PROJECTIONS = ("countries", "other_states", "territories", "former_states", "institutions")
+
+
 def get_node_members(ctx: Ctx) -> Response:
     nid, relation = ctx.query.get("id"), ctx.query.get("relation")
     if not nid or relation not in ("includes", "child", "code", "variable", "dataset"):
         return ctx.problem(
             "request_invalid", "id and a relation are required.", parameter="relation"
+        )
+    for name in ("as_of", "projection"):
+        if name in ctx.query and relation != "includes":
+            return ctx.problem(
+                "request_invalid", f"{name} goes with relation=includes only.", parameter=name
+            )
+    if ctx.query.get("projection", "countries") not in PROJECTIONS:
+        return ctx.problem(
+            "request_invalid", "That projection is not offered.", parameter="projection"
+        )
+    if "as_of" in ctx.query:
+        # No fixture authority records membership dates.
+        return ctx.problem(
+            "request_invalid",
+            "This node's authority records no membership dates.",
+            parameter="as_of",
         )
     n = node(ctx, nid)
     if n is None or relation not in n.get("members", {}):

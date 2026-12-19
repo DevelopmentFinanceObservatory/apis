@@ -255,6 +255,23 @@ def test_a_definition_post_with_no_body_reads_by_where_it_sits():
     assert dfo_tool.next_call(api, post).startswith("run_steps")
 
 
+def test_a_query_fault_renders_the_parameter_it_names():
+    """`Problem.parameter`: the tool names the query parameter a 400 points at."""
+    name = world("R01")
+    api = dfo_tool.Api(f"{base()}/{name}", False)
+    url = f"{base()}/{name}/v2/graph/node/members"
+    for params, parameter in (
+        ({"id": "country/KEN", "relation": "child", "as_of": "2020-01-01"}, "as_of"),
+        ({"id": "country/KEN", "relation": "child", "projection": "countries"}, "projection"),
+        ({"id": "country/KEN", "relation": "includes", "projection": "moons"}, "projection"),
+        ({"id": "country/KEN", "relation": "includes", "as_of": "2020-01-01"}, "as_of"),
+    ):
+        r = httpx.get(url, params=params)
+        assert (r.status_code, r.json()["parameter"]) == (400, parameter), (params, r.text)
+        text = dfo_tool.render_problem(api, r.json())
+        assert f"Parameter: {parameter}" in text and "at the parameter" in text, text
+
+
 def test_answer_request_shapes():
     row = {"text": "Kenya", "node": "country/KEN", "role": "recipient"}
     part = {"text": "aid", "entities": [row], "time": "2022", "sources": [{"text": "OECD"}]}

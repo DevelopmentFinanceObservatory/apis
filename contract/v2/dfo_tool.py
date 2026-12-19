@@ -244,6 +244,8 @@ def render_problem(api: Api, body: dict) -> str:
         lines.append(f"Cause: {body['cause']}.")
     if body.get("pointer") is not None:
         lines.append(f"Pointer: {body['pointer'] or '(the whole request)'}")
+    if body.get("parameter"):
+        lines.append(f"Parameter: {body['parameter']}")
     if body.get("current"):
         current = body["current"]
         rev = re.fullmatch(r'"r(\d+)"', current)
@@ -258,6 +260,8 @@ def render_problem(api: Api, body: dict) -> str:
         how = ", as the alternatives or Next show"
     elif body.get("pointer") is not None:
         how = " at the pointer"
+    elif body.get("parameter"):
+        how = " at the parameter"
     else:
         how = ""
     if body["code"] == "version_withdrawn":
