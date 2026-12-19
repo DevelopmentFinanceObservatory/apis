@@ -12,10 +12,12 @@ import pytest
 
 from dfo_apis.datasets.doors.stored import snapshot
 from dfo_apis.datasets.runtime.delivery import (
+    DELIVERY_LOGGER,
     MEASURES_CAP,
     Delivery,
     delivering,
     log_delivery,
+    logger,
     record_analysis,
     record_file,
     record_manifest,
@@ -37,7 +39,9 @@ from tests.apis.datasets.doors.computed.test_exports import (
     caller_key,  # noqa: F401 -- autouse: configures the caller digest key
 )
 
-_LOGGER = "dfo_apis.datasets.runtime.delivery"
+# Written out, so a renamed logger fails here. The analytics warehouse selects delivery lines by
+# this name.
+_LOGGER = "datasets_api.delivery"
 _PRINCIPAL = "website-secret"
 _CONVERSATION = "conversation:" + "cd" * 16
 _ACCOUNT = "user:" + "ef" * 16
@@ -100,6 +104,12 @@ def _place_mint_body() -> dict[str, Any]:
         },
         "options": {"bundle": False},
     }
+
+
+def test_the_delivery_line_keeps_its_published_logger_name():
+    """`json_payload.logger` on a delivery line is the name the analytics warehouse filters on."""
+    assert DELIVERY_LOGGER == _LOGGER
+    assert logger.name == _LOGGER
 
 
 @pytest.fixture
