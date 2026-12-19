@@ -123,7 +123,7 @@ def test_ci_passes_when_every_job_passed_or_skipped_on_a_record(needs: dict, cod
 
 
 def test_contract_history_is_checked_on_both_ci_paths():
-    for job, cached in (("test-shard", False), ("test", True)):
+    for job, cached in (("test-extras", False), ("test", True)):
         steps = _JOBS[job]["steps"]
         (step,) = [s for s in steps if "validate_all.sh" in s.get("run", "")]
         assert (
@@ -136,7 +136,23 @@ def test_contract_history_is_checked_on_both_ci_paths():
         checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
         if cached:
             assert step["if"] == checkout["if"] == "needs.passed-tree.outputs.passed == 'true'"
-            assert checkout["with"]["fetch-depth"] == 0
         else:
-            assert step["if"] == "matrix.group == 1"
-            assert checkout["with"]["fetch-depth"] == "${{ matrix.group == 1 && '0' || '1' }}"
+            assert "if" not in step
+        assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_every_shard_has_the_history_the_rollback_tests_read():
+    """Two tests in test_rollback_route.py skip in a shallow clone, on whichever shard holds
+    them."""
+    (checkout,) = [
+        s for s in _JOBS["test-shard"]["steps"] if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_no_extras_step_reads_the_matrix():
+    """`test-extras` has no matrix, so a condition on one is false: the step would skip and
+    the job would pass."""
+    job = _JOBS["test-extras"]
+    assert "strategy" not in job
+    assert [step for step in job["steps"] if "matrix." in json.dumps(step)] == []

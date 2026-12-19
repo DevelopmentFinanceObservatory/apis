@@ -6,6 +6,7 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, StubSeriesReadError
+from tests.fixtures import _load_json
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -211,6 +212,24 @@ def test_stub_keys_defaults_to_empty_for_an_explicit_observations_override():
         max_bytes=100_000,
     )
     assert result["Count_Person"][_ROLE_TUPLE][0].facet_id == "facet_stub"
+
+
+def test_default_clients_share_no_outer_mapping():
+    """Default clients load one cached fixture, so a test that edits its client's mappings
+    must not reach another client."""
+    first, second = FakeSdmxClient(), FakeSdmxClient()
+    assert first._observations is not second._observations
+    assert first._stub_keys is not second._stub_keys
+    variable = next(iter(first._observations))
+    assert first._observations[variable] is not second._observations[variable]
+
+
+def test_load_json_returns_a_new_object_on_every_call():
+    first, second = _load_json("sdmx_obs.json"), _load_json("sdmx_obs.json")
+    assert first == second
+    assert first is not second
+    variable = next(iter(first))
+    assert first[variable] is not second[variable]
 
 
 # availability_values: keying on component, variables, filters, and time_period
