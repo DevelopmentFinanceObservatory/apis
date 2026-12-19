@@ -6,11 +6,14 @@ import json
 from collections.abc import Iterable, Mapping
 from heapq import nlargest
 from itertools import islice
-from typing import BinaryIO, Literal
+from typing import TYPE_CHECKING, BinaryIO, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
+
+if TYPE_CHECKING:
+    from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 
 type FallbackReason = Literal["value_unmatched", "limit_exceeded", "version_incompatible"]
 
@@ -38,6 +41,13 @@ def encoded(body: object) -> bytes:
     return json.dumps(
         body, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=str
     ).encode()
+
+
+def saved_card_rows(shown: ShownRows) -> list[dict[str, object]]:
+    """The rows a saved v1 card shows (`component_shown_rows`), as `bounded_rows` bounds them:
+    the one measure the `/v2` read of a mapped card and the component pass's check of it
+    share."""
+    return bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
 
 
 def bounded_rows(

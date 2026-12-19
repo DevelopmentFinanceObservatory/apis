@@ -26,8 +26,8 @@ from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.presentation.components.selection import (
     FallbackReason,
     SelectionRejected,
-    bounded_rows,
     read_rows,
+    saved_card_rows,
 )
 from dfo_apis.presentation.components.write import Edit, EditConflict, write_component
 from dfo_apis.presentation.config import PresentationSettings
@@ -349,7 +349,7 @@ class LiveComponentPass:
             raise SelectionRejected("limit_exceeded", exc.detail) from exc
         except (AssemblerRefusal, DraftNotFound, ComponentHoldsNoData) as exc:
             raise SelectionRejected("version_incompatible", str(exc)) from exc
-        bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
+        saved_card_rows(shown)
 
     def close(self) -> None:
         """Release worker resources, even when only native components ran."""

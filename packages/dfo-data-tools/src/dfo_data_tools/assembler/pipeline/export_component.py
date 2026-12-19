@@ -425,8 +425,12 @@ def component_shown_rows(
 ) -> ShownRows:
     """The frame rows behind revision `revision` of `component_id`, the rows
     `export_component_data` writes before it adds the card's `series` label and the label
-    columns. `target_frame` and `release_registry` and every refusal are
-    `export_component_data`'s."""
+    columns. `target_frame` and `release_registry` are `export_component_data`'s, and so are
+    its refusals of the card: `DraftNotFound`, `RevisionNotFound`, `EditConflict`,
+    `ComponentHoldsNoData` and its subclass, `FrameUnavailable`, the render's
+    `AssemblerRefusal`, `ComponentExportMismatch`, and `TypeError` for a `target_frame`
+    without a `release_registry`. It writes no file, so it raises none of the export's
+    writing errors: a cell its writer cannot convert or a column it cannot write."""
     card = _shown_card(
         component_id=component_id,
         revision=revision,
@@ -486,7 +490,7 @@ def _shown_card(
     resolved_frame: ResolvedFrame | None = None
     if target_frame is not None:
         if release_registry is None:
-            raise TypeError("export_component_data needs release_registry with target_frame")
+            raise TypeError("a target_frame needs a release_registry")
         rendering = render_on_frame(
             record=record,
             target_frame=target_frame,

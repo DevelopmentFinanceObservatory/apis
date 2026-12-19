@@ -1313,6 +1313,37 @@ def test_export_on_a_target_frame_holds_that_frame_s_rows_for_the_rendered_card(
     ]
     assert len(revision_store._revisions[created.component_id]) == 1
     assert (_TARGET_FRAME_REF, created.component_id) not in frame_store.pins
+    _assert_shown_rows_are_the_exported_rows(
+        created,
+        frame_store=frame_store,
+        revision_store=revision_store,
+        target_frame=_TARGET_FRAME_REF,
+        release_registry=release_registry,
+    )
+
+
+def _assert_shown_rows_are_the_exported_rows(created, *, frame_store, revision_store, **target):
+    """`component_shown_rows` gives the frame rows the parquet export writes, in its order:
+    every frame column the export copies, and each period as the frame states it."""
+    common = {
+        "component_id": created.component_id,
+        "revision": created.revision,
+        "revision_store": revision_store,
+        "frame_store": frame_store,
+        **target,
+    }
+    shown = component_shown_rows(**common)
+    exported = pq.read_table(
+        io.BytesIO(
+            export_component_data(**common, format="parquet", bundle=False, site_url=_SITE_URL).data
+        )
+    ).to_pylist()
+    copied = [column for column in shown.columns if column not in {"time_period", "unit"}]
+    assert [
+        {column: row[shown.columns.index(column)] for column in copied} for row in shown.rows
+    ] == [{column: row[column] for column in copied} for row in exported]
+    period = shown.columns.index("time_period")
+    assert [row[period] for row in shown.rows] == [str(row["time_period"]) for row in exported]
 
 
 _SECTOR = "stat_var_crsPurpose"
@@ -1681,3 +1712,130 @@ def test_a_card_over_a_composite_frame_cites_its_tables_and_names_the_composite(
         assert "OECD DAC2a (bilateral flows)" in text
         assert DAC2A_BILATERAL in text
         assert cut in text
+
+
+def _no_registry(created, revision_store, frame_store):
+    return {"target_frame": _TARGET_FRAME_REF, "release_registry": None}
+
+
+def _note(frame_store, revision_store, release_registry):
+    return write_component(
+        intent={"type": "note_narration", "text": "Disbursements rose."},
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+
+def _without_coordinates(created, revision_store, frame_store):
+    records = revision_store._revisions[created.component_id]
+    records[-1] = dataclasses.replace(records[-1], series_coordinates=None)
+    return {}
+
+
+def _without_row_ids(created, revision_store, frame_store):
+    _strip_table_series_ids(revision_store, created, positions=lambda rows: range(len(rows)))
+    return {}
+
+
+def _drifted_value(created, revision_store, frame_store):
+    frame = _frame()
+    value = frame.frame["columns"].index("value")
+    rows = [[*row[:value], -1.0, *row[value + 1 :]] for row in frame.frame["rows"]]
+    frame_store.put(resolved_frame=dataclasses.replace(frame, frame={**frame.frame, "rows": rows}))
+    return {}
+
+
+def _missing_revision(created, revision_store, frame_store):
+    return {"revision": created.revision + 1}
+
+
+@pytest.mark.parametrize(
+    ("member", "spoil", "refusal"),
+    [
+        pytest.param("note", None, ComponentHoldsNoData, id="note"),
+        pytest.param("line_chart", _without_coordinates, ComponentHoldsNoData, id="no-coordinates"),
+        pytest.param("table", _without_row_ids, ComponentPredatesRowIdentities, id="no-row-ids"),
+        pytest.param("line_chart", _drifted_value, ComponentExportMismatch, id="value-mismatch"),
+        pytest.param("line_chart", _missing_revision, RevisionNotFound, id="missing-revision"),
+        pytest.param("line_chart", _no_registry, TypeError, id="target-without-registry"),
+    ],
+)
+def test_the_shown_rows_refuse_a_card_as_its_export_does(
+    member, spoil, refusal, frame_store, revision_store, release_registry
+):
+    if member == "note":
+        created = _note(frame_store, revision_store, release_registry)
+        options = {}
+    else:
+        created = _create(
+            member=member,
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+        )
+        options = spoil(created, revision_store, frame_store)
+    common = {
+        "component_id": created.component_id,
+        "revision": created.revision,
+        "revision_store": revision_store,
+        "frame_store": frame_store,
+        **options,
+    }
+
+    with pytest.raises(refusal) as shown:
+        component_shown_rows(**common)
+    with pytest.raises(refusal) as exported:
+        export_component_data(**common, format="parquet", bundle=False, site_url=_SITE_URL)
+
+    assert (type(shown.value), str(shown.value)) == (type(exported.value), str(exported.value))
+
+
+@pytest.mark.parametrize("target", [False, True], ids=["stored-frame", "target-frame"])
+@pytest.mark.parametrize("read", ["shown", "export"])
+def test_a_card_read_takes_one_revision_read_and_one_frame_load(
+    read, target, frame_store, revision_store, release_registry, monkeypatch
+):
+    """The stored path loads the card's own frame; the target path loads only the target."""
+    created = _create(
+        member="line_chart",
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+    frame_store.put(resolved_frame=_moved_frame())
+    revisions: list[int] = []
+    loads: list[FrameRef] = []
+    read_revision, load = revision_store.read_revision, frame_store.load
+
+    def counted_read(*, component_id, revision):
+        revisions.append(revision)
+        return read_revision(component_id=component_id, revision=revision)
+
+    def counted_load(*, frame_ref):
+        loads.append(frame_ref)
+        return load(frame_ref=frame_ref)
+
+    monkeypatch.setattr(revision_store, "read_revision", counted_read)
+    monkeypatch.setattr(frame_store, "load", counted_load)
+    common = {
+        "component_id": created.component_id,
+        "revision": created.revision,
+        "revision_store": revision_store,
+        "frame_store": frame_store,
+        **(
+            {"target_frame": _TARGET_FRAME_REF, "release_registry": release_registry}
+            if target
+            else {}
+        ),
+    }
+
+    if read == "shown":
+        component_shown_rows(**common)
+    else:
+        export_component_data(**common, format="parquet", bundle=False, site_url=_SITE_URL)
+
+    assert (revisions, loads) == (
+        [created.revision],
+        [_TARGET_FRAME_REF if target else _FRAME_REF],
+    )

@@ -13,8 +13,8 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
     SelectionRejected,
-    bounded_rows,
     read_rows,
+    saved_card_rows,
 )
 from dfo_apis.presentation.components.selection import encoded as encoded
 from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
@@ -254,9 +254,7 @@ class LegacyFrames:
                 "version_expired", detail="The exact rows of this saved card are unavailable."
             ) from None
         try:
-            return stored_rows(
-                bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
-            )
+            return stored_rows(saved_card_rows(shown))
         except SelectionRejected as exc:
             raise _selection_problem(exc) from None
         except MemoryError:

@@ -27,8 +27,10 @@ from dfo_apis.v2.components import (
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import encode_page_token
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -470,6 +472,59 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     assert response.json()["payload"]["rows"] == [
         {"stat_var": "Amount_ODA", "time_period": "2024", "value": 2.0, "unit": "USD"}
     ]
+
+
+@pytest.mark.parametrize(
+    ("cell_bytes", "refused"), [(500_000, False), (800_000, True)], ids=["fits", "over"]
+)
+def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
+    mapped_component, monkeypatch, cell_bytes, refused
+):
+    """Three rows of `cell_bytes` each: the pass's check of a mapped v1 card refuses it past
+    the 2 MiB row envelope exactly when the `/v2` read of its rows does."""
+    from dfo_apis.presentation.components import component_pass
+    from dfo_apis.presentation.components.selection import SelectionRejected
+    from dfo_apis.v2 import component_render
+
+    _, legacy = mapped_component
+    shown = ShownRows(
+        columns=("stat_var", "time_period", "value", "unit", "note"),
+        rows=tuple(
+            ("dcid:Amount_ODA", str(year), 1.0, "USD", "x" * cell_bytes)
+            for year in (2022, 2023, 2024)
+        ),
+    )
+    monkeypatch.setattr(component_render, "component_shown_rows", lambda **_: shown)
+    monkeypatch.setattr(component_pass, "component_shown_rows", lambda **_: shown)
+    checker = component_pass.LiveComponentPass()
+    monkeypatch.setattr(checker, "_presentation_store", lambda: None)
+    checker._legacy_frames = SimpleNamespace(frame_store=None)
+    state = {"legacy_component_id": OLD, "legacy_revision": 2}
+
+    def outcome(read) -> str | None:
+        try:
+            read()
+        except SelectionRejected as exc:
+            return exc.reason
+        except ProblemError as exc:
+            return exc.code
+        return None
+
+    passed = outcome(
+        lambda: checker._draw_legacy(
+            state, SimpleNamespace(dataset_id="spec_example", version_id="version_next")
+        )
+    )
+    served = outcome(
+        lambda: legacy.rows(
+            SimpleNamespace(editing_state=state),
+            FrameRef(spec_id="spec_example", content_version="version_example"),
+        )
+    )
+
+    assert (passed, served) == (
+        ("limit_exceeded", "select_limit_exceeded") if refused else (None, None)
+    )
 
 
 @pytest.mark.parametrize(
