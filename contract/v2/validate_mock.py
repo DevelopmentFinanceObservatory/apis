@@ -82,6 +82,22 @@ def check_http(record: dict) -> list[str]:
         return []
     found = [(p, m, op) for p, m, op in OPERATIONS if p.match(path)]
     matched = [op for p, m, op in found if m == record["method"]]
+    if not matched and found and record["status"] == 405:
+        # info.description: a method a path does not serve answers 405 method_not_allowed with
+        # an Allow header listing the methods it serves.
+        allow = {k.lower(): v for k, v in record.get("response_headers", {}).items()}.get("allow")
+        served = {m for _, m, _ in found}
+        if record.get("code") != "method_not_allowed":
+            return [f"{record['method']} {path}: 405 with code {record.get('code')}"]
+        if allow is None or {m.strip() for m in allow.split(",")} != served:
+            return [f"{record['method']} {path}: 405 Allow {allow!r}, served {sorted(served)}"]
+        problem = jsonschema.Draft202012Validator(
+            {"$ref": "urn:dfo#/components/schemas/Problem"}, registry=REGISTRY
+        )
+        return [
+            f"{record['method']} {path} 405: {err.message[:160]}"
+            for err in list(problem.iter_errors(record.get("body")))[:3]
+        ]
     if not matched:
         return [
             f"{record['method']} {path}: {record['status']} {record.get('code')}; the path has no "

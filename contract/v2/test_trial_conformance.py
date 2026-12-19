@@ -652,7 +652,7 @@ def test_a_dataset_alone_takes_one_request():
     assert [(c["method"], c["path"].rsplit("/", 1)[-1]) for c in r.api.calls] == [
         ("POST", "versions")
     ]
-    assert r.structured["kept"] is False and "expires_at" in r.structured
+    assert r.structured["retention"] == "temporary" and "expires_at" in r.structured
     assert all(f["state"] == "stored" for f in r.structured["files"].values())
 
 
@@ -712,7 +712,6 @@ def test_withdrawn_version_stops_without_a_rebuild():
     r = run("get_data", {"dataset": ids["spec_31c0"], "version": ids["cv_dead"]}, world("T05"))
     versions = f"/v2/datasets/{ids['spec_31c0']}/versions"
     assert [(c["method"], c["path"]) for c in r.api.calls] == [
-        ("GET", f"{versions}?version={ids['cv_dead']}"),
         ("GET", f"{versions}/{ids['cv_dead']}"),
     ]
     assert r.structured["code"] == "version_withdrawn" and r.structured["action"] == "stop"
@@ -1061,10 +1060,10 @@ def test_restored_unsupported_operation_never_builds_as_a_sum():
     sid, raw = prepare_definition({"identity_version": 2, **request}, rules=rules)
     restored = post_datasets(name, {"id": sid, "definition": json.loads(raw)})
     assert restored.status_code == 201, restored.text
-    for query in ("", "?priority=background"):
+    for body in ({}, {"priority": "background"}):
         build = httpx.post(
-            f"{base()}/{name}/v2/datasets/{sid}/versions{query}",
-            json={},
+            f"{base()}/{name}/v2/datasets/{sid}/versions",
+            json=body,
             headers={"Authorization": "Bearer trial-signed-in-user"},
         )
         assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
@@ -1189,16 +1188,23 @@ def test_a_no_data_part_keeps_its_nearest_and_alternate():
 
 def test_permanent_reaches_the_tool_output():
     r = run("get_data", {"dataset": R01["cited"]}, world("R01"))
-    assert r.structured["permanent"] is True and r.structured["kept"] is True
+    assert r.structured["retention"] == "permanent"
     assert "expires_at" not in r.structured
     assert "Permanent: " in r.text, r.text
 
 
-def test_a_version_read_goes_to_route_9_then_route_10():
-    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, world("R01"))
+def test_a_version_read_goes_to_route_10():
+    name = world("R01")
+    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, name)
     paths = [(c["method"], c["path"]) for c in r.api.calls]
-    assert paths[0][0] == "GET" and "?version=" in paths[0][1], paths
-    assert r.structured["permanent"] is True
+    assert paths == [("GET", f"/v2/datasets/{R01['cited']}/versions/{R01['cited_cv']}")], paths
+    assert r.structured["retention"] == "permanent"
+    # Route 9 lists versions; version= is refused naming the parameter.
+    listing = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['cited']}/versions",
+        params={"version": R01["cited_cv"]},
+    )
+    assert listing.status_code == 400 and listing.json()["parameter"] == "version"
 
 
 def test_score_reports_tool_conflict_after_get_and_the_next_call():
@@ -1316,10 +1322,12 @@ def test_issued_pages_and_rebuilds_are_bound_to_the_version():
                 client.get(url + "/data", params={"format": "json", "page_size": size}).status_code
                 == 400
             )
-        r = client.post(
-            f"{root}/{R01['big']}/versions", params={"rebuild": R01["inline_old"]}, json={}
-        )
+        r = client.post(f"{root}/{R01['big']}/versions", json={"rebuild": R01["inline_old"]})
         assert r.status_code == 404
+        # rebuild and priority go in the body; either in the query is refused naming it.
+        for name, value in (("rebuild", R01["inline_old"]), ("priority", "background")):
+            r = client.post(f"{root}/{R01['big']}/versions", params={name: value}, json={})
+            assert r.status_code == 400 and r.json()["parameter"] == name, r.text
 
 
 def test_plain_job_cannot_swallow_a_rebuild_comparison():

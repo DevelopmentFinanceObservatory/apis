@@ -184,8 +184,8 @@ def next_call(api: Api, item: dict, *, problem: bool = False) -> str:
     )
     path = href.partition("?")[0]
     if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions", path):
-        if rebuilt := re.search(r"rebuild=(cv_\w+)", href):
-            return f"get_data {compact({'dataset': m.group(1), 'version': rebuilt.group(1)})}"
+        if isinstance(body, dict) and body.get("rebuild"):
+            return f"get_data {compact({'dataset': m.group(1), 'version': body['rebuild']})}"
         return f"get_data {compact({'dataset': m.group(1)})}"
     if m := re.fullmatch(r"/v2/datasets/(spec_\w+)/versions/(cv_\w+)", path):
         return f"get_data {compact({'dataset': m.group(1), 'version': m.group(2)})}"
@@ -570,8 +570,7 @@ PAGE_MEMBERS = (
     "inputs",
     "resolved_periods",
     "files",
-    "kept",
-    "permanent",
+    "retention",
     "expires_at",
     "requested",
     "rows_changed",
@@ -583,6 +582,11 @@ UNKNOWN_DIGEST = (
 )
 
 
+def dataset_id(ref: dict | str) -> str:
+    """The id of a dataset reference (DatasetRef)."""
+    return ref["id"] if isinstance(ref, dict) else ref
+
+
 def series_on_page(api: Api, facts: dict, page: int) -> list[dict]:
     """The five series of a page. A version of more than 500 series pages the rest with the
     version's own page_token, so a page past the first 500 reads that same version."""
@@ -590,7 +594,8 @@ def series_on_page(api: Api, facts: dict, page: int) -> list[dict]:
     chunk, offset, token = facts["series"], 0, facts.get("next_page_token")
     while start >= offset + len(chunk) and token:
         r = api.request(
-            "GET", f"/v2/datasets/{facts['dataset']}/versions/{facts['id']}?page_token={token}"
+            "GET",
+            f"/v2/datasets/{dataset_id(facts['dataset'])}/versions/{facts['id']}?page_token={token}",
         )
         if is_problem(r):
             return []
@@ -610,6 +615,7 @@ def facts_page(api: Api, facts: dict, page: int) -> dict:
             pointer="/page",
         )
     body = {k: facts[k] for k in PAGE_MEMBERS if k in facts}
+    body["dataset"] = dataset_id(facts["dataset"])
     body["series"] = series_on_page(api, facts, page)
     body["series_total"] = facts["series_total"]
     if page * SERIES_PAGE < facts["series_total"]:
@@ -617,7 +623,7 @@ def facts_page(api: Api, facts: dict, page: int) -> dict:
     body["next"] = [
         {
             "method": "GET",
-            "href": f"/v2/datasets/{facts['dataset']}/versions/{facts['id']}",
+            "href": f"/v2/datasets/{body['dataset']}/versions/{facts['id']}",
         },
         *facts.get("next", []),
     ]
@@ -671,16 +677,17 @@ def render_facts(
         f"Dataset {body['dataset']}, version {body['id']}, built {body['built_at']}"
         + (f" under {body['release']}." if body.get("release") else ".")
     )
-    if body.get("permanent"):
+    retention = body.get("retention")
+    if retention == "permanent":
         lines.append("Permanent: a citation made this version permanent, and it does not expire.")
-    elif "kept" in body:
-        if body["kept"]:
-            lines.append("Kept by a component: the version stays while the component exists.")
-        else:
-            lines.append(
-                f"Temporary: the version expires {body.get('expires_at')} unless a component "
-                "keeps it."
-            )
+    elif retention == "kept":
+        lines.append("Kept by a component: the version stays while the component exists.")
+    elif retention is not None:
+        # A retention the client does not know reads as temporary with no known expiry.
+        lines.append(
+            f"Temporary: the version expires {body.get('expires_at', 'at an unknown time')} "
+            "unless a component keeps it."
+        )
     if stale or any(w["code"] == "not_refreshed" for w in body.get("warnings") or []):
         lines.append("Stale: tell the user these figures may be out of date. Newer data may exist.")
     cov = body["coverage"]
@@ -722,16 +729,10 @@ def render_facts(
     return "\n".join(lines)
 
 
-def read_version(api: Api, sid: str, vid: str) -> tuple[dict | None, httpx.Response]:
-    """A fixed version as the contract design section 4 reads it: route 9 with `version=` for the retention
-    members (`kept`, `permanent`, `expires_at`), then route 10 for the facts. Returns the list item
-    (None when the list has none, as for a version that has gone) and route 10's response, which is
-    the problem for a version that has gone. A problem of route 9 is its response instead."""
-    listing = api.request("GET", f"/v2/datasets/{sid}/versions?version={vid}")
-    if is_problem(listing):
-        return None, listing
-    item = next((i for i in listing.json()["items"] if i["version"] == vid), None)
-    return item, api.request("GET", f"/v2/datasets/{sid}/versions/{vid}")
+def read_version(api: Api, sid: str, vid: str) -> httpx.Response:
+    """A fixed version's facts, retention among them: route 10, whose problem is the answer for a
+    version that has gone."""
+    return api.request("GET", f"/v2/datasets/{sid}/versions/{vid}")
 
 
 def facts_result(
@@ -741,19 +742,11 @@ def facts_result(
     page: int,
     header: list[str] | None = None,
     assumptions: list[dict] | None = None,
-    item: dict | None = None,
     rebuild: dict | None = None,
 ) -> tuple[str, dict]:
-    """Text and structuredContent of one version's facts. Route 8 already carries retention and
-    file state. Route 10 does not, so `item` is the one item of route 9 for it."""
-    stale = False
-    if item:
-        facts = {**facts, **{k: item[k] for k in ("kept", "permanent", "expires_at") if k in item}}
-        stale = bool(item.get("stale"))
+    """Text and structuredContent of one version's facts, from route 8 or route 10."""
     body = facts_page(api, {**facts, **(rebuild or {})}, page)
-    text = render_facts(
-        api, body, page=page, header=header or [], assumptions=assumptions, stale=stale
-    )
+    text = render_facts(api, body, page=page, header=header or [], assumptions=assumptions)
     return text, body
 
 
@@ -770,8 +763,8 @@ def version_request(
     wait = wait if wait is not None else int(min(VERSION_WAIT_S, api.remaining() - 2))
     r = api.request(
         "POST",
-        f"/v2/datasets/{sid}/versions" + (f"?rebuild={rebuild}" if rebuild else ""),
-        json_body={},
+        f"/v2/datasets/{sid}/versions",
+        json_body={"rebuild": rebuild} if rebuild else {},
         headers={"Prefer": f"wait={wait}"},
     )
     if is_problem(r):
@@ -815,7 +808,7 @@ def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     if "job" in args:
         return (*job_loop(api, args["job"], page), None)
     if "version" in args:
-        item, r = read_version(api, args["dataset"], args["version"])
+        r = read_version(api, args["dataset"], args["version"])
         if is_problem(r) and r.json()["code"] == "version_expired":
             # An expired version is rebuilt in the same call, under the problem line.
             return (
@@ -832,7 +825,7 @@ def tool_get_data(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             )
         if is_problem(r):
             return render_problem(api, r.json()), r.json(), None
-        return (*facts_result(api, r.json(), page=page, item=item), None)
+        return (*facts_result(api, r.json(), page=page), None)
     if "dataset" in args:
         return (*version_request(api, args["dataset"], page=page), None)
     r = api.request("POST", "/v2/search/resolve", json_body={"question": args["question"]})
@@ -869,11 +862,11 @@ def job_loop(api: Api, job_id: str, page: int) -> tuple[str, Any]:
             return render_problem(api, r.json()), r.json()
         job = r.json()
         if job["status"] == "succeeded":
-            # The version the result names: route 9 with `version=`, then route 10.
+            # The version the result names, read at route 10.
             sid, vid = re.fullmatch(
                 r"/v2/datasets/(spec_\w+)/versions/(cv_\w+)", api.local(job["result"]["href"])
             ).groups()
-            item, f = read_version(api, sid, vid)
+            f = read_version(api, sid, vid)
             if is_problem(f):
                 return render_problem(api, f.json()), f.json()
             # The comparison of a rebuild is in the job's result. Route 10 never has it.
@@ -887,7 +880,6 @@ def job_loop(api: Api, job_id: str, page: int) -> tuple[str, Any]:
                 f.json(),
                 page=page,
                 header=[f"Job {job_id} succeeded."],
-                item=item,
                 rebuild=rebuild,
             )
         if job["status"] == "failed":
@@ -959,7 +951,7 @@ def tool_run_steps(api: Api, args: dict) -> tuple[str, Any, dict | None]:
 
 def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     body: dict = {
-        k: args[k] for k in ("kind", "title", "text", "select", "items", "cite", "fix") if k in args
+        k: args[k] for k in ("kind", "title", "text", "select", "items", "fix") if k in args
     }
     if "dataset" in args:
         body["source"] = {
@@ -1021,14 +1013,14 @@ def component_text(api: Api, component: dict, image: httpx.Response | None) -> s
         how = "fixed" if "version" in src else "live"
         drawn = component.get("drawn_on", {}).get("version")
         lines.append(
-            f"Draws on dataset {src['dataset']}, version {drawn} ({how}), "
+            f"Draws on dataset {dataset_id(src['dataset'])}, version {drawn} ({how}), "
             f"{len((component.get('payload') or {}).get('rows', []))} rows shown."
         )
-    if component.get("cite"):
-        lines.append(
-            "Citation: its version is permanent. The link is "
-            f"{api.absolute('/v2/datasets/' + src['dataset'] + '/versions/' + src['version'])}."
+    if component["kind"] == "citation":
+        link = component.get("cite_as") or api.absolute(
+            (component.get("links") or {}).get("version", "")
         )
+        lines.append(f"Citation: its version is permanent. The link is {link}.")
     if component.get("items"):
         lines.append(
             "Items: " + ", ".join(i if isinstance(i, str) else i["id"] for i in component["items"])
@@ -1065,7 +1057,7 @@ def tool_describe(api: Api, args: dict) -> tuple[str, Any, dict | None]:
         if is_problem(r):
             return render_problem(api, r.json()), r.json(), None
         job = r.json()
-        line = f"Job {job['id']} builds dataset {job['dataset']}: {job['status']}."
+        line = f"Job {job['id']} builds dataset {dataset_id(job['dataset'])}: {job['status']}."
         if job.get("result"):
             line += f" Version {job['result']['version']}; get_data with the job or the version reads it."
         return line, job, None
@@ -1095,14 +1087,12 @@ def dataset_text(api: Api, ds: dict) -> str:
     nv = ds.get("latest_version")
     if nv:
         state = (
-            "permanent"
-            if nv.get("permanent")
-            else "kept"
-            if nv.get("kept")
-            else f"temporary until {nv.get('expires_at')}"
+            nv["retention"]
+            if nv.get("retention") in ("permanent", "kept")
+            else f"temporary until {nv.get('expires_at', 'an unknown time')}"
         )
         stale = ", stale" if nv.get("stale") else ""
-        lines.append(f"Latest version {nv['version']}, built {nv['built_at']}, {state}{stale}.")
+        lines.append(f"Latest version {nv['id']}, built {nv['built_at']}, {state}{stale}.")
     else:
         lines.append("No stored version. get_data with the dataset builds one.")
     definition = compact(ds.get("definition", {}))

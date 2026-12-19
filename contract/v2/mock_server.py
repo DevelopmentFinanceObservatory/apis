@@ -507,6 +507,79 @@ def data_href(sid: str, vid: str, fmt: str) -> str:
     return f"/v2/datasets/{sid}/versions/{vid}/data?format={fmt}"
 
 
+def dataset_ref(sid: str) -> dict:
+    """A dataset as a response names it (DatasetRef)."""
+    return {"id": sid, "href": f"/v2/datasets/{sid}"}
+
+
+def next_request(
+    method: str, href: str, *, body: dict | None = None, body_schema: str | None = None
+) -> dict:
+    """One `next` item (NextRequest): a POST or PATCH has exactly one of body and body_schema,
+    and any other method has neither."""
+    item: dict = {"method": method, "href": href}
+    if method in ("POST", "PATCH"):
+        if (body is None) == (body_schema is None):
+            raise ValueError(f"a next {method} has one of body and body_schema: {href}")
+        item.update({"body": body} if body is not None else {"body_schema": body_schema})
+    elif body is not None or body_schema is not None:
+        raise ValueError(f"a next {method} has no body: {href}")
+    return item
+
+
+# A dataset the caller writes, as dataset_unknown and the facts name it.
+STORE_DEFINITION = next_request("POST", "/v2/datasets", body_schema="DatasetCreateRequest")
+
+
+def wire_rows(world: World, entry: dict) -> list[dict]:
+    """A version's rows as route 11's format=json and a component payload serve them
+    (FrameRow): stat_var bare, beside the line's label."""
+    ds = world.dataset(entry["dataset"]) or {}
+    definition = ds.get("definition") or {}
+    stat_var = definition.get("variable") or (definition.get("shape") or {}).get(
+        "measure", "Derived_Value"
+    )
+    return [
+        {
+            "stat_var": stat_var.removeprefix("dcid:"),
+            "time_period": r["period"],
+            "value": r["value"],
+            "unit": entry["unit"],
+            "provenance": entry["source"],
+            "series": r["series"],
+        }
+        for r in frame_rows(entry)
+    ]
+
+
+def files_of(world: World, vid: str, entry: dict) -> dict:
+    """The version's files by format (Files)."""
+    sid, rows = entry["dataset"], frame_rows(entry)
+    declared = entry.get("rows", len(rows))
+    files: dict = {}
+    for fmt in entry["files"]:
+        if fmt in ("csv", "parquet"):
+            data = file_bytes(world, vid, entry, fmt)
+            files[fmt] = {
+                "href": data_href(sid, vid, fmt),
+                # A world may declare more rows than its fixture holds. The size follows the declared count.
+                "bytes": len(data) * max(1, declared // max(1, len(rows))),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        else:
+            files[fmt] = {"href": data_href(sid, vid, fmt)}
+    # Every file has a state. A fresh build writes its xlsx after a few reads.
+    recent = NOW - parse_iso(entry["built_at"]) <= FRESH_BUILD
+    for fmt, f in files.items():
+        pending = (
+            fmt == "xlsx" and recent and world.reads[vid] < entry.get("xlsx_ready_after_reads", 0)
+        )
+        f["state"] = "pending" if pending else "stored"
+        if pending:
+            f["ready_in"] = 20
+    return files
+
+
 def facts(world: World, vid: str, entry: dict) -> dict:
     sid = entry["dataset"]
     series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
@@ -522,21 +595,9 @@ def facts(world: World, vid: str, entry: dict) -> dict:
     }
     if entry.get("held_back"):
         coverage["held_back"] = entry["held_back"]
-    files: dict = {}
-    for fmt in entry["files"]:
-        if fmt in ("csv", "parquet"):
-            data = file_bytes(world, vid, entry, fmt)
-            files[fmt] = {
-                "href": data_href(sid, vid, fmt),
-                # A world may declare more rows than its fixture holds. The size follows the declared count.
-                "bytes": len(data) * max(1, coverage["rows"] // max(1, len(rows))),
-                "sha256": hashlib.sha256(data).hexdigest(),
-            }
-        else:
-            files[fmt] = {"href": data_href(sid, vid, fmt)}
     out = {
         "id": vid,
-        "dataset": sid,
+        "dataset": dataset_ref(sid),
         "built_at": entry["built_at"],
         "release": RELEASE,
         "sentence": entry["sentence"],
@@ -550,7 +611,7 @@ def facts(world: World, vid: str, entry: dict) -> dict:
         "citation": [
             {"source": entry["source"], "level": entry["level"], "licence": entry["licence"]}
         ],
-        "files": files,
+        "files": files_of(world, vid, entry),
         "dimensions": [
             {"name": "period", "type": "string"},
             {"name": "series", "type": "string"},
@@ -561,7 +622,8 @@ def facts(world: World, vid: str, entry: dict) -> dict:
             "sources": [{"source": entry["source"], "revision": "2026-11", "known_by": "release"}],
         },
         "warnings": entry.get("warnings", []),
-        "next": [{"method": "POST", "href": "/v2/datasets"}],
+        "next": [STORE_DEFINITION],
+        **retention_of(world, vid, entry),
     }
     if len(series) > 500:
         out["next_page_token"] = "500"
@@ -585,47 +647,34 @@ def series_chunk(world: World, vid: str, entry: dict, token: str) -> dict:
     return body
 
 
-def with_retention(world: World, vid: str, entry: dict, body: dict) -> dict:
-    """Route 8 adds the members that change after the build: kept, expires_at, file state."""
-    ref = version_ref(world, vid, entry)
-    recent = NOW - parse_iso(entry["built_at"]) <= FRESH_BUILD
-    files = {}
-    for fmt, f in body["files"].items():
-        pending = (
-            fmt == "xlsx" and recent and world.reads[vid] < entry.get("xlsx_ready_after_reads", 0)
-        )
-        files[fmt] = {**f, "state": "pending" if pending else "stored"}
-        if pending:
-            files[fmt]["ready_in"] = 20
-    retention = {k: ref[k] for k in ("kept", "permanent", "expires_at") if k in ref}
-    return {**body, "files": files, **retention}
+def retention_of(world: World, vid: str, entry: dict) -> dict:
+    """retention, and expires_at exactly when it is temporary (Retention, RetentionRule). A
+    citation makes a version permanent, and it stays when the citation is withdrawn. A
+    signed-in caller's live component keeps the version it draws."""
+    if entry.get("permanent", False) or vid in world.cited:
+        return {"retention": "permanent"}
+    held = any(
+        c.get("owner")
+        and c["revs"][-1].get("drawn_on", {}).get("version") == vid
+        and not c.get("withdrawn")
+        for c in world.components.values()
+    )
+    if entry.get("kept", False) or held:
+        return {"retention": "kept"}
+    return {"retention": "temporary", "expires_at": entry["expires_at"]}
 
 
 def version_ref(world: World, vid: str, entry: dict) -> dict:
+    """The dataset's latest_version and one item of route 9 (VersionRef)."""
     ds = world.dataset(entry["dataset"]) or {}
-    is_newest = newest_of(world, entry["dataset"]) == vid
-    holders = [
-        c
-        for c in world.components.values()
-        if c.get("owner")
-        and c["revs"][-1].get("drawn_on", {}).get("version") == vid
-        and not c.get("withdrawn")
-    ]
-    # A citation makes a version permanent, and it stays when the citation is withdrawn.
-    permanent = entry.get("permanent", False) or vid in world.cited
-    out = {
-        "version": vid,
+    return {
+        "id": vid,
         "built_at": entry["built_at"],
         "release": RELEASE,
-        "stale": bool(ds.get("stale")) and is_newest,
-        "kept": entry.get("kept", False) or permanent or bool(holders),
-        "permanent": permanent,
-        "expires_at": entry["expires_at"],
+        "stale": bool(ds.get("stale")) and newest_of(world, entry["dataset"]) == vid,
+        **retention_of(world, vid, entry),
         "href": f"/v2/datasets/{entry['dataset']}/versions/{vid}",
     }
-    if permanent:
-        del out["expires_at"]
-    return out
 
 
 def newest_of(world: World, sid: str) -> str | None:
@@ -802,11 +851,7 @@ def post_answers(ctx: Ctx) -> Response:
     }
     if status == "definite" and len(parts) == 1:
         body["next"] = [
-            {
-                "method": "POST",
-                "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
-                "body": {},
-            }
+            next_request("POST", f"/v2/datasets/{parts[0]['dataset']['id']}/versions", body={})
         ]
     return answer_response(ctx, body, route=False)
 
@@ -818,7 +863,7 @@ def dataset_unknown(ctx: Ctx, sid: str) -> Response:
     return ctx.problem(
         "dataset_unknown",
         f"No stored definition has the id {sid}. Store the definition again to get the same id.",
-        next=[{"method": "POST", "href": "/v2/datasets"}],
+        next=[STORE_DEFINITION],
     )
 
 
@@ -868,6 +913,15 @@ OPTION_ROLES = (
 )
 
 
+# The kind of each option (OptionItem); any other role is a constraint slot.
+OPTION_KINDS = {
+    **dict.fromkeys(("provider", "recipient", "place"), "entity"),
+    **dict.fromkeys(("source", "unit", "method"), "facet"),
+    "currency": "currency",
+    "base_year": "base_year",
+}
+
+
 def get_options(ctx: Ctx, id: str) -> Response:
     if bad := check_spec(ctx, id):
         return bad
@@ -909,8 +963,12 @@ def get_options(ctx: Ctx, id: str) -> Response:
         items = items[currency]
     size = int(ctx.query.get("page_size", 50))
     start = int(ctx.query.get("page_token") or 0)
+    kind = OPTION_KINDS.get(role, "slot")
     # No mock read is cut, so every page is complete.
-    page: dict = {"items": items[start : start + size], "partial": False}
+    page: dict = {
+        "items": [{"kind": kind, **item} for item in items[start : start + size]],
+        "partial": False,
+    }
     if start + size < len(items):
         page["next_page_token"] = str(start + size)
     return ctx.json(page, cache="short")
@@ -1363,13 +1421,7 @@ def run_derive(ctx: Ctx, sid: str) -> tuple[dict | None, Response | None]:
                     f"Step {step['as']} could not match every key of {step['input']} to "
                     f"{step['of']}. To divide one by the other, use operation quotient.",
                     pointer=f"/derive/steps/{i}",
-                    next=[
-                        {
-                            "method": "POST",
-                            "href": "/v2/datasets",
-                            "body": {"derive": body},
-                        }
-                    ],
+                    next=[next_request("POST", "/v2/datasets", body={"derive": body})],
                 )
             frames[step["as"]] = {**src, "points": out, "unit": "percent"}
         else:  # aggregate
@@ -1430,20 +1482,14 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
         return ctx.problem(
             "version_expired",
             f"This version expired on {entry['expires_at'][:10]}.",
-            next=[
-                {
-                    "method": "POST",
-                    "href": f"/v2/datasets/{sid}/versions?rebuild={vid}",
-                    "body": {},
-                }
-            ],
+            next=[next_request("POST", f"/v2/datasets/{sid}/versions", body={"rebuild": vid})],
         )
     if state == "replaced":
         new = entry["replaced_by"]
         return ctx.problem(
             "version_replaced",
             "This version was corrected.",
-            next=[{"method": "GET", "href": f"/v2/datasets/{sid}/versions/{new}"}],
+            next=[next_request("GET", f"/v2/datasets/{sid}/versions/{new}")],
         )
     return ctx.problem("version_withdrawn", "This version was withdrawn. It cannot be served.")
 
@@ -1467,14 +1513,16 @@ def new_job(ctx: Ctx, sid: str, req: dict, rows: int) -> dict:
     return job
 
 
-def job_body(job: dict) -> dict:
+def job_body(world: World, job: dict) -> dict:
+    """A job (Job): done on every one, and a succeeded job's result (JobResult)."""
     done = job["status"] == "succeeded"
     share = 1 if done else min(job["reads"] / job["finish_on_read"], 0.9)
     body = {
         "id": job["id"],
         "kind": "build",
-        "dataset": job["dataset"],
+        "dataset": dataset_ref(job["dataset"]),
         "status": job["status"],
+        "done": done,
         "progress": {
             "rows_written": int(job["rows_estimated"] * share),
             "rows_estimated": job["rows_estimated"],
@@ -1483,7 +1531,9 @@ def job_body(job: dict) -> dict:
     }
     if done:
         body["result"] = {
+            "kind": "version",
             "version": job["version"],
+            "files": files_of(world, job["version"], world.version(job["version"])),
             "href": f"/v2/datasets/{job['dataset']}/versions/{job['version']}",
             **job.get("result_extra", {}),
         }
@@ -1492,7 +1542,7 @@ def job_body(job: dict) -> dict:
 
 def job_accepted(ctx: Ctx, job: dict, wait: int) -> Response:
     return ctx.json(
-        job_body(job),
+        job_body(ctx.world, job),
         status=202,
         headers={
             "Location": f"/v2/jobs/{job['id']}",
@@ -1524,6 +1574,9 @@ def post_versions(ctx: Ctx, id: str) -> Response:
         return bad
     if (pointer := schema_errors(data, "VersionRequest")) is not None:
         return ctx.problem("request_invalid", "Send the JSON body {}.", pointer=pointer)
+    for name in ("rebuild", "priority"):
+        if name in ctx.query:
+            return ctx.problem("request_invalid", f"Send {name} in the JSON body.", parameter=name)
     if bad := check_spec(ctx, id):
         return bad
     fmt = ctx.query.get("format")
@@ -1536,7 +1589,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
     world, ds = ctx.world, ctx.world.dataset(id)
     wait = prefer_wait(ctx, 25)
     req = ds.get("request", {"kind": "stored"})
-    rebuild = ctx.query.get("rebuild")
+    rebuild = data.get("rebuild")
     if rebuild and (not world.version(rebuild) or world.version(rebuild)["dataset"] != id):
         return dataset_unknown(ctx, id)
     if rebuild and req.get("version"):
@@ -1558,7 +1611,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             f"This build is about {rows:,} rows. A build without a token stops at "
             "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
         )
-    if ctx.query.get("priority") == "background":
+    if data.get("priority") == "background":
         # The trial job advances by polling. It can only return a scripted version.
         version = req.get("version") or newest_of(world, id)
         if not version or not world.version(version):
@@ -1599,7 +1652,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
     world.reads[vid] += 1
     href = f"/v2/datasets/{id}/versions/{vid}"
     body = {
-        **with_retention(world, vid, entry, facts(world, vid, entry)),
+        **facts(world, vid, entry),
         **(rebuild_members(world, rebuild, vid) if rebuild else {}),
     }
     if fmt:
@@ -1619,6 +1672,12 @@ def post_versions(ctx: Ctx, id: str) -> Response:
 
 
 def list_versions(ctx: Ctx, id: str) -> Response:
+    if "version" in ctx.query:
+        return ctx.problem(
+            "request_invalid",
+            "One version's facts are at /v2/datasets/{id}/versions/{cv}.",
+            parameter="version",
+        )
     if bad := check_spec(ctx, id):
         return bad
     ds = ctx.world.dataset(id)
@@ -1642,8 +1701,6 @@ def list_versions(ctx: Ctx, id: str) -> Response:
             or ds.get("newest") == v
         )
     ]
-    if version := ctx.query.get("version"):
-        entries = [(v, e) for v, e in entries if v == version]
     since = ctx.query.get("since")
     if since:
         base = ctx.world.version(since)
@@ -1680,7 +1737,7 @@ def get_version(ctx: Ctx, id: str, cv: str) -> Response:
     body = series_chunk(ctx.world, cv, entry, token) if token else facts(ctx.world, cv, entry)
     if body.get("next_page_token"):
         ctx.world.issued_pages.add((cv, body["next_page_token"]))
-    return ctx.json(body, cache="stored", etag=digest_tag(canonical(body).encode()))
+    return ctx.json(body, cache="short", etag=digest_tag(canonical(body).encode()))
 
 
 def sign(world: str, name: str, expires: int) -> str:
@@ -1703,7 +1760,7 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
     if fmt not in ("csv", "parquet", "xlsx", "bundle", "json"):
         return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", pointer="/format")
     if fmt == "json":
-        rows = frame_rows(entry)
+        rows = wire_rows(ctx.world, entry)
         size = min(int(ctx.query.get("page_size", 50)), 500)
         start = int(ctx.query.get("page_token") or 0)
         page: dict = {"items": rows[start : start + size]}
@@ -1715,7 +1772,7 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
         return ctx.problem(
             "too_many_rows",
             f"This version has {total:,} rows, over the 1,048,576 rows of a sheet.",
-            next=[{"method": "GET", "href": data_href(id, cv, "parquet")}],
+            next=[next_request("GET", data_href(id, cv, "parquet"))],
         )
     if fmt == "xlsx" and ctx.world.reads[cv] < entry.get("xlsx_ready_after_reads", 0):
         return ctx.problem(
@@ -1746,7 +1803,7 @@ def get_job(ctx: Ctx, id: str) -> Response:
         if "prefer" in ctx.request.headers
         else None
     )
-    return ctx.json(job_body(job), headers=extra)
+    return ctx.json(job_body(ctx.world, job), headers=extra)
 
 
 def node(ctx: Ctx, nid: str) -> dict | None:
@@ -1829,6 +1886,8 @@ def get_node_members(ctx: Ctx) -> Response:
 def component_view(world: World, component: dict, revision: int | None = None) -> dict:
     body = copy.deepcopy(component["revs"][(revision or component["revision"]) - 1])
     pins = body.pop("_pins", {})
+    if "source" in body:
+        body["source"] = {**body["source"], "dataset": dataset_ref(body["source"]["dataset"])}
     if body["kind"] == "page":
         body["live"] = has_live_item(world, body.get("items", []), pins)
     body["revisions"] = [
@@ -1852,14 +1911,14 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
         return None, ctx.problem(
             "not_found",
             f"Dataset {sid} has no stored version to draw on. Get its data first.",
-            next=[{"method": "POST", "href": f"/v2/datasets/{sid}/versions", "body": {}}],
+            next=[next_request("POST", f"/v2/datasets/{sid}/versions", body={})],
         )
     entry, bad = version_or_problem(ctx, sid, vid)
     if bad:
         return None, bad
     limit = (req.get("select") or {}).get("limit", 10)
     labels = list(entry["points"])[:limit]
-    rows = [r for r in frame_rows(entry) if r["series"] in labels][:50]
+    rows = [r for r in wire_rows(ctx.world, entry) if r["series"] in labels][:50]
     return {
         "drawn_on": {"version": vid, "fallback": None},
         "payload": {"rows": rows},
@@ -1886,8 +1945,7 @@ def post_components(ctx: Ctx) -> Response:
         )
     sent = canonical(
         by_value(
-            {"published": True}
-            | {k: v for k, v in data.items() if k not in ("listed", "cite") or v is not False}
+            {"published": True} | {k: v for k, v in data.items() if k != "listed" or v is not False}
         )
     )
     # The mock's clock stands still, so a key lasts as long as its component does.
@@ -1900,11 +1958,10 @@ def post_components(ctx: Ctx) -> Response:
                 "Send a new key to create another component.",
             )
         return ctx.json(component_view(ctx.world, ctx.world.components[made]), digest=True)
-    if data.get("cite") and not owner:
+    citation = data["kind"] == "citation"
+    if citation and not owner:
         return ctx.problem(
-            "request_invalid",
-            "A citation needs a signed-in caller's token or key.",
-            pointer="/cite",
+            "unauthenticated", "A citation needs a signed-in caller's token with scope components."
         )
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
@@ -1925,13 +1982,17 @@ def post_components(ctx: Ctx) -> Response:
         "id": cid,
         "kind": data["kind"],
         "revision": 1,
-        **{k: data[k] for k in ("title", "text", "source", "select", "items", "cite") if k in data},
+        **{k: data[k] for k in ("title", "text", "source", "select", "items") if k in data},
         **drawn,
         "published": data.get("published", True),
         "listed": False,
         "created_at": iso(NOW),
     }
     body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
+    if citation:
+        vid = drawn["drawn_on"]["version"]
+        body["cite_as"] = f"https://developmentfinance.org/v/{vid}"
+        body["links"]["version"] = f"/v2/datasets/{data['source']['dataset']}/versions/{vid}"
     if not owner and drawn:
         body["warnings"] = [
             {
@@ -1947,7 +2008,7 @@ def post_components(ctx: Ctx) -> Response:
     component = {"id": cid, "owner": owner, "revision": 1, "revs": [body]}
     ctx.world.components[cid] = component
     ctx.world.creates[(owner, keys[0])] = (sent, cid)
-    if data.get("cite"):
+    if citation:
         ctx.world.cited.add(drawn["drawn_on"]["version"])
     if not owner:
         ctx.world.components_today += 1
@@ -2040,7 +2101,7 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
             "edit_conflict",
             "The component changed since you read it. Read it again, then send the change.",
             current=current,
-            next=[{"method": "GET", "href": f"/v2/components/{id}"}],
+            next=[next_request("GET", f"/v2/components/{id}")],
         )
     return component, None
 
@@ -2139,12 +2200,12 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             )
     body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
-    if body.get("cite"):
-        if "version" not in body["source"] or body.get("published") is False:
+    if body["kind"] == "citation":
+        if "version" not in body["source"] or "published" in data:
             return ctx.problem(
                 "request_invalid",
-                "A citation is a fixed, published source component.",
-                pointer="/cite",
+                "A citation names a version and is always published.",
+                pointer="/published" if "published" in data else "/source/version",
             )
         ctx.world.cited.add(body["drawn_on"]["version"])
     for item, revision in body.get("_pins", {}).items():
@@ -2187,7 +2248,13 @@ def list_components(ctx: Ctx) -> Response:
 
 
 def get_service(ctx: Ctx) -> Response:
-    return ctx.json({"release": RELEASE, **SERVICE}, cache="short")
+    """The service document (ServiceDocument). limits are the contract's x-limits by tier, as
+    the service publishes them, beside the response caps."""
+    limits = {k: v for k, v in SPEC["x-limits"].items() if isinstance(v, dict)}
+    limits |= {"answer_parts": 6, "series_page": 500}
+    return ctx.json(
+        {"release": RELEASE, **SERVICE, "limits": limits, "deprecations": []}, cache="short"
+    )
 
 
 def get_openapi(ctx: Ctx) -> Response:
