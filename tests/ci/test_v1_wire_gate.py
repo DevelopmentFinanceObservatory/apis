@@ -1071,13 +1071,13 @@ def test_a_push_compares_with_dev_and_a_push_to_dev_with_its_old_tip(
     old_tip = git("rev-parse", "HEAD", cwd=head)
     git("commit", "-q", "--allow-empty", "-m", "same tree", cwd=head)
 
-    def base_for(before: str, event: str = "push") -> tuple[str, str]:
+    def base_for(before: str, event: str = "push", cwd: Path = head) -> tuple[str, str]:
         output = tmp_path / "output"
         output.write_text("", encoding="utf-8")
         env = {"PATH": os.environ["PATH"], "EVENT": event, "BEFORE": before}
         done = subprocess.run(
             ["bash", "-c", script],
-            cwd=head,
+            cwd=cwd,
             env={**env, "GITHUB_OUTPUT": str(output), "HOME": str(tmp_path)},
             capture_output=True,
             text=True,
@@ -1109,6 +1109,29 @@ def test_a_push_compares_with_dev_and_a_push_to_dev_with_its_old_tip(
         sha, printed = base_for(before, event)
         assert (sha, printed.strip()) == ("", f"{no_base}, and {why}")
     git("branch", "-f", "dev", dev, cwd=origin)
+
+    # A head that shares no history with dev, and a shallow clone, each name the commits.
+    git("checkout", "-q", "--orphan", "unrelated", cwd=head)
+    git("commit", "-qm", "unrelated", cwd=head)
+    unrelated = git("rev-parse", "HEAD", cwd=head)
+    sha, printed = base_for(old_tip)
+    assert (sha, printed.strip()) == (
+        "",
+        f"::error title=v1 wire gate::{unrelated} and dev's tip {dev} have no merge base: "
+        "the branch shares no history with dev",
+    )
+    git("checkout", "-q", "feature", cwd=head)
+    shallow = tmp_path / "shallow"
+    git(
+        "clone", "-q", "--depth", "1", "-b", "feature", f"file://{head}", str(shallow), cwd=tmp_path
+    )
+    git("remote", "set-url", "origin", f"file://{origin}", cwd=shallow)
+    sha, printed = base_for(old_tip, cwd=shallow)
+    assert (sha, printed.strip()) == (
+        "",
+        f"::error title=v1 wire gate::the clone of {head_sha} is shallow, so its merge base "
+        f"with dev's tip {dev} cannot be found; check it out with fetch-depth: 0",
+    )
 
     listed = origin / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     listed.parent.mkdir(parents=True)

@@ -83,6 +83,9 @@ on:
       - tests/apis/v2/test_inline_handoff_live.py
       - src/dfo_apis/presentation/shares/**
       - tests/apis/v2/test_derived_build_live.py
+      - tests/apis/datasets/test_normalise_recipes_live.py
+      - tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
+      - tests/apis/stores/specs/test_held_digests_live.py
       - .github/workflows/migrations.yml
       - scripts/rollback_rehearsal.py
       - .github/scripts/migration_manifests.py
@@ -178,6 +181,9 @@ on:
       - tests/apis/v2/test_inline_handoff_live.py
       - src/dfo_apis/presentation/shares/**
       - tests/apis/v2/test_derived_build_live.py
+      - tests/apis/datasets/test_normalise_recipes_live.py
+      - tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
+      - tests/apis/stores/specs/test_held_digests_live.py
       - .github/workflows/migrations.yml
       - scripts/rollback_rehearsal.py
       - .github/scripts/migration_manifests.py
@@ -536,6 +542,7 @@ jobs:
             tests/apis/presentation/components/test_component_write_crash_live.py \
             tests/apis/presentation/store/test_v2_component_map.py \
             tests/apis/stores/database/test_v2_schema_live.py \
+            tests/apis/stores/database/test_id_map_pinned_move_live.py \
             tests/apis/v2/test_component_write_routes_live.py \
             tests/apis/v2/test_guest_snapshot_transfer_live.py | tee component.log
           if grep -E "SKIPPED.*DSN" component.log; then
