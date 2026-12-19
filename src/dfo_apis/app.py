@@ -35,6 +35,7 @@ from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.stores.database.component_live import ComponentWriteSettings
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
@@ -81,7 +82,6 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_search: bool = False
     v2_mount_graph: bool = False
     v2_mount_components: bool = False
-    v2_component_writes: bool = False
     admission: Literal["modules", "classes"] = "modules"
 
     @field_validator(
@@ -100,7 +100,6 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_search",
         "v2_mount_graph",
         "v2_mount_components",
-        "v2_component_writes",
         mode="before",
     )
     @classmethod
@@ -427,7 +426,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
         )
     else:
         groups = v2_route_groups()
-        component_writes = "components" in groups and flags.v2_component_writes
+        component_writes = "components" in groups and ComponentWriteSettings().v2_component_writes
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
         search_deps = SearchDepsCell() if "search" in groups else None

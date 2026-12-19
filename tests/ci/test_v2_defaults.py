@@ -8,6 +8,7 @@ from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
 from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
 from dfo_apis.presentation.shares.door import answer_shares_enabled
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers
+from dfo_apis.stores.database.component_live import ComponentWriteSettings, scheduling_enabled
 from dfo_apis.stores.specs.runtime import IdentitySettings
 from dfo_data_tools.platform.memo import memo_enabled
 from scripts.check_migration_numbers import check
@@ -27,6 +28,7 @@ from search.engine.definition_rows import definition_rows_enabled
             "DFO_V2_DEFINITION_ROWS", definition_rows_enabled, "true", id="definition-rows"
         ),
         pytest.param("DFO_V2_ANSWER_SHARES", answer_shares_enabled, "true", id="answer-shares"),
+        pytest.param("DFO_V2_COMPONENT_WRITES", scheduling_enabled, "true", id="component-writes"),
     ],
 )
 def test_v2_production_defaults(
@@ -120,9 +122,9 @@ def test_component_writes_are_disabled_independently_of_the_reader_mount(
     monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
     monkeypatch.delenv("DFO_V2_COMPONENT_WRITES", raising=False)
     assert _SurfaceFlags().v2_mount_components
-    assert not _SurfaceFlags().v2_component_writes
+    assert not ComponentWriteSettings().v2_component_writes
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
-    assert _SurfaceFlags().v2_component_writes
+    assert ComponentWriteSettings().v2_component_writes
 
 
 def test_migration_numbers_advance_in_separate_blocks() -> None:
@@ -157,6 +159,7 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
         "environment": "v2",
         "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
         "target_sha": "${{ inputs.target_sha || '' }}",
+        "override_compatibility": "${{ inputs.override_compatibility || '' }}",
     }
     assert job["needs"] == "ci"
     assert job["if"] == "needs.ci.outputs.deploy_attempt == github.run_attempt"
