@@ -41,8 +41,13 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    StoredBytesMismatch,
 )
-from dfo_apis.stores.specs.identity import RecomputedIdentity, recompute_identity
+from dfo_apis.stores.specs.identity import (
+    RecomputedIdentity,
+    recompute_identity,
+    stored_identity,
+)
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -308,18 +313,25 @@ def store_v2_definition(
     `dataset_id` with the dataset's `v2_dataset` row (`_register_in`). Each write inserts when
     absent, so a second call writes nothing and answers `EXISTING`. Answer `COLLIDED`, having
     written nothing, when the registry has other bytes under `dataset_id`:
-    `LiveSpecRegistry.register_definition` of the same definition quarantines that collision
-    and raises it. A derived definition first locks the rows of its inputs (`_lock_inputs`).
+    `LiveSpecRegistry.register_canonical` of the same bytes quarantines that collision and
+    raises it. A derived definition first locks the rows of its inputs (`_lock_inputs`).
+
+    `canonical` is stored as given, proved by its bytes alone (`identity.stored_identity`):
+    a new definition is canonicalised under the current rules before it reaches the store, and
+    a restore or a promotion hands over bytes the registry or a definition row already holds,
+    so an alias row added since leaves them storable.
 
     Raises:
         SpecIdMismatch: `canonical` does not hash to `dataset_id`.
+        IdentityError: `canonical` is not the RFC 8785 encoding of an identity version 2
+            definition (`identity.stored_identity`).
         IdentityQuarantined: `dataset_id` is quarantined.
         InputMissing: the definition is derived and an input is not stored.
     """
+    if (computed := identity.mint_spec_id(canonical)) != dataset_id:
+        raise SpecIdMismatch(supplied=dataset_id, computed=computed)
+    recomputed = stored_identity(dataset_id, canonical)
     document = json.loads(canonical)
-    recomputed = recompute_identity(document)
-    if recomputed.spec_id != dataset_id:
-        raise SpecIdMismatch(supplied=dataset_id, computed=recomputed.spec_id)
     if isinstance(inputs := document.get("inputs"), dict):
         _lock_inputs(tx, inputs)
     registration = _register_in(tx, recomputed, schema_version=schema_version, trace_id=None)
@@ -349,7 +361,31 @@ class LiveSpecRegistry:
         recomputed = recompute_identity(identity_definition)
         if supplied_spec_id != recomputed.spec_id:
             raise SpecIdMismatch(supplied=supplied_spec_id, computed=recomputed.spec_id)
+        return self._register(recomputed, schema_version=schema_version, trace_id=trace_id)
 
+    def register_canonical(
+        self,
+        *,
+        canonical: bytes,
+        schema_version: int,
+        supplied_spec_id: str,
+        trace_id: str | None = None,
+    ) -> RegisteredDefinition:
+        """Register the canonical identity version 2 bytes `canonical` as stored, proved by
+        themselves (`identity.stored_identity`), with no rule read: the collision path of
+        `store_v2_definition`, which quarantines bytes the registry holds other bytes against.
+        Raises as `register_definition` raises, and `IdentityError` as `stored_identity`
+        raises."""
+        if (computed := identity.mint_spec_id(canonical)) != supplied_spec_id:
+            raise SpecIdMismatch(supplied=supplied_spec_id, computed=computed)
+        recomputed = stored_identity(supplied_spec_id, canonical)
+        return self._register(recomputed, schema_version=schema_version, trace_id=trace_id)
+
+    def _register(
+        self, recomputed: RecomputedIdentity, *, schema_version: int, trace_id: str | None
+    ) -> RegisteredDefinition:
+        """Insert or compare the verified `recomputed` in one transaction, then quarantine and
+        raise a collision (`_refuse_unregistered`)."""
         # Raise safe summaries outside the except block to keep driver messages out of context.
         # Pool timeouts map to retryable unavailability.
         # Other failures map to store errors.
@@ -361,6 +397,8 @@ class LiveSpecRegistry:
                 registration = _register_in(
                     tx, recomputed, schema_version=schema_version, trace_id=trace_id
                 )
+        except StoredBytesMismatch:
+            raise
         except PoolTimeoutError as exc:
             failure = f"registering spec_id {recomputed.spec_id!r} failed: {safe_diagnostics(exc)}"
             unavailable = True
@@ -426,6 +464,8 @@ class LiveSpecRegistry:
                             "ON CONFLICT (posted_spec_id, served_spec_id) DO NOTHING",
                             (posted_spec_id, served.spec_id),
                         )
+        except StoredBytesMismatch:
+            raise
         except PoolTimeoutError as exc:
             failure = f"registering spec_id {served.spec_id!r} failed: {safe_diagnostics(exc)}"
             unavailable = True

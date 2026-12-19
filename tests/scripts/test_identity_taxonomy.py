@@ -15,7 +15,13 @@ from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.five_tuples import taxonomy_families_by_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
-from scripts.identity_taxonomy import catalogue_rows, export_taxonomy, served_rows
+from scripts.identity_taxonomy import (
+    catalogue_rows,
+    declared_datasets,
+    export_taxonomy,
+    served_rows,
+    write_taxonomy,
+)
 
 _INDEX = Path(__file__).resolve().parents[1] / "fixtures" / "code_index" / "index.json.gz"
 
@@ -275,6 +281,25 @@ def test_undeclared_provenances_share_one_family_and_declared_datasets_split(pay
     assert not family.variables
 
 
+def test_a_row_a_declared_and_an_undeclared_provenance_publish_sits_in_the_declared_family(
+    payload,
+):
+    listed = parse_index(payload).listed_statvars[0]
+    (ids,) = listed.datasets
+    rows = [
+        _person("Count_Person_Mixed", {"gender": "Female"}, tuple(sorted((ids, "dc/base/X")))),
+        _person("Count_Person_Base", {"age": "Upto5Years"}, ("dc/base/X",)),
+    ]
+    index = parse_index(payload)
+
+    (families,) = taxonomy_families_by_five_tuple(
+        rows, index.datasets, declared=declared_datasets(index)
+    ).values()
+
+    placed = {family.datasets: {row.dcid for row in family.rows} for family in families}
+    assert placed == {(ids,): {"Count_Person_Mixed"}, ("dc/base/X",): {"Count_Person_Base"}}
+
+
 _PERSON_SHAPE = {
     "kind": "statvar_schema",
     "population_type": "Person",
@@ -357,3 +382,19 @@ def test_a_base_five_tuple_mints_and_imports_with_its_one_family(base_rules):
     before = admitted_variables(project_v1(legacy, rules), variables, {})
     after = admitted_variables(runtime.legacy_member_document(imported), variables, {})
     assert before == after == ({"gender": "Female"},)
+
+
+def test_a_later_write_replaces_the_working_file_alone(tmp_path: Path):
+    """The cutover file is frozen and the alias table keeps its rows, so a write over files
+    that exist replaces only the working taxonomy."""
+    write_taxonomy({"release": "first"}, tmp_path)
+    (tmp_path / "aliases.json").write_text('{"country/SEN_NEW": "country/SEN"}\n')
+
+    write_taxonomy({"release": "second"}, tmp_path)
+
+    read = {
+        name: json.loads(gzip.decompress((tmp_path / name).read_bytes()))["release"]
+        for name in ("cutover.json.gz", "working.json.gz")
+    }
+    assert read == {"cutover.json.gz": "first", "working.json.gz": "second"}
+    assert json.loads((tmp_path / "aliases.json").read_text()) == {"country/SEN_NEW": "country/SEN"}

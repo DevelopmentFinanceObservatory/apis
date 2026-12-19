@@ -231,6 +231,8 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
     monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
+    # These takedowns have no Presentation store, so nothing is drawn on their versions.
+    monkeypatch.setattr(upkeep, "drawn_components", lambda versions: 0)
 
     def run(
         buckets: Mapping[Tier, object], version: str = _BASE, replaced_by: str | None = None

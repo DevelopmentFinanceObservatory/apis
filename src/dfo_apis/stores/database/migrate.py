@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from dfo_apis.stores.database import connection
 from dfo_apis.stores.database.dbapi import DBAPIConnection
@@ -134,20 +134,6 @@ def _applied_migrations(conn: DBAPIConnection, *, bookkeeping_table: str) -> lis
         return cast(list[_Applied], cursor.fetchall())
     finally:
         cursor.close()
-
-
-def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[str]) -> bool:
-    """Only a complete, nonempty earlier image can establish a rollback boundary."""
-    if not on_disk or not on_disk.issubset(row[0] for row in history):
-        return False
-    # A dev migration below 1000 can follow a v2 migration above it.
-    # A tie at the boundary cannot prove the missing file came later.
-    times = {version: applied_at for version, _, applied_at in history}
-    return max(times[v] for v in on_disk) < min(times[v] for v in missing)
-
-
-class RollbackPreconditionError(DatasetStoreError):
-    """The database contains rows an image without an approved migration cannot run beside."""
 
 
 @dataclass(frozen=True)
@@ -282,11 +268,12 @@ _ROLLBACK_SAFE = {
         precondition="SELECT id FROM datasets.operation "
         "WHERE kind = 'component_pass' AND state IN ('pending', 'running')",
     ),
-    # Defaulted spend columns the prior image never names. It counts reservations in
-    # `spend_micros` and ignores what this image writes to `reserved_micros`, which the slots
-    # count out within two minutes.
+    # Defaulted spend columns the prior image never names. It reserves in `spend_micros` and
+    # admits on it alone, ignoring what this image holds in `reserved_micros`, which the slots
+    # count out two to four minutes after it was reserved. So while both images serve, and for
+    # 240 s after a rollback, a row's committed spend stays within twice its ceiling.
     (_BOOKKEEPING_TABLE, "1022_daily_count_reserved.sql"): RollbackApproval(
-        "1232d35c386bccb312fa1eb2a884395187ad1e22a7f7a178c0b600a93ff52dcf"
+        "9583c90f417e67f2519b700d616378415e7605f5446d76451f49f672fc2dfe98"
     ),
     # Rewrites stored facts: drops `label` beside `name` in `dimensions`, drops `trace` and
     # `inputs`, adds `facts_format` 1, and drops `codes` from `files`. The prior image serves
@@ -362,94 +349,9 @@ def _precondition_rows(conn: DBAPIConnection, sql: str) -> int:
         cursor.close()
 
 
-def verify_rollback(
-    *,
-    connect: Callable[[], DBAPIConnection],
-    migrations_dir: Path = MIGRATIONS_DIR,
-    substitutions: Mapping[str, str],
-    bookkeeping_schema: str = _BOOKKEEPING_SCHEMA,
-    bookkeeping_table: str = _BOOKKEEPING_TABLE,
-) -> list[str]:
-    """Check a rollback image without applying SQL or backfilling legacy checksums.
-
-    Each migration recorded in the database and absent from the image needs an approval at its
-    recorded digest, and its precondition, when it has one, must return zero rows. A refused
-    precondition raises `RollbackPreconditionError` naming the migration and the row count."""
-    _validate_bookkeeping_identifiers(
-        bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
-    )
-    conn = connect()
-    try:
-        history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
-        recorded = {name: digest for name, digest, _ in history}
-        files = discover_migrations(migrations_dir)
-        on_disk = {path.name for path in files}
-        missing = recorded.keys() - on_disk
-        if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
-            raise MigrationChecksumError(
-                f"ambiguous rollback history, missing {', '.join(sorted(missing))}"
-            )
-        if not on_disk:
-            raise MigrationChecksumError("empty rollback image")
-        for path in files:
-            if recorded.get(path.name) != migration_content_hash(path):
-                raise MigrationChecksumError(f"cannot verify applied checksum for {path.name}")
-        for name in sorted(missing):
-            approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
-            if approval is None or recorded[name] != approval.digest:
-                raise MigrationChecksumError(
-                    f"unapproved rollback across {bookkeeping_table} {name}"
-                )
-            if approval.precondition is not None:
-                rows = _precondition_rows(conn, approval.precondition)
-                if rows:
-                    raise RollbackPreconditionError(
-                        f"rollback across {bookkeeping_table} {name} refused: "
-                        f"{rows} row(s) match its precondition"
-                    )
-            print(f"verified rollback across {bookkeeping_table} {name}")
-    finally:
-        conn.close()
-    return []
-
-
 def migration_manifest(migrations_dir: Path = MIGRATIONS_DIR) -> dict[str, str]:
     """Map each migration file in `migrations_dir` to its raw-byte SHA-256."""
     return {path.name: migration_content_hash(path) for path in discover_migrations(migrations_dir)}
-
-
-def verify_forward(
-    *,
-    incoming: Mapping[str, str],
-    migrations_dir: Path = MIGRATIONS_DIR,
-    bookkeeping_table: str = _BOOKKEEPING_TABLE,
-) -> list[str]:
-    """Check that this image can verify a rollback once an incoming image applies its migrations.
-
-    `incoming` maps the incoming image's migration files to their digests. A file in this image
-    must have the same digest, and a file it lacks needs an approval here at the incoming
-    digest, which is what `verify_rollback` asks of the recorded row after the migration runs.
-    Preconditions read rows at rollback time, so this check reads no database. Return the
-    approved files this image lacks. Refusals raise `MigrationChecksumError` naming every file.
-    """
-    own = migration_manifest(migrations_dir)
-    approved: list[str] = []
-    refused: list[str] = []
-    for name, digest in sorted(incoming.items()):
-        if name in own:
-            if own[name] != digest:
-                refused.append(f"{name} differs from this image's file")
-            continue
-        approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
-        if approval is None or approval.digest != digest:
-            refused.append(f"{name} has no rollback approval at digest {digest}")
-            continue
-        approved.append(name)
-    if refused:
-        raise MigrationChecksumError(
-            f"this image cannot verify a rollback across {bookkeeping_table}: " + "; ".join(refused)
-        )
-    return approved
 
 
 COMPATIBLE_EXIT = 0
@@ -470,7 +372,7 @@ class ManifestError(ValueError):
 
 
 def read_manifest(text: str, *, bookkeeping_table: str) -> dict[str, str]:
-    """Parse a migration manifest for `bookkeeping_table`, as `manifest` prints it.
+    """Parse a migration manifest for `bookkeeping_table`.
 
     The manifest is one JSON object with exactly two keys: `bookkeeping_table`, the store's
     bookkeeping table, and `migrations`, a nonempty object mapping each `NNNN_name.sql` file
@@ -513,6 +415,10 @@ class StateCheck:
             object.__setattr__(self, "created_by", self.trigger)
 
 
+# A trigger file stands for the code that reads its state. Every image built from a deploying
+# branch (`v2`, `dev`, `main`) that has the trigger has that code, so an image whose manifest
+# has the trigger can read the state, and one that lacks it may not. Commits on other branches
+# can have a trigger without the code, and no deploy builds from them.
 V2_STATE: dict[str, tuple[StateCheck, ...]] = {
     _BOOKKEEPING_TABLE: (
         # The earlier image claims an operation row by id and runs it as a v1 operation.
@@ -527,16 +433,35 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "1002_v2_versions.sql",
             "SELECT count(*) FROM datasets.v2_version",
         ),
-        # The earlier image's `settle` hashes every pin principal it cannot label, for good.
+        # An image without the v1 reader's identity filter serves a v2 identity as a v1
+        # definition. Every deploying-branch image that has 1001 has that filter.
+        StateCheck(
+            "v2_definitions_present",
+            "1001_reference_gate_registry.sql",
+            "SELECT count(*) FROM datasets.spec_registry WHERE identity_version <> 'spec1'",
+            created_by="0002_spec_registry.sql",
+        ),
+        # An image without account labelling hashes every `account:` pin principal in `settle`,
+        # for good. Every deploying-branch image that has 1021 has the labelling.
         StateCheck(
             "account_pin_principals",
-            "1003_v2_jobs.sql",
+            "1021_v2_live_components.sql",
             "SELECT count(*) FROM datasets.artifact_reference "
             "WHERE reference_kind = 'pin' AND starts_with(principal, 'account:')",
             created_by="0007_artifact_references.sql",
         ),
     ),
     _PRESENTATION_TABLE: (
+        # An image without v2 answer shares reads one as a v1 search share. A live one does not
+        # keep a version, so `v2_versions_present` can miss it. Every deploying-branch image
+        # that has 1000 reads v2 answer shares.
+        StateCheck(
+            "answer_shares_present",
+            "1000_v2_component.sql",
+            "SELECT count(*) FROM presentation.share "
+            "WHERE deleted_at IS NULL AND payload ->> 'identity_version' = '2'",
+            created_by="0012_share.sql",
+        ),
         StateCheck(
             "v2_components_present",
             "1000_v2_component.sql",
@@ -565,11 +490,18 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
 @dataclass(frozen=True)
 class Refusal:
     """One reason the other image cannot run beside the store. `subject` names the migration
-    file, for a state check its trigger. `count` is the rows found, when the reason reads rows."""
+    file, for a state check its trigger. `count` is the rows found, when the reason reads rows.
+    A `warning` reports the reason without refusing: the other image already runs beside it."""
 
     code: str
     subject: str
     count: int | None = None
+    warning: bool = False
+
+
+Direction = Literal["forward", "rollback"]
+"""`forward`: this image replaces the serving image whose manifest is `other`. `rollback`: the
+image whose manifest is `other` replaces this one."""
 
 
 def _scalar(conn: DBAPIConnection, sql: str) -> int:
@@ -588,9 +520,11 @@ def verify_compatible(
     other: Mapping[str, str],
     migrations_dir: Path = MIGRATIONS_DIR,
     bookkeeping_table: str = _BOOKKEEPING_TABLE,
+    direction: Direction = "rollback",
 ) -> list[Refusal]:
     """Every reason the image whose manifest is `other` cannot run beside the store once this
-    image's migrations have applied, read in one read-only snapshot. Empty means compatible.
+    image's migrations have applied, read in one read-only snapshot. No reason that is not a
+    warning means compatible.
 
     The files `other` lacks are those the store records and this image's files the store has
     not yet applied. Each needs an approval in this image at its digest, and a recorded one must
@@ -599,7 +533,14 @@ def verify_compatible(
     applied refuses unless this image has it at the same digest. When `other` lacks the
     trigger migration of a `V2_STATE` check, that check refuses when it finds rows.
 
+    On a `forward` deploy the image `other` names is the serving one, already running beside
+    every recorded file and every row, and this image replaces it. The reasons about a recorded
+    file it lacks (`history_ambiguous`, `migration_unapproved`, `precondition_rows`) and the
+    `V2_STATE` counts are warnings; the files of `other` and the files about to apply still
+    refuse. `rollback` is the default, so a caller that names no direction gets every refusal.
+
     Raises the driver's error when the store cannot be read."""
+    forward = direction == "forward"
     _validate_bookkeeping_identifiers(
         bookkeeping_schema=bookkeeping_table.split(".", 1)[0], bookkeeping_table=bookkeeping_table
     )
@@ -616,66 +557,141 @@ def verify_compatible(
         recorded = {name: digest for name, digest, _ in history}
         applied_at = {name: at for name, _, at in history}
         for name, digest in sorted(other.items()):
-            known = recorded.get(name, own.get(name))
-            if known is None:
+            if name not in recorded and name not in own:
                 refusals.append(Refusal("migration_unrecorded", name))
-            elif known != digest or own.get(name, digest) != digest:
+            elif recorded.get(name, digest) != digest or own.get(name, digest) != digest:
+                # A legacy row records no digest, so nothing proves its file is the other's.
                 refusals.append(Refusal("migration_digest_differs", name))
         lacked = sorted((recorded.keys() | own.keys()) - other.keys())
         shared = [applied_at[name] for name in other if name in applied_at]
         for name in lacked:
-            digest = recorded.get(name) or own[name]
+            digest = recorded[name] if name in recorded else own[name]
+            warn = forward and name in recorded
+            if warn and name in own and own[name] != digest:
+                # `up` refuses a recorded file whose bytes this image changed.
+                refusals.append(Refusal("migration_digest_differs", name))
             if name in applied_at and shared and applied_at[name] <= max(shared):
-                refusals.append(Refusal("history_ambiguous", name))
+                refusals.append(Refusal("history_ambiguous", name, warning=warn))
             approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
             if approval is None or approval.digest != digest:
-                refusals.append(Refusal("migration_unapproved", name))
+                refusals.append(Refusal("migration_unapproved", name, warning=warn))
                 continue
             if approval.precondition is not None and name in recorded:
                 rows = _precondition_rows(conn, approval.precondition)
                 if rows:
-                    refusals.append(Refusal("precondition_rows", name, rows))
+                    refusals.append(Refusal("precondition_rows", name, rows, warning=warn))
         for check in V2_STATE[bookkeeping_table]:
             if check.trigger not in other and check.created_by in recorded:
                 count = _scalar(conn, check.sql)
                 if count:
-                    refusals.append(Refusal(check.code, check.trigger, count))
+                    refusals.append(Refusal(check.code, check.trigger, count, warning=forward))
         conn.rollback()
     finally:
         conn.close()
     return refusals
 
 
+def connect_building_connector(
+    settings: connection.BaseConnectionSettings,
+) -> Callable[[], DBAPIConnection]:
+    """A connect callable for `settings` that builds the Cloud SQL connector, when the settings
+    name an instance, on its call, so `run_compatibility_check` reports a connector that cannot
+    be built as `store_unreadable`."""
+
+    def connect() -> DBAPIConnection:
+        connector = connection.build_connector() if settings.instance_connection_name else None
+        return settings.connect_callable(connector=connector)()
+
+    return connect
+
+
+def print_unchecked(code: str, *, store: str, error: str) -> int:
+    """Print `verify-compatible`'s `{"unchecked": code, "store", "error"}` line, and the error
+    on stderr, and return `UNCHECKED_EXIT`."""
+    print(json.dumps({"unchecked": code, "store": store, "error": error}))
+    print(f"ERROR: {error}", file=sys.stderr)
+    return UNCHECKED_EXIT
+
+
+def add_other_manifest_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add `verify-compatible`'s two ways to name the other image's manifest."""
+    parser.add_argument("--other-manifest", type=Path, help="a file holding the manifest")
+    parser.add_argument(
+        "--other-manifest-env", metavar="VAR", help="an environment variable holding the manifest"
+    )
+    parser.add_argument(
+        "--direction",
+        choices=["forward", "rollback"],
+        help="forward: this image replaces the other; rollback (the default): the other "
+        "replaces this image",
+    )
+
+
+def check_other_manifest_arguments(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Exit with a usage error unless `verify-compatible` names exactly one manifest source and
+    any other command names none of them or `--direction`."""
+    given = (args.other_manifest is not None) + (args.other_manifest_env is not None)
+    compatible = args.command == "verify-compatible"
+    if given != (1 if compatible else 0) or (args.direction is not None and not compatible):
+        parser.error(
+            "verify-compatible takes exactly one of --other-manifest and --other-manifest-env, "
+            "and no other command takes either or --direction"
+        )
+
+
 def run_compatibility_check(
     *,
-    other_manifest: Path,
+    other_manifest: Path | None = None,
+    other_manifest_env: str | None = None,
     connect: Callable[[], DBAPIConnection],
     migrations_dir: Path,
     bookkeeping_table: str,
+    direction: Direction = "rollback",
 ) -> int:
-    """Run `verify-compatible` and print its outcome as JSON lines on stdout.
+    """Run `verify-compatible` in `direction` and print its outcome as JSON lines on stdout.
+
+    The other image's manifest is the file `other_manifest` or the JSON text of the environment
+    variable `other_manifest_env`, exactly one of them. An unset or empty variable is
+    `manifest_invalid`.
 
     A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason and
-    returns `REFUSED_EXIT`. An unreadable manifest or store prints one
+    returns `REFUSED_EXIT`. A warning prints a `{"warning": code, ...}` line of the same shape
+    and refuses nothing. An unreadable manifest or store prints one
     `{"unchecked": code, "store", "error"}` line and returns `UNCHECKED_EXIT`, with
     `manifest_invalid` or `store_unreadable`. Approval prints `{"compatible": true, "store",
     "lacked"}`, naming the files the other image lacks, and returns `COMPATIBLE_EXIT`."""
 
     def unchecked(code: str, error: str) -> int:
-        print(json.dumps({"unchecked": code, "store": bookkeeping_table, "error": error}))
-        print(f"ERROR: {error}", file=sys.stderr)
-        return UNCHECKED_EXIT
+        return print_unchecked(code, store=bookkeeping_table, error=error)
 
+    if bookkeeping_table not in V2_STATE:
+        return unchecked("config_invalid", f"{bookkeeping_table} is no store's bookkeeping table")
+    if (other_manifest is None) == (other_manifest_env is None):
+        raise ValueError("name exactly one of other_manifest and other_manifest_env")
+    if other_manifest_env is not None:
+        source = f"${other_manifest_env}"
+        text = os.environ.get(other_manifest_env, "")
+        if not text:
+            return unchecked("manifest_invalid", f"{source}: the variable is unset or empty")
+    else:
+        source = str(other_manifest)
+        try:
+            text = cast(Path, other_manifest).read_text()
+        except (OSError, UnicodeDecodeError) as exc:
+            return unchecked("manifest_invalid", f"{source}: {exc}")
     try:
-        other = read_manifest(other_manifest.read_text(), bookkeeping_table=bookkeeping_table)
-    except (OSError, UnicodeDecodeError, ManifestError) as exc:
-        return unchecked("manifest_invalid", f"{other_manifest}: {exc}")
+        other = read_manifest(text, bookkeeping_table=bookkeeping_table)
+    except ManifestError as exc:
+        return unchecked("manifest_invalid", f"{source}: {exc}")
     try:
         refusals = verify_compatible(
             connect=connect,
             other=other,
             migrations_dir=migrations_dir,
             bookkeeping_table=bookkeeping_table,
+            direction=direction,
         )
     except Exception as exc:  # at the process boundary, any failure to read is unchecked
         return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
@@ -683,59 +699,19 @@ def run_compatibility_check(
         print(
             json.dumps(
                 {
-                    "refused": refusal.code,
+                    "warning" if refusal.warning else "refused": refusal.code,
                     "store": bookkeeping_table,
                     "subject": refusal.subject,
                     "count": refusal.count,
                 }
             )
         )
-    if refusals:
+    if any(not refusal.warning for refusal in refusals):
         return REFUSED_EXIT
     own = migration_manifest(migrations_dir)
     lacked = sorted(name for name in own if name not in other)
     print(json.dumps({"compatible": True, "store": bookkeeping_table, "lacked": lacked}))
     return COMPATIBLE_EXIT
-
-
-OFFLINE_COMMANDS = ("manifest", "verify-forward")
-
-
-def _incoming_manifest(text: str, *, bookkeeping_table: str) -> dict[str, str]:
-    manifest = json.loads(text)
-    if not isinstance(manifest, dict) or manifest.get("bookkeeping_table") != bookkeeping_table:
-        raise ValueError(f"the incoming manifest names no migrations for {bookkeeping_table}")
-    migrations = manifest.get("migrations")
-    if not isinstance(migrations, dict) or not all(
-        isinstance(name, str) and isinstance(digest, str) for name, digest in migrations.items()
-    ):
-        raise ValueError("the incoming manifest's migrations must map file names to digests")
-    return migrations
-
-
-def run_offline_command(command: str, *, migrations_dir: Path, bookkeeping_table: str) -> int:
-    """Run a command that reads no database, for the deploy's forward preflight.
-
-    `manifest` prints this image's migration files and digests as JSON. `verify-forward` reads
-    an incoming image's manifest from stdin and runs `verify_forward` against it. Refusals print
-    to stderr and return 1.
-    """
-    if command == "manifest":
-        manifest = migration_manifest(migrations_dir)
-        print(json.dumps({"bookkeeping_table": bookkeeping_table, "migrations": manifest}))
-        return 0
-    try:
-        incoming = _incoming_manifest(sys.stdin.read(), bookkeeping_table=bookkeeping_table)
-        approved = verify_forward(
-            incoming=incoming, migrations_dir=migrations_dir, bookkeeping_table=bookkeeping_table
-        )
-    except (DatasetStoreError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
-    for name in approved:
-        print(f"approved rollback across {bookkeeping_table} {name}")
-    print(f"forward verified: {len(incoming)} incoming migration(s)")
-    return 0
 
 
 def apply_pending(
@@ -817,29 +793,25 @@ def apply_pending(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run `python -m dfo_apis.stores.database.migrate up`, or another command it lists.
+    """Run `python -m dfo_apis.stores.database.migrate up` or `verify-compatible`.
 
-    Configuration and migration errors exit 1. `verify-compatible --other-manifest FILE` exits
-    as `run_compatibility_check` returns, and `UNCHECKED_EXIT` on a configuration error.
+    Configuration and migration errors exit 1. `verify-compatible` exits as
+    `run_compatibility_check` returns, and prints its `config_invalid` line and exits
+    `UNCHECKED_EXIT` on a configuration error. It checks the store's bookkeeping table, so
+    it refuses `--bookkeeping-schema` and `--bookkeeping-table` as a usage error.
     """
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.stores.database.migrate")
-    parser.add_argument(
-        "command", choices=["up", "verify-rollback", "verify-compatible", *OFFLINE_COMMANDS]
-    )
-    parser.add_argument("--bookkeeping-schema", default=_BOOKKEEPING_SCHEMA)
-    parser.add_argument("--bookkeeping-table", default=_BOOKKEEPING_TABLE)
-    parser.add_argument("--other-manifest", type=Path, help="verify-compatible's other image")
+    parser.add_argument("command", choices=["up", "verify-compatible"])
+    parser.add_argument("--bookkeeping-schema")
+    parser.add_argument("--bookkeeping-table")
+    add_other_manifest_arguments(parser)
     args = parser.parse_args(argv)
-    if (args.command == "verify-compatible") != (args.other_manifest is not None):
-        parser.error("--other-manifest goes with verify-compatible, and only with it")
-    if args.command in OFFLINE_COMMANDS:
-        _validate_bookkeeping_identifiers(
-            bookkeeping_schema=args.bookkeeping_schema, bookkeeping_table=args.bookkeeping_table
-        )
-        return run_offline_command(
-            args.command, migrations_dir=MIGRATIONS_DIR, bookkeeping_table=args.bookkeeping_table
-        )
-    run = verify_rollback if args.command == "verify-rollback" else apply_pending
+    check_other_manifest_arguments(parser, args)
+    compatible = args.command == "verify-compatible"
+    if compatible and (args.bookkeeping_schema or args.bookkeeping_table):
+        parser.error("verify-compatible takes neither --bookkeeping-schema nor --bookkeeping-table")
+    schema = args.bookkeeping_schema or _BOOKKEEPING_SCHEMA
+    table = args.bookkeeping_table or _BOOKKEEPING_TABLE
 
     try:
         settings = connection.ConnectionSettings.from_env(
@@ -847,36 +819,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             password_var="DATASET_STORE_MIGRATOR_DB_PASSWORD",
             enable_iam_auth=False,
         )
-        runtime_user = os.environ["DATASET_STORE_RUNTIME_DB_USER"]
-        worker_user = os.environ["DATASET_STORE_WORKER_DB_USER"]
+        if not compatible:
+            runtime_user = os.environ["DATASET_STORE_RUNTIME_DB_USER"]
+            worker_user = os.environ["DATASET_STORE_WORKER_DB_USER"]
     except (DatasetStoreConfigError, KeyError) as exc:
+        if compatible:
+            return print_unchecked("config_invalid", store=table, error=f"{exc}")
         print(f"ERROR: {exc}", file=sys.stderr)
-        return UNCHECKED_EXIT if args.command == "verify-compatible" else 1
+        return 1
 
-    connector = connection.build_connector() if settings.instance_connection_name else None
-    if args.command == "verify-compatible":
-        _validate_bookkeeping_identifiers(
-            bookkeeping_schema=args.bookkeeping_schema, bookkeeping_table=args.bookkeeping_table
-        )
+    if compatible:
         return run_compatibility_check(
             other_manifest=args.other_manifest,
-            connect=settings.connect_callable(connector=connector),
+            other_manifest_env=args.other_manifest_env,
+            connect=connect_building_connector(settings),
             migrations_dir=MIGRATIONS_DIR,
-            bookkeeping_table=args.bookkeeping_table,
+            bookkeeping_table=table,
+            direction=args.direction or "rollback",
         )
+    connector = connection.build_connector() if settings.instance_connection_name else None
     try:
-        applied = run(
+        applied = apply_pending(
             connect=settings.connect_callable(connector=connector),
             substitutions={"RUNTIME_DB_USER": runtime_user, "WORKER_DB_USER": worker_user},
-            bookkeeping_schema=args.bookkeeping_schema,
-            bookkeeping_table=args.bookkeeping_table,
+            bookkeeping_schema=schema,
+            bookkeeping_table=table,
         )
     except (DatasetStoreError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    if args.command == "verify-rollback":
-        print("rollback verified")
-    elif applied:
+    if applied:
         print(f"applied: {', '.join(applied)}")
     else:
         print("nothing to apply")

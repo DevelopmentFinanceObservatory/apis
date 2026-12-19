@@ -10,7 +10,7 @@ Each new pinned copy, the frame's or a root's, is admitted by
 `dfo_apis.datasets.admission.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
 
-With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a frame ref v1 does not record whose
+With `DFO_V2_KEEPING` on (`v2_serving.keeping_enabled`), a frame ref v1 does not record whose
 version is a row of `datasets.v2_version` for its `spec_id` is kept instead (`keeping.keep`), with
 the `holder` the pin names as its holder: the component by default, or a live share's slot
 (`share_holds.slot_holder`) when the shares door pins a slot the slot pass keeps. A v1 pin is
@@ -47,6 +47,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     copy_to_pinned,
     spend_keep_units,
 )
+from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.presentation.frames import locate
@@ -256,7 +257,7 @@ def pin_frame(
     reference."""
     # The read and the write-time recheck honour revocations under the same ids.
     revoked_under = locate.revoked_ids(deps, frame_ref.spec_id)
-    if keeping.keeping_enabled():
+    if v2_serving.keeping_enabled():
         now = deps.now()
         found = locate.resolve(deps, frame_ref, revoked_under=revoked_under, now=now)
         if isinstance(found, frame_record.V2Frame):
@@ -374,7 +375,7 @@ def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
     (`spec_id`, `content_version`) to, the version `admin migrate-pins` kept for the v1 pin.
     Another v1 dataset's pin of the same rows keeps its `hold` row. A ref with no such row, and a store with no keeping deps, change nothing. A store
     that cannot answer refuses `io` while a v2 setting is on
-    (`frame_record.v2_serving_enabled`), and with both off the release goes on as a v1 release,
+    (`v2_serving.v2_serving_enabled`), and with both off the release goes on as a v1 release,
     with a warning, as it did before any pin was migrated."""
     kept: KeepingDeps | None = deps.keeping
     if kept is None:
@@ -385,7 +386,7 @@ def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
                 tx, frame_ref.spec_id, frame_ref.content_version
             )
     except Exception as exc:
-        if frame_record.v2_serving_enabled():
+        if v2_serving.v2_serving_enabled():
             raise _keeping_failure(frame_ref, exc) from None
         logger.warning(
             "reading the id map for %s at %s failed; releasing it as a v1 pin",

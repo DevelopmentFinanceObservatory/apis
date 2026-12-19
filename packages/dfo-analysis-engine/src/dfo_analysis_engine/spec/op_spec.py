@@ -92,13 +92,13 @@ from dfo_analysis_engine.spec.rolling import (
 from dfo_analysis_engine.vocabulary.place_type import PlaceLevel
 from dfo_analysis_engine.vocabulary.units import unit_json
 
-_MAX_COLUMN_NAME_CHARS = 200
-_MAX_CATEGORY_VALUE_CHARS = 500
+MAX_COLUMN_NAME_CHARS = 200
+MAX_CATEGORY_VALUE_CHARS = 500
 _MAX_AGGREGATION_NAME_CHARS = 64
 # The longest period the frame grammar accepts is a day-grain span,
 # YYYY-MM-DD/YYYY-MM-DD, so an interval operand at any grain reaches the
 # filter's typed interval refusal.
-_MAX_ORDERED_THRESHOLD_STRING_CHARS = 21
+MAX_ORDERED_THRESHOLD_STRING_CHARS = 21
 MAX_RANK_LIMIT = 1000
 # The furthest a rolling period can sit behind the latest one, since the frame
 # grammar's years run from 0000 to 9999.
@@ -232,10 +232,10 @@ class RootPopulation(BaseModel):
     spec_id: str = Field(pattern=r"^spec_[0-9a-f]{32}$")
     bindings: Annotated[
         dict[
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
             Annotated[
                 tuple[
-                    Annotated[str, Field(min_length=1, max_length=_MAX_CATEGORY_VALUE_CHARS)], ...
+                    Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...
                 ],
                 Field(min_length=1),
             ],
@@ -243,12 +243,12 @@ class RootPopulation(BaseModel):
         AfterValidator(canonical_bindings),
     ] = Field(default_factory=dict)
     levels: Annotated[
-        dict[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], PlaceLevel],
+        dict[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], PlaceLevel],
         AfterValidator(canonical_levels),
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)
     strict_levels: Annotated[
-        tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...],
+        tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...],
         AfterValidator(canonical_strict_levels),
         HASHED_WHEN_SET,
     ] = ()
@@ -301,8 +301,8 @@ class PairingPopulation(BaseModel):
     ]
     keys: Annotated[
         dict[
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
         ],
         Field(min_length=1),
         AfterValidator(canonical_keys),
@@ -462,7 +462,7 @@ class _OrderedThreshold[V: float | str | RelativeYear](BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["ordered_threshold"] = "ordered_threshold"
-    column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
     op: Literal["gt", "gte", "lt", "lte", "eq", "ne"]
     value: V
     rolling: Annotated[
@@ -520,7 +520,7 @@ class _OrderedThreshold[V: float | str | RelativeYear](BaseModel):
         return _implied_anchor(self.value, self.rolling)
 
 
-_ThresholdValue = float | Annotated[str, Field(max_length=_MAX_ORDERED_THRESHOLD_STRING_CHARS)]
+_ThresholdValue = float | Annotated[str, Field(max_length=MAX_ORDERED_THRESHOLD_STRING_CHARS)]
 
 
 class OrderedThresholdPredicate(_OrderedThreshold[_ThresholdValue]):
@@ -539,10 +539,10 @@ class CategoryMatchPredicate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["category_match"] = "category_match"
-    column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
-    values: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_CATEGORY_VALUE_CHARS)], ...
-    ] = Field(min_length=1)
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
+    values: tuple[Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)], ...] = (
+        Field(min_length=1)
+    )
 
     @field_validator("values")
     @classmethod
@@ -572,7 +572,7 @@ class PlaceLevelPredicate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["place_level"] = "place_level"
-    column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
+    column: str = Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)
     level: PlaceLevel
     strict: Annotated[bool, HASHED_WHEN_SET] = False
 
@@ -633,8 +633,8 @@ def _parse_pinned_unit(value: object) -> UnitCell:
     if isinstance(value, (UnitRequest, ComposedUnitCell)):
         return value
     if isinstance(value, str):
-        if len(value) > _MAX_COLUMN_NAME_CHARS:
-            raise ValueError(f"a unit ref has at most {_MAX_COLUMN_NAME_CHARS} characters")
+        if len(value) > MAX_COLUMN_NAME_CHARS:
+            raise ValueError(f"a unit ref has at most {MAX_COLUMN_NAME_CHARS} characters")
         return value
     if isinstance(value, Mapping):
         unit = unit_cell_from_json(value)
@@ -642,9 +642,9 @@ def _parse_pinned_unit(value: object) -> UnitCell:
         if isinstance(unit, ComposedUnitCell):
             for part in (unit.numerator, unit.denominator):
                 ref = part.stat_var if isinstance(part, StatVarPartCell) else part
-                if isinstance(ref, str) and len(ref) > _MAX_COLUMN_NAME_CHARS:
+                if isinstance(ref, str) and len(ref) > MAX_COLUMN_NAME_CHARS:
                     raise ValueError(
-                        f"a composed unit's ref has at most {_MAX_COLUMN_NAME_CHARS} characters"
+                        f"a composed unit's ref has at most {MAX_COLUMN_NAME_CHARS} characters"
                     )
         return unit
     raise ValueError(
@@ -659,7 +659,7 @@ PinnedUnit = Annotated[
     UnitCell,
     PlainValidator(
         _parse_pinned_unit,
-        json_schema_input_type=Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)]
+        json_schema_input_type=Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)]
         | ConvertedUnit
         | _ComposedUnitPin,
     ),
@@ -699,15 +699,13 @@ class AggregateOpSpec(_OpSpecBase):
     """
 
     verb: Literal[Verb.AGGREGATE] = Verb.AGGREGATE
-    group_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
-    ] = ()
+    group_by: tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...] = ()
     aggregation: str = Field(min_length=1, max_length=_MAX_AGGREGATION_NAME_CHARS)
     unit: PinnedUnit | None = None
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
 
 
-_Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
+_Column = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
 
 
 def _pairing_mapping(value: object) -> object:
@@ -758,12 +756,12 @@ class _SlicePairOpSpec(_OpSpecBase):
 
     right_frame_ref: FrameRef | None = None
     left_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     right_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     left_unit: PinnedUnit | None = None
     right_unit: PinnedUnit | None = None
@@ -797,7 +795,7 @@ class _GrowthOpSpec[W: str | RelativeYear](_OpSpecBase):
     window_start: W
     window_end: W
     entity_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
     unit: PinnedUnit | None = None
     change: Literal["relative", "absolute"] = "relative"
@@ -862,7 +860,7 @@ class _RankOpSpec[W: str | RelativeYear](_OpSpecBase):
     Each leaf types the window bounds (`W`)."""
 
     verb: Literal[Verb.RANK] = Verb.RANK
-    rank_by: tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...] = (
+    rank_by: tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...] = (
         Field(min_length=1)
     )
     aggregation: str | None = Field(default=None, max_length=_MAX_AGGREGATION_NAME_CHARS)
@@ -874,7 +872,7 @@ class _RankOpSpec[W: str | RelativeYear](_OpSpecBase):
     limit: Annotated[int | None, HASHED_WHEN_SET] = Field(default=None, ge=1, le=MAX_RANK_LIMIT)
     rolling: Annotated[WindowRolling | None, HASHED_WHEN_SET] = None
     partition_by: Annotated[
-        tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...],
+        tuple[Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...],
         HASHED_WHEN_SET,
     ] = ()
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
@@ -958,21 +956,21 @@ class _TwoSidedOpSpec(_OpSpecBase):
 
     denominator_frame_ref: FrameRef | None = None
     numerator_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     denominator_entity: dict[
-        Annotated[str, Field(max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(max_length=_MAX_CATEGORY_VALUE_CHARS)],
+        Annotated[str, Field(max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(max_length=MAX_CATEGORY_VALUE_CHARS)],
     ] = Field(default_factory=dict)
     numerator_unit: PinnedUnit | None = None
     denominator_unit: PinnedUnit | None = None
     numerator_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
     denominator_by: dict[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
     ] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -1088,12 +1086,12 @@ class JoinOpSpec(_OpSpecBase):
     verb: Literal[Verb.JOIN] = Verb.JOIN
     right_frame_ref: FrameRef
     join_keys: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+        Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)], ...
     ] = ()
     right_keys: Annotated[
         dict[
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
-            Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
+            Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)],
         ],
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)

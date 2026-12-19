@@ -52,7 +52,9 @@ old generation stays in soft delete until the operator removes it, and the run's
 `purged` once every version it reached has a purge row, else `withdrawing`, naming those
 versions. A version is `purged` once a check after the tombstones finds every registered and
 listed name a tombstone in both buckets. It exits 1 when a listing or a write failed, which a
-second run retries, 3 while a version is `withdrawing`, and 0 once all are `purged`. A second
+second run retries, 3 while a version is `withdrawing`, 4 once all are `purged` while
+`DFO_TAKEDOWN_COMPONENTS` is off and live components or pages still draw on the versions it
+reached, or that count could not be read, and 0 once all are `purged` with nothing owed. A second
 run of the same `cv_` and `--replaced-by` writes no row and tombstones only objects that
 landed under its versions' prefixes since the first. A run for a withdrawn `cv_` whose version
 row is gone tombstones the objects under its prefix and nothing else. It refuses before
@@ -77,7 +79,11 @@ It exits 1 after any failure or deferral. Rerun it to finish the marked versions
 that runs it needs `storage.objects.delete` on the pinned bucket. It reads the settings
 `sweep` reads.
 
-`admin load-id-map REPORT SNAPSHOT` runs by hand. It reduces an identity rehearsal
+`admin load-id-map --bucket BUCKET --report OBJECT --report-sha256 HEX --snapshot OBJECT
+--snapshot-sha256 HEX` runs by hand. It reads the report and the snapshot from `BUCKET`, the
+working bucket the job's identity reads, and refuses an object that is absent (`unreadable`) or
+whose bytes do not hash to its `HEX` (`digest_mismatch`), with exit 1 before the database opens
+(`conversation_export.read_pinned_object`). It reduces an identity rehearsal
 (`scripts/identity_pilot.py`'s report over the snapshot it rehearsed) to the bare v1 `spec_`
 and `ops_` ids with one publishable target and no `held` reference, skipping references made
 with a rendering option (`datasets.identities.id_map.reduce_outcomes`). For each `spec_` id, in
@@ -100,7 +106,8 @@ taxonomy. An old id the map has is refused there as conflicting. Route 5's impor
 answers a `datasets.held_id` record's reason whatever its digest. This load alone writes or replaces
 `datasets.held_id` records.
 
-`admin prove-ops SNAPSHOT [--dry-run | --map]` runs by hand, after `admin load-id-map` and the
+`admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX [--dry-run | --map]`
+runs by hand, reading and refusing the snapshot as `admin load-id-map` does, after `admin load-id-map` and the
 builds of the recipes' root heads, with identity version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
 proves every stored recipe of the id's frames (`analysis.builds.ops_proof`): the recipe must be
 `Replayable`, each root's dataset must map to a version 2 dataset (its `spec_v1` mapping, or
@@ -120,7 +127,7 @@ writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
 
-`admin migrate-pins [--dry-run] [--accept-shortfall OUTCOME]...` runs by hand, once, when
+`admin migrate-pins [--dry-run] [--accept-shortfall CODE]...` runs by hand, once, when
 Presentation switches to v2 ids, after `admin load-id-map` and with identity version 2 on. It
 keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
@@ -138,9 +145,12 @@ failed or a pin raised. It also exits 1 while a pin is left with no v2 home: eve
 than `revoked`, `withdrawn` and `holder_gone`, a derived frame or rendering and an unmapped
 dataset among them, when it reads no live pin (`no_pins`), and when it finds a pin
 `dataset_unmapped` while the id map has no `spec_v1` row (`id_map_empty`). An
-`--accept-shortfall` naming one of those skip outcomes or refusals lets the run exit 0 with it,
-and the run writes one `datasets_maintenance_shortfall_accepted` `WARNING` line with what it
-covered. `--dry-run` writes nothing and counts the same outcomes. A
+`--accept-shortfall` naming `dataset_unmapped`, `derived_frame` or `derived_rendering`
+(`run_outcome.ACCEPTABLE_SHORTFALLS`) lets the run exit 0 with pins left under it, writes one
+`datasets_maintenance_shortfall_accepted` `WARNING` line with what it covered, and makes the
+summary line a `WARNING`. `objects_missing`, `rows_unproven`, `no_manifest_facts` and
+`frame1_only` cannot be accepted, and neither can a refusal: a run that migrates no pin while
+the flag covers one refuses as `nothing_proven`. `--dry-run` writes nothing and counts the same outcomes. A
 rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
 after the run ends its `hold` row on the kept version too. While a live v1 reference names the
 old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
@@ -178,8 +188,8 @@ and the evidence, the accepted and unmatched lines `admin cited-frames-gate` wri
 that raises is logged and reported as `error` while the run goes on. An `--accept` takes the
 gate's form and passes the same `v2_expired` pairs. It exits 1 when any final class fails the
 gate and no `--accept` or `--accept-shortfall` passes it, any action raised, an `--accept`
-passed no pair, or a refusal of the gate's stands (`inventory_empty`, `id_map_empty`). An
-`--accept-shortfall` takes the gate's codes.
+passed no pair, or a refusal of the gate's stands (`inventory_empty`, `id_map_empty`,
+`nothing_proven`). `--accept-shortfall` takes the list the gate and `migrate-pins` take.
 `--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
 for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
@@ -204,13 +214,17 @@ records the owner's reason; no other class can be accepted. It writes one
 accepted, unmatched and failed totals. It exits 1 when an input cannot be read or an `--accept`
 names a pair twice, when any pair fails or could not be judged, or when an `--accept` matched no
 pair, since a stale list is an error, and 0 only with every pair passing, excluded or accepted.
-It refuses, with exit 1 after the summary line, an inventory with no pair (`inventory_empty`) and
-a pair classed `dataset_unmapped` while the id map has no `spec_v1` row (`id_map_empty`), unless
-an `--accept-shortfall` names the code. A pair a live citer names whose dataset has no
-`spec_v1` mapping and no identity version 2 registration fails as `dataset_unmapped` unless
-`--accept-shortfall dataset_unmapped` is given, and a pinned frame whose rows do not mint the
-old `cv_` fails as `rows_unproven`, which nothing accepts. The run writes one
-`datasets_maintenance_shortfall_accepted` `WARNING` line per accepted code.
+It refuses with exit 1, before reading anything, while identity version 2 is off. It refuses,
+with exit 1 after the summary line, an inventory with no pair (`inventory_empty`), a pair
+classed `dataset_unmapped` while the id map has no `spec_v1` row (`id_map_empty`), and a run
+that passes no pair while `--accept-shortfall` covers one (`nothing_proven`); no flag accepts a
+refusal. A pair a live citer names whose dataset has no `spec_v1` mapping and no identity
+version 2 registration fails as `dataset_unmapped` unless `--accept-shortfall dataset_unmapped`
+is given. `--accept-shortfall` takes the list `migrate-pins` takes
+(`run_outcome.ACCEPTABLE_SHORTFALLS`), so `objects_missing` and a pinned frame whose rows do
+not mint the old `cv_` (`rows_unproven`) always fail. The run writes one
+`datasets_maintenance_shortfall_accepted` `WARNING` line per accepted code, and the summary line
+is a `WARNING` when one covered a pair.
 An `--accept` not of the form `DATASET_ID@VERSION_ID=REASON` exits 2 as argparse does. It reads
 the settings `backfill-cited-frames` reads.
 
@@ -253,10 +267,7 @@ day) ago, and dispatches each. Once less than a second of the budget is left it 
 call, counts the file jobs it did not dispatch as skipped, and leaves the rest to the next run. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
 left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
-`DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It writes
-one `datasets_recovered` line with the finished, expired and failed keeps, the dispatched,
-failed and undispatched jobs, the restarted and inserted file jobs, the task lookups made,
-failed and denied, and whether the budget cut the run short. It then checks each withdrawal with no purge
+`DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It then checks each withdrawal with no purge
 row (`takedown.reconcile_withdrawn`) and writes no object, since its identity has no write
 rights on either bucket: a version whose registered and listed names are all tombstones in
 both buckets gets its purge row, named on one `datasets_withdrawals_purged` line, and the
@@ -271,10 +282,16 @@ version and any listing that failed. A rerun of `admin takedown` for that versio
 it, with or without its version row. Last, it reads each v1 revocation of a pair `admin
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
-version withdraws it. It exits 1 when a keep failed again, a job's task create failed, the
+version withdraws it. It writes one `datasets_recovered` line after every step, with the
+finished, expired and failed keeps, the dispatched, failed and undispatched jobs, the restarted
+and inserted file jobs, the task lookups made, failed and denied, whether the budget cut the
+run short, and the steps that raised (`failed_steps`). It exits 1 when a keep failed again, a job's task create failed, the
 check found an object under a purged version or failed to list or read, a withdrawal has been
 `withdrawing` for more than 24 hours, completing the withdrawals failed, a revoked pair's
-version has no withdrawal, or a component write could not be repaired. That repair reads the
+version has no withdrawal, a component write could not be repaired, the legacy component
+mapping failed (`failed_legacy_mapping` on the `datasets_recovered` line), or any step raised.
+A step that raises writes one `datasets_maintenance_failed` `ERROR` line naming it, and the
+steps after it still run. That repair reads the
 Presentation store wherever the job has its database user, component routes mounted or not.
 dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
@@ -288,8 +305,9 @@ dfo-infra's Cloud Scheduler runs it every five minutes
 (`version_store.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
 older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window and a day
 (`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
-the four counts. When deleting the refusals or the reads fails it writes the line with that
-count null, writes a `datasets_maintenance_failed` line naming the step and exits 1. It then
+the four counts. When failing the abandoned rows or deleting the rows, the refusals or the reads
+fails, it writes the line with that count null, writes a `datasets_maintenance_failed` line
+naming the step and exits 1. It then
 deletes expired memo rows, and runs the v2 retention (`expiry.mark_expired`,
 `expiry.delete_unused_definitions`, `expiry.delete_orphaned_registrations`): it marks each v2
 version kept once whose `expires_at` has passed and that has no live `hold` row and no
@@ -300,8 +318,8 @@ rows of the memo, and deletes the object name registrations (`datasets.version_w
 bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
 attempt that registered each name lacks its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
-registrations. A failed step writes a `datasets_maintenance_failed` line naming
-it and leaves the exit status as the operation steps set it. It reads
+registrations. Each step runs whatever the others did: a step that raises writes a
+`datasets_maintenance_failed` line naming it, the rest still run, and the task exits 1. It reads
 the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
 API's settings.
 
@@ -1011,7 +1029,6 @@ from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
-from dfo_apis.maintenance.cited_gate import SHORTFALLS as GATE_SHORTFALLS
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
 from dfo_apis.maintenance.descriptions import (
@@ -1026,7 +1043,6 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
-from dfo_apis.maintenance.pin_migration import SHORTFALLS as PIN_SHORTFALLS
 from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.prove_ops import prove_ops_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
@@ -1048,6 +1064,7 @@ from dfo_apis.maintenance.references import (
     take_down_share,
 )
 from dfo_apis.maintenance.render_ahead import render_ahead_command
+from dfo_apis.maintenance.run_outcome import ACCEPTABLE_SHORTFALLS
 from dfo_apis.maintenance.slot_holds import reconcile_slot_holds_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
@@ -1085,6 +1102,31 @@ def _component_id(value: str) -> str:
     if re.fullmatch(r"comp_[0-9A-HJKMNP-TV-Z]{26}", value) is None:
         raise argparse.ArgumentTypeError(f"{value!r} is not a comp_ id")
     return value
+
+
+def _pinned_inputs(parser: argparse.ArgumentParser, *names: str) -> None:
+    """Add `--bucket BUCKET`, then `--NAME OBJECT` and `--NAME-sha256 HEX` for each of `names`:
+    an object of the bucket the command reads and the SHA-256 of its bytes
+    (`conversation_export.read_pinned_object`)."""
+    parser.add_argument(
+        "--bucket",
+        required=True,
+        metavar="BUCKET",
+        help="the bucket the inputs are in: the working bucket "
+        "(DATASETS_ARTIFACT_BUCKET_WORKING), which the maintenance job's identity reads",
+    )
+    for name in names:
+        _pinned_input(parser, name)
+
+
+def _pinned_input(parser: argparse.ArgumentParser, name: str) -> None:
+    parser.add_argument(f"--{name}", required=True, metavar="OBJECT", help=f"the {name} object")
+    parser.add_argument(
+        f"--{name}-sha256",
+        required=True,
+        metavar="HEX",
+        help=f"the SHA-256 of the {name}'s bytes; other bytes are refused as digest_mismatch",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1159,8 +1201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "ops_ id counts as already_present when prove-ops --map wrote its redirect, else "
         "unproven, and the load writes no ops_ mapping",
     )
-    load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
-    load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
+    _pinned_inputs(load_id_map, "report", "snapshot")
     load_id_map.set_defaults(run=load_id_map_command)
     prove_ops = admin_tasks.add_parser(
         "prove-ops",
@@ -1168,7 +1209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "version 2 datasets, storing a proof per normal form; with --map, write each proven "
         "ops_ id's redirect in the same run; builds and publishes nothing",
     )
-    prove_ops.add_argument("snapshot", type=Path, metavar="snapshot.json")
+    _pinned_inputs(prove_ops, "snapshot")
     prove_mode = prove_ops.add_mutually_exclusive_group()
     prove_mode.add_argument("--dry-run", action="store_true")
     prove_mode.add_argument("--map", dest="map_redirects", action="store_true")
@@ -1183,9 +1224,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--accept-shortfall",
         action="append",
         dest="accept_shortfalls",
-        choices=sorted(PIN_SHORTFALLS),
-        metavar="OUTCOME",
-        help="exit 0 with pins left under this skip outcome or refusal; the run names the count",
+        choices=sorted(ACCEPTABLE_SHORTFALLS),
+        help="exit 0 with pins left under this outcome; the run names the count",
     )
     migrate_pins.set_defaults(run=migrate_pins_command)
     cited_frames = admin_tasks.add_parser(
@@ -1209,9 +1249,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--accept-shortfall",
         action="append",
         dest="accept_shortfalls",
-        choices=sorted(GATE_SHORTFALLS),
-        metavar="CODE",
-        help="accept one refusal or the dataset_unmapped pairs, as cited-frames-gate does",
+        choices=sorted(ACCEPTABLE_SHORTFALLS),
+        help="pass the pairs left under this class, as cited-frames-gate does",
     )
     cited_frames.set_defaults(
         run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
@@ -1237,10 +1276,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--accept-shortfall",
         action="append",
         dest="accept_shortfalls",
-        choices=sorted(GATE_SHORTFALLS),
-        metavar="CODE",
-        help="accept one refusal (inventory_empty, id_map_empty) or every dataset_unmapped "
-        "pair; the run names what it accepted",
+        choices=sorted(ACCEPTABLE_SHORTFALLS),
+        help="pass every pair left under this class; the run names the count",
     )
     cited_gate.set_defaults(
         run=functools.partial(cited_frames_gate_command, references=reference_citers)

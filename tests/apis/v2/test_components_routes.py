@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -531,9 +532,11 @@ def legacy_card(monkeypatch):
 
     store = Store()
     active = []
+    deadlines: list[float | None] = []
 
     @contextmanager
-    def transaction():
+    def transaction(*, deadline: float | None = None):
+        deadlines.append(deadline)
         active.append(True)
         try:
             yield store
@@ -548,15 +551,27 @@ def legacy_card(monkeypatch):
     monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
     monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
     monkeypatch.setattr(components, "legacy_card_projection", project)
+    store.deadlines = deadlines
     return store
 
 
 def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy_card):
+    from dfo_apis.v2 import components
+
     client = _client(legacy_card)
     path = LEGACY_PATH.format(component_id=NOTE)
+    started = time.monotonic()
     response = client.get(path, headers=_FIRST_PARTY)
     assert response.status_code == 200, response.text
     assert response.json() == {"id": NOTE, "record": "saved"}
+    finished = time.monotonic()
+    # Each presentation transaction borrows by the components timeout the read binds.
+    timeout = components.PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+    deadlines = legacy_card.deadlines
+    assert deadlines
+    assert all(d is not None and started + timeout <= d <= finished + timeout for d in deadlines), (
+        deadlines
+    )
     assert response.headers["cache-control"] == "no-store"
     old = client.get(
         LEGACY_PATH.format(component_id=OLD), headers=_FIRST_PARTY, follow_redirects=False

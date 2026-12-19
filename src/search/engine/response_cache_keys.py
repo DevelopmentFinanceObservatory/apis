@@ -165,16 +165,16 @@ def scope_document(
     Studio (`studio_routing.routes`), so a routed answer is never served to a request that
     did not ask for routing. `party_totals_left_out` is whether the request's fresh answers
     leave party totals out of their previews
-    (`observations.party_totals.leaves_party_totals_out`), as route 4's do.
-    `counts_bound_options` is whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`), as routes 4 and 7 do. Each of these two members
+    (`observations.party_totals.leaves_party_totals_out`), as route 4's do. The member
     appears only when it is true, so a version 1 request keys as it did without it.
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
-    member appears only when it is true. `unread_base_warned` is whether the request warns
-    of a posted base it reads no base from (`unread_base.warns_unread_bases`), as route 4's
-    do, so a warned answer never serves a version 1 request. The member appears only when it
-    is true.
+    member appears only when it is true.
+    `counts_bound_options` is whether its answers count the other values of a bound slot
+    (`bound_options.counts_bound_options`), as routes 4 and 7 do, and appears only when true.
+    `unread_base_warned` is whether the request warns of a posted base it reads no base from
+    (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
+    version 1 request. The member appears only when it is true.
     """
     document = {
         "schema_version": schema_version,

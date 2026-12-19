@@ -72,6 +72,7 @@ from dfo_apis.v2.limits.ledger import (
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import available_version, rebuild_request, version_problem
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9_-]{16,128}")
@@ -184,7 +185,7 @@ def _source(
     if source is None:
         return None, None, None
     dataset, fixed = source["dataset"], source.get("version")
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         mapping = v2_versions.get_id_mapping(tx, dataset)
         if fixed is not None:
             known = v2_versions.get_version(tx, fixed)
@@ -304,7 +305,7 @@ def _candidate(
                 )
             )
         ):
-            with runtime.store.transaction() as tx:
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
             if not version_payload(
                 runtime,
@@ -356,7 +357,7 @@ def _write_errors(runtime: DatasetsRuntime) -> Generator[None]:
     except keeping.VersionUnknown:
         raise ProblemError("dataset_unknown", detail="The source version is unavailable.") from None
     except (keeping.VersionExpired, keeping.VersionWithdrawn) as exc:
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             found = v2_versions.get_version(tx, exc.version_id)
             dataset = found.dataset_id if found else ""
             if refused := version_problem(
@@ -455,7 +456,7 @@ def _conflict(component_id: str, current: str | None) -> ProblemError:
 def _existing(store: DatasetStore, component_id: str) -> ComponentRevision:
     if not _COMPONENT_ID.fullmatch(component_id):
         raise _missing()
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = component_revision(tx, component_id)
     if component is None:
         raise _missing()
@@ -494,7 +495,7 @@ def _creation_items(
         raise ProblemError(
             "request_invalid", detail="Only a page can contain items.", pointer="/items"
         )
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         members = _visible_members(tx, caller, ids, component_id=None)
     if snapshot is None:
         return _items(members)
@@ -532,7 +533,7 @@ def _creation_items(
         old_dataset = member.editing_state.get("legacy_frame_spec_id")
         old_version = member.editing_state.get("legacy_frame_content_version")
         if isinstance(old_dataset, str) and isinstance(old_version, str):
-            with datasets.transaction() as tx:
+            with datasets.transaction(deadline=bounded_deadline(None)) as tx:
                 if _saved_version(tx, old_dataset, old_version) == version:
                     dataset, version = old_dataset, old_version
         items.append(
@@ -610,6 +611,7 @@ def _create_or_replay(
             presentation=presentation,
             datasets=runtime.store,
             copies=_copies(runtime),
+            deadline=bounded_deadline(None),
             actor_key=_actor(caller),
             dedup_key=key,
             body_hash=body_hash,
@@ -633,6 +635,7 @@ def _create_or_replay(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
+                deadline=bounded_deadline(None),
                 edit=args,
             )
         else:
@@ -693,6 +696,7 @@ def _withdraw(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
+                deadline=bounded_deadline(None),
                 actor_key=_actor(caller),
                 dedup_key=key,
                 component_id=component_id,
@@ -708,6 +712,7 @@ def _withdraw(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
+                    deadline=bounded_deadline(None),
                     edit=Edit(
                         actor_key=_actor(caller),
                         dedup_key=key,
@@ -800,7 +805,7 @@ def _fixed_source(
             pointer="/fix",
         )
     if "legacy_frame_spec_id" in state and "legacy_frame_content_version" in state:
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             original = _saved_version(
                 tx, state["legacy_frame_spec_id"], state["legacy_frame_content_version"]
             )
@@ -862,7 +867,7 @@ def _fix_items(
     refs: tuple[PageItem, ...],
     key: str,
 ) -> tuple[tuple[PageItem, ...], list[Edit], tuple[str, ...]]:
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         originals = {
             item.id: component_revision(tx, item.id) for item in refs if item.revision is None
         }
@@ -917,7 +922,7 @@ def _fix_items(
 
 def _mapped_frames(presentation: DatasetStore, page_id: str) -> set[str]:
     """The mapper keeps every saved share revision through the authority handoff."""
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         return {
             str(row["version_id"])
             for row in tx.fetch_all(
@@ -944,7 +949,7 @@ def _edit_batch(
     require_snapshot = patch.get("require_snapshot") is True
     refs: tuple[PageItem, ...] | None = None
     if component.kind == "page":
-        with presentation.transaction() as tx:
+        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             legacy_share = component.editing_state.get("legacy_share_id")
             if (
                 require_snapshot
@@ -966,7 +971,7 @@ def _edit_batch(
             key=key,
         )
         if require_snapshot:
-            with presentation.transaction() as tx:
+            with presentation.transaction(deadline=bounded_deadline(None)) as tx:
                 live = live_pages(tx, {component.id: [(item.id, item.revision) for item in refs]})
             if live:
                 raise ProblemError(
@@ -999,7 +1004,7 @@ def _edit_batch(
     if refs is not None and (root.owner is not None or preserve_legacy_hold):
         # Keep the mapped archive and record guest frames for the move at sign-in.
         archived = _mapped_frames(presentation, component.id)
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             frozen_versions = {
                 _saved_version(tx, item.frame_spec_id, item.frame_content_version)
                 for item in refs
@@ -1072,6 +1077,7 @@ def _revise(
                 presentation=presentation,
                 datasets=runtime.store,
                 copies=_copies(runtime),
+                deadline=bounded_deadline(None),
                 actor_key=_actor(caller),
                 dedup_key=key,
                 component_id=component_id,
@@ -1093,6 +1099,7 @@ def _revise(
                     presentation=presentation,
                     datasets=runtime.store,
                     copies=_copies(runtime),
+                    deadline=bounded_deadline(None),
                     edits=edits,
                     replay_key=key if batch else None,
                 )

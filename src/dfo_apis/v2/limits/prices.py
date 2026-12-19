@@ -5,8 +5,9 @@ per token in micro-USD. So a call's cost is its tokens times the prices, plus th
 fee, rounded up to a whole micro-USD.
 
 Every row bounds a call's cost by construction: its input is bounded, and its output is either
-capped by the client or not billed. A Gemini generate_content call is sent with the row's
-output-token limit as its `max_output_tokens`. That limit covers thinking and answer together
+capped by the client or not billed. A Gemini generate_content call is sent with its stage's
+output-token cap (`clients.llm_clients.STAGE_OUTPUT_TOKENS`), at most the row's limit, as its
+`max_output_tokens`. That limit covers thinking and answer together
 (`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there. Flash-Lite
 bills thinking tokens at its output price. A client that
 puts no cap on output can use a row only when the row bills no output, as the Gemini Decisions API's
@@ -83,24 +84,6 @@ PRICES: dict[str, TokenPrice] = {
     "jev-1.13.0": _JEV,
     "jev-1.14.0": _JEV,
 }
-
-
-ANSWER_STAGE_CALLS = {"extract": 1, "exclusion_read": 2, "stated_words": 1, "quantity": 1}
-"""The model calls a route 4 answer can run before it binds, by stage: two samples of the
-exclusion read (`clients.llm.two_samples`), one call of each other stage. Binding adds one
-call per part (`ANSWER_BIND_CALLS_PER_PART`)."""
-ANSWER_BIND_CALLS_PER_PART = 1
-ANSWER_INPUT_TOKENS_PER_CALL = 16_384
-"""The input allowance of each stage call in an answer's reservation (`answer_reserve_micros`).
-A call whose bound passes what the answer has left reserves more for itself."""
-
-
-def answer_reserve_micros(price: TokenPrice, *, parts: int) -> int:
-    """The most the stages of one answer of `parts` parts can cost on `price`'s row: every stage
-    call (`ANSWER_STAGE_CALLS`, a bind for each part, one at the least) at the row's output-token
-    limit and `ANSWER_INPUT_TOKENS_PER_CALL` of input."""
-    calls = sum(ANSWER_STAGE_CALLS.values()) + ANSWER_BIND_CALLS_PER_PART * max(1, parts)
-    return max_cost_micros(price, input_tokens=ANSWER_INPUT_TOKENS_PER_CALL, calls=calls)
 
 
 class UnpricedModel(LookupError):

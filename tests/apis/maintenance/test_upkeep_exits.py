@@ -1,5 +1,5 @@
-"""The exit status of `age-operations` and `recover` when a step fails
-(`dfo_apis.maintenance.upkeep`), with every store and client replaced."""
+"""The exit status of `age-operations` and `recover` when a step fails, and the steps that
+still run after it (`dfo_apis.maintenance.upkeep`), with every store and client replaced."""
 
 from __future__ import annotations
 
@@ -19,38 +19,88 @@ def _raise(*_: object, **__: object) -> int:
     raise RuntimeError("the step lost its connection")
 
 
-@pytest.mark.parametrize(
-    ("failing", "event"),
-    [
-        (None, None),
-        ("run_v2_retention", None),
-        ("delete_expired_memos", "datasets_memo_cleanup_failed"),
-        ("delete_aged_daily_counts", "datasets_daily_count_cleanup_failed"),
-    ],
-    ids=["clean", "v2-retention", "memo-cleanup", "daily-count-cleanup"],
-)
-def test_age_operations_exits_1_when_any_step_fails(monkeypatch, capsys, failing, event):
-    monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
+def _age_operations_steps(monkeypatch) -> list[str]:
+    """Replace every store and step of `age-operations`; return the list each step appends its
+    name to as it runs."""
+    ran: list[str] = []
+
+    def step(name: str, result: object = 0):
+        def run(*_: object, **__: object) -> object:
+            ran.append(name)
+            return result
+
+        return run
+
     monkeypatch.setattr(
         upkeep, "OperationAgeingSettings", lambda: SimpleNamespace(operation_deadline_seconds=60)
     )
     monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(upkeep, "run_age_operations", lambda **_: 0)
-    monkeypatch.setattr(upkeep, "delete_expired_memos", lambda store: 0)
-    monkeypatch.setattr(upkeep, "delete_aged_daily_counts", lambda *, store: 0)
-    monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 0)
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    for name in (
+        "fail_abandoned_operations",
+        "delete_terminal_operations",
+        "delete_aged_sum_refusals",
+        "delete_aged_file_reads",
+        "delete_expired_memos",
+        "delete_aged_daily_counts",
+        "age_component_writes",
+        "run_v2_retention",
+    ):
+        monkeypatch.setattr(upkeep, name, step(name))
+    return ran
+
+
+@pytest.mark.parametrize(
+    ("failing", "event"),
+    [
+        (None, None),
+        ("run_v2_retention", None),
+        ("run_age_operations", "datasets_maintenance_failed"),
+        ("fail_abandoned_operations", "datasets_maintenance_failed"),
+        ("delete_expired_memos", "datasets_memo_cleanup_failed"),
+        ("delete_aged_daily_counts", "datasets_daily_count_cleanup_failed"),
+        ("age_component_writes", "datasets_component_write_cleanup_failed"),
+    ],
+    ids=[
+        "clean",
+        "v2-retention",
+        "operation-ageing",
+        "first-operation-step",
+        "memo-cleanup",
+        "daily-count-cleanup",
+        "component-write-cleanup",
+    ],
+)
+def test_age_operations_exits_1_when_any_step_fails_and_runs_the_rest(
+    monkeypatch, capsys, failing, event
+):
+    monkeypatch.setenv("PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime")
+    ran = _age_operations_steps(monkeypatch)
     if failing == "run_v2_retention":
-        monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 1)
+        monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: ran.append(failing) or 1)
     elif failing is not None:
         monkeypatch.setattr(upkeep, failing, _raise)
 
     assert upkeep.age_operations() == (0 if failing is None else 1)
 
-    events = [line["event"] for line in _lines(capsys)]
+    lines = _lines(capsys)
     if event is not None:
-        assert event in events
+        assert event in [line["event"] for line in lines]
+    if event == "datasets_maintenance_failed":
+        [failed] = [line for line in lines if line["event"] == event]
+        assert (failed["task"], failed["step"]) == ("age-operations", failing)
+    later = ["delete_expired_memos", "delete_aged_daily_counts", "age_component_writes"]
+    assert [name for name in ran if name in later] == [name for name in later if name != failing]
+    if failing == "fail_abandoned_operations":
+        assert ran[:3] == [
+            "delete_terminal_operations",
+            "delete_aged_sum_refusals",
+            "delete_aged_file_reads",
+        ]
+    assert "run_v2_retention" in ran
 
 
 class _Artifacts:
@@ -61,58 +111,73 @@ class _Artifacts:
         return None
 
 
-def test_recover_counts_a_failed_component_mapping_and_still_reports(monkeypatch, capsys):
-    """The legacy component mapping raises: the run writes its failure line, then its counts
-    line and its takedown checks, and counts the failure."""
+_RECOVER_STEPS = (
+    "recover_keeps",
+    "recover_jobs",
+    "repair_slots",
+    "_repair_component_writes",
+    "_map_legacy_period",
+    "reconcile_withdrawn",
+    "_overdue",
+    "unwithdrawn_revocations",
+)
+"""The names `upkeep.run_recover` calls its steps by, in order. `_overdue` is the
+`withdrawn_before` step."""
+
+
+def _recover_steps(monkeypatch) -> list[str]:
+    """Replace every step of `recover` with one that records its name, with one withdrawal
+    left unpurged so the overdue check runs; return the list."""
+    ran: list[str] = []
+    results = {
+        "recover_keeps": SimpleNamespace(finished=0, expired=0, failed=0),
+        "recover_jobs": upkeep.RecoveredJobs(dispatched=0, failed=0, undispatched=0),
+        "repair_slots": upkeep.SlotRepairs(repaired=0, ended=0, failed=0),
+        "_repair_component_writes": upkeep.Recovery(),
+        "_map_legacy_period": upkeep.Mapped(0, 0, None),
+        "reconcile_withdrawn": upkeep.Reconciled(unpurged=["cv_" + "1" * 32]),
+        "_overdue": [],
+        "unwithdrawn_revocations": [],
+    }
+
+    def recorded(name: str):
+        def run(*_: object, **__: object) -> object:
+            ran.append(name)
+            return results[name]
+
+        return run
+
     monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
-    monkeypatch.setattr(
-        upkeep,
-        "recover_keeps",
-        lambda store, copies: SimpleNamespace(finished=0, expired=0, failed=0),
-    )
-    monkeypatch.setattr(
-        upkeep,
-        "recover_jobs",
-        lambda **_: SimpleNamespace(
-            dispatched=0,
-            failed=0,
-            undispatched=0,
-            retried=0,
-            inserted=0,
-            skipped=0,
-            lookups=0,
-            failed_lookups=0,
-            denied_lookups=0,
-            timed_out_lookups=0,
-            unasked=0,
-            failed_listings=(),
-            cut_short=False,
-            lookups_denied=False,
-            lookups_unavailable=False,
-            denied_queues=(),
-        ),
-    )
-    monkeypatch.setattr(upkeep, "live_slot_pass_enabled", lambda: False)
-    monkeypatch.setattr(upkeep, "_repair_component_writes", lambda store: upkeep.Recovery())
+    monkeypatch.setattr(upkeep, "live_slot_pass_enabled", lambda: True)
     monkeypatch.setattr(upkeep, "mapping_enabled", lambda: True)
-    monkeypatch.setattr(upkeep, "_map_legacy_period", _raise)
-    monkeypatch.setattr(
-        upkeep,
-        "reconcile_withdrawn",
-        lambda *_, **__: SimpleNamespace(late=[], failed=[], purged=[], unpurged=[], found=[]),
-    )
-    revocation_checks: list[object] = []
-    monkeypatch.setattr(
-        upkeep, "unwithdrawn_revocations", lambda store: revocation_checks.append(store) or []
-    )
+    for name in _RECOVER_STEPS:
+        monkeypatch.setattr(upkeep, name, recorded(name))
+    return ran
+
+
+@pytest.mark.parametrize(
+    "failing", [name for name in _RECOVER_STEPS if name != "_repair_component_writes"]
+)
+def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsys, failing):
+    """A step raises: the run writes its failure line, runs every later step, writes its counts
+    line last, and counts the failure. The component-write repair catches its own failures."""
+    ran = _recover_steps(monkeypatch)
+    monkeypatch.setattr(upkeep, failing, _raise)
 
     failures = upkeep.run_recover(store=object(), artifact_store=_Artifacts(), task_client=None)
 
     assert failures == 1
     lines = _lines(capsys)
-    assert [line["event"] for line in lines] == [
-        "datasets_component_mapping_failed",
-        "datasets_recovered",
-    ]
-    assert lines[1]["failed_legacy_mapping"] == 1
-    assert len(revocation_checks) == 1
+    recovered = lines[-1]
+    assert recovered["event"] == "datasets_recovered"
+    if failing == "_map_legacy_period":
+        assert "datasets_component_mapping_failed" in [line["event"] for line in lines]
+        assert (recovered["failed_legacy_mapping"], recovered["failed_steps"]) == (1, [])
+    else:
+        step = "withdrawn_before" if failing == "_overdue" else failing
+        [failed] = [line for line in lines if line["event"] == "datasets_maintenance_failed"]
+        assert (failed["task"], failed["step"]) == ("recover", step)
+        assert recovered["failed_steps"] == [step]
+    # A failed object check leaves no unpurged withdrawal for the overdue check to read.
+    skipped = {failing, "_overdue"} if failing == "reconcile_withdrawn" else {failing}
+    assert ran == [name for name in _RECOVER_STEPS if name not in skipped]

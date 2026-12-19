@@ -3,6 +3,7 @@ migrated Postgres clone."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import threading
 import time
@@ -13,20 +14,24 @@ from decimal import Decimal
 import pytest
 
 from dfo_apis.maintenance.upkeep import delete_aged_daily_counts
+from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.limits import ledger as ledger_module
+from dfo_apis.v2.limits import spend as spend_module
 from dfo_apis.v2.limits.ledger import (
     IN_FLIGHT_RETRY_S,
     RESERVATION_SLOT_S,
     CountExhausted,
     LedgerUnavailable,
+    Settled,
     SpendExhausted,
     SpendLedger,
 )
 from dfo_apis.v2.limits.prices import SpendSettings
+from dfo_apis.v2.limits.spend import RequestSpend
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -35,6 +40,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.limits.test_prices import _caller
+from tests.apis.v2.limits.test_spend import _ask, _Gemini, _llm
 
 pytestmark = [
     pytest.mark.live,
@@ -447,7 +453,7 @@ def test_sixteen_open_reservations_refuse_a_seventeenth_as_in_flight_until_they_
     )
     assert problem.window.used == 16 * _CALL
     for reservation in open_calls:
-        assert ledger.settle(reservation, 1_000)
+        assert ledger.settle(reservation, 1_000) is Settled.WRITTEN
     assert _spend(store, "anonymous", "2026-12-14", 12) == 16_000
     ledger.reserve(_ANONYMOUS, _CALL, now=_NOON)
     assert _spend(store, "anonymous", "2026-12-14", 12) == 16_000 + _CALL
@@ -483,11 +489,184 @@ def test_a_reservation_never_settled_is_counted_out_within_two_slots(store):
     assert refused.value.in_flight
     two_slots = start + timedelta(seconds=2 * RESERVATION_SLOT_S)
     admitted = ledger.reserve(_ANONYMOUS, _CALL, now=two_slots)
-    assert ledger.settle(lost, 5_000)
-    assert ledger.settle(admitted, 1_000)
+    assert ledger.settle(lost, 5_000) is Settled.WRITTEN
+    assert ledger.settle(admitted, 1_000) is Settled.WRITTEN
     with store.transaction() as tx:
         row = tx.fetch_one(
             "SELECT spend_micros, reserved_micros, prior_reserved_micros FROM datasets.daily_count"
             " WHERE caller_key = 'tier:anonymous' AND class = 'spend' AND hour = 12"
         )
     assert row == {"spend_micros": 6_000, "reserved_micros": 0, "prior_reserved_micros": 0}
+
+
+def _hour_row(store) -> dict[str, int]:
+    """The anonymous hour row's spent total, both slots' reservations and its slot."""
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT spend_micros, reserved_micros, prior_reserved_micros, reserved_slot"
+            " FROM datasets.daily_count"
+            " WHERE caller_key = 'tier:anonymous' AND class = 'spend' AND hour = 12"
+        )
+    assert row is not None
+    return dict(row)
+
+
+def _slot_start() -> datetime:
+    return datetime.fromtimestamp(
+        (int(_NOON.timestamp()) // RESERVATION_SLOT_S) * RESERVATION_SLOT_S, UTC
+    )
+
+
+def test_a_reservation_moved_to_the_prior_slot_settles_from_it(store):
+    """A reservation at slot S+1 moves S's amount to the prior column, and the S reservation's
+    settlement takes it from there."""
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    start = _slot_start()
+    slot = int(start.timestamp()) // RESERVATION_SLOT_S
+    early = ledger.reserve(_ANONYMOUS, 10_000, now=start)
+    late = ledger.reserve(_ANONYMOUS, 20_000, now=start + timedelta(seconds=RESERVATION_SLOT_S))
+    assert _hour_row(store) == {
+        "spend_micros": 0,
+        "reserved_micros": 20_000,
+        "prior_reserved_micros": 10_000,
+        "reserved_slot": slot + 1,
+    }
+    assert ledger.settle(early, 3_000) is Settled.WRITTEN
+    assert _hour_row(store)["prior_reserved_micros"] == 0
+    assert _hour_row(store)["reserved_micros"] == 20_000
+    assert ledger.settle(late, 1_000) is Settled.WRITTEN
+    assert _hour_row(store) == {
+        "spend_micros": 4_000,
+        "reserved_micros": 0,
+        "prior_reserved_micros": 0,
+        "reserved_slot": slot + 1,
+    }
+
+
+def test_a_reservation_from_a_clock_behind_joins_the_rows_newer_slot(store):
+    """An instance whose clock is a slot behind adds to the row's current slot, and its
+    reservation settles from that slot."""
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    start = _slot_start()
+    ahead = ledger.reserve(_ANONYMOUS, 10_000, now=start + timedelta(seconds=RESERVATION_SLOT_S))
+    behind = ledger.reserve(_ANONYMOUS, 20_000, now=start)
+    row = _hour_row(store)
+    assert (row["reserved_micros"], row["prior_reserved_micros"]) == (30_000, 0)
+    assert {(key, hour): slot for key, hour, slot in behind.slots}[("tier:anonymous", 12)] == row[
+        "reserved_slot"
+    ]
+    assert ledger.settle(behind, 2_000) is Settled.WRITTEN
+    assert (_hour_row(store)["reserved_micros"], _hour_row(store)["spend_micros"]) == (
+        10_000,
+        2_000,
+    )
+    assert ledger.settle(ahead, 0) is Settled.WRITTEN
+    assert _hour_row(store)["reserved_micros"] == 0
+
+
+def test_an_unsettled_reservation_lapses_as_other_reservations_move_the_row(store):
+    """A reservation the row has moved two slots past no longer counts, and its late
+    settlement charges its cost and takes nothing from the reservations made since."""
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    start = _slot_start()
+    lost = ledger.reserve(_ANONYMOUS, 10_000, now=start)
+    ledger.reserve(_ANONYMOUS, 5_000, now=start + timedelta(seconds=RESERVATION_SLOT_S))
+    ledger.reserve(_ANONYMOUS, 7_000, now=start + timedelta(seconds=2 * RESERVATION_SLOT_S))
+    row = _hour_row(store)
+    assert (row["reserved_micros"], row["prior_reserved_micros"]) == (7_000, 5_000)
+    assert ledger.settle(lost, 4_000) is Settled.WRITTEN
+    row = _hour_row(store)
+    assert (row["spend_micros"], row["reserved_micros"], row["prior_reserved_micros"]) == (
+        4_000,
+        7_000,
+        5_000,
+    )
+
+
+def test_a_spent_reservation_is_charged_at_once_and_gives_back_what_it_did_not_cost(store):
+    """A service call's reservation joins the spent total, so one never settled stays charged
+    past its slots, and a settlement takes back the unused part."""
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    start = _slot_start()
+    kept = ledger.reserve(_ANONYMOUS, 30_000, spent=True, now=start)
+    settled = ledger.reserve(_ANONYMOUS, 20_000, spent=True, now=start)
+    assert kept.spent
+    assert ledger.settle(settled, 1_000) is Settled.WRITTEN
+    ledger.reserve(_ANONYMOUS, 1, now=start + timedelta(seconds=3 * RESERVATION_SLOT_S))
+    row = _hour_row(store)
+    assert (row["spend_micros"], row["prior_reserved_micros"]) == (31_000, 0)
+    assert _spend(store, "total", "2026-12-14") == 31_001
+
+
+def test_a_settlement_given_no_rows_writes_nothing_and_reports_it(ledger, caplog):
+    rowless = ledger_module.Reservation(
+        share=ledger_module.Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=5
+    )
+    assert ledger.settle(rowless, 5) is ledger_module.Settled.BROKEN
+    assert [record.levelname for record in caplog.records] == ["ERROR"]
+
+
+@pytest.mark.parametrize(
+    ("finish", "error"),
+    [("MAX_TOKENS", None), ("STOP", RuntimeError("connection reset"))],
+    ids=["cut-at-max-tokens", "failed-after-sending"],
+)
+def test_a_service_call_no_client_settles_stays_charged_its_full_reservation(
+    store, monkeypatch, finish, error
+):
+    scope = RequestSpend(ledger=SpendLedger(store=store, settings=_SETTINGS), caller=_SIGNED_IN)
+    with pytest.raises(LLMInfraError):
+        _ask(_llm(monkeypatch, _Gemini([], finish=finish, error=error)), scope)
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT spend_micros, reserved_micros, prior_reserved_micros"
+            " FROM datasets.daily_count WHERE caller_key = 'tier:other' AND class = 'spend'"
+        )
+    assert row == {
+        "spend_micros": scope.reserved_micros,
+        "reserved_micros": 0,
+        "prior_reserved_micros": 0,
+    }
+    assert scope.reserved_micros > 0
+
+
+class _CommitLostOnce:
+    """A ledger whose first settlement commits and then reports its commit as failed, as a
+    connection dropped while the commit was sent does."""
+
+    def __init__(self, ledger: SpendLedger) -> None:
+        self._ledger = ledger
+        self.calls = 0
+
+    def settle(self, reservation, actual_cost_micros, *, release=True):
+        self.calls += 1
+        written = self._ledger.settle(reservation, actual_cost_micros, release=release)
+        return Settled.AMBIGUOUS if self.calls == 1 else written
+
+
+def test_a_retry_after_a_commit_lost_in_flight_never_releases_twice(store, monkeypatch, caplog):
+    """The first settlement of A lands and reports failure; its retry adds A's cost again and
+    releases nothing, so B's open reservation stays counted and the hour still refuses at its
+    ceiling. A release past what its slot holds is logged at error."""
+    monkeypatch.setattr(spend_module, "SETTLE_RETRY_FIRST_S", 0.01)
+    ledger = SpendLedger(store=store, settings=_DEFAULTS)
+    start = _slot_start()
+    first = ledger.reserve(_ANONYMOUS, 100_000, now=start)
+    other = ledger.reserve(_ANONYMOUS, 200_000, now=start)
+    lost = _CommitLostOnce(ledger)
+    assert lost.settle(first, 10_000) is Settled.AMBIGUOUS
+    asyncio.run(spend_module._retry_settlement(lost, first, 10_000, maybe_written=True))
+    assert lost.calls == 2
+    row = _hour_row(store)
+    assert (row["spend_micros"], row["reserved_micros"]) == (20_000, 200_000)
+    room = _DEFAULTS.anonymous_hourly_micros - 20_000 - 200_000
+    with pytest.raises(SpendExhausted):
+        ledger.reserve(_ANONYMOUS, room + 1, now=start)
+    assert ledger.settle(other, 0) is Settled.WRITTEN
+    with caplog.at_level("ERROR"):
+        assert ledger.settle(other, 0) is Settled.WRITTEN
+    assert [
+        record.spend_released_micros
+        for record in caplog.records
+        if hasattr(record, "spend_short_rows")
+    ] == [200_000]

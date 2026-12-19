@@ -16,17 +16,17 @@ on:
   workflow_dispatch:
     inputs:
       rollback:
-        description: Roll back to target_sha, verifying both stores against reviewed rollback checksums without applying migrations; a rollback to the datasets v2 floor runs the floor preflight first
+        description: Roll back to target_sha once the serving image's compatibility check approves it for both stores, applying no migration
         type: boolean
         default: false
       target_sha:
         description: On a rollback, the full commit to roll back to, an ancestor of the dispatched commit. Empty deploys the dispatched commit.
         type: string
         default: ""
-      skip_migration_preflight:
-        description: Deploy even when the serving image cannot verify a rollback across the new migrations
-        type: boolean
-        default: false
+      override_compatibility:
+        description: Type the full commit this run deploys to proceed when the compatibility check refuses or cannot run; leave empty otherwise
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -51,5 +51,6 @@ jobs:
       environment: production
       rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
       target_sha: ${{ inputs.target_sha || '' }}
+      override_compatibility: ${{ inputs.override_compatibility || '' }}
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml

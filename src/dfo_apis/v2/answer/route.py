@@ -233,6 +233,12 @@ async def answer_events(
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
         read = _EarlyInterpretation(question=question)
+
+        def interpreted(reading: InterpretationEvent, offer: RouteEvent | None) -> None:
+            # The parts the read found past those asked reserve before their calls are sent.
+            spend.found_parts(len(reading.part_texts))
+            read.read(reading, offer)
+
         run = asyncio.ensure_future(
             _engine_answer(
                 request,
@@ -243,7 +249,7 @@ async def answer_events(
                 context=context,
                 record=record,
                 named=named,
-                on_interpretation=read.read,
+                on_interpretation=interpreted,
             )
         )
         try:

@@ -76,11 +76,13 @@ an error are failures (`PinMigration.failed`), and the command exits 1 for any.
 The run ends with a `RunOutcome` (`PinMigration.outcome`). Every pin is found, completed as
 `migrated` or `already_migrated`, or left under its outcome. `revoked`, `withdrawn` and
 `holder_gone` are out of scope (`OUT_OF_SCOPE`), since they leave nothing to keep. Every other
-skip leaves a pin with no v2 home, a derived frame and a derived rendering among them, and the
-command exits 1 for it unless `--accept-shortfall` names its outcome (`SHORTFALLS`). A run that
-reads no live pin refuses as `no_pins`, and one that finds a pin `dataset_unmapped` while the id
-map has no `spec_v1` row refuses as `id_map_empty`. Each exits 1 unless accepted by its code.
-A failure cannot be accepted.
+skip leaves a pin with no v2 home, and the command exits 1 for it unless `--accept-shortfall`
+names its outcome. The flag takes `dataset_unmapped`, `derived_frame` and `derived_rendering`
+(`run_outcome.ACCEPTABLE_SHORTFALLS`). A pin `objects_missing`, `rows_unproven`,
+`no_manifest_facts` or `frame1_only` and a failure always exit 1. A run that reads no live pin
+refuses as `no_pins`, one that finds a pin `dataset_unmapped` while the id map has no `spec_v1`
+row refuses as `id_map_empty`, and one that migrates no pin while the flag covers one refuses
+as `nothing_proven`. No flag accepts a refusal.
 
 `--dry-run` reads the same rows and objects, writes nothing and counts the same outcomes, with
 `already_migrated` for a pin whose version, `hold` rows and map row are all present. A rerun writes
@@ -130,7 +132,7 @@ from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
-from dfo_apis.maintenance.run_outcome import RunOutcome
+from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.presentation.frames.pins import (
     PRESENTATION_PIN_REFERENCE_KIND,
@@ -212,7 +214,8 @@ the pin for a rerun."""
 OUT_OF_SCOPE = frozenset({Outcome.REVOKED, Outcome.WITHDRAWN, Outcome.HOLDER_GONE})
 """The skips that leave nothing to keep: a revoked version, a withdrawn kept `cv_` whose pair
 the run maps and revokes, and a pin no live holder holds. Every other skip leaves a pin with no
-v2 home, so the run exits 1 for it unless the operator accepts its outcome by name."""
+v2 home, so the run exits 1 for it unless the operator accepts its outcome by name
+(`run_outcome.ACCEPTABLE_SHORTFALLS`)."""
 
 NO_PINS = "no_pins"
 """The refusal of a run that reads no live pin, so it has nothing to migrate."""
@@ -220,12 +223,6 @@ NO_PINS = "no_pins"
 ID_MAP_EMPTY = "id_map_empty"
 """The refusal of a run that finds a pin `dataset_unmapped` while the id map has no
 `spec_v1` row, such as before `admin load-id-map` has run."""
-
-SHORTFALLS = frozenset(
-    {*(outcome.value for outcome in SKIPPED - FAILED - OUT_OF_SCOPE), NO_PINS, ID_MAP_EMPTY}
-)
-"""The codes `--accept-shortfall` takes: each skip that leaves a pin with no v2 home and each
-refusal. A failure (`FAILED`) cannot be accepted."""
 
 
 CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
@@ -274,7 +271,11 @@ class PinMigration:
     def outcome(self, *, accepted: Iterable[str] = ()) -> RunOutcome:
         """The run's `RunOutcome`: every pin found, the migrated and already migrated ones
         completed, the rest left by outcome with `OUT_OF_SCOPE` out of scope, the `NO_PINS`
-        and `ID_MAP_EMPTY` refusals, and those of the `accepted` codes in `SHORTFALLS`."""
+        and `ID_MAP_EMPTY` refusals, and the `accepted` codes.
+
+        Raises:
+            ValueError: `accepted` names a code outside `run_outcome.ACCEPTABLE_SHORTFALLS`.
+        """
         done = {Outcome.MIGRATED, Outcome.ALREADY_MIGRATED}
         refusals: list[str] = []
         if not sum(self.outcomes.values()):
@@ -292,7 +293,7 @@ class PinMigration:
             },
             out_of_scope=frozenset(outcome.value for outcome in OUT_OF_SCOPE),
             refusals=tuple(refusals),
-            accepted=frozenset(accepted) & SHORTFALLS,
+            accepted=shortfall_codes(accepted),
         )
 
 
@@ -1017,11 +1018,12 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
     `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, the
     accepted and refused lines of its `RunOutcome` (`RunOutcome.emit_shortfalls`), then one
     `datasets_pins_migrated` line with the counts, `dry_run` and the outcome's fields. Exits 1
-    for unreadable settings, identity version 2 off, or a failed read of the pins, with one
+    for unreadable settings, identity version 2 off, an `accept_shortfalls` code outside
+    `run_outcome.ACCEPTABLE_SHORTFALLS`, or a migration that raised, with one
     `datasets_maintenance_failed` line, and, after the summary line, for any failure
     (`FAILED`), any skip outside `OUT_OF_SCOPE` that `accept_shortfalls` does not name, or a
-    refusal (`NO_PINS`, `ID_MAP_EMPTY`) it does not name. Exits 0 only when every pin left is
-    out of scope or accepted, and the summary line counts them."""
+    refusal (`NO_PINS`, `ID_MAP_EMPTY`, `run_outcome.NOTHING_PROVEN`). Exits 0 only when every
+    pin left is out of scope or accepted, and the summary line counts them."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -1030,6 +1032,7 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
         settings = MaintenanceSettings()
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no pin has a v2 dataset")
+        accepted = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="migrate-pins", error=str(exc))
         return 1
@@ -1061,7 +1064,7 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
                 dry_run=dry_run,
             )
         except Exception as exc:
-            logger.exception("reading the pins failed")
+            logger.exception("migrating the pins failed")
             emit(
                 "datasets_maintenance_failed",
                 severity="ERROR",
@@ -1069,7 +1072,7 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
                 error=f"{type(exc).__name__}: {exc}",
             )
             return 1
-    return report_migration(migration, dry_run=dry_run, accepted=accept_shortfalls or ())
+    return report_migration(migration, dry_run=dry_run, accepted=accepted)
 
 
 def report_migration(migration: PinMigration, *, dry_run: bool, accepted: Iterable[str]) -> int:
@@ -1092,7 +1095,7 @@ def report_migration(migration: PinMigration, *, dry_run: bool, accepted: Iterab
         severity="ERROR"
         if run.exit_code
         else "WARNING"
-        if run.completed < run.found or run.accepted
+        if run.completed < run.found or run.covered
         else "INFO",
         dry_run=dry_run,
         holds_placed=migration.holds_placed,
@@ -1110,7 +1113,6 @@ __all__ = [
     "MIGRATED_REFERENCE_KINDS",
     "NO_PINS",
     "OUT_OF_SCOPE",
-    "SHORTFALLS",
     "SKIPPED",
     "KeepInFlight",
     "KeptFileDiffers",

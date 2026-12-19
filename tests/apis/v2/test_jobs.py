@@ -400,7 +400,7 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
     files = {"csv": {"href": "/x", "state": "stored"}}
 
     class _Store:
-        def transaction(self):
+        def transaction(self, *, deadline=None):
             return contextlib.nullcontext(object())
 
     monkeypatch.setattr(jobs.v2_versions, "get_version", lambda _tx, _id: built)

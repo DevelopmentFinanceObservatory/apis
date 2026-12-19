@@ -10,7 +10,7 @@ process publishes is found by the next read.
 
 The keyed read can fail in its store (`STORE_FAILURES`) after the v1 read has settled that v1
 has no such version. With `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` on
-(`v2_serving_enabled`), either of which lets a reader be handed a v2 version, the failure
+(`v2_serving.v2_serving_enabled`), either of which lets a reader be handed a v2 version, the failure
 raises `V2RecordUnreadable`, which each reader answers as its retryable store failure, since
 the version may exist. With both off, the v1 miss stands, as it did before any reader looked
 in `datasets.v2_version`, and the failure is logged as a warning naming the version. Any other
@@ -30,15 +30,13 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 import pg8000.exceptions
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.datasets.runtime.v2_serving import v2_serving_enabled
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound
-from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 __all__ = [
@@ -48,7 +46,6 @@ __all__ = [
     "read_v2_frame",
     "resolve_frame",
     "unreadable",
-    "v2_serving_enabled",
 ]
 
 
@@ -93,30 +90,13 @@ def unreadable(exc: Exception, *, version_id: str) -> V2RecordUnreadable:
     )
 
 
-class _MountSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_mount_datasets: bool = False
-
-    @field_validator("v2_mount_datasets", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def v2_serving_enabled() -> bool:
-    """Whether `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on, read on each call. Only `1`
-    and `true` turn either on."""
-    return keeping_enabled() or _MountSettings().v2_mount_datasets
-
-
 def read_v2_frame(
     store: DatasetStore, *, version_id: str, dataset_ids: Collection[str]
 ) -> V2Frame | None:
     """The `datasets.v2_version` row `version_id`, with its withdrawal, when its `dataset_id` is
     one of `dataset_ids`, else `None`, read in one transaction. A store failure raises as the
     store raises it."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         version = v2_versions.get_version(tx, version_id)
         if version is None or version.dataset_id not in dataset_ids:
             return None

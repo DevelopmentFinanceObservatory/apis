@@ -49,10 +49,9 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
-from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.identity import recompute_identity, row_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version, registry_projection
-from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.stores.specs.runtime import mint_version, registry_projection
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.problems import ProblemError
@@ -188,22 +187,29 @@ def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
 
 def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None:
     """The definition row of `dataset_id` as the registry would store it, or `None` when no
-    row is stored, the row does not hash to `dataset_id`, or it states identity version 2
-    while version 2 is off. Promotion refuses those rows (`builds.promote_definition`)."""
+    row is stored, a `spec1` row does not hash to `dataset_id`, a version 2 row is one the
+    grammar does not read, or it states identity version 2 while version 2 is off.
+
+    An identity version 2 row holds the canonical public definition and is read by its RFC
+    8785 bytes (`identity.row_identity`), with no alias table, taxonomy or graph read. Promotion
+    (`builds.promote_definition`) and the repair job (`definition_repair._defines`) read it the
+    same way, so the three agree on every row.
+
+    Raises:
+        StoredBytesMismatch: a version 2 row's bytes do not hash to `dataset_id`.
+    """
     row = definition_rows.read_definition_row(tx, dataset_id)
     if row is None:
         return None
     try:
         if row.identity_version == SPEC1:
-            version, document = SPEC1, row.definition
+            version = SPEC1
+            recomputed = recompute_identity(row.definition)
         elif row.identity_version == 2 and mint_version() == 2:
-            _, canonical = prepare_definition(
-                row.definition, rules=enabled_rules(), supplied_id=dataset_id
-            )
-            version, document = "2", json.loads(canonical)
+            version = "2"
+            recomputed = row_identity(dataset_id, row.definition)
         else:
             return None
-        recomputed = recompute_identity(document)
         identity = registry_projection(json.loads(recomputed.identity_bytes), version)
     except IdentityError as exc:
         logger.warning("definition row of %s is not served: %s", dataset_id, exc.category)

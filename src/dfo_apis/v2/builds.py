@@ -36,19 +36,27 @@
    the caller's tier (`v2_jobs.limit_problem`) refuse it next: over `CEILING_ROWS` or
    `CEILING_REQUESTS` `422 too_many_rows` for every caller, then an anonymous caller over
    `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS` `401 unauthenticated`. An anonymous caller asking
-   `"priority": "background"` answers `401 unauthenticated`. Every check comes before the request
-   joins a job.
-4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, and
-   in the foreground, the build runs inline when this instance has a slot for the caller
-   (`InlineSlots`). A base definition that leaves party totals out then answers the
-   `422 too_many_rows` its build would fail with when the cut's price passes the caller's class
-   cap (`build.build_charge`) in the ledger of the process the build runs in: this process's
-   for an inline build, and for any other a one-holder ledger of the worker's
-   `single_holder_bytes`, read from the settings. Any other signed-in or first-party caller's build goes to the worker. An
-   anonymous caller never inserts a worker job: with no slot, or past the budget, it joins the
-   key's live job (`LiveJobStore.join_live`), raising a queued background build to the
-   foreground as any join does, and with none answers `503 capacity_exhausted` when the build
-   fits the budget and `401 unauthenticated` when it does not.
+   `"priority": "background"` answers `401 unauthenticated` (`runs_after_request`). Every check
+   comes before the request joins a job.
+4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, in
+   the foreground, and for a request that waits for the job (a wait above zero with room in
+   `runtime.OpenWaits`), the build runs inline when this instance has a slot for the caller
+   (`InlineSlots`, or in class mode a build seat). A base definition that leaves party totals
+   out then answers the `422 too_many_rows` its build would fail with when the cut's price
+   passes the caller's class cap (`build.build_charge`) in the ledger of the process the build
+   runs in: this process's for an inline build, and for any other a one-holder ledger of the
+   worker's `single_holder_bytes`, read from the settings. In class mode a waiting request
+   that finds no build seat joins the key's live job, for any tier, and with none answers
+   `503 capacity_exhausted`. Any other signed-in or first-party caller's build goes to the
+   worker: one past the budget, one with no slot, and one whose request does not wait
+   (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room). An anonymous caller never
+   inserts a worker job: its inline build reaches the worker only through a hand-off, which
+   meets the backlog and `CALLER_QUEUED_MAX` caps a worker insert meets. With no slot, past the budget, or not waiting, it joins the key's live
+   job (`LiveJobStore.join_live`), raising a queued background build to the foreground as any
+   join does. With none to join, a build past the budget answers `401 unauthenticated` naming
+   the definition post, one asked with `Prefer: wait=0` answers the `401 unauthenticated` of a
+   build that runs after its request (`runs_after_request`), and any other, with no slot or no
+   open-wait room, answers `503 capacity_exhausted`.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
@@ -57,27 +65,49 @@
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
-   `JobProgress.writing`). The thread's reads and work stop at a deadline
-   `RUN_DEADLINE_SECONDS` after it starts, the bound a worker run has, so a stalled read
-   ends and frees the slot. A new worker job is dispatched, and so is a queued background build
-   a foreground request raised to the default queue. Any other joined job goes through its
-   recovery.
+   `JobProgress.writing`). The build stops at its next chunk once the request's wait deadline
+   passes or the route stops it, and its reads and work end `INLINE_STOP_SECONDS` after that
+   deadline, so a stalled read ends and frees the slot. A new worker job is
+   dispatched, and so is a queued background build a foreground request raised to the default
+   queue. Any other joined job goes through its recovery.
 
 The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
 the request has
 `"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`). The caller
 already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
+
+An inline build runs only while its request is in flight, since the service has CPU only then.
+The build hands its own job to the worker (`v2_jobs.InlineStop`, `_hand_off`) once its
+request's wait deadline has passed or the route has stopped it, when it next adds rows or when
+it raises, before it can fail the job: the job moves to `pending` on a new submission
+(`LiveJobStore.hand_off`, which spends none of the job's attempts) and is dispatched to the
+worker (`dispatch.dispatch_job_if_due`). It goes to the background queue when the request
+that started it was anonymous, and to the queue `dispatch.job_queue` gives otherwise; the row
+records no later joiner, so a signed-in caller who joined an anonymous caller's build waits on
+the background queue until a foreground request raises it. The hand-off meets the caps a
+worker insert meets, the backlog and `CALLER_QUEUED_MAX`, and fails the job with the problem
+route 8 answers for that cap when it is over one, so an anonymous caller still never queues
+more work than those caps allow. A build that ends the race with its own completion keeps it:
+the hand-off of a job that left `running` does nothing. An attempt that has already lost the
+job finds the hand-off refused and ends. An enqueue that fails leaves the job pending with no
+recorded dispatch, which its recovery dispatches (`dispatch.claim_and_dispatch_job`, the
+`recover` task). Every exit of the route, at the wait deadline, on an exception or on
+cancellation, ends the run (`end_inline`): it stops the build and waits up to
+`INLINE_STOP_SECONDS` for it to end, so the slot and the build's memory are free when the
+response goes out, and answers the job as it then stands. A build blocked in a read past that
+bound ends when the read's deadline does, `INLINE_STOP_SECONDS` after the wait deadline, and
+hands its job off then. A request cancelled before its build started never reaches
+`end_inline`, and its build still stops at the wait deadline and hands itself off.
 """
 
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -94,6 +124,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     ANONYMOUS_ROWS,
     CEILING_REQUESTS,
     CEILING_ROWS,
+    InlineStop,
     TreeEstimate,
     job_problem,
     limit_problem,
@@ -112,8 +143,8 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     dispatch_job_if_due,
 )
 from dfo_apis.datasets.serving.operations.jobs import CallerQueueFull, Job, rebuild_mode
-from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -126,6 +157,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
+from dfo_apis.stores.specs.identity import row_identity
 from dfo_apis.stores.specs.registry import (
     InputMissing,
     InputWithdrawn,
@@ -133,8 +165,7 @@ from dfo_apis.stores.specs.registry import (
     V2Stored,
     store_v2_definition,
 )
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
-from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
@@ -145,12 +176,16 @@ from dfo_apis.v2.versions import version_problem, withdrawal_problem
 from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 logger = logging.getLogger(__name__)
 
 CAPACITY_RETRY_AFTER_SECONDS = 3
+# How long route 8 waits for an inline build it stopped to end before it answers, and how long
+# past the request's wait deadline the build's own reads and work may run.
+INLINE_STOP_SECONDS = 2.0
 
 type Priority = Literal["foreground", "background"]
 
@@ -162,12 +197,42 @@ class Served:
     version: Version
 
 
+@dataclass
+class InlineRun:
+    """An inline build a request started, until the `time.monotonic` `deadline` of the
+    request's wait. Setting `stop` stops the build at its next chunk before then. `priority`
+    is the one its job takes at hand-off: `background` for an anonymous request, else `None`,
+    which keeps the job's own. A module-mode build runs on `thread`; a class-mode build sets
+    `ended` once it has ended and returned its seat."""
+
+    job: Job
+    deadline: float
+    priority: Priority | None = None
+    stop: threading.Event = field(default_factory=threading.Event)
+    ended: threading.Event = field(default_factory=threading.Event)
+    thread: threading.Thread | None = None
+
+    def stopped(self) -> bool:
+        """Whether the build must stop: the route stopped it, or the wait deadline passed."""
+        return self.stop.is_set() or time.monotonic() >= self.deadline
+
+    def wait_ended(self, timeout: float) -> bool:
+        """Wait up to `timeout` seconds for the build to end, and return whether it has."""
+        if self.thread is not None:
+            self.thread.join(timeout)
+            return not self.thread.is_alive()
+        return self.ended.wait(timeout)
+
+
 @dataclass(frozen=True)
 class Building:
-    """The job the request created or joined. `requested` is the version a rebuild named."""
+    """The job the request created or joined. `requested` is the version a rebuild named, and
+    `inline` the build the request started in this process, which the route ends
+    (`end_inline`)."""
 
     job: Job
     requested: Version | None
+    inline: InlineRun | None = None
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
@@ -195,7 +260,7 @@ def _estimate(runtime: DatasetsRuntime, dataset_id: str, recorded: Version | Non
 
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     """The limits of the caller's tier (`v2_jobs.limit_problem`), then the anonymous
-    background refusal."""
+    background refusal (`runs_after_request`)."""
     tier = _build_tier(caller)
     if (refused := limit_problem(estimate, tier=tier.value)) is not None:
         problem = stored_problem(refused)
@@ -204,11 +269,26 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
             problem.headers = scope_challenge("builds")
         raise problem
     if tier is Tier.ANONYMOUS and priority == "background":
-        raise ProblemError(
+        raise runs_after_request(background=True)
+
+
+def runs_after_request(*, background: bool) -> ProblemError:
+    """The `401 unauthenticated` of an anonymous build that would run after its request ends,
+    which only the worker runs and an anonymous caller never starts: one asked at
+    `"priority": "background"` (`admit`), and one asked with `Prefer: wait=0` that finds no live job
+    to join (`_joined_only`)."""
+    if background:
+        return ProblemError(
             "unauthenticated",
             detail="A background build needs a signed-in caller.",
             headers=scope_challenge("builds"),
         )
+    return ProblemError(
+        "unauthenticated",
+        detail="A build that runs after its request needs a signed-in caller. Send Prefer: "
+        "wait=N with N above zero, or sign in.",
+        headers=scope_challenge("builds"),
+    )
 
 
 def _build_tier(caller: V2Caller) -> Tier:
@@ -241,13 +321,15 @@ def _refuse_cut_over_cap(
         raise refusal_problem(exc) from exc
 
 
-def _inline_build(runtime: DatasetsRuntime, job: Job) -> None:
-    """Run the reserved inline build with a separate deadline."""
-    deadline = time.monotonic() + RUN_DEADLINE_SECONDS
+def _inline_build(runtime: DatasetsRuntime, run: InlineRun) -> None:
+    """Run the reserved inline build until `run.stopped`, when it hands its job off
+    (`_hand_off`), its reads and work ending `INLINE_STOP_SECONDS` after the request's wait
+    deadline."""
+    deadline = run.deadline + INLINE_STOP_SECONDS
     try:
         run_build_job(
             inline=True,
-            job=job,
+            job=run.job,
             job_store=runtime.job_store,
             # The attempt's recheck reads the synchronous budget route 8 admitted it by.
             deps=replace(
@@ -257,27 +339,34 @@ def _inline_build(runtime: DatasetsRuntime, job: Job) -> None:
                 work_deadline=deadline,
             ),
             services=runtime.build_services,
+            stop=InlineStop(
+                stopped=run.stopped,
+                hand_off=lambda job: _hand_off(runtime, job, priority=run.priority),
+            ),
         )
     except Exception:
-        logger.exception("v2 inline build of job %r raised", job.id)
+        logger.exception("v2 inline build of job %r raised", run.job.id)
 
 
-def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
-    """Start a module-mode inline thread and return its slot when it ends."""
+def _start_inline(runtime: DatasetsRuntime, run: InlineRun) -> None:
+    """Start a module-mode inline thread, `run.thread`, which returns its slot when it ends."""
 
-    def run() -> None:
+    def build() -> None:
         try:
-            _inline_build(runtime, job)
+            _inline_build(runtime, run)
         finally:
             runtime.slots.release()
 
     context = contextvars.copy_context()
+    run.thread = threading.Thread(
+        target=context.run, args=(build,), name=f"build-{run.job.id}", daemon=True
+    )
     try:
-        threading.Thread(
-            target=context.run, args=(run,), name=f"build-{job.id}", daemon=True
-        ).start()
+        run.thread.start()
     except BaseException:
+        run.thread = None
         runtime.slots.release()
+        run.ended.set()
         raise
 
 
@@ -289,9 +378,13 @@ def _job_for(
     cost: TreeEstimate,
     caller: V2Caller,
     priority: Priority,
-) -> Job:
+    wait_deadline: float | None,
+    wait_declined: bool,
+) -> tuple[Job, InlineRun | None]:
     """Create or join the job of the key, start or dispatch a new one, and recover a joined
-    one. Runs under the request scope, in a worker thread."""
+    one. A build runs inline only for a request that waits until the `time.monotonic`
+    `wait_deadline`. `wait_declined` says the request asked for no wait (`Prefer: wait=0`).
+    Runs under the request scope, in a worker thread."""
     budget = not cost.uncounted and within_sync_budget(
         cost.estimate,
         sync_budget_rows=runtime.settings.sync_budget_rows,
@@ -300,7 +393,7 @@ def _job_for(
     tier = _build_tier(caller)
     classes = current_classes()
     slot: Seat | Callable[[], None] | None = None
-    if budget and priority == "foreground":
+    if budget and priority == "foreground" and wait_deadline is not None:
         if classes is not None:
             slot = classes.take(WorkClass.build, tier)
             if slot is None:
@@ -310,14 +403,17 @@ def _job_for(
                 if joined is None:
                     raise class_full(WorkClass.build)
                 job, raised = joined
-                return _dispatched(runtime, job, written=raised)
+                return _dispatched(runtime, job, written=raised), None
         elif runtime.slots.try_acquire(tier):
             slot = runtime.slots.release
     inline = slot is not None
     try:
         _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
         if tier is Tier.ANONYMOUS and not inline:
-            return _joined_only(runtime, dataset_id=dataset_id, mode=mode, budget=budget)
+            joined = _joined_only(
+                runtime, dataset_id=dataset_id, mode=mode, budget=budget, declined=wait_declined
+            )
+            return joined, None
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -342,17 +438,24 @@ def _job_for(
         # A build this call raised from `background` (`create_or_join`) is still queued, and
         # goes to the worker on the default queue.
         if inserted and slot is not None and job.state == "running":
+            assert wait_deadline is not None
+            run = InlineRun(
+                job=job,
+                deadline=wait_deadline,
+                priority="background" if tier is Tier.ANONYMOUS else None,
+            )
             transferred, slot = slot, None
             if isinstance(transferred, Seat):
                 transferred.executor.submit_seated(
                     transferred,
-                    lambda: _inline_build(runtime, job),
+                    lambda: _inline_build(runtime, run),
                     refuse=lambda: class_full(WorkClass.build),
+                    on_done=run.ended.set,
                 )
             else:
-                _start_inline(runtime, job)
-            return job
-        return _dispatched(runtime, job, written=inserted)
+                _start_inline(runtime, run)
+            return job, run
+        return _dispatched(runtime, job, written=inserted), None
     finally:
         if isinstance(slot, Seat):
             slot.release()
@@ -360,31 +463,78 @@ def _job_for(
             slot()
 
 
-def _joined_only(runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool) -> Job:
+def _joined_only(
+    runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool, declined: bool
+) -> Job:
     """The anonymous caller's join of the key's live job, raised to the foreground as any
     foreground join raises it (`LiveJobStore.join_live`). An anonymous caller inserts no worker
-    job, so with no live job it is refused: `503 capacity_exhausted` for a build that fits the
-    synchronous budget, which a free slot would run, and `401 unauthenticated` for one past it,
-    which only the worker runs."""
+    job, so with no live job it is refused: `401 unauthenticated` naming the definition post for
+    a build past the synchronous budget, which only the worker runs; `runs_after_request` for
+    one whose request `declined` a wait, which would run after the request; and
+    `503 capacity_exhausted` for any other, which a free slot and an open wait would run."""
     joined = runtime.job_store.join_live(
         kind="build", dataset=dataset_id, mode=mode, build_rule=runtime.build_rule
     )
     if joined is not None:
         job, raised = joined
         return _dispatched(runtime, job, written=raised)
-    if budget:
+    if not budget:
         raise ProblemError(
-            "capacity_exhausted",
-            detail="Every build slot open to anonymous callers is busy.",
-            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+            "unauthenticated",
+            detail="A build past the synchronous budget runs on the worker and needs a signed-in "
+            "caller. Sign in, or post a narrower definition.",
+            next_requests=[DEFINITION_POST],
+            headers=scope_challenge("builds"),
         )
+    if declined:
+        raise runs_after_request(background=False)
     raise ProblemError(
-        "unauthenticated",
-        detail="A build past the synchronous budget runs on the worker and needs a signed-in "
-        "caller. Sign in, or post a narrower definition.",
-        next_requests=[DEFINITION_POST],
-        headers=scope_challenge("builds"),
+        "capacity_exhausted",
+        detail="Every build slot or wait open to anonymous callers is busy.",
+        retry_after=CAPACITY_RETRY_AFTER_SECONDS,
     )
+
+
+def _hand_off(runtime: DatasetsRuntime, job: Job, *, priority: Priority | None) -> None:
+    """Hand `job`, the inline run's job or an input job its derived build runs, to the worker
+    from the build's own thread (`LiveJobStore.hand_off`, at the run's `priority`), and
+    dispatch it when the hand-off left it queued (`dispatch_job_if_due`). A refused hand-off means another writer settled the job,
+    and a job the hand-off failed at a cap is not dispatched. A store that does not answer is
+    logged, and the job's lease lapses into its recovery."""
+    try:
+        handed = runtime.job_store.hand_off(job.id, attempt=job.attempt_count, priority=priority)
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "v2 inline build of job %r: its hand-off to the worker failed; its lease lapses "
+            "and its recovery dispatches it",
+            job.id,
+            exc_info=True,
+        )
+        return
+    if handed is not None and handed.state == "pending":
+        dispatch_job_if_due(handed, job_store=runtime.job_store, task_client=runtime.task_client)
+
+
+def end_inline(runtime: DatasetsRuntime, run: InlineRun, job: Job) -> Job:
+    """End the inline run `run` of the request that started it, whose wait last read `job`:
+    stop the build, which hands its own job off (`_hand_off`), wait up to
+    `INLINE_STOP_SECONDS` for it to end, and return the job as it then stands. A build that
+    would have finished inside that bound is stopped all the same, so the worker builds it
+    again. A store that does not answer leaves `job`."""
+    run.stop.set()
+    if not run.wait_ended(INLINE_STOP_SECONDS):
+        logger.warning(
+            "v2 inline build of job %r still running %s s after it was stopped; it hands its "
+            "job off once its read ends",
+            job.id,
+            INLINE_STOP_SECONDS,
+        )
+    try:
+        current = runtime.job_store.get(job.id)
+    except DatasetsStoreUnavailable:
+        logger.warning("v2 inline build of job %r: reading it failed", job.id, exc_info=True)
+        return job
+    return job if current is None else current
 
 
 def _dispatched(runtime: DatasetsRuntime, job: Job, *, written: bool) -> Job:
@@ -404,7 +554,9 @@ def _admitted_job(
     recorded: Version | None,
     caller: V2Caller,
     priority: Priority,
-) -> Job:
+    wait_deadline: float | None,
+    wait_declined: bool,
+) -> tuple[Job, InlineRun | None]:
     with runtime.request_scope():
         try:
             cost = _estimate(runtime, dataset_id, recorded)
@@ -420,6 +572,8 @@ def _admitted_job(
             cost=cost,
             caller=caller,
             priority=priority,
+            wait_deadline=wait_deadline,
+            wait_declined=wait_declined,
         )
 
 
@@ -430,9 +584,12 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     A `spec1` row registers as the v1 mint door registers a definition
     (`LiveSpecRegistry.register_definition`). Its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
-    (`store_definition`), and only while identity version 2 is on. A row of another identity
-    version, a version 2 row while identity version 2 is off, and a row that does not hash to
-    `dataset_id` promote nothing. Every registry write and the dataset row insert when absent,
+    (`store_definition`), and only while identity version 2 is on. A version 2 row is read by
+    its bytes (`identity.row_identity`), as route 6 reads it (`known._row_definition`), so an
+    alias row added since it was written leaves it promotable. A row of another identity
+    version, a version 2 row while identity version 2 is off, and a version 2 row the grammar
+    does not read promote nothing. A version 2 row whose bytes do not hash to `dataset_id`
+    raises `StoredBytesMismatch`, which the routes answer `500 internal_error`. Every registry write and the dataset row insert when absent,
     so two concurrent promotions both succeed and write one row apiece.
 
     Raises:
@@ -443,7 +600,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             version 2 definition is derived and an input is not stored.
     """
     try:
-        with phase("pg_version"), store.transaction() as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             row = definition_rows.read_definition_row(tx, dataset_id)
         if row is None:
             return None
@@ -456,16 +613,14 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     if row.identity_version != 2 or mint_version() != 2:
         return None
     try:
-        _, canonical = prepare_definition(
-            row.definition, rules=enabled_rules(), supplied_id=dataset_id
-        )
+        canonical = row_identity(dataset_id, row.definition).identity_bytes
     except IdentityError as exc:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
         return None
     try:
         store_definition(store, dataset_id=dataset_id, canonical=canonical)
     except InputWithdrawn as withdrawn:
-        with phase("pg_version"), store.transaction() as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
@@ -501,21 +656,19 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             other bytes at, a retryable `503 service_unavailable` with the wait a pool timeout
             answers (`problems.DEFAULT_RETRY_AFTER_SECONDS`) when the registry or the store
             does not answer, and `500 internal_error` when `canonical` does not hash to
-            `dataset_id`.
+            `dataset_id` or is not the RFC 8785 encoding of an identity version 2 definition.
         InputMissing: the definition is derived and an input is not stored, which route 5
             answers at the input's pointer.
     """
     try:
-        with phase("pg_version"), store.transaction() as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             stored = store_v2_definition(
                 tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
             )
         if stored is V2Stored.COLLIDED:
             # Quarantines the collision and raises it.
-            LiveSpecRegistry(store=store).register_definition(
-                identity_definition=json.loads(canonical),
-                schema_version=SCHEMA_VERSION,
-                supplied_spec_id=dataset_id,
+            LiveSpecRegistry(store=store).register_canonical(
+                canonical=canonical, schema_version=SCHEMA_VERSION, supplied_spec_id=dataset_id
             )
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
@@ -524,6 +677,11 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
     except SpecIdMismatch:
         raise ProblemError(
             "internal_error", detail=f"The stored bytes of {dataset_id} do not hash to it."
+        ) from None
+    except IdentityError:
+        logger.error("canonical bytes of %s are not a stored definition", dataset_id)
+        raise ProblemError(
+            "internal_error", detail=f"The bytes of {dataset_id} are not a stored definition."
         ) from None
     return stored
 
@@ -547,7 +705,9 @@ def quarantined(dataset_id: str) -> ProblemError:
 def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
     """The registered dataset `dataset_id`, promoting its definition row
     (`promote_definition`) when the registry does not record it or records an identity version
-    2 dataset whose dataset row the daily delete removed (`known.dataset_stands`).
+    2 dataset whose dataset row the daily delete removed (`known.dataset_stands`). Its
+    transactions end their connection borrows by the bound request deadline, as route 4's base
+    answer binds it.
 
     Raises:
         ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
@@ -556,7 +716,7 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
         DatasetMoved: the id map has `dataset_id`.
     """
     try:
-        with phase("pg_version"), store.transaction() as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             found = registered_dataset(tx, dataset_id)
             if found is not None and not dataset_stands(tx, found):
                 found = None
@@ -581,10 +741,10 @@ def _stored_state(
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
     stored_dataset(runtime.store, dataset_id)
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None
@@ -617,7 +777,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal, pointer="/rebuild")
@@ -630,7 +790,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     if named is not None and (
         named.dataset_id == dataset_id or (moved is not None and moved.new_id == dataset_id)
     ):
-        with phase("pg_version"), runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)
@@ -658,15 +818,21 @@ async def request_version(
     caller: V2Caller,
     priority: Priority,
     rebuild: str | None,
+    hold_wait: Callable[[], float | None] = lambda: None,
+    wait_declined: bool = False,
 ) -> Served | Building:
-    """Serve the stored latest version, or the job that builds the requested one."""
+    """Serve the stored latest version, or the job that builds the requested one. Before a
+    build, `hold_wait` opens the request's wait for the job and returns its `time.monotonic`
+    deadline, or `None` when the request will not wait, so starts no inline build.
+    `wait_declined` says the request asked for no wait (`Prefer: wait=0`)."""
     state = await blocking(
         _stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild, tier=caller.tier
     )
     if isinstance(state, Served):
         return state
     mode = "latest" if rebuild is None else rebuild_mode(rebuild)
-    job = await blocking(
+    wait_deadline = hold_wait()
+    job, run = await blocking(
         _admitted_job,
         runtime,
         # A rebuild builds under the dataset the named version's row records.
@@ -675,10 +841,12 @@ async def request_version(
         recorded=state,
         caller=caller,
         priority=priority,
+        wait_deadline=wait_deadline,
+        wait_declined=wait_declined,
         tier=_build_tier(caller),
         work=WorkClass.background if priority == "background" else WorkClass.page,
     )
-    return Building(job=job, requested=state)
+    return Building(job=job, requested=state, inline=run)
 
 
 __all__ = [
@@ -686,13 +854,17 @@ __all__ = [
     "ANONYMOUS_ROWS",
     "CEILING_REQUESTS",
     "CEILING_ROWS",
+    "INLINE_STOP_SECONDS",
     "Building",
+    "InlineRun",
     "Served",
     "admit",
+    "end_inline",
     "promote_definition",
     "quarantined",
     "refusal_problem",
     "request_version",
+    "runs_after_request",
     "serving_release",
     "store_definition",
     "stored_dataset",

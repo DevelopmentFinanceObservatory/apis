@@ -103,9 +103,9 @@ def _count_transactions(monkeypatch: pytest.MonkeyPatch, store: Any) -> None:
     transaction = store.transaction
 
     @contextmanager
-    def counted() -> Iterator[Any]:
+    def counted(**kwargs: Any) -> Iterator[Any]:
         count("db_transactions")
-        with transaction() as tx:
+        with transaction(**kwargs) as tx:
             yield tx
 
     monkeypatch.setattr(store, "transaction", counted)

@@ -3,7 +3,7 @@
 `resolve` is the one resolver: every `/v2` route, limiter and door that needs a caller calls
 it, through `v2_caller`, `component_caller` or `address_caller`, and gets one typed `V2Caller`
 or a refusal. The trust rules are data. `TRUST_RULES` maps each kind of credential
-(`Credential`) to what proves it and the tier it yields, and `SITE_RULES` says, for each place
+(`Credential`) to the tier it yields, with what proves it beside each row, and `SITE_RULES` says, for each place
 that resolves a caller (`Site`), which sources it reads and in what order. The resolver
 memoises its answer per site on the request, so every reader at one site sees one caller.
 
@@ -96,82 +96,34 @@ class Credential(StrEnum):
     ADDRESS = "address"
 
 
-class Proof(StrEnum):
-    """What a credential's holder presented to prove it."""
-
-    VISITOR_TOKEN = "visitor_token"
-    DATASETS_PRINCIPAL = "datasets_principal"
-    RELAY = "relay"
-    ADDRESS = "address"
-
-
-@dataclass(frozen=True, slots=True)
-class TrustRule:
-    """What proves one kind of credential, the tier it yields, and the kind of proof."""
-
-    proved_by: str
-    tier: Tier
-    proof: Proof
-
-
-TRUST_RULES: Mapping[Credential, TrustRule] = MappingProxyType(
+TRUST_RULES: Mapping[Credential, Tier] = MappingProxyType(
     {
-        Credential.GUEST_TOKEN: TrustRule(
-            "a website-signed ES256 token with tier claim `guest`",
-            Tier.ANONYMOUS,
-            Proof.VISITOR_TOKEN,
-        ),
-        Credential.USER_TOKEN: TrustRule(
-            "a website-signed ES256 token with tier claim `user`",
-            Tier.SIGNED_IN,
-            Proof.VISITOR_TOKEN,
-        ),
-        Credential.FIRST_PARTY_TOKEN: TrustRule(
-            "a website-signed ES256 token with tier claim `first-party`",
-            Tier.FIRST_PARTY,
-            Proof.VISITOR_TOKEN,
-        ),
-        Credential.DATASETS_GRANT: TrustRule(
-            "a Datasets principal with any grant: an `x-dfo-principal` secret, or in account "
-            "mode a verified `x-dfo-service-token` of an allowlisted service account",
-            Tier.FIRST_PARTY,
-            Proof.DATASETS_PRINCIPAL,
-        ),
-        Credential.RELAYED_ACCOUNT: TrustRule(
-            "a `user:` digest in `x-dfo-caller`, vouched by `x-dfo-caller-principal`",
-            Tier.SIGNED_IN,
-            Proof.RELAY,
-        ),
-        Credential.RELAYED_ADDRESS: TrustRule(
-            "an `ip:` digest a relay names, vouched by `x-dfo-caller-principal` or, outside a "
-            "route, a Datasets grant",
-            Tier.ANONYMOUS,
-            Proof.RELAY,
-        ),
-        Credential.STUDIO_ACCOUNT: TrustRule(
-            "a `user:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller",
-            Tier.SIGNED_IN,
-            Proof.RELAY,
-        ),
-        Credential.STUDIO_ADDRESS: TrustRule(
-            "an `ip:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller",
-            Tier.ANONYMOUS,
-            Proof.RELAY,
-        ),
-        Credential.CONVERSATION: TrustRule(
-            "a vouched `conversation:` caller that names no end caller",
-            Tier.ANONYMOUS,
-            Proof.RELAY,
-        ),
-        Credential.ADDRESS: TrustRule(
-            "no credential: the X-Forwarded-For entry `DFO_TRUSTED_PROXY_HOPS` names",
-            Tier.ANONYMOUS,
-            Proof.ADDRESS,
-        ),
+        # A website-signed ES256 token with tier claim `guest`.
+        Credential.GUEST_TOKEN: Tier.ANONYMOUS,
+        # A website-signed ES256 token with tier claim `user`.
+        Credential.USER_TOKEN: Tier.SIGNED_IN,
+        # A website-signed ES256 token with tier claim `first-party`.
+        Credential.FIRST_PARTY_TOKEN: Tier.FIRST_PARTY,
+        # A Datasets principal with any grant: an `x-dfo-principal` secret, or in account mode
+        # a verified `x-dfo-service-token` of an allowlisted service account.
+        Credential.DATASETS_GRANT: Tier.FIRST_PARTY,
+        # A `user:` digest in `x-dfo-caller`, vouched by `x-dfo-caller-principal`.
+        Credential.RELAYED_ACCOUNT: Tier.SIGNED_IN,
+        # An `ip:` digest a relay names, vouched by `x-dfo-caller-principal` or, at a component
+        # write and the rate window, a Datasets grant.
+        Credential.RELAYED_ADDRESS: Tier.ANONYMOUS,
+        # A `user:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller.
+        Credential.STUDIO_ACCOUNT: Tier.SIGNED_IN,
+        # An `ip:` digest in `x-dfo-end-caller` beside a vouched `conversation:` caller.
+        Credential.STUDIO_ADDRESS: Tier.ANONYMOUS,
+        # A vouched `conversation:` caller that names no end caller.
+        Credential.CONVERSATION: Tier.ANONYMOUS,
+        # No credential: the X-Forwarded-For entry `DFO_TRUSTED_PROXY_HOPS` names.
+        Credential.ADDRESS: Tier.ANONYMOUS,
     }
 )
-"""The tier each credential yields in both principal modes, and how it is proved. Changing a
-trust rule is one row here and its row in `tests/apis/v2/test_caller_resolution.py`."""
+"""The tier each credential yields, in both principal modes. Changing a trust rule is one row
+here and its rows in `tests/apis/v2/test_caller_resolution.py`."""
 
 _TOKEN_CREDENTIALS: Mapping[str, Credential] = MappingProxyType(
     {
@@ -245,18 +197,13 @@ class V2Caller:
         return not self.anonymous and scope in {"builds", "components"}
 
     @property
-    def proof(self) -> Proof:
-        """How the caller was proved (`TRUST_RULES`)."""
-        return TRUST_RULES[self.credential].proof
-
-    @property
     def anonymous(self) -> bool:
         return self.tier is Tier.ANONYMOUS
 
 
 def _proved(credential: Credential, key: str) -> V2Caller:
     """A tokenless caller proved by `credential`, in the tier `TRUST_RULES` gives it."""
-    return V2Caller(TRUST_RULES[credential].tier, key, credential=credential)
+    return V2Caller(TRUST_RULES[credential], key, credential=credential)
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,7 +259,8 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
                 if principal is not None and principal.grants and principal.label is not None:
                     return _proved(Credential.DATASETS_GRANT, principal.label)
             case Source.VOUCHED_CALLER:
-                return _vouched_caller(request, caller)
+                if request.headers.getlist(CALLER_PRINCIPAL_HEADER):
+                    return _vouched_caller(request, caller)
             case Source.RELAYED_ADDRESS:
                 if found := _relayed_address(request, site, inputs):
                     return found
@@ -326,6 +274,12 @@ def _resolve(request: Request, site: Site, inputs: _Inputs) -> V2Caller:
 
 
 def _vouched_caller(request: Request, caller: CallerSettings) -> V2Caller:
+    """The caller a request with `x-dfo-caller-principal` names.
+
+    Raises:
+        ProblemError: `401 unauthenticated` for a caller principal that matches no configured
+            secret, and `400 request_invalid` for a missing, repeated or malformed caller.
+    """
     try:
         resolved = resolve_caller(request, caller, ipv6_prefix=IPV6_PREFIX)
     except CallerHeaderInvalid:
@@ -334,20 +288,16 @@ def _vouched_caller(request: Request, caller: CallerSettings) -> V2Caller:
             detail="A vouched request names its caller in one well-formed x-dfo-caller header.",
         ) from None
     except CallerUnresolved:
-        if request.headers.getlist(CALLER_PRINCIPAL_HEADER):
-            raise ProblemError(
-                "unauthenticated", detail="The x-dfo-caller-principal header is not valid."
-            ) from None
-        return _proved(Credential.ADDRESS, UNRESOLVED_CALLER)
-    vouched = bool(request.headers.getlist(CALLER_PRINCIPAL_HEADER))
+        raise ProblemError(
+            "unauthenticated", detail="The x-dfo-caller-principal header is not valid."
+        ) from None
     match resolved.kind:
         case "conversation":
             return _end_caller(request) or _proved(Credential.CONVERSATION, resolved.key)
         case "account":
             return _proved(Credential.RELAYED_ACCOUNT, resolved.key)
         case _:
-            credential = Credential.RELAYED_ADDRESS if vouched else Credential.ADDRESS
-            return _proved(credential, resolved.key)
+            return _proved(Credential.RELAYED_ADDRESS, resolved.key)
 
 
 def _relayed_address(request: Request, site: Site, inputs: _Inputs) -> V2Caller | None:
@@ -400,7 +350,7 @@ def _verified_visitor(request: Request) -> Visitor | None:
 
 def _visitor_caller(request: Request, visitor: Visitor, inputs: _Inputs) -> V2Caller:
     credential = _TOKEN_CREDENTIALS[visitor.tier]
-    tier = TRUST_RULES[credential].tier
+    tier = TRUST_RULES[credential]
     address = None
     if tier is Tier.ANONYMOUS:
         if relayed(request, caller=inputs.caller, grants=inputs.grants(request)):
@@ -523,11 +473,9 @@ __all__ = [
     "TRUST_RULES",
     "UNRESOLVED_CALLER",
     "Credential",
-    "Proof",
     "Site",
     "Source",
     "Tier",
-    "TrustRule",
     "V2Caller",
     "address_caller",
     "admit_operation",

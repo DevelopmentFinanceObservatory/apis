@@ -8,10 +8,20 @@ from dfo_spec_kit import identity
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, with_config
 from typing_extensions import TypedDict
 
+from dfo_analysis_engine.spec.op_spec import (
+    MAX_CATEGORY_VALUE_CHARS,
+    MAX_COLUMN_NAME_CHARS,
+    MAX_ORDERED_THRESHOLD_STRING_CHARS,
+    MIN_ROLLING_OFFSET,
+)
 from dfo_apis.stores.specs.definition import invalid
 from dfo_data_tools.platform.vocabulary.columns import RESERVED_COLUMN_NOUNS
 
 Name = Annotated[str, Field(min_length=1)]
+# A column, role or grouping name, bounded as the engine bounds it.
+ColumnName = Annotated[str, Field(min_length=1, max_length=MAX_COLUMN_NAME_CHARS)]
+CategoryCode = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY_VALUE_CHARS)]
+ThresholdString = Annotated[str, Field(max_length=MAX_ORDERED_THRESHOLD_STRING_CHARS)]
 DatasetId = Annotated[str, Field(pattern=r"^spec_[a-f0-9]{32}$")]
 
 
@@ -26,11 +36,12 @@ class FixedInput(Closed):
 
 
 class Latest(Closed):
-    latest: Annotated[int, Field(le=0)]
+    latest: Annotated[int, Field(ge=MIN_ROLLING_OFFSET, le=0)]
 
 
 class Last(Closed):
-    last: Annotated[int, Field(ge=1)]
+    # A window of n periods starts at offset 1 - n, which the engine bounds below.
+    last: Annotated[int, Field(ge=1, le=1 - MIN_ROLLING_OFFSET)]
 
 
 # A year as the frame grammar writes it, four digits.
@@ -44,7 +55,7 @@ class Interval(Closed):
 
 
 class Level(Closed):
-    role: Name
+    role: ColumnName
     level: Annotated[int, Field(ge=0)]
 
 
@@ -64,14 +75,14 @@ class Rank(Step):
 
 class Aggregate(Step):
     op: Literal["aggregate"]
-    by: Name | Level | Annotated[list[Name | Level], Field(min_length=1)]
+    by: ColumnName | Level | Annotated[list[ColumnName | Level], Field(min_length=1)]
     operation: NotRequired[Literal["sum", "mean", "max", "min"]]
 
 
 class Share(Step):
     op: Literal["share"]
     of: Name
-    by: NotRequired[Name]
+    by: NotRequired[ColumnName]
     operation: NotRequired[Literal["share", "quotient"]]
     # How a share by `by` matches `of`: `keyed` on `by` when `of` has that column, `pooled`
     # over the whole of `of` when it does not. Route 5 states it from the inputs' lines.
@@ -93,18 +104,18 @@ class Compare(Step):
 class Join(Step):
     op: Literal["join"]
     of: Name
-    by: Name
+    by: ColumnName
 
 
 class Comparison(Closed):
-    column: Name
+    column: ColumnName
     comparison: Literal[">", ">=", "<", "<=", "=", "!="]
-    value: str | int | float
+    value: ThresholdString | int | float
 
 
 class CodeSelection(Closed):
-    column: Name
-    codes: Annotated[list[Name], Field(alias="in", min_length=1)]
+    column: ColumnName
+    codes: Annotated[list[CategoryCode], Field(alias="in", min_length=1)]
 
 
 class Filter(Step):

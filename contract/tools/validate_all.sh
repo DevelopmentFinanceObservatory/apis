@@ -31,13 +31,16 @@ fi
 
 if [[ "${2:-}" == --registry-only ]]; then
     uv run contract/tools/validate_invariant_register.py --baseline "$base"
+    # The identity rules check reads the taxonomy model, so it runs in the project environment.
+    uv run --frozen --no-default-groups python contract/tools/validate_identity_rules.py --baseline "$base"
     exec uv run contract/tools/validate_registry.py --baseline "$base" --check-history
 fi
 status=0
 for tool in contract/tools/validate_*.py; do
     if [[ "$tool" == contract/tools/validate_registry.py ]]; then
         python "$tool" --baseline "$base" --check-history || status=1
-    elif [[ "$tool" == contract/tools/validate_invariant_register.py ]]; then
+    elif [[ "$tool" == contract/tools/validate_invariant_register.py ||
+        "$tool" == contract/tools/validate_identity_rules.py ]]; then
         python "$tool" --baseline "$base" || status=1
     else
         python "$tool" || status=1

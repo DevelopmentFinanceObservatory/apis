@@ -8,7 +8,9 @@ request (`tree.derived_request`) and computes it with nothing stored
 canonical Parquet from the bucket its row names (`keeping.file_location`) and checks its
 SHA-256. A `growth` that states no `from` starts at the oldest period at least half the lines
 of its input have a value at (`half_start`), read from that input's rows before the tree is
-computed.
+computed: an input read as the tree's root reads it (`tree.input_root`), a step as the subtree
+under it computes it, each line counted by the frame column the planner reads its role word as
+(`planning.column_for`).
 
 Each read of input rows and the evaluation hold a reservation of their analysis price on the
 ledger of the process the build runs in (`derived_permit`), priced from the rows of each input
@@ -19,6 +21,10 @@ priced and held separately, before the tree is priced: a tree past the cap whose
 input fits reads that input first. The start's reservation ends before the tree's begins. The
 tree's reservation lasts until the version's files are written and its facts stated, so the
 frame is freed before its bytes go back. Publication runs after.
+
+`input_lines` names a base's columns through the node alias table (`derived.column_name`). A
+stored definition names nodes by their first names only, and no alias row is keyed by a first
+name, so the table leaves each stored column name as stored.
 
 The relative periods of the tree count from one latest period over every input a step with a
 relative period reads (`tree.derived_request`), by the rule `half1`. The version records that
@@ -80,6 +86,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     InputVersion,
     derived_request,
     growth_inputs,
+    input_root,
     subtree_request,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
@@ -89,6 +96,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     Permit,
     compute_analysis,
 )
+from dfo_apis.datasets.analysis.runner.planning import column_for, role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
     DatasetRoot,
@@ -408,17 +416,22 @@ class StoredVersions:
         """The canonical frame `version` stored (`read_version_frame`)."""
         return read_version_frame(version, reads=self.reads)
 
+    def root_frame(self, version: Version, *, groupby: Mapping[str, Any] | None) -> Frame:
+        """The canonical frame `version` stored, summed by `groupby` when it states one
+        (`grouped_frame`)."""
+        frame = self.stored_frame(version)
+        if groupby is None:
+            return frame
+        if self.groupby_index is None:
+            raise InputUnreadable("a summed root needs the code index")
+        return grouped_frame(
+            frame, groupby=groupby, code_index=self.groupby_index, subject_id=version.dataset_id
+        )
+
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
-        frame = self.stored_frame(version)
-        groupby = root.rendering.get("groupby")
+        frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
         index = self.groupby_index
-        if groupby is not None:
-            if index is None:
-                raise InputUnreadable("a summed root needs the code index")
-            frame = grouped_frame(
-                frame, groupby=groupby, code_index=index, subject_id=version.dataset_id
-            )
         if self.rank_enrichment is not None and index is not None:
             frame = _rank_frame(
                 frame,
@@ -788,32 +801,51 @@ def _start(
     deps: DefinitionDeps,
 ) -> str:
     """The period a `growth` over `input_name` with no `from` starts at (`half_start`), read
-    under the permit of its own analysis price (`derived_permit`): the input's stored frame
-    priced as one root by the rows its version records, or the subtree under it priced as a
-    run. The reservation ends before the main run's begins."""
-    tree_lines = line_rules.tree_lines(definition["steps"], lines)
-    keys = sorted(
-        line_rules.engine_column(word, slots=tree_lines[input_name].slots)
-        for word in tree_lines[input_name].names
-    )
+    under the permit of its own analysis price (`derived_permit`): the input's root frame
+    (`tree.input_root`) priced as one root by the rows its version records, a summed root as a
+    fold, or the subtree under it priced as a run. Each line of `input_name` is counted by the
+    frame column the planner reads each of its role words as (`planning.column_for`). The
+    reservation ends before the main run's begins.
+
+    Raises:
+        DefinitionNotBuildable: A role word of the lines names no column of the frame, or no
+            period has a value for half the lines.
+    """
+    lines_of = line_rules.tree_lines(definition["steps"], lines)[input_name]
+    words = sorted(line_rules.engine_column(word, slots=lines_of.slots) for word in lines_of.names)
 
     def start_of(frame: Frame) -> str | None:
-        columns = set(frame.columns)
-        return half_start(frame, [key for key in keys if key in columns])
+        columns = role_columns(frame)
+        keys = sorted({column_for(word, columns, parameter="entity_by") for word in words})
+        if missing := [key for key in keys if key not in columns]:
+            raise DefinitionNotBuildable(
+                f"The frame of {input_name} has no column for {', '.join(missing)}, so its lines "
+                "cannot be counted to start a growth."
+            )
+        return half_start(frame, keys)
 
     permit = derived_permit(deps)
     request = subtree_request(definition, input_name, versions=versions, lines=lines)
     if request is None:
         version = source.version(versions[input_name].version_id)
         rows = source.rows(version)
+        root = input_root(definition, input_name, versions=versions, lines=lines)
+        groupby = root.get("rendering", {}).get("groupby")
+        held = (
+            pricing.root_read_bytes(None, rows=rows)
+            if groupby is None
+            else pricing.grouped_read_bytes(
+                rows, groups=source.fold_groups(version, groupby, rows=rows)
+            )
+        )
         price = pricing.analysis(
-            roots=[pricing.RootRead(rows=rows, held=pricing.root_read_bytes(None, rows=rows))],
+            roots=[pricing.RootRead(rows=rows, held=held)],
             steps=[],
             max_join_rows=DEFAULT_BOUNDS.max_join_rows,
             cap=pricing.class_cap(deps.materialise_ledger),
         )
         with permit(price):
-            start = start_of(source.stored_frame(version))
+            start = start_of(source.root_frame(version, groupby=groupby))
     else:
         start = compute_analysis(
             request,

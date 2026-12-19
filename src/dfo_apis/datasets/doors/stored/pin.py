@@ -67,7 +67,7 @@ serving-frame copy spends none of it. A reference to an artefact that already ha
 pinned copy skips the budget, so a repeat call that repairs a missing reference, or a second
 subject sharing the digest, always succeeds.
 
-With `DFO_V2_KEEPING` on (`keeping.keeping_enabled`), a pin whose path `content_version` the v1
+With `DFO_V2_KEEPING` on (`v2_serving.keeping_enabled`), a pin whose path `content_version` the v1
 records do not have under any id the registry serves the path id under, and which is a row of
 `datasets.v2_version` for one of those ids (`frame_record.resolve_frame`), keeps that version
 (`keeping.keep`) instead of promoting an artefact. The registry check comes first, as for a v1
@@ -129,6 +129,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import PIN_BODY, ContentVersionPath, SpecIdPath
 from dfo_apis.datasets.render.recorded_rendering import serving_frames
 from dfo_apis.datasets.render.retention import retained_frame_location
+from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
 from dfo_apis.datasets.serving.builds import frame_record, keeping
@@ -244,7 +245,7 @@ def pin_artifact(
         )
 
     v2_store = (
-        keeping_deps.store if keeping_deps is not None and keeping.keeping_enabled() else None
+        keeping_deps.store if keeping_deps is not None and v2_serving.keeping_enabled() else None
     )
     try:
         found = frame_record.resolve_frame(

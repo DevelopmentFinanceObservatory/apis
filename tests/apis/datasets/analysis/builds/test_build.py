@@ -4,11 +4,14 @@ continuations a derived build reads from the versions under its inputs
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pyarrow.compute as pc
 import pytest
 
+from dfo_apis.datasets.analysis.builds import build
 from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
     derived_facts,
@@ -229,3 +232,64 @@ def test_half_start_is_none_when_no_period_has_half_the_lines():
     )
 
     assert half_start(frame, ["recipient"]) is None
+
+
+class _StoredFrame:
+    """`StoredVersions` over one stored frame, read as it is."""
+
+    def __init__(self, frame):
+        self.frame = frame
+
+    def version(self, version_id):
+        return version_id
+
+    def rows(self, version):
+        return self.frame.table.num_rows
+
+    def stored_frame(self, version):
+        return self.frame
+
+    def root_frame(self, version, *, groupby):
+        assert groupby is None
+        return self.frame
+
+
+@pytest.mark.parametrize(
+    ("word", "column"),
+    [
+        ("recipient", "financingRecipient"),
+        ("provider", "financingProvider"),
+        ("place", "observationAbout"),
+    ],
+)
+def test_a_default_growth_start_counts_each_line_by_the_frame_column_of_its_role(
+    monkeypatch, word, column
+):
+    # One line holds rows from 1960 and two from 2000, so half the lines first hold a value in
+    # 2000. The stored frame names each role by its graph property.
+    monkeypatch.setattr(build, "derived_permit", lambda deps: lambda price: nullcontext())
+    monkeypatch.setattr(build.pricing, "analysis", lambda **kw: None)
+    monkeypatch.setattr(build.pricing, "class_cap", lambda ledger: None)
+    rows = [("dcid:SV", "country/AAA", str(year), 1.0) for year in range(1960, 2021, 10)]
+    rows += [
+        ("dcid:SV", code, str(year), 1.0)
+        for code in ("country/BBB", "country/CCC")
+        for year in range(2000, 2021, 10)
+    ]
+    frame = frame_of_rows(("stat_var", column, "time_period", "value"), rows)
+    definition = {
+        "identity_version": 2,
+        "inputs": {"aid": _A.dataset_id},
+        "steps": [{"as": "g", "op": "growth", "input": "aid", "period": {"to": "latest"}}],
+    }
+
+    start = build._start(
+        definition,
+        "aid",
+        versions={"aid": _A},
+        lines={"aid": Lines(keys=frozenset({word}), base=True)},
+        source=_StoredFrame(frame),
+        deps=SimpleNamespace(materialise_ledger=None),
+    )
+
+    assert start == "2000"

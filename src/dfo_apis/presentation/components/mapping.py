@@ -30,6 +30,7 @@ from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ class MappingDeferred(Exception):
 
 def mapped_component_id(presentation: DatasetStore, old_id: str) -> str | None:
     """Resolve a current map, leaving missing or stale identities on the v1 reader."""
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         return current_alias(tx, old_id)
 
 
@@ -113,7 +114,7 @@ def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None
     """Apply a signed-in share owner export to v1 rows still under legacy authority."""
     changed = 0
     for old_id, owner in sorted(owners.items()):
-        with presentation.transaction() as tx:
+        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             v2_components.lock_legacy(tx, [old_id])
             taken = tx.fetch_one(
                 """
@@ -146,7 +147,7 @@ def _store_outage(exc: Exception) -> bool:
 def _answers(store: DatasetStore) -> bool:
     """Whether the store answers a query now."""
     try:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             return tx.fetch_one("SELECT 1 AS up") is not None
     except Exception:
         return False
@@ -171,7 +172,7 @@ def map_components(
     """
     if limit < 1:
         raise ValueError("the mapping limit must be positive")
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         if (
             tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL")
             is None
@@ -223,7 +224,7 @@ def map_scheduled_components(
 ) -> Mapped:
     """Claim the periodic cursor and scan the next batch without blocking an overlapping run."""
     lease = uuid4()
-    with presentation.transaction() as tx:
+    with presentation.transaction(deadline=bounded_deadline(None)) as tx:
         if (
             tx.fetch_one(
                 "SELECT 1 WHERE to_regclass('presentation.component_mapping_cursor') IS NOT NULL"
@@ -250,7 +251,7 @@ def map_scheduled_components(
         after = result.next_after or ""
         return result
     finally:
-        with presentation.transaction() as tx:
+        with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             tx.execute(
                 "UPDATE presentation.component_mapping_cursor "
                 "SET resume_after = %s, lease_id = NULL, lease_until = NULL "
@@ -347,7 +348,7 @@ class _Mapper:
     copies: NamedCopies
 
     def source(self, old_id: str, *, kind: LegacyKind) -> _Source:
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             stamp = v2_components.legacy_stamp(tx, old_id, kind=kind)
             current = _current(tx, old_id)
         if stamp is None:
@@ -376,7 +377,7 @@ class _Mapper:
         return source.mapped_id, min(target, source.mapped_revision)
 
     def share(self, old_id: str) -> str:
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             v2_components.record_legacy_snapshot_slots(tx, old_id)
         source = self.source(old_id, kind="share")
         while not source.includes(source.head):
@@ -425,7 +426,7 @@ class _Mapper:
         return source.mapped_id
 
     def withdraw_share_slots(self, old_id: str) -> None:
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             slots = tx.fetch_all(
                 "SELECT comp_id FROM presentation.v2_component_map "
                 "WHERE kind = 'slot' AND authority = 'v1' AND starts_with(old_id, %s)",
@@ -438,6 +439,7 @@ class _Mapper:
                 component_id=cast(str, slot["comp_id"]),
                 cause="legacy_share_deleted",
                 by="v1",
+                deadline=bounded_deadline(None),
             )
 
     def page_items(
@@ -477,7 +479,7 @@ class _Mapper:
         if source.mapped_id is None or source.deleted_at is not None:
             return set()
         # Return the saved frames only, without the transitive inputs that Datasets retains.
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             roots = [
                 cast(str, row["version_id"])
                 for row in tx.fetch_all(
@@ -488,7 +490,7 @@ class _Mapper:
             ]
         if not roots:
             return set()
-        with self.datasets.transaction() as tx:
+        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             return {
                 cast(str, row["version_id"])
                 for row in tx.fetch_all(
@@ -520,7 +522,7 @@ class _Mapper:
 
     def available(self, versions: Set[str]) -> set[str]:
         """The versions that a component can keep (`v2_versions.SavedFrames`)."""
-        with self.datasets.transaction() as tx:
+        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             return v2_versions.saved_frames(tx, sorted(versions)).keepable
 
     def withdraw_empty_slot(self, old_slot: str, *, revision: int) -> None:
@@ -533,10 +535,11 @@ class _Mapper:
                 cause="legacy_slot_empty",
                 expected_empty_slot=(old_slot, revision),
                 by="v1",
+                deadline=bounded_deadline(None),
             )
 
     def read_share_revision(self, old_id: str, revision: int) -> tuple[Row, list[Row]]:
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             row = tx.fetch_one(
                 "SELECT s.mode, s.title, r.created_at FROM presentation.share s "
                 "JOIN presentation.share_revision r ON r.share_id = s.id "
@@ -569,7 +572,7 @@ class _Mapper:
         frame: Frame | None = None,
         revision: int | None = None,
     ) -> None:
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             row = tx.fetch_one(
                 "SELECT stored_intent, resolved_payload, created_at FROM presentation.component_revision "
                 "WHERE component_id = %s AND revision = %s",
@@ -631,7 +634,7 @@ class _Mapper:
         self, old_id: str, card_id: str, revision: int, *, slot_revision: int
     ) -> tuple[dict[str, object], ...]:
         share_id, slot = old_id.split(":", 1)
-        with self.presentation.transaction() as tx:
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             rows = tx.fetch_all(
                 "SELECT frame_spec_id, frame_content_version, first_served_at "
                 "FROM presentation.served_frame WHERE share_id = %s AND slot = %s "
@@ -658,7 +661,7 @@ class _Mapper:
 
     def resolve(self, frame: Frame) -> v2_versions.Version:
         spec_id, version_id = frame
-        with self.datasets.transaction() as tx:
+        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             direct = v2_versions.get_version(tx, version_id)
             if direct is not None and direct.dataset_id == spec_id:
                 return direct

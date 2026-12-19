@@ -12,6 +12,7 @@ borrow and graph client if construction fails.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
@@ -30,7 +31,7 @@ from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
-from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
@@ -60,17 +61,23 @@ class LiveFrames:
 
 
 def build_live_frame_store(
-    *, settings: PresentationSettings, allowances: SharedAllowanceLedger | None
+    *,
+    settings: PresentationSettings,
+    allowances: SharedAllowanceLedger | None,
+    wrap_store: Callable[[DatasetStore], DatasetStore] | None = None,
 ) -> LiveFrames:
     """Build a frame store over the datasets pool and return it with its graph client and
     readers. Its pins spend from `allowances`, `None` for a door that never pins
-    (`LiveFrameStore`). Success registers one pool borrow for the caller to release. Failure
-    closes that borrow and any graph client already built.
+    (`LiveFrameStore`). Every reader reads the pool's store through `wrap_store` when one is
+    given. Success registers one pool borrow for the caller to release. Failure closes that
+    borrow and any graph client already built.
     """
     connections = dataset_shared_pool()
     graph: OriginGraphClient | None = None
     try:
-        store = LiveDatasetStore(connections=connections)
+        store: DatasetStore = LiveDatasetStore(connections=connections)
+        if wrap_store is not None:
+            store = wrap_store(store)
         graph = build_graph_client(
             base_url=settings.datasets.graph_base_url,
             token=settings.graph_token,

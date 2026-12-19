@@ -22,6 +22,8 @@
   bounded by its own timeouts, and when they end past the deadline the route answers the job
   with no `Preference-Applied`. `Prefer: wait=0` asks for no wait: the route answers the job
   once it is dispatched, with `Preference-Applied: wait=0`. A failed job answers its problem.
+  A build runs inline only while the request waits, and one still running as the wait ends, on
+  any exit of the route, goes to the worker (`builds.end_inline`).
   Before any of that past the dataset id and the caller, it admits the request as `build`
   (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of its
   daily count, or answering `429` with `Retry-After`. Every response from there on has the
@@ -83,12 +85,14 @@ alone. A dataset id outside the `spec_` grammar, or an
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import math
 import re
 import time
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, ExitStack
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -114,11 +118,13 @@ from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.v2.builds import (
     CAPACITY_RETRY_AFTER_SECONDS,
     Served,
+    end_inline,
     quarantined,
     request_version,
     serving_release,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.jobs import (
@@ -160,6 +166,7 @@ from dfo_apis.v2.versions import (
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
 
 DEFAULT_WAIT_SECONDS = 25
@@ -198,7 +205,7 @@ def _registered_dataset(runtime: DatasetsRuntime, dataset_id: str) -> None:
     Raises:
         DatasetMoved: the id map has `dataset_id`.
     """
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         registered_dataset(tx, dataset_id)
 
 
@@ -223,7 +230,7 @@ def _check_dataset_id(
     if version_id is not None and re.fullmatch(_VERSION_ID, version_id):
         return
     if version_id is None or re.fullmatch(_DERIVED_VERSION_ID, version_id):
-        with phase("pg_version"), runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             if version_id is None:
                 check_moved(tx, dataset_id)
             elif (moved := moved_derived_version(tx, dataset_id)) is not None:
@@ -251,7 +258,7 @@ def _version_response(
     through `available_version` in the transaction that reads its facts, so a version
     withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         version = available_version(
             tx, dataset_id=version.dataset_id, version_id=version.version_id
         )
@@ -330,8 +337,18 @@ def version_request(body: object) -> tuple[str | None, bool]:
 
 
 def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         return v2_versions.get_version(tx, version_id)
+
+
+def _open_wait(runtime: DatasetsRuntime, caller: V2Caller) -> AbstractContextManager[bool]:
+    """The caller's open wait, in the wait class or the legacy waits as `wait_slot` takes it,
+    yielding whether one was free. It refuses nothing where `wait_slot` refuses a full wait
+    class."""
+    admission = current_classes()
+    if admission is None:
+        return runtime.waits.holding(caller.key)
+    return admission.waiting(caller.key, caller.tier)
 
 
 def datasets_router(
@@ -351,7 +368,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
-        with phase("pg_version"), runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
         latest = body["latest_version"]
         tags = (latest["id"],) if latest is not None else ()
@@ -386,13 +403,35 @@ def datasets_router(
         # counts admission, the build's start, its dispatch and every poll.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         deadline = wait_deadline(wait) if wait else None
-        outcome = await request_version(
-            runtime,
-            dataset_id=dataset_id,
-            caller=caller,
-            priority="background" if background else "foreground",
-            rebuild=rebuild,
-        )
+        waiting = ExitStack()
+        held = False
+
+        def hold_wait() -> float | None:
+            # The wait opens before the job exists, so only a request that waits builds inline.
+            # A signed-in request with no free wait goes to the worker; an anonymous one meets
+            # the wait class's refusal.
+            nonlocal held
+            if not background and deadline is not None and time.monotonic() < deadline:
+                held = waiting.enter_context(
+                    wait_slot(runtime.waits, caller)
+                    if caller.tier is Tier.ANONYMOUS
+                    else _open_wait(runtime, caller)
+                )
+            return deadline if held else None
+
+        try:
+            outcome = await request_version(
+                runtime,
+                dataset_id=dataset_id,
+                caller=caller,
+                priority="background" if background else "foreground",
+                rebuild=rebuild,
+                hold_wait=hold_wait,
+                wait_declined=not background and wait == 0,
+            )
+        except BaseException:
+            waiting.close()
+            raise
         if isinstance(outcome, Served):
             return await blocking(
                 _version_response,
@@ -406,12 +445,21 @@ def datasets_router(
             )
         job = outcome.job
         headers = admitted.window.headers()
-        if not background and (deadline is None or time.monotonic() < deadline):
-            with wait_slot(runtime.waits, caller) as admitted:
-                if admitted:
-                    if deadline is not None:
-                        job = await wait_for_job(runtime, job, deadline=deadline)
+        with waiting:
+            try:
+                if held:
+                    assert deadline is not None
+                    job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
+                elif not background and deadline is None:
+                    # `wait=0` holds an open wait only to say it applied it.
+                    with _open_wait(runtime, caller) as admitted_wait:
+                        if admitted_wait:
+                            headers["Preference-Applied"] = "wait=0"
+            finally:
+                if outcome.inline is not None:
+                    # Off the event loop: it waits up to `builds.INLINE_STOP_SECONDS` for the build.
+                    job = await asyncio.to_thread(end_inline, runtime, outcome.inline, job)
         if job.status == "succeeded" and job.result_version is not None:
             built = await blocking(_stored_version, runtime, job.result_version)
             if built is not None:
@@ -460,7 +508,7 @@ def datasets_router(
                 after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
-        with phase("pg_version"), runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             # A dataset known only by its definition row has no version row, so its page
             # is empty. A quarantined dataset lists the versions it has.
             with contextlib.suppress(DefinitionQuarantined):
@@ -508,7 +556,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with phase("pg_version"), runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             offset = 0 if page_token is None else series_offset(page_token, found)
             body = _facts_body(tx, found, site=site, series_from=offset)
@@ -527,7 +575,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with phase("pg_version"), runtime.store.transaction() as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
@@ -575,7 +623,7 @@ def version_drawing(
     admitted. A version is resolved and refused as route 10 resolves it."""
     _check_dataset_id(runtime, dataset_id, version_id=version_id)
     _check_version_id(dataset_id, version_id)
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         body = _facts_body(tx, found, site=site)
     body.pop("next_page_token", None)
@@ -724,7 +772,7 @@ def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileForm
     answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
-    with phase("pg_version"), runtime.store.transaction() as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
         return _file_pending(version, file_format, ready_in(newest))

@@ -772,7 +772,7 @@ class _WriterAfterFirstTransaction:
         self._write: Callable[[], None] | None = write
 
     @contextlib.contextmanager
-    def transaction(self) -> Iterator[Any]:
+    def transaction(self, *, deadline: float | None = None) -> Iterator[Any]:
         with self._inner.transaction() as tx:
             yield tx
         if self._write is not None:
@@ -817,7 +817,7 @@ def test_no_line_is_written_until_the_snapshot_is_closed():
 
     class _Tracked:
         @contextlib.contextmanager
-        def transaction(self) -> Iterator[Any]:
+        def transaction(self, *, deadline: float | None = None) -> Iterator[Any]:
             with presentation.transaction() as tx:
                 snapshot_open.append(True)
                 yield tx
@@ -1329,7 +1329,7 @@ class _UnreachableStore:
     """A store whose every transaction fails as the driver does on a lost connection."""
 
     @contextlib.contextmanager
-    def transaction(self) -> Iterator[None]:
+    def transaction(self, *, deadline: float | None = None) -> Iterator[None]:
         raise pg8000.exceptions.InterfaceError("network error")
         yield
 

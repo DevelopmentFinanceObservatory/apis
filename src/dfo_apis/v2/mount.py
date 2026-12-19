@@ -348,29 +348,19 @@ def build_v2_app(
             )
         async with AsyncExitStack() as stack:
             if serves_components and component_store is None:
-                from dfo_apis.presentation.config import PresentationSettings
-                from dfo_apis.presentation.reads.live import build_live_frame_store
                 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
                 from dfo_apis.stores.database.provider import (
                     close_shared_pool as close_datasets_pool,
                 )
-                from dfo_apis.v2.component_render import LegacyFrames
-                from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+                from dfo_apis.v2.component_render import open_legacy_frames
 
                 pool = shared_pool()
                 stack.callback(close_shared_pool)
                 stack.callback(_clear_presentation_store)
                 component_store = LiveDatasetStore(connections=pool)
-                live_frames = build_live_frame_store(
-                    settings=PresentationSettings.from_env(), allowances=None
-                )
+                legacy_frames, graph = open_legacy_frames(presentation=component_store)
                 stack.callback(close_datasets_pool)
-                stack.callback(live_frames.graph.close)
-                legacy_frames = LegacyFrames(
-                    store=live_frames.frame_store,
-                    presentation=component_store,
-                    site=PublicSiteSettings.from_env(),
-                )
+                stack.callback(graph.close)
             if searches:
                 stack.callback(close_live_ledger)
             if identity_runtime.mint_version() == 2:

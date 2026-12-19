@@ -1,7 +1,7 @@
 """`admin cited-frames-gate` over a migrated Postgres clone refuses a missing baseline: a live
 pin of a dataset with no `spec_v1` row in an empty id map, and an inventory with no pair, fail
-the gate. A live pin of one unmapped dataset beside mapped ones fails it too, unless the
-operator accepts `dataset_unmapped`. Pins are made as `test_pin_migration_live` makes them."""
+the gate. A live pin of one unmapped dataset beside mapped ones fails it too, and accepting
+`dataset_unmapped` clears the pair but refuses a run that kept no pair (`nothing_proven`). Pins are made as `test_pin_migration_live` makes them."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_an_empty_inventory_fails_the_gate(store, tmp_path: Path):
     assert (gate.judged, gate.passes, gate.outcome.refused) == ([], False, ("inventory_empty",))
 
 
-def test_a_live_pin_of_one_unmapped_dataset_fails_unless_its_shortfall_is_accepted(
+def test_a_live_pin_of_one_unmapped_dataset_fails_and_its_accept_alone_proves_nothing(
     store, tmp_path: Path
 ):
     rig = _rig(store, tmp_path)
@@ -88,7 +88,8 @@ def test_a_live_pin_of_one_unmapped_dataset_fails_unless_its_shortfall_is_accept
     ]
     assert gate.passes is False
     accepted = cited_frames_gate_with(store, rig, ai=ai, accept_shortfalls=("dataset_unmapped",))
-    assert (accepted.failing, accepted.passes) == ([], True)
+    assert (accepted.failing, accepted.passes) == ([], False)
+    assert accepted.outcome.refused == ("nothing_proven",)
     assert accepted.outcome.summary_fields()["shortfall_accepted"] == {"dataset_unmapped": 1}
 
 

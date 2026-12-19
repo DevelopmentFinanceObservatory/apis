@@ -22,10 +22,10 @@ from dfo_apis.search.models.terms.grammar import HeldKind
 from dfo_apis.search.models.terms.vocab import FACET_AXIS_SCHEMA_VERSION, SCHEMA_VERSION, RoleAxis
 from dfo_apis.stores.specs.runtime import (
     engine_bytes,
+    input_projection,
     legacy_member_document,
     mint_version,
     public_identity_schema,
-    registry_projection,
 )
 from dfo_data_tools.platform.vocabulary.roles import IDENTITY_ENTITY_ROLE_KEYS
 from dfo_data_tools.platform.wire.named import named_capped
@@ -655,7 +655,9 @@ class BaseIdentity(_IdentityVersion):
             and isinstance(data.get("shape"), dict)
             and "kind" not in data["shape"]
         ):
-            data = registry_projection(data, "2")
+            # A public document is caller input: a stored base reaches this model in engine
+            # form (`identity_entry.describe_entry` refuses a public-form one).
+            data = input_projection(data)
         return _validate_facet_axis_names(data)
 
     @model_validator(mode="after")
@@ -704,7 +706,9 @@ class BaseIdentity(_IdentityVersion):
 
 
 def _wire_identity(value: BaseIdentity, handler: SerializerFunctionWrapHandler):
-    """Use public bytes only on wire fields. Engine queries still use BaseIdentity."""
+    """Write a version 2 identity on wire fields as its canonical public definition
+    (`runtime.engine_bytes`), the bytes its id hashes (`spec_id.identity_spec_id`), whatever
+    order or repeats the model holds. Engine queries still use BaseIdentity."""
     if value.identity_version == 2:
         return json.loads(engine_bytes(value.model_dump(exclude_none=True)))
     return handler(value)

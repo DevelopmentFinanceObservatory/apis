@@ -734,7 +734,9 @@ class FakePresentationStore:
         self._local = threading.local()
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         if getattr(self._local, "in_transaction", False):
             raise DatasetStoreError(
                 "transaction() called on this store while a transaction is already open "
@@ -762,7 +764,9 @@ class DriverExplodingFakePresentationStore:
         self._message = message
 
     @contextmanager
-    def transaction(self) -> Generator[_ExplodingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_ExplodingTransaction, None, None]:
         yield _ExplodingTransaction(message=self._message)
 
 
@@ -781,7 +785,9 @@ class SqlstateExplodingFakePresentationStore:
         self._sqlstate = sqlstate
 
     @contextmanager
-    def transaction(self) -> Generator[_SqlstateExplodingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_SqlstateExplodingTransaction, None, None]:
         yield _SqlstateExplodingTransaction(sqlstate=self._sqlstate)
 
 
@@ -809,7 +815,9 @@ class TransactionEntryExplodingFakePresentationStore:
         self._message = message
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         raise RuntimeError(self._message)
         yield  # pragma: no cover -- unreachable; keeps this a generator function
 
@@ -828,7 +836,9 @@ class CommitExplodingFakePresentationStore:
         raise RuntimeError(self._message)
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         scratch = self.state.snapshot()
         tx = FakeTransaction(scratch, record=lambda sql: None)
         yield tx

@@ -1638,22 +1638,33 @@ def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, 
 
 @contextmanager
 def _answer_door(
-    release_registry: FakeReleaseRegistry, frame_store: FakeFrameStore, *, limit: int
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    *,
+    limit: int,
+    answer_shares: bool = True,
 ) -> Iterator[tuple[_Door, _CountingDatasetStore, _AnswerPins]]:
+    """A door that stores shares of a v2 answer, or with `answer_shares` false one built with
+    `DFO_V2_ANSWER_SHARES` unset."""
     share_store = LiveShareStore(store=FakePresentationStore())
     allowances = Allowances(limit=limit)
     dataset_store = _CountingDatasetStore()
     pins = _AnswerPins()
-    surface = presentation_surface(
-        frame_store=frame_store,
-        revision_store=FakeRevisionStore(),
-        release_registry=release_registry,
-        share_store=share_store,
-        allowances=allowances,
-        caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
-        principals=_PRINCIPALS,
-        dataset_store=dataset_store,
-    )
+    with pytest.MonkeyPatch.context() as setting:
+        if answer_shares:
+            setting.setenv("DFO_V2_ANSWER_SHARES", "1")
+        else:
+            setting.delenv("DFO_V2_ANSWER_SHARES", raising=False)
+        surface = presentation_surface(
+            frame_store=frame_store,
+            revision_store=FakeRevisionStore(),
+            release_registry=release_registry,
+            share_store=share_store,
+            allowances=allowances,
+            caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
+            principals=_PRINCIPALS,
+            dataset_store=dataset_store,
+        )
     with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
         getattr(client.app.state, shares_door.SHARES_DEPS_SLOT.name).slot_pins = pins
         door = _Door.__new__(_Door)

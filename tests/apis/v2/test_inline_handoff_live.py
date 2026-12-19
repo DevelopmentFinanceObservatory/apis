@@ -1,0 +1,566 @@
+"""Route 8's inline builds run only while their request waits (`builds.end_inline`): a build
+still running as the wait ends goes to the worker, on every exit of the route, and the
+stopped thread has ended and returned its slot before the response goes out. Over a migrated
+Postgres clone, with the rig of `test_versions_live`."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import threading
+import time
+from collections.abc import Iterator
+
+import httpx
+import pytest
+
+from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, LiveJobStore
+from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2 import builds
+from dfo_apis.v2 import datasets as datasets_routes
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
+from dfo_data_tools.materialise.vocabulary.errors import (
+    FacetNotAvailableError,
+    UpstreamVersionChangedError,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+from tests.apis.v2.test_versions_live import (
+    _JSON,
+    _RUNTIME,
+    _SIGNED_IN,
+    _rig,
+    _sql,
+    inline_builds_left,
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_WAIT_ONE = {"Prefer": "wait=1"}
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    """The store of `test_versions_live`'s rig, which names any inline build left running."""
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
+    try:
+        yield LiveDatasetStore(connections=pool)
+        left = inline_builds_left()
+    finally:
+        pool.close_all()
+    assert not left, f"inline builds still running after the test: {left}"
+
+
+def _build_threads() -> list[str]:
+    return [t.name for t in threading.enumerate() if t.name.startswith("build-") and t.is_alive()]
+
+
+def _job_row(job_id: str) -> tuple:
+    [row] = _sql(
+        "SELECT state, attempt_count, submission_count, dispatched_at IS NOT NULL, priority, "
+        "rows_written FROM datasets.operation WHERE id = %s",
+        job_id,
+    )
+    return row
+
+
+def _running_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Replace the build with one that keeps adding rows until its progress cancels it, for at
+    most 10 s. Returns an event set once the build has started."""
+    started = threading.Event()
+
+    def build(**kwargs):
+        progress = kwargs["progress"]
+        started.set()
+        give_up = time.monotonic() + 10
+        while time.monotonic() < give_up:
+            progress.add(0)
+            time.sleep(0.02)
+        raise AssertionError("the inline build was never stopped")
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", build)
+    return started
+
+
+def test_a_build_that_ends_inside_the_wait_answers_201_with_its_thread_ended(
+    store, tmp_path, monkeypatch
+):
+    """The build's thread outlives its job's completion by half a second; the route answers
+    only once the thread has ended, and dispatched nothing."""
+    rig = _rig(store, tmp_path)
+    dispatch_waiters = v2_jobs._dispatch_waiters
+
+    def slow_tail(*args, **kwargs):
+        time.sleep(0.5)
+        return dispatch_waiters(*args, **kwargs)
+
+    monkeypatch.setattr(v2_jobs, "_dispatch_waiters", slow_tail)
+
+    created = rig.post(headers=_SIGNED_IN)
+    left = _build_threads()
+
+    assert created.status_code == 201, created.text
+    assert left == []
+    assert rig.runtime.slots.busy == 0
+    assert rig.tasks.enqueued == []
+
+
+@pytest.mark.parametrize(
+    ("headers", "queue"),
+    [(_SIGNED_IN, "default"), ({}, "background")],
+    ids=["signed_in", "anonymous"],
+)
+def test_a_build_running_at_the_wait_deadline_is_handed_to_the_worker(
+    store, tmp_path, monkeypatch, headers, queue
+):
+    rig = _rig(store, tmp_path)
+    _running_until_stopped(monkeypatch)
+
+    accepted = rig.post(headers={**headers, **_WAIT_ONE})
+    left = _build_threads()
+    busy = rig.runtime.slots.busy
+
+    assert accepted.status_code == 202, accepted.text
+    job = accepted.json()
+    assert job["status"] == "queued"
+    assert accepted.headers["location"] == f"/v2/jobs/{job['id']}"
+    assert accepted.headers["preference-applied"] == "wait=1"
+    assert int(accepted.headers["retry-after"]) > 0
+    assert (left, busy) == ([], 0)
+    state, attempt, submission, dispatched, priority, _rows = _job_row(job["id"])
+    assert (state, attempt, submission, dispatched) == ("pending", 1, 1, True)
+    assert priority == ("background" if queue == "background" else "foreground")
+    assert (rig.tasks.enqueued, rig.tasks.queues) == ([(job["id"], 1)], [queue])
+
+
+def test_an_inline_build_that_outlives_its_answer_is_fenced_once_another_writer_takes_the_job(
+    store, tmp_path, monkeypatch
+):
+    """A build blocked past the route's answer still holds its job: the route makes no
+    hand-off of its own. Once another writer takes the job (a recovery's settle, played by a
+    hand-off here), the late build's publication and completion are refused."""
+    rig = _rig(store, tmp_path)
+    started, release = threading.Event(), threading.Event()
+    build_and_publish = v2_jobs.build_and_publish
+
+    def late(**kwargs):
+        started.set()
+        assert release.wait(30)
+        # No progress counter, so the publication's fence is what stops it.
+        return build_and_publish(**{**kwargs, "progress": None})
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", late)
+    try:
+        accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+        assert started.is_set()
+        answered = _job_row(accepted.json()["id"])
+        assert _build_threads(), "the late build ended before the route answered"
+        assert rig.runtime.job_store.hand_off(accepted.json()["id"], attempt=1) is not None
+        taken = _job_row(accepted.json()["id"])
+    finally:
+        release.set()
+    deadline = time.monotonic() + 30
+    while _build_threads() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    assert accepted.status_code == 202, accepted.text
+    assert answered[:3] == ("running", 1, 0)
+    assert taken[:3] == ("pending", 1, 1)
+    assert _job_row(accepted.json()["id"]) == taken
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+    assert rig.runtime.slots.busy == 0
+
+
+def test_a_request_cancelled_before_its_build_starts_leaves_a_build_that_hands_itself_off(
+    store, tmp_path, monkeypatch
+):
+    """The route is gone before the job exists, so nothing but the build ends it: it stops
+    at the wait deadline and hands its job to the worker, spending no attempt."""
+    rig = _rig(store, tmp_path)
+    _running_until_stopped(monkeypatch)
+    entered, go = threading.Event(), threading.Event()
+    create_or_join = LiveJobStore.create_or_join
+
+    def blocked(self, **kwargs):
+        entered.set()
+        assert go.wait(30)
+        return create_or_join(self, **kwargs)
+
+    monkeypatch.setattr(LiveJobStore, "create_or_join", blocked)
+
+    async def cancelled() -> None:
+        transport = httpx.ASGITransport(app=rig.client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            request = asyncio.create_task(
+                client.post(
+                    f"/v2/datasets/{rig.dataset}/versions",
+                    content="{}",
+                    headers={**_JSON, **_SIGNED_IN, **_WAIT_ONE},
+                )
+            )
+            while not entered.is_set():
+                await asyncio.sleep(0.02)
+            request.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await request
+            go.set()
+
+    asyncio.run(cancelled())
+    give_up = time.monotonic() + 15
+    while time.monotonic() < give_up and (
+        _sql("SELECT count(*) FROM datasets.operation WHERE state = 'pending'") != [(1,)]
+        or _build_threads()
+    ):
+        time.sleep(0.05)
+
+    [(job_id, deferrals)] = _sql("SELECT id, deferrals FROM datasets.operation")
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+    assert deferrals == 1
+    assert rig.tasks.enqueued == [(job_id, 1)]
+    assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+
+
+def test_a_route_that_ends_its_inline_run_late_finds_the_job_handed_off_not_failed(
+    store, tmp_path, monkeypatch
+):
+    """The build is blocked in a read that ends at its own deadline, two seconds past the
+    wait, and the route reaches `end_inline` three seconds late: the build hands its job off
+    when the read fails, before the route could."""
+    rig = _rig(store, tmp_path)
+    release = threading.Event()
+
+    def stalled(request: httpx.Request) -> httpx.Response:
+        release.wait(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    rig.deps.sdmx = SdmxClient(
+        base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(stalled)
+    )
+    end_inline = datasets_routes.end_inline
+
+    def late(*args, **kwargs):
+        time.sleep(3)
+        return end_inline(*args, **kwargs)
+
+    monkeypatch.setattr(datasets_routes, "end_inline", late)
+    try:
+        accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+    finally:
+        release.set()
+
+    assert accepted.status_code == 202, accepted.text
+    assert accepted.json()["status"] == "queued"
+    job_id = accepted.json()["id"]
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+    assert rig.tasks.enqueued == [(job_id, 1)]
+
+
+@pytest.mark.parametrize(
+    ("error", "state", "code"),
+    [
+        pytest.param(
+            FacetNotAvailableError("no facet"), "failed", "facet_not_available", id="refusal"
+        ),
+        pytest.param(
+            SdmxQueryError("bad query"), "failed", "request_invalid", id="failure_not_retryable"
+        ),
+        pytest.param(UpstreamVersionChangedError("moved"), "pending", None, id="refusal_retryable"),
+        pytest.param(TimeoutError(), "pending", None, id="timeout"),
+        pytest.param(EngineInfraError("graph down"), "pending", None, id="engine_infra"),
+        pytest.param(RuntimeError("a fault"), "pending", None, id="fault"),
+    ],
+)
+def test_an_inline_build_that_raises_after_its_wait_fails_only_for_a_final_problem(
+    store, tmp_path, monkeypatch, error, state, code
+):
+    """The build raises once its request's wait has stopped it: a problem a retry cannot clear
+    fails the job as it would inside the wait, and any other error, a retryable problem or an
+    unclassified one, hands the job to the worker."""
+    rig = _rig(store, tmp_path)
+
+    def build(**kwargs):
+        give_up = time.monotonic() + 10
+        while not kwargs["progress"].cancelled and time.monotonic() < give_up:
+            time.sleep(0.02)
+        raise error
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", build)
+
+    rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+
+    [(stored_state, problem)] = _sql(
+        "SELECT state, problem ->> 'code' FROM datasets.operation WHERE kind = 'build'"
+    )
+    assert (stored_state, problem) == (state, code)
+    assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+
+
+def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(
+    store, tmp_path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    caller = _SIGNED_IN["x-dfo-caller"]
+    for n in range(CALLER_QUEUED_MAX):
+        _sql(
+            "INSERT INTO datasets.operation (id, kind, dataset, fingerprint, request_identity, "
+            "options, coverage_stamp, state, estimate_rows, estimate_requests, rows_written, "
+            "attempt_count, priority, caller, created_at, updated_at) VALUES (%s, 'build', %s, "
+            "%s, %s, '{}', '', 'pending', 1, 1, 0, 0, 'foreground', %s, now(), now())",
+            f"job_{n:026d}",
+            f"spec_{n:032d}",
+            "f",
+            '{"mode": "latest", "build_rule": "r"}',
+            caller,
+        )
+    _running_until_stopped(monkeypatch)
+
+    refused = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+
+    assert refused.status_code == 429, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["action"]) == ("rate_limited", "retry")
+    assert refused.headers["retry-after"] == str(problem["retry_after"])
+    [(state,)] = _sql("SELECT state FROM datasets.operation WHERE dataset = %s", rig.dataset)
+    assert state == "failed"
+    assert rig.tasks.enqueued == []
+    assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
+
+
+def test_a_class_mode_inline_build_at_the_wait_deadline_is_handed_off_and_frees_its_seat(
+    store, tmp_path, monkeypatch
+):
+    from dfo_apis.datasets.admission import classes
+    from dfo_apis.datasets.admission.ledger import Tier
+
+    monkeypatch.setenv("DFO_ADMISSION", "classes")
+    monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
+    rig = _rig(store, tmp_path, slots=0)
+    _running_until_stopped(monkeypatch)
+    with rig.client as client:
+        accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+        admission = client.app.state.class_admission
+        seats = [admission.take(classes.WorkClass.build, Tier.SIGNED_IN) for _ in range(2)]
+        for seat in seats:
+            if seat is not None:
+                seat.release()
+
+    assert accepted.status_code == 202, accepted.text
+    job_id = accepted.json()["id"]
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+    assert rig.tasks.enqueued == [(job_id, 1)]
+    # Both build seats are free once the route answers: the stopped build returned its own.
+    assert None not in seats
+
+
+@pytest.mark.parametrize(
+    ("caller", "prefer", "status", "code"),
+    [
+        pytest.param(_SIGNED_IN, "wait=1", 202, None, id="signed_in_waits"),
+        pytest.param(_SIGNED_IN, "wait=0", 202, None, id="signed_in_no_wait"),
+        pytest.param({}, "wait=1", 503, "capacity_exhausted", id="anonymous_waits"),
+    ],
+)
+def test_a_class_mode_request_with_no_free_wait_seat_goes_to_the_worker_unless_anonymous(
+    store, tmp_path, monkeypatch, caller, prefer, status, code
+):
+    """Every wait seat is taken: a signed-in request queues its job with no inline build and no
+    `Preference-Applied`, and an anonymous one meets the wait class's refusal."""
+    from dfo_apis.datasets.admission import classes
+    from dfo_apis.datasets.admission.ledger import Tier
+
+    monkeypatch.setenv("DFO_ADMISSION", "classes")
+    monkeypatch.setattr(classes, "instance_vcpus", lambda: 2)
+    rig = _rig(store, tmp_path)
+    started: list[str] = []
+    monkeypatch.setattr(builds, "run_build_job", lambda **kwargs: started.append(kwargs["job"].id))
+    with rig.client as client:
+        admission = client.app.state.class_admission
+        seats = []
+        for tier in Tier:
+            while (seat := admission.take(classes.WorkClass.wait, tier)) is not None:
+                seats.append(seat)
+        try:
+            answered = rig.post(headers={**caller, "Prefer": prefer})
+        finally:
+            for seat in seats:
+                seat.release()
+
+    assert seats
+    assert answered.status_code == status, answered.text
+    assert started == []
+    assert "Preference-Applied" not in answered.headers
+    if code is not None:
+        assert answered.json()["code"] == code
+        assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(0,)]
+    else:
+        assert answered.json()["status"] == "queued"
+        state, attempt, _submission, dispatched, _priority, _rows = _job_row(answered.json()["id"])
+        assert (state, attempt, dispatched) == ("pending", 0, True)
+
+
+@pytest.mark.parametrize("case", ["background", "no_wait", "waits_full"])
+def test_a_request_that_will_not_wait_starts_no_inline_build(store, tmp_path, monkeypatch, case):
+    rig = _rig(store, tmp_path)
+    started: list[str] = []
+    monkeypatch.setattr(builds, "run_build_job", lambda **kwargs: started.append(kwargs["job"].id))
+    query, headers = "", {**_SIGNED_IN, **_WAIT_ONE}
+    if case == "background":
+        query = "?priority=background"
+    elif case == "no_wait":
+        headers = {**_SIGNED_IN, "Prefer": "wait=0"}
+    with contextlib.ExitStack() as held:
+        if case == "waits_full":
+            for n in range(rig.runtime.waits.instance_limit):
+                assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
+        accepted = rig.post(query, headers=headers)
+
+    assert accepted.status_code == 202, accepted.text
+    assert started == []
+    assert rig.runtime.slots.busy == 0
+    state, attempt, _submission, dispatched, _priority, _rows = _job_row(accepted.json()["id"])
+    assert (state, attempt, dispatched) == ("pending", 0, True)
+
+
+def test_a_route_that_raises_during_the_wait_hands_the_job_off(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    started = _running_until_stopped(monkeypatch)
+
+    async def broken_wait(runtime, job, *, deadline):
+        assert started.wait(10)
+        raise RuntimeError("the wait broke")
+
+    monkeypatch.setattr(datasets_routes, "wait_for_job", broken_wait)
+
+    with contextlib.suppress(RuntimeError):
+        rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+    left = _build_threads()
+
+    [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
+    assert left == []
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+    assert rig.tasks.enqueued == [(job_id, 1)]
+
+
+def test_a_cancelled_request_hands_the_job_off(store, tmp_path, monkeypatch):
+    rig = _rig(store, tmp_path)
+    started = _running_until_stopped(monkeypatch)
+
+    async def cancelled() -> None:
+        transport = httpx.ASGITransport(app=rig.client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            request = asyncio.create_task(
+                client.post(
+                    f"/v2/datasets/{rig.dataset}/versions",
+                    content="{}",
+                    headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=30"},
+                )
+            )
+            while not started.is_set():
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.3)
+            request.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await request
+
+    asyncio.run(cancelled())
+    left = _build_threads()
+
+    [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
+    assert left == []
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+    assert rig.tasks.enqueued == [(job_id, 1)]
+
+
+@pytest.mark.parametrize("reader", ["job_read", "joining_post"])
+def test_a_hand_off_whose_enqueue_failed_is_dispatched_by_its_next_reader_after_the_bound(
+    store, tmp_path, monkeypatch, reader
+):
+    """With no `recover` run, the job's next reader re-dispatches it once its row is more than
+    `ENQUEUE_RECOVERY_SECONDS` old, and reads it as queued with no enqueue before that."""
+    rig = _rig(store, tmp_path)
+    _running_until_stopped(monkeypatch)
+
+    def unavailable(**kwargs):
+        raise RuntimeError("Cloud Tasks did not answer")
+
+    monkeypatch.setattr(rig.tasks, "enqueue", unavailable)
+    accepted = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+    job_id = accepted.json()["id"]
+    handed = _job_row(job_id)
+    monkeypatch.delattr(rig.tasks, "enqueue")
+
+    def read(age_seconds: float) -> dict:
+        _sql(
+            "UPDATE datasets.operation SET updated_at = now() - make_interval(secs => %s) "
+            "WHERE id = %s",
+            age_seconds,
+            job_id,
+        )
+        if reader == "job_read":
+            return rig.client.get(f"/v2/jobs/{job_id}").json()
+        return rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
+
+    early = read(ENQUEUE_RECOVERY_SECONDS - 5)
+    enqueued_early = list(rig.tasks.enqueued)
+    late = read(ENQUEUE_RECOVERY_SECONDS + 5)
+
+    assert accepted.status_code == 202, accepted.text
+    assert handed[:4] == ("pending", 1, 1, False)
+    assert (early["id"], early["status"], enqueued_early) == (job_id, "queued", [])
+    assert (late["id"], late["status"]) == (job_id, "queued")
+    assert rig.tasks.enqueued == [(job_id, 1)]
+    assert _job_row(job_id)[:4] == ("pending", 1, 1, True)
+
+
+@pytest.mark.parametrize("live_job", [False, True], ids=["none_to_join", "joins"])
+def test_an_anonymous_request_asking_no_wait_joins_or_is_refused_as_a_build_after_its_request(
+    store, tmp_path, live_job
+):
+    rig = _rig(store, tmp_path)
+    queued = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}) if live_job else None
+
+    anonymous = rig.post(headers={"Prefer": "wait=0"})
+
+    if live_job:
+        assert queued is not None and queued.status_code == 202, queued.text
+        assert anonymous.status_code == 202, anonymous.text
+        assert anonymous.json()["id"] == queued.json()["id"]
+        return
+    assert anonymous.status_code == 401, anonymous.text
+    problem = anonymous.json()
+    assert (problem["code"], problem["action"]) == ("unauthenticated", "fix")
+    # The refusal of a build that runs after its request, not the past-budget one.
+    assert not problem.get("next")
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+    assert rig.tasks.enqueued == []
+
+
+def test_an_anonymous_request_with_no_open_wait_room_joins_or_answers_503(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    with contextlib.ExitStack() as held:
+        for n in range(rig.runtime.waits.instance_limit):
+            assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
+        refused = rig.post()
+        queued = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+        joined = rig.post()
+
+    assert refused.status_code == 503, refused.text
+    problem = refused.json()
+    assert (problem["code"], problem["action"]) == ("capacity_exhausted", "retry")
+    assert refused.headers["retry-after"] == str(problem["retry_after"])
+    assert joined.status_code == 202, joined.text
+    assert joined.json()["id"] == queued.json()["id"]
+    assert rig.runtime.slots.busy == 0

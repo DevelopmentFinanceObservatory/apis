@@ -1,7 +1,7 @@
 """A pin whose pinned canonical frame has the bytes of its digest but rows that mint another
 `cv_` than the pin's, over a migrated Postgres clone: the cited-frame gate fails it as
-`rows_unproven`, the backfill finds no copy that proves it, and `migrate-pins` skips it the same
-way. Pins are made as `test_pin_migration_live` makes them."""
+`rows_unproven`, the backfill finds no copy that proves it whether a pin or a live reference cites
+it, and `migrate-pins` skips the pin the same way. Pins are made as `test_pin_migration_live` makes them."""
 
 from __future__ import annotations
 
@@ -48,24 +48,26 @@ def store() -> Iterator[LiveDatasetStore]:
         pool.close_all()
 
 
-def _pin_unproven(store: LiveDatasetStore, rig: _Rig) -> None:
-    """Pin, as v1 does, `_OLD@_UNMINTED` over the canonical frame of the rig's first build,
-    with its object in the pinned bucket under its digest and `_OLD` mapped."""
+def _pin_unproven(store: LiveDatasetStore, rig: _Rig, *, pin: bool = True) -> None:
+    """Record, as v1 does, `_OLD@_UNMINTED` over the canonical frame of the rig's first build,
+    with its object in the pinned bucket under its digest and `_OLD` mapped, and with `pin` a
+    component's `presentation_draft` reference to it."""
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     with store.transaction() as tx:
         version = v2.get_version(tx, response.json()["id"])
     assert version is not None
     digest = _record_v1(store, rig, version, subject_id=_OLD, content_version=_UNMINTED)
-    _sql(
-        "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
-        "content_version, reference_kind, created_at) VALUES (%s, %s, %s, %s, %s, now())",
-        f"presentation:{_COMPONENT}",
-        digest,
-        _OLD,
-        _UNMINTED,
-        "presentation_draft",
-    )
+    if pin:
+        _sql(
+            "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
+            "content_version, reference_kind, created_at) VALUES (%s, %s, %s, %s, %s, now())",
+            f"presentation:{_COMPONENT}",
+            digest,
+            _OLD,
+            _UNMINTED,
+            "presentation_draft",
+        )
     target = _other_dataset(rig)
     with store.transaction() as tx:
         assert v2.insert_id_mapping(
@@ -73,18 +75,26 @@ def _pin_unproven(store: LiveDatasetStore, rig: _Rig) -> None:
         )
 
 
-def test_a_pinned_frame_whose_rows_mint_another_cv_fails_as_rows_unproven(store, tmp_path: Path):
+@pytest.mark.parametrize("cited_by", ["pin", "reference"])
+def test_a_pinned_frame_whose_rows_mint_another_cv_fails_as_rows_unproven(
+    store, tmp_path: Path, cited_by
+):
+    """A pin's pair goes to the keep from `ai`'s copy, which `ai` lacks (`objects_missing`), and
+    a pair only a live reference cites goes to the import, which refuses the pinned frame
+    (`rows_unproven`)."""
     rig = _rig(store, tmp_path)
-    _pin_unproven(store, rig)
+    _pin_unproven(store, rig, pin=cited_by == "pin")
+    references = [(_OLD, _UNMINTED)] if cited_by == "reference" else []
 
-    gate = _gate(store, rig)
+    gate = _gate(store, rig, references=references)
 
     assert _classes(gate) == {"rows_unproven": 1}
     ((failing,),) = [gate.failing]
     assert failing.gate_class is GateClass.ROWS_UNPROVEN
     assert "mints" in failing.detail and _UNMINTED not in failing.detail.split("mints")[1]
     assert gate.passes is False
-    assert _done(_backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"))) == [
-        ("objects_missing", "rows_unproven")
-    ]
-    assert _counts(_migrate(store, rig)) == {"rows_unproven": 1}
+    backfill = _backfill(store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=references)
+    refused = "objects_missing" if cited_by == "pin" else "rows_unproven"
+    assert _done(backfill) == [(refused, "rows_unproven")]
+    if cited_by == "pin":
+        assert _counts(_migrate(store, rig)) == {"rows_unproven": 1}

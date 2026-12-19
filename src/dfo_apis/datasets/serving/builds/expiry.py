@@ -78,6 +78,7 @@ from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.database import definition_rows, v2_versions, write_grants
 from dfo_apis.stores.database.definition_rows import LAST_USED_THROTTLE
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +133,7 @@ def mark_expired(store: DatasetStore) -> int:
     return how many versions it marked."""
     marked = 0
     while True:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             batch = v2_versions.mark_expired_kept(tx, limit=_BATCH)
         marked += len(batch)
         if len(batch) < _BATCH:
@@ -148,7 +149,7 @@ def delete_marked(
     outcome = PinnedDeletes()
     seen: set[str] = set()
     while True:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             listed = v2_versions.deletable_marked(
                 tx, marked_before=marked_before, limit=_BATCH + len(seen)
             )
@@ -171,7 +172,7 @@ def _delete_pinned(
 ) -> None:
     # The first transaction clears `kept_at` and commits before any object is deleted, so a run
     # that dies part way leaves an unkept marked row and never a kept one over missing objects.
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         if v2_versions.lock_version(tx, version_id).row is None:
             return
         if not v2_versions.still_deletable(tx, version_id, marked_before=marked_before):
@@ -179,7 +180,7 @@ def _delete_pinned(
         v2_versions.unkeep_for_delete(tx, version_id)
     # The second reads the rule again under the row lock, which a keep takes to place its
     # `hold` row, and deletes before the lock is released.
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         if not v2_versions.lock_pinned_delete(tx, version_id):
             into.deferred.append(version_id)
             return
@@ -215,7 +216,7 @@ def delete_orphaned_registrations(store: DatasetStore) -> int:
     deleted = 0
     seen: set[str] = set()
     while True:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             listed = write_grants.orphaned_versions(
                 tx, older_than=older_than, limit=_BATCH + len(seen)
             )
@@ -224,7 +225,7 @@ def delete_orphaned_registrations(store: DatasetStore) -> int:
             return deleted
         for version_id in batch:
             seen.add(version_id)
-            with store.transaction() as tx:
+            with store.transaction(deadline=bounded_deadline(None)) as tx:
                 deleted += write_grants.delete_orphaned(tx, version_id, older_than=older_than)
 
 
@@ -235,7 +236,7 @@ def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
     definitions = versions = 0
     seen: set[str] = set()
     while True:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             listed = v2_versions.unused_definitions(
                 tx, unused_for=age, limit=_DEFINITION_BATCH + len(seen)
             )
@@ -244,14 +245,14 @@ def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
             break
         for dataset_id in batch:
             seen.add(dataset_id)
-            with store.transaction() as tx:
+            with store.transaction(deadline=bounded_deadline(None)) as tx:
                 deleted = v2_versions.delete_definition(tx, dataset_id, unused_for=age)
             if deleted is not None:
                 definitions += 1
                 versions += deleted
     rows = 0
     while True:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             batch_rows = definition_rows.delete_expired_definition_rows(tx, limit=_BATCH)
         rows += batch_rows
         if batch_rows < _BATCH:

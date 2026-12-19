@@ -87,17 +87,18 @@ accepted `(dataset_id, version_id)` to the reason the operator records. An accep
 not fail; the gate names it with its reason (`CitedGate.accepted`). An accept entry that
 matches no `v2_expired` pair of the inventory is a stale list and fails the gate
 (`CitedGate.unmatched_accepts`). The operator may accept `dataset_unmapped` as a whole with
-`--accept-shortfall dataset_unmapped` (`SHORTFALL_CLASSES`), and the run counts the pairs it
+`--accept-shortfall dataset_unmapped`, the one failing class on the list the gate, the backfill
+and `migrate-pins` share (`run_outcome.ACCEPTABLE_SHORTFALLS`), and the run counts the pairs it
 covered. No other class can be accepted. Each other failing class is one the backfill repairs
-or a defect to fix, `rows_unproven` among them.
+or a defect to fix, `objects_missing` and `rows_unproven` among them.
 
 The run ends with a `RunOutcome` (`CitedGate.outcome`). Every pair is found, completed as
 `kept` or accepted, or left under its class, with the excluded classes out of scope. A gate
 over a missing baseline would pass what it cannot judge, so it refuses. An inventory with no
 pair refuses as `inventory_empty`, and a pair classed `dataset_unmapped` while the id map has
-no `spec_v1` row, such as before `admin load-id-map` has run, refuses as `id_map_empty`. Each
-refusal fails the gate unless the operator accepts its code (`--accept-shortfall`,
-`SHORTFALLS`), and the run names what it accepted.
+no `spec_v1` row, such as before `admin load-id-map` has run, refuses as `id_map_empty`. A run that
+passes no pair while `--accept-shortfall` covers one refuses as `nothing_proven`. No flag
+accepts a refusal, and the run names what it accepted.
 """
 
 from __future__ import annotations
@@ -110,7 +111,6 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import NamedTuple
 
-from google.cloud import storage
 from pydantic import ValidationError
 
 from dfo_apis.datasets.serving.builds.keeping import Holder
@@ -120,6 +120,7 @@ from dfo_apis.maintenance.conversation_export import (
     ExportedPair,
     ExportRefused,
     Role,
+    bucket_reads,
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
@@ -135,10 +136,10 @@ from dfo_apis.maintenance.pin_migration import (
     record_basis,
     spec_v1_mappings,
 )
-from dfo_apis.maintenance.run_outcome import RunOutcome
+from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.artifacts.named import GcsNamedObjects, NamedReads
+from dfo_apis.stores.artifacts.named import NamedReads
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -148,6 +149,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
     SnapshotReader,
+    StoredArtifactLocation,
     working_tier_expired,
 )
 from dfo_apis.stores.specs.runtime import mint_version
@@ -220,18 +222,6 @@ export with no pair."""
 
 ACCEPT_UNMATCHED = "accept_unmatched"
 """The refusal of a gate given an accept entry that matches no `v2_expired` pair, a stale list."""
-
-SHORTFALL_CLASSES = frozenset({GateClass.DATASET_UNMAPPED})
-"""The failing classes an operator may accept as a whole by `--accept-shortfall`.
-`dataset_unmapped` is a pair a live citer names whose dataset has no `spec_v1` mapping and no
-identity version 2 registration."""
-
-SHORTFALLS = frozenset(
-    {INVENTORY_EMPTY, ID_MAP_EMPTY, *(gate_class.value for gate_class in SHORTFALL_CLASSES)}
-)
-"""The codes `--accept-shortfall` takes: the refusals and `SHORTFALL_CLASSES`. No other failing
-class can be accepted this way, and `v2_expired` is accepted pair by pair (`ACCEPTABLE`)."""
-
 
 type AcceptEntry = tuple[str, str, str]
 """An operator's accept entry: the dataset id, the version id and the reason."""
@@ -306,8 +296,8 @@ class Accepted:
 class CitedGate:
     """What one gate run found: each pair's class, in inventory order, the operator's accept
     entries, each `(dataset_id, version_id)` with its reason, the baselines the run could not
-    establish (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`), and the refusal codes the operator
-    accepted."""
+    establish (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`), and the classes the operator accepted by
+    `--accept-shortfall`."""
 
     judged: list[Judged] = field(default_factory=list)
     accepts: Mapping[FramePair, str] = field(default_factory=dict)
@@ -368,8 +358,8 @@ class CitedGate:
 
     @property
     def passes(self) -> bool:
-        """Whether no pair fails, every accept entry matched a pair, and every baseline was
-        established or its refusal accepted (`RunOutcome.exit_code`)."""
+        """Whether no pair fails, every accept entry matched a pair, and no refusal stands
+        (`RunOutcome.exit_code`)."""
         return self.outcome.exit_code == 0
 
 
@@ -392,14 +382,11 @@ def blocks(
     judged: Judged, accepts: Mapping[FramePair, str], accepted_shortfalls: Collection[str]
 ) -> bool:
     """Whether `judged` fails the run: its class is failing, no accept entry passes it
-    (`is_accepted`), and it is not a `SHORTFALL_CLASSES` class the operator accepted."""
+    (`is_accepted`), and the operator did not accept its class (`accepted_shortfalls`)."""
     return (
         judged.gate_class in FAILING
         and not is_accepted(judged, accepts)
-        and not (
-            judged.gate_class in SHORTFALL_CLASSES
-            and judged.gate_class.value in accepted_shortfalls
-        )
+        and judged.gate_class.value not in accepted_shortfalls
     )
 
 
@@ -415,8 +402,13 @@ def pairs_outcome(
     action on it raised: a `kept` or accepted pair is completed, a pair whose action raised is
     left as `error`, and any other pair is left under its class, with the `EXCLUDED` classes
     out of scope. `refusals` are the run's baseline refusals (`baseline_refusals`), and an
-    accept entry that matched no pair adds `ACCEPT_UNMATCHED`. Of `accepted_shortfalls`, the
-    codes in `SHORTFALLS` count."""
+    accept entry that matched no pair adds `ACCEPT_UNMATCHED`. `accepted_shortfalls` are the
+    classes the operator accepted.
+
+    Raises:
+        ValueError: `accepted_shortfalls` names a code outside
+            `run_outcome.ACCEPTABLE_SHORTFALLS`.
+    """
     judged = list(pairs)
     left = dict.fromkeys((gate_class.value for gate_class in GateClass), 0)
     completed = 0
@@ -435,7 +427,7 @@ def pairs_outcome(
         left=left,
         out_of_scope=frozenset(gate_class.value for gate_class in EXCLUDED),
         refusals=(*refusals, *((ACCEPT_UNMATCHED,) if unmatched else ())),
-        accepted=frozenset(accepted_shortfalls) & SHORTFALLS,
+        accepted=shortfall_codes(accepted_shortfalls),
     )
 
 
@@ -588,13 +580,18 @@ def cited_frames_gate(
     accept_shortfalls: Collection[str] = (),
 ) -> CitedGate:
     """Class every pair of the inventory (`classify`) and record the baselines the run could
-    not establish (`baseline_refusals`). `accept_shortfalls` names the codes the operator
-    accepts (`SHORTFALLS`). `snapshots` reads the v1 records, `pinned` the pinned bucket,
-    `working` the working bucket, `ai_frames` `ai`'s frame bucket, `missing_components` names the
-    component ids Presentation has no row of, `references` lists the pairs live references
-    name, `export` is the verified conversation export, and `accepts` maps each pair the
-    operator accepts to its reason. A pair whose judgement raises is classed `error`, and the
-    run goes on."""
+    not establish (`baseline_refusals`). `accept_shortfalls` names the classes the operator
+    accepts (`run_outcome.shortfall_codes`). `snapshots` reads the v1 records, `pinned` the
+    pinned bucket, `working` the working bucket, `ai_frames` `ai`'s frame bucket,
+    `missing_components` names the component ids Presentation has no row of, `references`
+    lists the pairs live references name, `export` is the verified conversation export, and
+    `accepts` maps each pair the operator accepts to its reason. A pair whose judgement raises
+    is classed `error`, and the run goes on.
+
+    Raises:
+        ValueError: `accept_shortfalls` names a code outside `run_outcome.ACCEPTABLE_SHORTFALLS`.
+    """
+    accepted_shortfalls = shortfall_codes(accept_shortfalls)
     pins = live_pins(store)
     sources = cited_sources(
         pins,
@@ -618,7 +615,7 @@ def cited_frames_gate(
         judged=judged,
         accepts=dict(accepts or {}),
         refusals=baseline_refusals(store, judged),
-        accepted_shortfalls=frozenset(accept_shortfalls),
+        accepted_shortfalls=accepted_shortfalls,
     )
 
 
@@ -750,28 +747,17 @@ def _judge_read(
         if named.export_only:
             return GateClass.NEVER_SERVED, "apis has no v1 record and no v2 version of it"
         return GateClass.UNRESOLVED, "a live pin or reference cites a pair apis has no record of"
-    locations = snapshots.read_artifact_locations(spec_id, old_id)
-    aged_out = (
-        named.export_only
-        and not any(
-            location.tier == Tier.pinned.value
-            or not working_tier_expired(location.stored_at, now=now)
-            for location in locations
-        )
-        and not ai_frames.exists(ai_frame_object_name(spec_id, old_id))
-    )
-    aged_out_detail = (
-        f"no location of its v1 record is servable today and gs://{ai_frames.bucket} has "
-        "no frame of it"
-    )
     try:
         record_basis(store, subject_id=spec_id, content_version=old_id, snapshots=snapshots)
     except PinSkipped as skip:
-        if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and aged_out:
-            return GateClass.AGED_OUT, f"{aged_out_detail}, and {skip.detail}"
+        if skip.outcome is pin_migration.Outcome.DATASET_UNMAPPED and named.export_only:
+            locations = snapshots.read_artifact_locations(spec_id, old_id)
+            if _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
+                return GateClass.AGED_OUT, f"{_aged_out_detail(ai_frames)}, and {skip.detail}"
         raise _Classed(_record_class(skip.outcome), skip.detail) from None
-    if aged_out:
-        return GateClass.AGED_OUT, aged_out_detail
+    locations = snapshots.read_artifact_locations(spec_id, old_id)
+    if named.export_only and _aged_out(spec_id, old_id, locations, ai_frames=ai_frames, now=now):
+        return GateClass.AGED_OUT, _aged_out_detail(ai_frames)
     try:
         location, data = pinned_frame(locations, pinned)
     except PinSkipped:
@@ -783,6 +769,29 @@ def _judge_read(
     return (
         GateClass.PINNED_IN_APIS,
         f"gs://{pinned.bucket}/{location.object_name} has its frame and it has no map row",
+    )
+
+
+def _aged_out(
+    spec_id: str,
+    old_id: str,
+    locations: Sequence[StoredArtifactLocation],
+    *,
+    ai_frames: NamedReads,
+    now: datetime,
+) -> bool:
+    """Whether no location of `spec_id@old_id`'s v1 record is servable at `now` (none pinned,
+    every working one expired) and `ai_frames` has no frame of it."""
+    return not any(
+        location.tier == Tier.pinned.value or not working_tier_expired(location.stored_at, now=now)
+        for location in locations
+    ) and not ai_frames.exists(ai_frame_object_name(spec_id, old_id))
+
+
+def _aged_out_detail(ai_frames: NamedReads) -> str:
+    return (
+        f"no location of its v1 record is servable today and gs://{ai_frames.bucket} has "
+        "no frame of it"
     )
 
 
@@ -893,12 +902,12 @@ def cited_frames_gate_command(
     (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_gate` line with the count
     of each class, the `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals
     and the outcome's fields. Exits 1 when an input cannot be read (unreadable settings,
-    identity version 2 off, a pair accepted twice, a refused export, or a failed read of pins
-    or references), with one `datasets_maintenance_failed` line, and, after the summary line,
-    when any pair failed or could not be judged, an accept entry matched none, or a refusal
-    (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`) stands that `accept_shortfalls` does not name. Exits 0
-    only with every pair passing, excluded or accepted, and every baseline established or its
-    refusal accepted."""
+    identity version 2 off, a pair accepted twice, an `accept_shortfalls` code outside
+    `run_outcome.ACCEPTABLE_SHORTFALLS`, a refused export, or a failed read of pins or
+    references), with one `datasets_maintenance_failed` line, and, after the summary line, when
+    any pair failed or could not be judged, an accept entry matched none, or a refusal
+    (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`, `run_outcome.NOTHING_PROVEN`) stands. Exits 0 only with
+    every pair passing, excluded or accepted, and no refusal."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -917,6 +926,7 @@ def cited_frames_gate_command(
         settings = MaintenanceSettings()
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no pair has a v2 dataset")
+        shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit(
             "datasets_maintenance_failed",
@@ -926,6 +936,20 @@ def cited_frames_gate_command(
         )
         return 1
     with ExitStack() as stores:
+        try:
+            ai_frames = stores.enter_context(bucket_reads(ai_bucket))
+            export = read_conversation_export(
+                ai_frames, conversation_export, sha256=sha256, now=datetime.now(UTC)
+            )
+        except ExportRefused as exc:
+            emit(
+                "datasets_maintenance_failed",
+                severity="ERROR",
+                task="cited-frames-gate",
+                reason=exc.reason.value,
+                error=str(exc),
+            )
+            return 1
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         presentation_rows = LiveDatasetStore(connections=presentation_provider.shared_pool())
@@ -938,39 +962,22 @@ def cited_frames_gate_command(
             },
             inventory=LiveArtifactInventory(store=store),
         )
-        client = storage.Client()
-        stores.callback(client.close)
         try:
-            export = read_conversation_export(
-                GcsNamedObjects(client=client, bucket=ai_bucket),
-                conversation_export,
-                sha256=sha256,
-                now=datetime.now(UTC),
-            )
             referenced = list(references(presentation_rows, store))
             gate = cited_frames_gate(
                 store,
                 snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
                 pinned=artifacts.named_objects(Tier.pinned),
                 working=artifacts.named_objects(Tier.working),
-                ai_frames=GcsNamedObjects(client=client, bucket=ai_bucket),
+                ai_frames=ai_frames,
                 missing_components=lambda ids: presentation.list_orphaned_presentation_references(
                     referenced_component_ids=ids
                 ),
                 references=referenced,
                 export=export,
                 accepts=accepted,
-                accept_shortfalls=accept_shortfalls or (),
+                accept_shortfalls=shortfalls,
             )
-        except ExportRefused as exc:
-            emit(
-                "datasets_maintenance_failed",
-                severity="ERROR",
-                task="cited-frames-gate",
-                reason=exc.reason.value,
-                error=str(exc),
-            )
-            return 1
         except Exception as exc:
             logger.exception("reading the gate's inventory failed")
             emit(
@@ -985,7 +992,9 @@ def cited_frames_gate_command(
 
 def report_gate(gate: CitedGate, *, conversation_export: str) -> int:
     """Write the lines `cited_frames_gate_command` writes after a run over the export
-    `conversation_export`, and return its exit code (`RunOutcome.exit_code`)."""
+    `conversation_export`, and return its exit code (`RunOutcome.exit_code`). The summary line
+    is `ERROR` when the run exits 1, `WARNING` when an accepted class covered a pair, and
+    `INFO` otherwise."""
     for judged in gate.failing:
         emit(
             "datasets_cited_frame_failing",
@@ -1000,7 +1009,7 @@ def report_gate(gate: CitedGate, *, conversation_export: str) -> int:
     outcome.emit_shortfalls()
     emit(
         "datasets_cited_frames_gate",
-        severity="INFO" if outcome.exit_code == 0 else "ERROR",
+        severity=summary_severity(outcome),
         conversation_export=conversation_export,
         passed=gate.passed,
         excluded=gate.excluded,
@@ -1024,8 +1033,6 @@ __all__ = [
     "PASSING",
     "READ_FORMATS",
     "RECOVERABLE",
-    "SHORTFALLS",
-    "SHORTFALL_CLASSES",
     "AcceptEntry",
     "Accepted",
     "CitedGate",

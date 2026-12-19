@@ -1,0 +1,89 @@
+[
+ {
+  "id": "capabilities",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/capabilities"
+ },
+ {
+  "id": "json-schema",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/json-schema"
+ },
+ {
+  "id": "roots",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/roots"
+ },
+ {
+  "id": "healthz",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/healthz"
+ },
+ {
+  "id": "node-country",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/node/country/KEN"
+ },
+ {
+  "id": "node-variable",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/node/Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+ },
+ {
+  "id": "node-missing",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/graph/node/dfo/NoSuchNode_v1WireGate"
+ },
+ {
+  "id": "nodes",
+  "expect": [
+   200
+  ],
+  "method": "POST",
+  "path": "/api/graph/nodes",
+  "body": {
+   "dcids": [
+    "country/KEN",
+    "Amount_EconomicActivity_GrossDomesticProduction_Nominal",
+    "dfo/NoSuchNode_v1WireGate"
+   ]
+  }
+ },
+ {
+  "id": "schema-terms",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/schema/terms"
+ },
+ {
+  "id": "members",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/node/africa/members?relation=countries"
+ }
+]

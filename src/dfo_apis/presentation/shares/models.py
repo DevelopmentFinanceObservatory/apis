@@ -182,13 +182,6 @@ class CreateShareBody(BaseModel):
         description="website-owned JSON stored with the share as given and read back on GET, "
         f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8",
     )
-    answer: SearchAnswerBody | None = Field(
-        default=None,
-        description="a v2 answer to share, with kind search and no payload: the door reads "
-        "each part's dataset definition, keeps the version each part names for a snapshot "
-        "(latest=false), and writes the payload itself. A live share keeps nothing and opens "
-        "each dataset at its latest version",
-    )
     write_token: str | None = Field(
         default=None,
         description='a shw_ token this client minted for the new share: "shw_" + '
@@ -211,12 +204,6 @@ class CreateShareBody(BaseModel):
     def _snapshot_conversation(self) -> Self:
         if self.kind == "conversation" and self.latest:
             raise ValueError("a conversation share is a snapshot: send latest=false")
-        return self
-
-    @model_validator(mode="after")
-    def _answer_of_a_search(self) -> Self:
-        if self.answer is not None and (self.kind != "search" or self.payload is not None):
-            raise ValueError("an answer is shared as kind search with no payload")
         return self
 
     @property
@@ -242,9 +229,28 @@ class CreateShareBody(BaseModel):
             CreateRequestInvalid: The payload has a value RFC 8785 cannot represent.
         """
         body = self.model_dump(mode="json", exclude={"write_token"})
-        # A body without an answer keeps the digest it had before creates took one.
-        if body["answer"] is None:
+        # A body without an answer digests as `CreateShareBody`'s does.
+        if "answer" in body and body["answer"] is None:
             del body["answer"]
         if body["kind"] is None:
             body["kind"] = "card"
         return request_digest(body, pointer="/payload")
+
+
+class CreateAnswerShareBody(CreateShareBody):
+    """A create's body on a door that stores shares of a v2 answer (`DFO_V2_ANSWER_SHARES`):
+    `CreateShareBody` with `answer`."""
+
+    answer: SearchAnswerBody | None = Field(
+        default=None,
+        description="a v2 answer to share, with kind search and no payload: the door reads "
+        "each part's dataset definition, keeps the version each part names for a snapshot "
+        "(latest=false), and writes the payload itself. A live share keeps nothing and opens "
+        "each dataset at its latest version",
+    )
+
+    @model_validator(mode="after")
+    def _answer_of_a_search(self) -> Self:
+        if self.answer is not None and (self.kind != "search" or self.payload is not None):
+            raise ValueError("an answer is shared as kind search with no payload")
+        return self

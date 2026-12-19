@@ -175,8 +175,16 @@ def project_named(
 
 
 def _named(spec: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
-    """`named_dataset`, putting the id and its document into the projection's map."""
+    """`named_dataset`, putting the id and its document into the projection's map, which
+    route 4 stores as the id's definition row.
+
+    Raises:
+        NamedIdentityMismatch: a version 2 document hashes to another id. It raises before
+            the put, so the map keeps no row for the id.
+    """
     dataset_id, document = named_dataset(spec)
+    if document.get("identity_version") == 2:
+        edits.public_of(document, dataset_id=dataset_id)
     if (named := _NAMED.get()) is not None:
         named.put(dataset_id, document)
     return dataset_id, document
@@ -287,7 +295,7 @@ def _part(
     res = spec.get("resolved") or {}
     base_id = spec.get("spec_id")
     document = _named(spec)[1] if base_id else None
-    base = edits.public_of(document) if document is not None else None
+    base = edits.public_of(document, dataset_id=base_id) if document is not None else None
     # A no_data part that flagged its elected reading states that reading, and its
     # refusal states why the reading serves nothing.
     flagged = status == "no_data" and bool(nd.get("flagged_match"))
@@ -1213,7 +1221,7 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
     for spec in specs:
         dataset_id, document = _named(spec)
         res = spec.get("resolved") or {}
-        base = edits.public_of(document)
+        base = edits.public_of(document, dataset_id=dataset_id)
         candidate = {"dataset": dataset_ref(dataset_id)}
         _put(candidate, "sentence", res.get("rendered_sentence"))
         _put(candidate, "reason", res.get("basis"))
@@ -1238,7 +1246,7 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
         spec = d["spec"]
         dataset_id, document = _named(spec)
         res = spec.get("resolved") or {}
-        base = edits.public_of(document)
+        base = edits.public_of(document, dataset_id=dataset_id)
         candidate = {"dataset": dataset_ref(dataset_id)}
         _put(candidate, "sentence", d.get("rendered_sentence") or res.get("rendered_sentence"))
         candidate["reason"] = NAME_AMBIGUOUS
@@ -1421,7 +1429,7 @@ def _alternatives(
     """Every alternative of a part, every relation capped and the active option of every
     scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
     whose public definition is `base`, `None` where route 5 refuses every edit of it."""
-    edit_base = _edit_base(base, base_document)
+    edit_base = _edit_base(base, base_document, base_id)
     by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
     scope: dict[str, list[dict]] = {}
     if units := _unit_alternatives(res, base_id, base, edit_base):
@@ -1673,16 +1681,19 @@ def _checked(edit: dict[str, Any] | edits.EditRefused) -> dict[str, Any]:
 
 
 def _edit_base(
-    base: Mapping[str, Any] | None, document: Mapping[str, Any] | None
+    base: Mapping[str, Any] | None,
+    document: Mapping[str, Any] | None,
+    dataset_id: str | None,
 ) -> Mapping[str, Any] | edits.EditRefused:
-    """What an edit of the part's dataset applies to: its public definition `base`, else the
-    refusal route 5 answers every edit of the engine identity `document` with
-    (`edits.public_or_refusal`), `dataset_unknown` where the part names no identity."""
+    """What an edit of the part's dataset `dataset_id` applies to: its public definition
+    `base`, else the refusal route 5 answers every edit of the engine identity `document`
+    with (`edits.public_or_refusal`, under the id the part names), `dataset_unknown` where
+    the part names no identity."""
     if base is not None:
         return base
     if document is None:
         return edits.EditRefused("dataset_unknown")
-    return edits.public_or_refusal(document)
+    return edits.public_or_refusal(document, dataset_id=dataset_id)
 
 
 def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

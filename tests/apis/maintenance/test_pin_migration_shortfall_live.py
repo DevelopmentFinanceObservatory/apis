@@ -1,5 +1,6 @@
 """`admin migrate-pins` over a migrated Postgres clone exits 1 while a pin is left with no v2
-home: a pin of a derived rendering, and every pin of a store whose id map has no `spec_v1` row.
+home: a pin of a derived rendering, even with its outcome accepted when no pin migrated, and
+every pin of a store whose id map has no `spec_v1` row.
 Pins are made as `test_pin_migration_live` makes them."""
 
 from __future__ import annotations
@@ -59,7 +60,9 @@ def test_a_pin_of_a_derived_rendering_gets_no_v2_home_and_fails_the_run(store, t
     outcome = migration.outcome()
     assert (outcome.exit_code, outcome.blocking) == (1, {"derived_rendering": 1})
     assert report_migration(migration, dry_run=False, accepted=()) == 1
-    assert report_migration(migration, dry_run=False, accepted=("derived_rendering",)) == 0
+    accepted = migration.outcome(accepted=("derived_rendering",))
+    assert (accepted.blocking, accepted.refused) == ({}, ("nothing_proven",))
+    assert report_migration(migration, dry_run=False, accepted=("derived_rendering",)) == 1
 
 
 def test_a_run_before_the_id_map_is_loaded_refuses(store, tmp_path: Path):

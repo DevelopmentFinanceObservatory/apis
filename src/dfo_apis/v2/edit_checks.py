@@ -13,7 +13,7 @@ release's graph (`EditChecks.types`), so a page's checks read every node once, a
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -48,14 +48,17 @@ class EditChecks:
     types: TypesRead
 
     def prime(self, dcids: Iterable[str], *, aliases: Mapping[str, str]) -> None:
-        """Read the `typeOf` of `dcids`, under their node aliases, in one batch, so the
-        checks that follow find them read.
+        """Read the `typeOf` of every name of `dcids`' name sets (`node_names`) in one batch,
+        so the checks that follow find them read.
 
         Raises:
             ProblemError: a retryable `503 service_unavailable` when the graph does not
                 answer.
         """
-        wanted = list(dict.fromkeys(aliases.get(dcid, dcid) for dcid in dcids))
+        later = _later_names(aliases)
+        wanted = list(
+            dict.fromkeys(name for dcid in dcids for name in node_names(dcid, aliases, later))
+        )
         if not wanted:
             return
         try:
@@ -79,6 +82,13 @@ def edit_checks(*, code_index: CodeIndex, graph: TypeReader) -> EditChecks:
 
 
 logger = logging.getLogger(__name__)
+
+
+class NodeNamesConflict(RuntimeError):
+    """Two names of one node, a first name and a later name of the alias table, are each a node
+    of the bound release's graph. It is a fault of the graph release that no request can cause
+    or correct, so it reaches the route as an unhandled error, `500 internal_error`, and never
+    becomes an offered edit's `reason`."""
 
 
 class ChecksNotOpen(RuntimeError):
@@ -208,81 +218,164 @@ def check_graph_refs(
     published under it, so the engine cannot describe the dataset. A provenance the code index
     declares (a dataset, a member of one or a composite, such as the DFO layer's
     `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted. So is a value the
-    edit base already binds on that axis, among the facets `kept`. Refs are read under their
-    node `aliases`, as the canonicaliser stores them, in one `typeOf` read of the bound
-    release's graph. That read also covers the members `check_role_kinds` asks for beside the refs
-    above. A party the code index lists on another axis than its role's is read, and a party
-    listed on the role's axis or a group the membership policy knows is not.
+    edit base already binds on that axis, among the facets `kept`.
+
+    Each ref stands for its name set under the node `aliases` (`node_names`): its first name
+    and every later name. A name held without a read is a party the code index lists or a
+    group the membership policy knows (for a role member), or a provenance the code index
+    declares (for a facet value). A set of one such name counts as a node without a read. In a
+    set of several names every name is read: the one name the graph holds is checked, and
+    where the graph holds none, a name held without a read stands, so an alias row leaves the
+    verdict on a listed party with no graph node. Two names the graph holds are a fault of the
+    graph release, which no request can cause or correct: it raises `NodeNamesConflict`,
+    logged at error with the names, which the route answers as `500 internal_error`. Every
+    read falls in one `typeOf` read of the bound release's graph, which also covers the
+    members `check_role_kinds` asks for. A party the code index lists on another axis than
+    its role's is read by that check. A refusal's detail names the ref as the request wrote
+    it.
 
     Raises:
         ProblemError: `422 invalid_role_ref` at `{pointer}/roles/<role>/<index>` for a
             refused member, `422 requested_option_unavailable` at `{pointer}/facets/<axis>`
             for a facet value that is no node, and a retryable `503 service_unavailable` when
             the graph does not answer.
+        NodeNamesConflict: two names of one ref are graph nodes.
     """
-    members = {
-        role: [aliases.get(ref, ref) for ref in refs]
+    later = _later_names(aliases)
+    member_refs = {
+        role: refs
         for role, refs in (roles.items() if isinstance(roles, dict) else ())
         if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
     }
     held = kept if isinstance(kept, dict) else {}
-    values = {
-        axis: [aliases.get(ref, ref) for ref in refs if ref not in _facet_refs(held.get(axis))]
+    value_refs = {
+        axis: [ref for ref in refs if ref not in _facet_refs(held.get(axis))]
         for axis, binding in (facets.items() if isinstance(facets, dict) else ())
         if (refs := _facet_refs(binding))
     }
-    dcids = list(dict.fromkeys(dcid for refs in members.values() for dcid in refs))
-    if not dcids and not any(values.values()):
+    if not any(member_refs.values()) and not any(value_refs.values()):
         return
     # Imported where used, as `role_kinds` imports it, so importing the route loads no resolvekit.
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     code_index = checks.code_index
     policy = shared_membership_policy()
-    values = {
-        axis: [
-            dcid
-            for dcid in refs
-            if axis != "provenance" or not _declared_provenance(code_index, dcid)
-        ]
-        for axis, refs in values.items()
+
+    def listed(name: str) -> bool:
+        return name in code_index.parties or policy.kind_of(name) is not None
+
+    def declared(axis: str) -> Callable[[str], bool]:
+        return lambda name: axis == "provenance" and _declared_provenance(code_index, name)
+
+    # Each ref with its name set and the test of a name held without a read.
+    member_sets = {
+        role: [(ref, node_names(ref, aliases, later), listed) for ref in refs]
+        for role, refs in member_refs.items()
     }
-    facet_dcids = [dcid for refs in values.values() for dcid in refs]
-    unknown = [
-        dcid for dcid in dcids if dcid not in code_index.parties and policy.kind_of(dcid) is None
-    ]
-    read_types = _types_once(checks.types, also=[*unknown, *facet_dcids])
+    value_sets = {
+        axis: [(ref, node_names(ref, aliases, later), declared(axis)) for ref in refs]
+        for axis, refs in value_refs.items()
+    }
+    sets = [entry for entries in (*member_sets.values(), *value_sets.values()) for entry in entries]
+    read_types = _types_once(
+        checks.types,
+        also=[
+            name
+            for _ref, names, held_without_read in sets
+            if not _held_alone(names, held_without_read)
+            for name in names
+        ],
+    )
+    try:
+        types = read_types([])
+    except _GRAPH_ERRORS:
+        raise _graph_unavailable() from None
+
+    def resolved(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> str | None:
+        if _held_alone(names, held_without_read):
+            return names[0]
+        present = [name for name in names if types.get(name) is not None]
+        if len(present) > 1:
+            logger.error("the node aliases name several graph nodes: %s", present)
+            raise NodeNamesConflict(f"the names {', '.join(present)} of one node are graph nodes")
+        if present:
+            return present[0]
+        return next((name for name in names if held_without_read(name)), None)
+
+    members: dict[str, list[str]] = {}
+    absent: set[tuple[str, int]] = set()
+    for role, entries in member_sets.items():
+        members[role] = []
+        for index, (_ref, names, held_without_read) in enumerate(entries):
+            name = resolved(names, held_without_read)
+            if name is None:
+                absent.add((role, index))
+            members[role].append(names[0] if name is None else name)
     try:
         check_role_kinds(members, read_types=read_types, code_index=code_index, family=None)
-        types = read_types([])
     except RoleKindRefused as refused:
         index = members[refused.role].index(refused.dcid)
+        written = RoleKindRefused(
+            role=refused.role,
+            axis=refused.axis,
+            dcid=member_refs[refused.role][index],
+            kind=refused.kind,
+            allowed=refused.allowed,
+            family=None,
+        )
         raise ProblemError(
             "invalid_role_ref",
-            detail=str(refused),
+            detail=str(written),
             pointer=f"{pointer}/roles/{refused.role}/{index}",
         ) from None
     except _GRAPH_ERRORS:
         raise _graph_unavailable() from None
-    for role, refs in members.items():
-        for index, dcid in enumerate(refs):
-            if dcid in unknown and types[dcid] is None:
+    for role, refs in member_refs.items():
+        for index, ref in enumerate(refs):
+            if (role, index) in absent:
                 raise ProblemError(
                     "invalid_role_ref",
-                    detail=f"{dcid} is not in the graph.",
+                    detail=f"{ref} is not in the graph.",
                     pointer=f"{pointer}/roles/{role}/{index}",
                 )
-    for axis, refs in values.items():
-        for dcid in refs:
-            if types[dcid] is None:
-                raise ProblemError(
-                    "requested_option_unavailable",
-                    detail=(
-                        f"{dcid} is not in the graph, so no {axis} facet holds it. "
-                        f"GET /v2/datasets/{{id}}/options lists the {axis} facets a dataset holds."
-                    ),
-                    pointer=f"{pointer}/facets/{axis}",
-                )
+    for axis, entries in value_sets.items():
+        for ref, names, held_without_read in entries:
+            if resolved(names, held_without_read) is not None:
+                continue
+            raise ProblemError(
+                "requested_option_unavailable",
+                detail=(
+                    f"{ref} is not in the graph, so no {axis} facet holds it. "
+                    f"GET /v2/datasets/{{id}}/options lists the {axis} facets a dataset holds."
+                ),
+                pointer=f"{pointer}/facets/{axis}",
+            )
+
+
+def _held_alone(names: tuple[str, ...], held_without_read: Callable[[str], bool]) -> bool:
+    """Whether the name set `names` counts as a node without a read: it is one name, and
+    `held_without_read` holds it. A set of several names is resolved by the graph alone."""
+    return len(names) == 1 and held_without_read(names[0])
+
+
+def node_names(
+    ref: str, aliases: Mapping[str, str], later: Mapping[str, Sequence[str]] | None = None
+) -> tuple[str, ...]:
+    """The name set of the node `ref` names under the node `aliases`: its first name, then
+    every later name `aliases` maps to it, sorted. A stored definition holds first names, and
+    after a rename the graph holds a later one. `later` is `aliases` inverted
+    (`_later_names`), passed by a caller that resolves many refs."""
+    first = aliases.get(ref, ref)
+    later = _later_names(aliases) if later is None else later
+    return (first, *later.get(first, ()))
+
+
+def _later_names(aliases: Mapping[str, str]) -> dict[str, list[str]]:
+    """Each first name of `aliases`, with the later names that map to it, sorted."""
+    inverted: dict[str, list[str]] = {}
+    for name, first in sorted(aliases.items()):
+        inverted.setdefault(first, []).append(name)
+    return inverted
 
 
 def check_slot_codes(checks: EditChecks, slots: object) -> None:

@@ -11,8 +11,10 @@ pair it can repair takes one action, and is classed again right after, so the cl
 reports for a pair is the class `admin cited-frames-gate` gives it. Each pair is reported with
 its `Action` and its final `GateClass`. The run ends with the gate's `RunOutcome` over the
 final classes (`CitedFrameBackfill.outcome`), and the command exits 1 when a final class
-fails the gate, an action raised (`error`), or a refusal the gate makes stands
-(`inventory_empty`, `id_map_empty`), unless `--accept-shortfall` names the code.
+fails the gate and `--accept-shortfall` does not name it, an action raised (`error`), or a
+refusal the gate makes stands (`inventory_empty`, `id_map_empty`, `nothing_proven`). The flag
+takes the list the gate takes (`run_outcome.ACCEPTABLE_SHORTFALLS`), and no flag accepts a
+refusal.
 
 `ai`'s frame bucket keeps the canonical frame of each apis pair a `get_data` mint registered,
 under `frames/v5/{spec_id}/{content_version}.parquet` (`AI_FRAME_PREFIX`), and registers it only
@@ -124,7 +126,6 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING
 
-from google.cloud import storage
 from pydantic import ValidationError
 
 from dfo_apis.datasets.render.renditions import is_canonical_frame_rendering
@@ -169,6 +170,7 @@ from dfo_apis.maintenance.cited_gate import ai_frame_object_name as _ai_frame_na
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
     ExportRefused,
+    bucket_reads,
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
@@ -192,11 +194,10 @@ from dfo_apis.maintenance.pin_migration import (
     recorded_kept_files,
     register_working,
 )
-from dfo_apis.maintenance.run_outcome import RunOutcome
+from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
-    GcsNamedObjects,
     NamedCopies,
     NamedReads,
     ObjectMissing,
@@ -395,10 +396,15 @@ def backfill_cited_frames(
     `recover` task dispatches them. `settle` settles the share slot a `share` holder names
     (`slot_pass.settle_slot`), so a slot's `hold` row is written only under the slot's lock, on
     the version the slot serves then; a pass job it inserts goes to `dispatch`. `accepts` maps
-    each pair the operator accepts to its reason, and `accept_shortfalls` names the shortfall
-    codes the operator accepts (`cited_gate.SHORTFALLS`). The run records the baselines it
+    each pair the operator accepts to its reason, and `accept_shortfalls` names the classes
+    the operator accepts (`run_outcome.shortfall_codes`). The run records the baselines it
     could not establish over the final classes (`cited_gate.baseline_refusals`). With
-    `dry_run` nothing is written, and each pair keeps the class it has."""
+    `dry_run` nothing is written, and each pair keeps the class it has.
+
+    Raises:
+        ValueError: `accept_shortfalls` names a code outside `run_outcome.ACCEPTABLE_SHORTFALLS`.
+    """
+    accepted_shortfalls = shortfall_codes(accept_shortfalls)
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     held = {(pin.subject_id, pin.content_version): pin for pin in pins}
@@ -421,7 +427,7 @@ def backfill_cited_frames(
     )
     settle_slots = partial(_settle_slots, store, settle=settle, dispatch=dispatch)
     backfill = CitedFrameBackfill(
-        accepts=dict(accepts or {}), accepted_shortfalls=frozenset(accept_shortfalls)
+        accepts=dict(accepts or {}), accepted_shortfalls=accepted_shortfalls
     )
     for pair, named in sources.items():
         judged = classify_pair(pair, named)
@@ -897,8 +903,8 @@ def backfill_cited_frames_command(
     Presentation's components. `inventory` reads the pairs live references name from
     Presentation's store and the runtime store (`references.reference_citers`, which the CLI
     passes). A share slot's holder is settled through `slot_pass.settle_slot`. `accepts` are the
-    operator's accept entries, and `accept_shortfalls` the shortfall codes, as the gate takes
-    them. Writes one `datasets_cited_frame_skipped`
+    operator's accept entries, and `accept_shortfalls` the classes the operator accepts, as the
+    gate takes them. Writes one `datasets_cited_frame_skipped`
     `WARNING` line per pair whose final class fails the gate or whose action was refused, with
     the action, the final class and the evidence for each, the accepted and unmatched accept
     lines the gate writes (`cited_gate.emit_accepts`), the accepted and refused lines of its
@@ -906,11 +912,12 @@ def backfill_cited_frames_command(
     line with the count of each final class, the count of each action under `actions`, the
     `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals, `dry_run` and
     the outcome's fields. Exits 1 for unreadable settings, identity version 2 off, a
-    pair accepted twice, a refused export, or a failed read of pins or references, with one
-    `datasets_maintenance_failed` line, and, after the summary line, when any final class fails
-    the gate and no accept entry or accepted shortfall passes it, any action raised, an accept
-    entry passed no pair, or a refusal the gate makes (`inventory_empty`, `id_map_empty`)
-    stands that `accept_shortfalls` does not name."""
+    pair accepted twice, an `accept_shortfalls` code outside
+    `run_outcome.ACCEPTABLE_SHORTFALLS`, a refused export, or a failed read of pins or
+    references, with one `datasets_maintenance_failed` line, and, after the summary line, when
+    any final class fails the gate and no accept entry or accepted class passes it, any action
+    raised, an accept entry passed no pair, or a refusal stands (`inventory_empty`,
+    `id_map_empty`, `nothing_proven`)."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
     from dfo_apis.presentation.store import provider as presentation_provider
@@ -923,6 +930,7 @@ def backfill_cited_frames_command(
         tasks = TaskClientSettings.from_env()
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no cited frame has a v2 dataset")
+        shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(
             "datasets_maintenance_failed",
@@ -932,6 +940,20 @@ def backfill_cited_frames_command(
         )
         return 1
     with ExitStack() as stores:
+        try:
+            ai_frames = stores.enter_context(bucket_reads(ai_bucket))
+            export = read_conversation_export(
+                ai_frames, conversation_export, sha256=sha256, now=datetime.now(UTC)
+            )
+        except ExportRefused as exc:
+            emit(
+                "datasets_maintenance_failed",
+                severity="ERROR",
+                task="backfill-cited-frames",
+                reason=exc.reason.value,
+                error=str(exc),
+            )
+            return 1
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         task_client = build_live_task_client(
@@ -952,31 +974,14 @@ def backfill_cited_frames_command(
             },
             inventory=LiveArtifactInventory(store=store),
         )
-        client = storage.Client()
-        stores.callback(client.close)
         pinned = artifacts.named_objects(Tier.pinned)
         working = artifacts.named_objects(Tier.working)
-        ai_frames = GcsNamedObjects(client=client, bucket=ai_bucket)
         copies = artifacts.named_copies(source=Tier.working, target=Tier.pinned)
         slots = SlotDeps.over(
             keeping.KeepingDeps(store=store, copies=copies, objects={}),
             LiveShareStore(store=presentation_rows),
         )
         settle = partial(settle_share_holder, slots=slots)
-
-        try:
-            export = read_conversation_export(
-                ai_frames, conversation_export, sha256=sha256, now=datetime.now(UTC)
-            )
-        except ExportRefused as exc:
-            emit(
-                "datasets_maintenance_failed",
-                severity="ERROR",
-                task="backfill-cited-frames",
-                reason=exc.reason.value,
-                error=str(exc),
-            )
-            return 1
         try:
             backfill = backfill_cited_frames(
                 store,
@@ -997,7 +1002,7 @@ def backfill_cited_frames_command(
                 ),
                 settle=settle,
                 accepts=accepted,
-                accept_shortfalls=accept_shortfalls or (),
+                accept_shortfalls=shortfalls,
             )
         except Exception as exc:
             logger.exception("reading the backfill's inventory failed")
@@ -1017,7 +1022,8 @@ def report_backfill(
     backfill: CitedFrameBackfill, *, dry_run: bool, ai_bucket: str, conversation_export: str
 ) -> int:
     """Write the lines `backfill_cited_frames_command` writes after a run, and return its exit
-    code (`RunOutcome.exit_code`)."""
+    code (`RunOutcome.exit_code`). The summary line is `ERROR` when the run exits 1, `WARNING`
+    when an accepted class covered a pair, and `INFO` otherwise."""
     for done in backfill.pairs:
         if done.judged.gate_class not in FAILING and done.action not in REFUSALS:
             continue
@@ -1035,10 +1041,9 @@ def report_backfill(
     outcome = backfill.outcome
     outcome.emit_shortfalls()
     classes = backfill.classes
-    failed = bool(outcome.exit_code)
     emit(
         "datasets_cited_frames_backfilled",
-        severity="ERROR" if failed else "INFO",
+        severity=summary_severity(outcome),
         dry_run=dry_run,
         ai_bucket=ai_bucket,
         conversation_export=conversation_export,
