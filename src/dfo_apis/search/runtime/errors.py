@@ -16,6 +16,7 @@ from typing import TypeGuard
 
 from fastapi.exceptions import RequestValidationError
 
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph import errors as graph_errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
@@ -138,6 +139,15 @@ def classify_refusal(exc: BaseException) -> ProblemSpec | None:
             detail=exc.detail,
             retryable=exc.retryable,
             log=f"Rate table refusal {exc.code}: {exc.detail}",
+            log_level=logging.WARNING,
+        )
+    if isinstance(exc, FamilyUnplaced):
+        return ProblemSpec(
+            status=422,
+            code="facet_not_available",
+            retryable=False,
+            detail=exc.detail,
+            log=f"Answer placed in no dataset family: {exc}",
             log_level=logging.WARNING,
         )
     if isinstance(exc, EngineInfraError) or graph_read_cut(exc):

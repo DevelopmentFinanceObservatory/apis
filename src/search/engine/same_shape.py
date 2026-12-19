@@ -68,6 +68,7 @@ from dfo_apis.search.retrieval.plans.read_plan import opted_in
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
@@ -797,6 +798,8 @@ def _collapse_group(
     states the rows of that scope its own words stated and their warnings
     (`conjoin._merged_part_scope`, `conjoin._merged_stated_warnings`).
 
+    A group whose merged answer no one dataset family holds (`FamilyUnplaced`) refuses too.
+
     A group whose merged scope compiles to another identity refuses, and the whole group
     answers apart: the members' entries would label the merged answer with a choice it does
     not serve, as bilateral ODA folded with DAC1's total, whose union keeps the total alone
@@ -811,7 +814,7 @@ def _collapse_group(
         scope = None if decision is None else decision.scope
         if scope is not None and scope.compiled.spec_id != merged_region.spec.spec_id:
             raise _RefuseMerge
-    except _RefuseMerge:
+    except (_RefuseMerge, FamilyUnplaced):
         residual = [(r.variable_text, r.earliest_index) for r in group[1:]]
         return [group[0]], residual
     return [dataclasses.replace(merged_region, scope_choices=scope, scope_decision=decision)], []
