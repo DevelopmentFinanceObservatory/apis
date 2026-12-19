@@ -445,11 +445,7 @@ def mapped_component(monkeypatch):
         "read_revision",
         lambda *_args, **_kwargs: SimpleNamespace(stored_intent={"frame_ref": frame}),
     )
-    legacy = component_render.LegacyFrames(
-        store=SimpleNamespace(),
-        presentation=store,
-        site=SimpleNamespace(public_site_url="https://example.test"),
-    )
+    legacy = component_render.LegacyFrames(store=SimpleNamespace(), presentation=store)
     return store, legacy
 
 

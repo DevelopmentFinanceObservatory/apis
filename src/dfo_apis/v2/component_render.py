@@ -193,7 +193,6 @@ class LegacyFrames:
 
     store: FrameStore
     presentation: DatasetStore
-    site: PublicSiteSettings
 
     def rows(self, component: ComponentRevision, frame: FrameRef) -> list[dict[str, Any]]:
         """The frame rows the saved card revision shows on `frame` (`component_shown_rows`),
@@ -270,17 +269,14 @@ def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, Ori
     """The `/v2` component routes' reader of saved legacy cards: a frame store over the datasets
     pool (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`,
     with the graph client the frame store reads. Success registers one datasets pool borrow,
-    which the caller releases with the graph client. Both settings are read before the frame
+    which the caller releases with the graph client. The settings are read before the frame
     store is built, so a settings error opens neither the borrow nor the graph client."""
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
 
     settings = PresentationSettings.from_env()
-    site = PublicSiteSettings.from_env()
     live = build_live_frame_store(settings=settings, allowances=None, wrap_store=RequestBoundStore)
-    frames = LegacyFrames(
-        store=live.frame_store, presentation=RequestBoundStore(presentation), site=site
-    )
+    frames = LegacyFrames(store=live.frame_store, presentation=RequestBoundStore(presentation))
     return frames, live.graph
 
 

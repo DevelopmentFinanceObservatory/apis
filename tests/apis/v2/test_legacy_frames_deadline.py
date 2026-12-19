@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
+from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads import live as live_module
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -112,11 +113,11 @@ def test_a_settings_error_builds_no_frame_store(datasets_pool, monkeypatch):
     monkeypatch.setattr(live_module, "build_live_frame_store", lambda **kw: built.append(kw))
 
     def refuse() -> None:
-        raise ValueError("site settings")
+        raise ValueError("presentation settings")
 
-    monkeypatch.setattr(component_render.PublicSiteSettings, "from_env", refuse)
+    monkeypatch.setattr(PresentationSettings, "from_env", refuse)
 
-    with pytest.raises(ValueError, match="site settings"):
+    with pytest.raises(ValueError, match="presentation settings"):
         component_render.open_legacy_frames(
             presentation=LiveDatasetStore(connections=_ExhaustedSource())
         )

@@ -1511,7 +1511,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     from dfo_data_tools.assembler.core.ports import FrameRef
     from dfo_data_tools.assembler.pipeline.write import write_component
     from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
-    from dfo_data_tools.platform.runtime.config import PublicSiteSettings
     from tests.apis.datasets import test_component_retention_live as dataset_fixtures
     from tests.data_tools.assembler.pipeline import test_export_component as exports
 
@@ -1560,7 +1559,7 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert old_page is not None
 
     rig = _rig(store, tmp_path)
-    legacy = LegacyFrames(frames, presentation, PublicSiteSettings.from_env())
+    legacy = LegacyFrames(frames, presentation)
     project = components.legacy_card_projection
 
     def without_presentation_borrow(*args):

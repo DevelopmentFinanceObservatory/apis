@@ -34,7 +34,7 @@ from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
-from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
@@ -832,7 +832,7 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
                 [RouteGroup.COMPONENTS],
                 datasets=_rig(store, tmp_path).runtime,
                 component_store=presentation,
-                legacy_frames=LegacyFrames(frames, presentation, PublicSiteSettings.from_env()),
+                legacy_frames=LegacyFrames(frames, presentation),
             )
         )
         drawn = v2.get(f"/v2/components/{slot}")
