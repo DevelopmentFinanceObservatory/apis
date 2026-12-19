@@ -578,6 +578,13 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
   --wait --args=admin,backfill-cited-frames,--ai-bucket=$AI_BUCKET,--conversation-export=$NAME,--sha256=$SHA256
 ```
 
+In each environment the origin catalogue job reads the graph service that environment's search reads (`datasets_graph_base_url` and `search_graph_base` name one service in dfo-infra's apis stack), and a full build slows every search while it runs. Two checks come before the window opens. The origin catalogue job has published a full build from the image the release deployed: its latest execution succeeded after the release's deploy, since a deploy waits on that job and a build that refuses stops the deploy. And no execution is running, before the window and before any step whose time is recorded. The command below prints nothing when none is.
+
+```sh
+gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+  --filter='status.runningCount>0' --format='value(name,status.startTime)'
+```
+
 Run the first pass with `ai` open: `export_pass`, then the backfill. Settle what it reports before the window, since the second pass meets the same pairs, and keep its object name as `FIRST_NAME="$NAME"`. Then merge `ai`'s release to `main` and let CI finish. `deploy-prod.yml` calls `build-deploy.yml`, whose deploy job runs in the `production` GitHub Environment, and a required reviewer on that Environment holds the job until someone approves it; confirm in the Environment's settings that it has one before the merge. That approval is the only hold: approve the deploy only after the cited-frames gate exits 0. Then close `ai`. Its service is public (`allow_unauthenticated = true` in dfo-infra's `ai` stack), and no other principal holds `roles/run.invoker` on it: the website reaches Studio and the `/mcp` mounts through the public URL with a bearer token. Removing `allUsers` refuses every request with 403. Wait until the public URL answers 403, note the time, then wait 960 seconds: a request already running can last the service's 900-second timeout, Cloud Run gives an instance 10 seconds of shutdown grace after it, and the rest is margin.
 
 ```sh
