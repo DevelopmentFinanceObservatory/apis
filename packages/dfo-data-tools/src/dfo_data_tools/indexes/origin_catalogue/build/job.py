@@ -15,13 +15,15 @@ A run:
    places, and goes on to build and publish only if the UN answers;
 3. takes the create-only lease `lease.json` at the format root, so
    overlapping scheduler executions do not both build, and skips while
-   another run has an unexpired one.
+   another run has an unexpired one. It then exits non-zero without
+   building while `catalogue_refusal.json` holds the identity, for
+   `REFUSAL_RETRY_SECONDS` after its last refused build.
 4. reads DFO's provenances and variables from Spanner through BigQuery.
 5. builds the DFO and base rows of the provenance table: DFO rows from
-   Spanner, base rows from `<-source` on every registered base source
-   through our mixer (keeping `typeOf: Provenance`, minus DFO's and each
-   entry's exclusions), each row's licence, and each row's source-index
-   entry's card facts and documentation facts (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`).
+   Spanner, base rows from `<-source` on every registered base source and
+   `->source` on every `Provenance` through our mixer (keeping
+   `typeOf: Provenance`, minus DFO's and each entry's exclusions), each
+   row's licence, and each row's source-index entry's card facts and documentation facts (`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`).
 6. copies the base variable, withheld variable and topic tables and the
    base arc table forward from the published build when (format version,
    enumeration code hash, registry hash, admitted base provenance set, DFO
@@ -49,7 +51,9 @@ A run:
    every build, under the stage's deadline, and a family the stage
    cannot finish is left out.
 8. refuses to publish on any `Refusal`, naming each in the log and exiting
-   non-zero, so the execution shows failed;
+   non-zero, so the execution shows failed. Two consecutive refused
+   builds of one identity with the same (kind, subject) pairs hold it,
+   unless a failed or incomplete UN read can account for all of them;
 9. reads the UN stage: a row per registered agency, read from the UN
    deployment together with its root group `undata/g/<segment>`, with its
    licence and its entry's card facts and documentation facts computed as
@@ -92,9 +96,9 @@ once an identity has gone unpublished for more than one cycle (reason
 `identity_unpublished`), and once the published build is older than a week
 plus one run and one cycle (reason `published_build_age`), since the ISO
 week in the identity makes a healthy job publish at least weekly. Every run
-that returns logs `origin_catalogue_job_heartbeat` last, naming the
-published build and its age, so an alert on its absence catches a job that
-stopped running.
+that returns, or that skips a held identity, logs
+`origin_catalogue_job_heartbeat` last, naming the published build and its
+age, so an alert on its absence catches a job that stopped running.
 
 Environment: `ORIGIN_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_BQ_CONNECTION` and `DATASETS_GRAPH_BASE_URL` (our mixer's
@@ -115,6 +119,7 @@ refused unless the build publishes under a `file://` URI.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import re
 import sys
@@ -137,6 +142,7 @@ from dfo_data_tools.datacommons.graph.client import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.arc_spec import arc_spec
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
     ResolverIndex,
     iter_base_index,
@@ -159,6 +165,9 @@ from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
     MAX_SOURCE_SUBJECTS,
     PROVENANCE_PROPERTIES,
     PUBLISH_RESERVE_SECONDS,
+    REFUSAL_FILE,
+    REFUSAL_RETRY_SECONDS,
+    SOURCE_NODES_PER_REQUEST,
     STATE_FILE,
     UN_MIRROR_MODULES,
     UN_STAGE_RESERVE_SECONDS,
@@ -252,6 +261,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     ArcTablesError,
     WalkPages,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.node_reads import iter_node_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
     Registry,
@@ -293,7 +303,12 @@ from dfo_data_tools.platform.publication.jobs import (
     unpublished_seconds,
 )
 from dfo_data_tools.platform.publication.reader_formats import check_reader_formats
-from dfo_data_tools.platform.publication.uri import join_uri, read_uri_bytes_and_generation
+from dfo_data_tools.platform.publication.uri import (
+    join_uri,
+    read_uri_bytes,
+    read_uri_bytes_and_generation,
+    write_uri_bytes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -393,6 +408,40 @@ class JobSettings(AliasOnlySettings):
 # --- Provenance stage --------------------------------------------------------
 
 
+def _source_subjects(registry: Registry, graph: CatalogueGraph) -> dict[str, tuple[str, ...]]:
+    """The nodes whose `source` is each registered base source, read from both
+    ends of the arc: the source's `<-source` subjects, then every `Provenance`
+    whose `->source` names it. The mixer can answer an arc from one end and
+    leave it out at the other, so either end is enough. A truncated list
+    raises `CatalogueBuildError`."""
+
+    def listed(dcid: str, prop: str) -> tuple[str, ...]:
+        page = graph.node_subjects(dcid, property=prop, max_results=MAX_SOURCE_SUBJECTS)
+        if page.truncated:
+            raise CatalogueBuildError(
+                f"{dcid!r} has more than {MAX_SOURCE_SUBJECTS} `<-{prop}` subjects"
+            )
+        return page.dcids
+
+    # Keyed by dcid in place of a set, which keeps the mixer's order.
+    subjects = {
+        entry.source: dict.fromkeys(listed(entry.source, "source")) for entry in registry.base
+    }
+    provenances = listed(PROVENANCE_TYPE, "typeOf")
+    # Every provenance listed has a type, so one answered with no arcs is read again
+    # alone, and one with no source answers with its type and costs no second read.
+    for provenance, arcs in iter_node_arcs(
+        graph,
+        provenances,
+        arc=arc_spec(("source", "typeOf")),
+        per_request=SOURCE_NODES_PER_REQUEST,
+    ):
+        for target in arcs.get("source", {}).get("nodes", []):
+            if target.get("dcid") in subjects:
+                subjects[target["dcid"]][provenance] = None
+    return {source: tuple(found) for source, found in subjects.items()}
+
+
 def build_provenance_table(
     *,
     registry: Registry,
@@ -402,8 +451,8 @@ def build_provenance_table(
     """Builds every admitted DFO and base provenance's row.
 
     Base rows: the `typeOf: Provenance` nodes whose `source` is a registered
-    base source, minus DFO's provenances and the entry's exclusions, labelled
-    with the registry's source label. DFO rows: each Spanner provenance with
+    base source (`_source_subjects`), minus DFO's provenances and the entry's
+    exclusions, labelled with the registry's source label. DFO rows: each Spanner provenance with
     its URL and source. A row's `dataset` is its first parent typed Dataset
     (`isPartOf`), its name the Dataset's name (`title`), and its licence
     what its arcs state (`licence_of`). `dataset_facts` and
@@ -411,14 +460,7 @@ def build_provenance_table(
     documentation facts (`_entry_facts`).
     """
     refusals: list[Refusal] = []
-    subjects: dict[str, tuple[str, ...]] = {}
-    for entry in registry.base:
-        page = graph.node_subjects(entry.source, property="source", max_results=MAX_SOURCE_SUBJECTS)
-        if page.truncated:
-            raise CatalogueBuildError(
-                f"{entry.source!r} has more than {MAX_SOURCE_SUBJECTS} `<-source` subjects"
-            )
-        subjects[entry.source] = page.dcids
+    subjects = _source_subjects(registry, graph)
     to_read = sorted({dcid for dcids in subjects.values() for dcid in dcids} | dfo_provenances)
     arcs = without_unresolved(graph.node_arcs_many(to_read, properties=PROVENANCE_PROPERTIES))
     parents = read_parents(graph, arcs)
@@ -800,6 +842,69 @@ def _track_stale_under_lock(settings: JobSettings, *, clock: Callable[[], float]
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _RecordedRefusal:
+    """The last refused build of an identity. `held` says whether the build
+    before it was refused for the same reasons, so the identity waits."""
+
+    build_id: str
+    refused_at: float
+    held: bool
+    refusals: tuple[Refusal, ...]
+
+    @property
+    def faults(self) -> frozenset[tuple[str, str]]:
+        return _faults(self.refusals)
+
+
+def _faults(refusals: Sequence[Refusal]) -> frozenset[tuple[str, str]]:
+    """What two refused builds are compared by. A refusal's `detail` can hold counts."""
+    return frozenset((refusal.kind, refusal.subject) for refusal in refusals)
+
+
+def _recorded_refusal(root: str, *, identity: str) -> _RecordedRefusal | None:
+    """The recorded refusal of `identity`, or `None`. The record only saves
+    work, so one that cannot be read is logged and the build runs."""
+    uri = join_uri(root, REFUSAL_FILE)
+    try:
+        record = json.loads(read_uri_bytes(uri))
+        if record["identity"] != identity:
+            return None
+        return _RecordedRefusal(
+            build_id=record["build_id"],
+            refused_at=float(record["refused_at"]),
+            held=record["held"],
+            refusals=tuple(Refusal(**refusal) for refusal in record["refusals"]),
+        )
+    except FileNotFoundError:
+        return None
+    except Exception:
+        logger.warning("origin_catalogue: refusal record %r unreadable", uri, exc_info=True)
+        return None
+
+
+def _raise_held_refusal(
+    settings: JobSettings, recorded: _RecordedRefusal, *, identity: str, clock: Callable[[], float]
+) -> None:
+    """Raises `CatalogueRefusedError` while `recorded` is held and less than
+    `REFUSAL_RETRY_SECONDS` old, so the run fails as the refused build did
+    without its reads. It logs the heartbeat first, since no run returns
+    while the identity is held."""
+    retry_at = recorded.refused_at + REFUSAL_RETRY_SECONDS
+    if not recorded.held or clock() >= retry_at:
+        return
+    emit(
+        "origin_catalogue_job_skipped",
+        reason="identity_refused",
+        identity=identity,
+        build_id=recorded.build_id,
+        retry_at=datetime.fromtimestamp(retry_at, UTC).isoformat(),
+        refusals=[asdict(refusal) for refusal in recorded.refusals],
+    )
+    _heartbeat(settings, clock=clock)
+    raise CatalogueRefusedError(recorded.refusals)
+
+
 def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
     """Logs `origin_catalogue_job_heartbeat` with the published build and
     its age in seconds, both `None` when nothing is published and the age
@@ -1035,8 +1140,9 @@ def run(
     """One job run over `registry_raw`, the registry file's bytes.
     `read_base_index` reads the base resolver index at
     `settings.base_index_uri`. Raises
-    `CatalogueRefusedError` after logging a refused build. A skip, a discard
-    or a lost publish race returns, since a later run publishes. A run that
+    `CatalogueRefusedError` after logging a refused build, and again without
+    building while the identity is held (`_raise_held_refusal`).
+    Any other skip, a discard or a lost publish race returns, since a later run publishes. A run that
     returns logs its heartbeat last (`_heartbeat`).
 
     `carry_un_from` names a build directory, of any format, whose UN stage
@@ -1130,6 +1236,10 @@ def _build(
         return
     started = time.monotonic()
     try:
+        # Read under the lease, so a run that waited out a refused build sees its record.
+        recorded = _recorded_refusal(root, identity=identity)
+        if recorded is not None:
+            _raise_held_refusal(settings, recorded, identity=identity, clock=clock)
         un_deadline = started + MAX_RUN_SECONDS - PUBLISH_RESERVE_SECONDS
         walk_deadline = un_deadline - UN_STAGE_RESERVE_SECONDS
         arc_deadline = walk_deadline - WALK_STAGE_RESERVE_SECONDS
@@ -1256,7 +1366,8 @@ def _build(
         refusals.extend(
             un_registry_refusals(registry, dfo_provenances=dfo.provenances, un_rows=un.rows)
         )
-        refusals.extend(sources_without_variables(stage.by_source, base))
+        without_variables = sources_without_variables(stage.by_source, base)
+        refusals.extend(without_variables)
         successors = derive_successors(
             registry,
             withheld_variables=base.withheld_variables,
@@ -1264,6 +1375,16 @@ def _build(
             mirror=un.mirror,
         )
         refusals.extend(successor_refusals(successors, un.mirror))
+
+        def import_moved() -> str | None:
+            """Why the import key this build read no longer holds, or `None`."""
+            current = read_import_key_bq(bq, connection=connection)
+            if current is not None and current.lock_owner is not None:
+                return "ingestion_lock_acquired_during_build"
+            if current is None or not current.buildable or current.stamp != import_key.stamp:
+                return "fingerprint_moved_during_build"
+            return None
+
         if refusals:
             emit(
                 "origin_catalogue_job_refused",
@@ -1271,6 +1392,32 @@ def _build(
                 build_id=build_id,
                 refusals=[asdict(refusal) for refusal in refusals],
             )
+            # The UN can answer at any time, so a refusal that its failed or
+            # incomplete read can account for in full is never held.
+            un_answered = un.carried_forward is None and not un.incomplete
+            held = (
+                bool(un_answered or stage.refusals or without_variables)
+                and recorded is not None
+                and recorded.faults == _faults(refusals)
+            )
+            try:
+                # A build that a load overlapped says nothing about the data the load leaves.
+                if import_moved() is None:
+                    record = {
+                        "identity": identity,
+                        "build_id": build_id,
+                        "refused_at": clock(),
+                        "held": held,
+                        "refusals": [asdict(refusal) for refusal in refusals],
+                    }
+                    write_uri_bytes(
+                        join_uri(root, REFUSAL_FILE), json.dumps(record).encode("utf-8")
+                    )
+            except Exception:
+                # The record only saves work, so the refusal is raised without it.
+                logger.warning(
+                    "origin_catalogue: the refusal of %s was not recorded", identity, exc_info=True
+                )
             raise CatalogueRefusedError(refusals)
         if un.carried_forward is not None:
             _emit_un_carried(un, retrying=retrying_un, identity=identity, build_id=build_id)
@@ -1279,15 +1426,10 @@ def _build(
                 return
 
         def import_still_current() -> bool:
-            current = read_import_key_bq(bq, connection=connection)
-            if current is not None and current.lock_owner is not None:
-                reason = "ingestion_lock_acquired_during_build"
-            elif current is None or not current.buildable or current.stamp != import_key.stamp:
-                reason = "fingerprint_moved_during_build"
-            else:
-                return True
-            emit("origin_catalogue_job_discarded", reason=reason, identity=identity)
-            return False
+            reason = import_moved()
+            if reason is not None:
+                emit("origin_catalogue_job_discarded", reason=reason, identity=identity)
+            return reason is None
 
         if not import_still_current():
             return
