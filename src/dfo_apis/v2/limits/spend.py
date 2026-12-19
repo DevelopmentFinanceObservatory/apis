@@ -27,7 +27,8 @@ retries can end after the reservation's slot is counted out; a settlement made t
 its cost and releases nothing, so it stays correct. One the store refuses throughout is logged
 at error with what it could not record. Only a reservation whose process stops before it
 settles, or whose settlement the store refuses throughout, is counted out by its slot
-(`ledger.RESERVATION_SLOT_S`).
+(`ledger.RESERVATION_SLOT_S`). A settlement cancelled, at its first attempt or in its retries,
+is logged at error with what the ledger may not record.
 
 The answer's first reservation adds the parts not yet counted to the caller's daily `answer`
 count in the same statement, so a count and its reservation are written together or not at
@@ -496,11 +497,29 @@ class RequestSpend:
         await _finish(self._settle_reservations())
 
     async def _settle_reservations(self) -> None:
+        """Settle each reservation to its share of the charge. A cancel, as at shutdown, logs
+        at error each settlement the ledger may not record and ends cancelled: the one in its
+        thread, which may still commit, and every later one, which never starts."""
         charged = self._charged_micros + self.open_micros
+        settlements: list[tuple[Reservation, int]] = []
         for reservation in self._reservations:
             share = min(charged, reservation.amount_micros)
             charged -= share
-            await self._settle_in_ledger(reservation, share)
+            settlements.append((reservation, share))
+        for index, (reservation, share) in enumerate(settlements):
+            try:
+                await self._settle_in_ledger(reservation, share)
+            except asyncio.CancelledError:
+                # `_settle_in_ledger` awaits only its settle's thread, so the cancel lands there.
+                for later, (unsettled, amount) in enumerate(settlements[index:]):
+                    logger.error(
+                        "an answer's settlement was cancelled, so the ledger may not record it",
+                        extra={
+                            "spend_event": "settlement_cancelled",
+                            **_unrecorded(unsettled, amount, maybe_written=later == 0),
+                        },
+                    )
+                raise
         self._reservations = []
         self._free_micros = 0
 
