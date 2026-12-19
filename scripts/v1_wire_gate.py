@@ -20,7 +20,8 @@ The gate fails when:
 - the environment file names a v2 setting, or the trees' shared fixture files differ;
 - the negative control in `v1_wire_gate_data/control/` shows no difference;
 - either tree fails to import or dump, the corpus is empty, or a leg has no request;
-- a base answer is a 5xx, an exception, or misses its recorded `expect` status;
+- a base answer is a 5xx, an exception, or misses its recorded `expect` status, unless
+  a landed `strict` entry changes that status to the one the base answers;
 - a value differs at a JSON pointer that `masks.json` does not list under `exact`, that
   no `value_only` pattern covers with the member on both sides, and that no entry of
   `differences.json` names with both values, or a `strict` entry matches nothing.
@@ -249,7 +250,7 @@ def judge(
         if n in landed:
             notes.append(
                 f"::warning title=v1 wire gate landed entry::strict entry {entry['pointer']} "
-                "has landed: the base holds its head value. Remove this entry."
+                f"has landed: the base holds its head value. {landed_step(entry)}"
             )
         elif kind == "pending":
             if n not in matched:
@@ -517,6 +518,23 @@ def report_input_changes(
             out.write(
                 f"## v1 wire gate: {heading}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
             )
+
+
+LANDED_STATUS = re.compile(r"/(?:probe|replay/(?P<leg>[^/]+))/(?P<id>[^/]+)/(?P<n>\d+)/status")
+
+
+def landed_step(entry: Mapping[str, Any]) -> str:
+    """What to change once strict `entry` has landed. An entry on an answer's status also
+    needs its corpus row's `expect` set to the head status, since `check_base` holds the
+    base to `expect` once the entry is gone."""
+    found = LANDED_STATUS.fullmatch(entry["pointer"])
+    if found is None:
+        return "Remove this entry."
+    row = f"{found['leg'] or 'probe'}/{found['id']}"
+    return (
+        f"Remove this entry and set answer {found['n']} of the expect of corpus row {row} "
+        f"to {entry['head']}."
+    )
 
 
 def check_base(

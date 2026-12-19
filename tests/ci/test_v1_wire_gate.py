@@ -173,21 +173,31 @@ def test_the_base_meets_its_recorded_status(status: int | None, expect: list, fa
 
 
 @pytest.mark.parametrize(
-    ("status", "pointer", "fails"),
+    ("status", "pointer", "entry_base", "fails"),
     [
-        (200, "/probe/a/0/status", False),
-        (404, "/probe/a/0/status", False),
-        (410, "/probe/a/0/status", True),
-        (200, "/probe/b/0/status", True),
-        (200, "/probe/a/1/status", True),
+        (200, "/probe/a/0/status", 404, False),
+        (404, "/probe/a/0/status", 404, False),
+        (410, "/probe/a/0/status", 404, True),
+        (200, "/probe/b/0/status", 404, True),
+        (200, "/probe/a/1/status", 404, True),
+        (200, "/probe/a/0/status", 410, True),
+        (404, "/probe/a/0/status", 410, False),
     ],
-    ids=["landed", "not-landed", "neither-status", "other-request", "other-answer"],
+    ids=[
+        "landed",
+        "not-landed",
+        "neither-status",
+        "other-request",
+        "other-answer",
+        "entry-base-not-recorded",
+        "entry-base-not-recorded-base-meets-expect",
+    ],
 )
 def test_the_base_may_answer_the_status_a_strict_entry_changed(
-    status: int, pointer: str, fails: bool
+    status: int, pointer: str, entry_base: int, fails: bool
 ) -> None:
     corpus = {"probe": [{"id": "a", "expect": [404]}], "replay": {}}
-    strict = [{"pointer": pointer, "base": 404, "head": 200, "why": "w"}]
+    strict = [{"pointer": pointer, "base": entry_base, "head": 200, "why": "w"}]
     assert bool(gate.check_base(dump_answering(status), corpus, strict)) is fails
 
 
@@ -451,10 +461,32 @@ def test_leaves_compare_on_json_kind_and_value(left: object, right: object) -> N
 STRICT = {"pointer": "/probe/a/0/body/value", "base": 1, "head": 2, "why": "w"}
 
 
-def test_a_strict_entry_whose_head_value_the_base_holds_has_landed() -> None:
-    failures, notes = gate.judge(leaf_dump(2), leaf_dump(2), masks=[], allowed={"strict": [STRICT]})
+@pytest.mark.parametrize(
+    ("entry", "dump", "step"),
+    [
+        (STRICT, leaf_dump(2), "Remove this entry."),
+        (
+            {"pointer": "/probe/a/0/status", "base": 404, "head": 200, "why": "w"},
+            {"probe": {"a": [{"status": 200}]}},
+            "Remove this entry and set answer 0 of the expect of corpus row probe/a to 200.",
+        ),
+        (
+            {"pointer": "/replay/search/a/1/status", "base": 404, "head": 200, "why": "w"},
+            {"replay": {"search": {"a": [{"status": 200}, {"status": 200}]}}},
+            "Remove this entry and set answer 1 of the expect of corpus row search/a to 200.",
+        ),
+    ],
+    ids=["value", "probe-status", "replay-status"],
+)
+def test_a_strict_entry_whose_head_value_the_base_holds_has_landed(
+    entry: dict, dump: dict, step: str
+) -> None:
+    failures, notes = gate.judge(dump, dump, masks=[], allowed={"strict": [entry]})
     assert failures == []
-    assert any(note.startswith("::warning") and "Remove this entry" in note for note in notes)
+    assert [note for note in notes if note.startswith("::warning")] == [
+        f"::warning title=v1 wire gate landed entry::strict entry {entry['pointer']} "
+        f"has landed: the base holds its head value. {step}"
+    ]
 
 
 def test_a_strict_entry_matching_nothing_while_the_base_holds_its_base_value_is_stale() -> None:
@@ -1039,10 +1071,10 @@ def test_a_push_compares_with_dev_and_a_push_to_dev_with_its_old_tip(
     old_tip = git("rev-parse", "HEAD", cwd=head)
     git("commit", "-q", "--allow-empty", "-m", "same tree", cwd=head)
 
-    def base_for(before: str) -> tuple[str, str]:
+    def base_for(before: str, event: str = "push") -> tuple[str, str]:
         output = tmp_path / "output"
         output.write_text("", encoding="utf-8")
-        env = {"PATH": os.environ["PATH"], "EVENT": "push", "BEFORE": before}
+        env = {"PATH": os.environ["PATH"], "EVENT": event, "BEFORE": before}
         done = subprocess.run(
             ["bash", "-c", script],
             cwd=head,
@@ -1065,7 +1097,17 @@ def test_a_push_compares_with_dev_and_a_push_to_dev_with_its_old_tip(
     sha, printed = base_for(old_tip)
     assert sha == f"sha={old_tip}"
     assert "identical trees" in printed
-    assert base_for(rewritten)[0] == ""
+    head_sha = git("rev-parse", "HEAD", cwd=head)
+    no_base = f"::error title=v1 wire gate::no base to compare {head_sha} with: dev holds it"
+    for before, event, why in [
+        (rewritten, "push", f"its old tip {rewritten} is no ancestor of it, as after a force push"),
+        ("0" * 40, "push", "the push created the branch, so it has no old tip"),
+        ("", "push", "the push created the branch, so it has no old tip"),
+        ("1" * 40, "push", f"its old tip {'1' * 40} is not in the clone"),
+        (old_tip, "pull_request", "only a push has an old tip to compare with"),
+    ]:
+        sha, printed = base_for(before, event)
+        assert (sha, printed.strip()) == ("", f"{no_base}, and {why}")
     git("branch", "-f", "dev", dev, cwd=origin)
 
     listed = origin / "scripts" / "v1_wire_gate_data" / "uncovered.json"
