@@ -41,6 +41,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
+from dfo_apis.search.models.doors.request import PARSED_MAX_PARTS
+from dfo_apis.search.models.terms.vocab import SCOPE_OPTION_ID_PATTERN
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 
@@ -87,6 +89,9 @@ IDEMPOTENCY_KEY = re.compile(
 COMPONENT_STORED_CACHE = SPEC["components"]["headers"]["ComponentCacheStored"]["schema"]["const"]
 SIGNING_KEY = b"contract-trial-storage"
 PROBLEM_TYPE = "application/problem+json"
+# WWW-Authenticate of a guest or a caller without a token over what it may do (RFC 6750).
+BUILDS_CHALLENGE = 'Bearer realm="dfo", error="insufficient_scope", scope="builds"'
+COMPONENTS_CHALLENGE = 'Bearer realm="dfo", error="insufficient_scope", scope="components"'
 ANON_ROWS, ANY_ROWS, XLSX_ROWS = 100_000, 2_000_000, 1_048_576
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 CAPTURE = False
@@ -297,7 +302,7 @@ class Ctx:
     def headers(self, cache: str, extra: dict | None = None) -> dict:
         out = {
             "Cache-Control": CACHE[cache],
-            "Trace-Id": self.trace_id,
+            "x-dfo-trace-id": self.trace_id,
             "X-Robots-Tag": "noindex",
             "Server-Timing": "total;dur=1",
             "x-dfo-commit": COMMIT,
@@ -348,7 +353,15 @@ class Ctx:
             headers=self.headers(cache, extra),
         )
 
-    def problem(self, code: str, detail: str | None = None, **members: Any) -> Response:
+    def problem(
+        self,
+        code: str,
+        detail: str | None = None,
+        *,
+        challenge: str = 'Bearer realm="dfo", error="invalid_token"',
+        **members: Any,
+    ) -> Response:
+        """A problem response. `challenge` is the WWW-Authenticate of a 401 (RFC 6750)."""
         if code in DERIVE_CAUSES:
             code, members["cause"] = "derive_step_invalid", code
         reg = REGISTRY.get(code, {"status": 500, "action": "retry"})
@@ -371,6 +384,8 @@ class Ctx:
             )
         if "retry_after" in body:
             extra["Retry-After"] = str(body["retry_after"])
+        if status == 401:
+            extra["WWW-Authenticate"] = challenge
         self.log_code = code
         content = json.dumps(self.rewrite(body), ensure_ascii=False).encode()
         return Response(
@@ -612,11 +627,7 @@ def facts(world: World, vid: str, entry: dict) -> dict:
             {"source": entry["source"], "level": entry["level"], "licence": entry["licence"]}
         ],
         "files": files_of(world, vid, entry),
-        "dimensions": [
-            {"name": "period", "type": "string"},
-            {"name": "series", "type": "string"},
-            {"name": "value", "type": "number", "unit": entry["unit"]},
-        ],
+        "dimensions": [{"name": "series", "count": len(series)}],
         "trace": {
             "release": RELEASE,
             "sources": [{"source": entry["source"], "revision": "2026-11", "known_by": "release"}],
@@ -770,11 +781,6 @@ FAULTS = {
 
 
 def post_answers(ctx: Ctx) -> Response:
-    if (
-        ctx.request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        != "application/json"
-    ):
-        return ctx.problem("request_invalid", "Send an application/json body.", pointer="")
     if fault := FAULTS.get(ctx.request.headers.get("x-mock-fault", "")):
         code = ctx.request.headers["x-mock-fault"]
         return ctx.problem(code, fault[0], retry_after=fault[1])
@@ -941,7 +947,7 @@ def get_options(ctx: Ctx, id: str) -> Response:
         )
     ds = ctx.world.dataset(id)
     if "derive" in ds:
-        return ctx.problem("not_found", "This dataset kind lists no options yet.", pointer="/id")
+        return ctx.problem("not_found", "This dataset kind lists no options yet.")
     options = ds.get("options", {})
     valid = sorted({*OPTION_ROLES, *options})
     if role not in valid:
@@ -1564,11 +1570,6 @@ def rebuild_members(world: World, requested: str, vid: str) -> dict:
 
 
 def post_versions(ctx: Ctx, id: str) -> Response:
-    if (
-        ctx.request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        != "application/json"
-    ):
-        return ctx.problem("request_invalid", "Send the JSON body {}.", pointer="")
     data, bad = ctx.body_json()
     if bad:
         return bad
@@ -1584,7 +1585,7 @@ def post_versions(ctx: Ctx, id: str) -> Response:
         return ctx.problem(
             "request_invalid",
             f"format {fmt!r} is not csv, parquet, xlsx or bundle.",
-            pointer="/format",
+            parameter="format",
         )
     world, ds = ctx.world, ctx.world.dataset(id)
     wait = prefer_wait(ctx, 25)
@@ -1610,6 +1611,10 @@ def post_versions(ctx: Ctx, id: str) -> Response:
             "unauthenticated",
             f"This build is about {rows:,} rows. A build without a token stops at "
             "100,000 rows or 40 source requests. Sign in on developmentfinance.org and send its token.",
+            challenge=BUILDS_CHALLENGE,
+            cause="build_over_anonymous_cap",
+            params={"rows_estimated": rows, "cap": ANON_ROWS},
+            next=[STORE_DEFINITION],
         )
     if data.get("priority") == "background":
         # The trial job advances by polling. It can only return a scripted version.
@@ -1732,12 +1737,17 @@ def get_version(ctx: Ctx, id: str, cv: str) -> Response:
     token = ctx.query.get("page_token")
     if token is not None and (cv, token) not in ctx.world.issued_pages:
         return ctx.problem(
-            "request_invalid", "page_token is not one this version gave.", pointer="/page_token"
+            "request_invalid", "page_token is not one this version gave.", parameter="page_token"
         )
     body = series_chunk(ctx.world, cv, entry, token) if token else facts(ctx.world, cv, entry)
     if body.get("next_page_token"):
         ctx.world.issued_pages.add((cv, body["next_page_token"]))
-    return ctx.json(body, cache="short", etag=digest_tag(canonical(body).encode()))
+    return ctx.json(
+        body,
+        cache="short",
+        etag=digest_tag(canonical(body).encode()),
+        headers={"Cache-Tag": cv},
+    )
 
 
 def sign(world: str, name: str, expires: int) -> str:
@@ -1758,7 +1768,7 @@ def get_data_file(ctx: Ctx, id: str, cv: str) -> Response:
         return bad
     fmt = ctx.query.get("format", "csv")
     if fmt not in ("csv", "parquet", "xlsx", "bundle", "json"):
-        return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", pointer="/format")
+        return ctx.problem("request_invalid", f"format {fmt!r} is not offered.", parameter="format")
     if fmt == "json":
         rows = wire_rows(ctx.world, entry)
         size = min(int(ctx.query.get("page_size", 50)), 500)
@@ -1819,31 +1829,34 @@ def short_node(n: dict) -> dict:
 
 
 def get_nodes(ctx: Ctx) -> Response:
+    """Route 13 in its three modes: batch by id (NodeBatch), lookup by name (NameLookup) and
+    browse by kind (NodePage). An id or name the fixture does not hold is not_held."""
     modes = [m for m in ("id", "name", "kind") if m in ctx.multi]
     if len(modes) != 1:
         return ctx.problem(
-            "request_invalid", "Pass exactly one of id, name or kind.", pointer="/id"
+            "request_invalid", "Pass exactly one of id, name or kind.", parameter="id"
         )
     mode = modes[0]
     values = ctx.multi[mode]
     if mode == "id":
-        found = [node(ctx, v) for v in values]
-        if None in found:
-            return ctx.miss("a node id the fixture does not hold")
-        return ctx.json({"items": [short_node(n) for n in found]}, cache="short")
+        items = [
+            short_node(n) if (n := node(ctx, v)) else {"id": v, "status": "not_held"}
+            for v in values
+        ]
+        return ctx.json({"mode": "batch", "items": items}, cache="short")
     if mode == "name":
         items = []
         for name in values:
             hits = [n for n in all_nodes(ctx).values() if name.lower() in n["label"].lower()]
             if not hits:
-                return ctx.miss(f"no fixture node is named {name!r}")
-            if len(hits) == 1:
+                items.append({"name": name, "status": "not_held"})
+            elif len(hits) == 1:
                 items.append({"name": name, "status": "found", "node": short_node(hits[0])})
             else:
                 items.append(
                     {"name": name, "status": "ambiguous", "choices": [short_node(n) for n in hits]}
                 )
-        return ctx.json({"items": items}, cache="short")
+        return ctx.json({"mode": "lookup", "items": items}, cache="short")
     kind = values[0]
     if kind == "indicator" and ctx.query.get("format") == "parquet":
         return Response(
@@ -1851,20 +1864,29 @@ def get_nodes(ctx: Ctx) -> Response:
             headers=ctx.headers("no-store", {"Location": storage_url(ctx, "indicators.parquet")}),
         )
     items = [short_node(n) for n in all_nodes(ctx).values() if n["kind"] == kind]
-    return ctx.json({"items": items}, cache="short")
+    return ctx.json({"mode": "browse", "kind": kind, "items": items}, cache="short")
 
 
 def get_node_detail(ctx: Ctx) -> Response:
+    """Route 14 (NodeDetail). An indicator read with place= has the observed years of that
+    place as its coverage, and every other read has coverage null."""
     nid = ctx.query.get("id")
     if not nid:
-        return ctx.problem("request_invalid", "id is required.", pointer="/id")
+        return ctx.problem("request_invalid", "id is required.", parameter="id")
     n = node(ctx, nid)
     if n is None:
-        return ctx.miss(f"node {nid} is not in the fixture")
+        return ctx.problem("not_found", f"No node has the id {nid}.")
     body = short_node(n)
-    for key in ("documentation", "coverage", "neighbours"):
-        if key in n:
-            body[key] = n[key]
+    if "documentation" in n:
+        body["documentation"] = n["documentation"]
+    place, span = ctx.query.get("place"), n.get("coverage")
+    body["coverage"] = (
+        {"place": place, "years": list(range(span["from"], span["to"] + 1)), "complete": True}
+        if place and span and n["kind"] == "indicator"
+        else None
+    )
+    if "neighbours" in n:
+        body["neighbours"] = n["neighbours"]
     return ctx.json(body, cache="short")
 
 
@@ -1872,7 +1894,7 @@ def get_node_members(ctx: Ctx) -> Response:
     nid, relation = ctx.query.get("id"), ctx.query.get("relation")
     if not nid or relation not in ("includes", "child", "code", "variable", "dataset"):
         return ctx.problem(
-            "request_invalid", "id and a relation are required.", pointer="/relation"
+            "request_invalid", "id and a relation are required.", parameter="relation"
         )
     n = node(ctx, nid)
     if n is None or relation not in n.get("members", {}):
@@ -1888,6 +1910,9 @@ def component_view(world: World, component: dict, revision: int | None = None) -
     pins = body.pop("_pins", {})
     if "source" in body:
         body["source"] = {**body["source"], "dataset": dataset_ref(body["source"]["dataset"])}
+    if (drawn := body.get("drawn_on")) and (entry := world.version(drawn["version"])):
+        # Retention is read when the component is, as the version's is.
+        drawn |= retention_of(world, drawn["version"], entry)
     if body["kind"] == "page":
         body["live"] = has_live_item(world, body.get("items", []), pins)
     body["revisions"] = [
@@ -1909,7 +1934,7 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
     vid = src.get("version") or newest_of(ctx.world, sid)
     if vid is None:
         return None, ctx.problem(
-            "not_found",
+            "dataset_unknown",
             f"Dataset {sid} has no stored version to draw on. Get its data first.",
             next=[next_request("POST", f"/v2/datasets/{sid}/versions", body={})],
         )
@@ -1919,10 +1944,11 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
     limit = (req.get("select") or {}).get("limit", 10)
     labels = list(entry["points"])[:limit]
     rows = [r for r in wire_rows(ctx.world, entry) if r["series"] in labels][:50]
+    drawn_on = {"version": vid, "since": iso(NOW), "fallback": None}
     return {
-        "drawn_on": {"version": vid, "fallback": None},
-        "payload": {"rows": rows},
-        "links": {"data": data_href(sid, vid, "csv")},
+        "drawn_on": drawn_on,
+        **({} if req.get("kind") == "citation" else {"payload": {"rows": rows}}),
+        "links": {"version_data": data_href(sid, vid, "csv")},
         "_expires": entry["expires_at"],
     }, None
 
@@ -1936,6 +1962,13 @@ def post_components(ctx: Ctx) -> Response:
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
     owner = "user_trial" if ctx.token else None
+    citation = data["kind"] == "citation"
+    if citation and not owner:
+        return ctx.problem(
+            "unauthenticated",
+            "A citation needs a signed-in caller's token with scope components.",
+            challenge=COMPONENTS_CHALLENGE,
+        )
     keys = ctx.request.headers.getlist("idempotency-key")
     if len(keys) != 1 or not IDEMPOTENCY_KEY.fullmatch(keys[0]):
         return ctx.problem(
@@ -1958,11 +1991,6 @@ def post_components(ctx: Ctx) -> Response:
                 "Send a new key to create another component.",
             )
         return ctx.json(component_view(ctx.world, ctx.world.components[made]), digest=True)
-    citation = data["kind"] == "citation"
-    if citation and not owner:
-        return ctx.problem(
-            "unauthenticated", "A citation needs a signed-in caller's token with scope components."
-        )
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
             "allowance_exhausted",
@@ -2081,15 +2109,16 @@ def plain_etag(ctx: Ctx, component: dict) -> str:
 def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
     if not ctx.token:
         return None, ctx.problem(
-            "unauthenticated", "Revising or withdrawing a component needs its owner's token."
+            "unauthenticated",
+            "Revising or withdrawing a component needs its owner's token.",
+            challenge=COMPONENTS_CHALLENGE,
         )
     component, bad = component_or_problem(ctx, id)
     if bad:
         return None, bad
     if component["owner"] is None:
-        return None, ctx.problem(
-            "forbidden", "A component made without a token has no owner and cannot be changed."
-        )
+        # The caller owns no component of that id, so it is not found for them.
+        return None, ctx.problem("not_found", f"No component of yours has the id {id}.")
     match = ctx.request.headers.get("if-match")
     if not match:
         return None, ctx.problem(
@@ -2163,6 +2192,8 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             pointer=pointer,
         )
     body = copy.deepcopy(component["revs"][-1])
+    if body["kind"] == "citation":
+        return ctx.problem("request_invalid", "A citation is not revised. DELETE removes it.")
     if data.get("kind", body["kind"]) != body["kind"]:
         return ctx.problem(
             "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
@@ -2179,6 +2210,10 @@ def patch_component(ctx: Ctx, id: str) -> Response:
     for k, v in data.items():
         if v is None:
             body.pop(k, None)
+        elif k == "select":
+            # A select merges into the prior one, and an intent on either side replaces it.
+            prior = body.get(k, {})
+            body[k] = v if "intent" in v or "intent" in prior else {**prior, **v}
         else:
             body[k] = v
     if "source" in data or "select" in data:
@@ -2200,14 +2235,6 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             )
     body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
-    if body["kind"] == "citation":
-        if "version" not in body["source"] or "published" in data:
-            return ctx.problem(
-                "request_invalid",
-                "A citation names a version and is always published.",
-                pointer="/published" if "published" in data else "/source/version",
-            )
-        ctx.world.cited.add(body["drawn_on"]["version"])
     for item, revision in body.get("_pins", {}).items():
         member = ctx.world.components[item]
         if revision > member["revision"]:
@@ -2241,20 +2268,70 @@ def list_components(ctx: Ctx) -> Response:
         return ctx.json({"items": items})
     if ctx.query.get("listed") == "true":
         return ctx.json({"items": []}, cache="short")
-    return ctx.problem("request_invalid", "Pass owner=me or listed=true.", pointer="/owner")
+    return ctx.problem("request_invalid", "Pass owner=me or listed=true.", parameter="owner")
+
+
+# ------------------------------------------------------------------ citation links, first party
+
+
+def cited_version(ctx: Ctx, cv: str) -> tuple[dict | None, Response | None]:
+    """The version a citation link names, wherever its dataset is."""
+    entry = ctx.world.version(cv) if ID_GRAMMAR["cv"].match(cv) else None
+    if entry is None:
+        return None, ctx.problem("not_found", f"No version has the id {cv}.")
+    if entry["state"] != "available":
+        return None, version_gone(ctx, entry["dataset"], cv, entry)
+    return entry, None
+
+
+def get_citation(ctx: Ctx, cv: str) -> Response:
+    """/v/{cv}: the landing page for a browser, else 303 to the version's facts."""
+    entry, bad = cited_version(ctx, cv)
+    if bad:
+        return bad
+    vary = {"Vary": "Accept"}
+    if "text/html" in ctx.request.headers.get("accept", ""):
+        page = f"<!doctype html><title>{cv}</title><h1>{entry['sentence']}</h1>"
+        return Response(page, media_type="text/html", headers=ctx.headers("short", vary))
+    location = f"/v2/datasets/{entry['dataset']}/versions/{cv}"
+    return Response(status_code=303, headers=ctx.headers("short", vary | {"Location": location}))
+
+
+def get_citation_data(ctx: Ctx, cv: str) -> Response:
+    """/v/{cv}/data: 303 to the version's data link in the same format."""
+    entry, bad = cited_version(ctx, cv)
+    if bad:
+        return bad
+    location = data_href(entry["dataset"], cv, ctx.query.get("format", "csv"))
+    return Response(
+        status_code=303, headers=ctx.headers("short", {"Vary": "Accept", "Location": location})
+    )
+
+
+def first_party(ctx: Ctx, **_: str) -> Response:
+    """The /internal operations take a first-party principal proof with the refresh grant. The
+    mock holds no grant: a request with no proof answers 401, and one with a proof 403."""
+    if "x-dfo-principal" in ctx.request.headers or "x-dfo-service-token" in ctx.request.headers:
+        return ctx.problem("forbidden", "The proof holds no refresh grant.")
+    return ctx.problem("unauthenticated", "A first-party operation needs a principal proof.")
 
 
 # ------------------------------------------------------------------ service, mcp
 
 
 def get_service(ctx: Ctx) -> Response:
-    """The service document (ServiceDocument). limits are the contract's x-limits by tier, as
-    the service publishes them, beside the response caps."""
+    """The service document (ServiceDocument), as the service builds it: caps are the
+    contract's x-input-bounds and the question length, and limits its x-limits by tier beside
+    the response caps."""
+    caps = {k: v for k, v in SPEC["x-input-bounds"].items() if isinstance(v, int)}
     limits = {k: v for k, v in SPEC["x-limits"].items() if isinstance(v, dict)}
-    limits |= {"answer_parts": 6, "series_page": 500}
-    return ctx.json(
-        {"release": RELEASE, **SERVICE, "limits": limits, "deprecations": []}, cache="short"
-    )
+    limits |= {
+        "answer_parts": PARSED_MAX_PARTS,
+        "series_page": 500,
+        "scope_option_id": SCOPE_OPTION_ID_PATTERN,
+    }
+    body = {"release": RELEASE, **SERVICE, "caps": caps | {"question_characters": 2000}}
+    return ctx.json(body | {"limits": limits, "deprecations": []}, cache="short")
 
 
 def get_openapi(ctx: Ctx) -> Response:
@@ -2262,19 +2339,21 @@ def get_openapi(ctx: Ctx) -> Response:
 
 
 def post_mcp(ctx: Ctx) -> Response:
+    """One JSON-RPC message per POST. dfo_tool.py stands in for the tools, so the mock answers
+    ping alone."""
+    data, bad = ctx.body_json()
+    if bad:
+        return bad
+    if isinstance(data, list):
+        return ctx.problem("request_invalid", "Send one JSON-RPC message per POST.", pointer="")
+    if isinstance(data, dict) and data.get("method") == "ping":
+        return ctx.json({"jsonrpc": "2.0", "id": data.get("id"), "result": {}})
     return ctx.miss("MCP is stood in for by dfo_tool.py in this trial")
-
-
-def get_mcp(ctx: Ctx) -> Response:
-    return ctx.problem(
-        "method_not_allowed",
-        "GET on the MCP endpoint answers 405. The server opens no standing stream.",
-    )
 
 
 ID = r"(?P<id>[^/]+)"
 ROUTES: list[tuple[str, re.Pattern, Any]] = [
-    (m, re.compile(p), h)
+    (m, re.compile(p if p.startswith(("v/", "internal/")) else "v2" + p), h)
     for m, p, h in [
         ("GET", r"", get_service),
         ("GET", r"/openapi\.json", get_openapi),
@@ -2296,29 +2375,87 @@ ROUTES: list[tuple[str, re.Pattern, Any]] = [
         ("PATCH", rf"/components/{ID}", patch_component),
         ("DELETE", rf"/components/{ID}", delete_component),
         ("POST", r"/mcp", post_mcp),
-        ("GET", r"/mcp", get_mcp),
+        ("GET", r"v/(?P<cv>[^/]+)", get_citation),
+        ("GET", r"v/(?P<cv>[^/]+)/data", get_citation_data),
+        ("GET", r"internal/presentation/catalogue", first_party),
+        ("GET", rf"internal/presentation/components/{ID}/drawing", first_party),
+        ("GET", rf"internal/presentation/components/{ID}/legacy", first_party),
+        (
+            "GET",
+            rf"internal/presentation/datasets/{ID}/versions/(?P<cv>[^/]+)/drawing",
+            first_party,
+        ),
+        ("GET", r"internal/graph/nodes", first_party),
+        ("GET", r"internal/graph/names", first_party),
     ]
 ]
 
 
+# x-request-checks: the routes that refuse a foreign Origin, the media type each body route
+# takes, and the routes that refuse view=.
+FIRST_PARTY_ORIGINS = frozenset({"https://developmentfinance.org"})
+ORIGIN_CHECKED = frozenset(
+    {"post_answers", "post_versions", "post_components", "patch_component", "delete_component"}
+    | {"post_mcp"}
+)
+BODY_MEDIA = {
+    "post_answers": "application/json",
+    "post_datasets": "application/json",
+    "post_versions": "application/json",
+    "post_components": "application/json",
+    "post_mcp": "application/json",
+    "patch_component": "application/merge-patch+json",
+}
+VIEW_REFUSED = frozenset({"get_service", "get_version", "get_nodes", "get_node_detail"})
+BODY_KIB = SPEC["x-input-bounds"]["body_kib"]
+
+
+def request_checks(ctx: Ctx, handler: Any) -> Response | None:
+    """The checks a request meets before its route reads it, in the service's order: the
+    credential header, view=, Origin, then Content-Type, then the body's size."""
+    headers, name = ctx.request.headers, handler.__name__
+    if "x-api-key" in headers:
+        return ctx.problem(
+            "request_invalid",
+            "/v2 reads its credential from Authorization alone.",
+            parameter="X-API-Key",
+        )
+    if len(headers.getlist("authorization")) > 1:
+        return ctx.problem(
+            "request_invalid", "Send one Authorization header.", parameter="Authorization"
+        )
+    if name in VIEW_REFUSED and "view" in ctx.query:
+        return ctx.problem("request_invalid", "This route takes no view.", parameter="view")
+    origin = headers.get("origin")
+    if name in ORIGIN_CHECKED and origin is not None and origin not in FIRST_PARTY_ORIGINS:
+        return ctx.problem("forbidden", "This route answers first-party origins only.")
+    media = BODY_MEDIA.get(name)
+    sent = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media is not None and sent != media:
+        accept = "Accept-Patch" if ctx.request.method == "PATCH" else "Accept-Post"
+        response = ctx.problem("unsupported_media_type", f"Send {media}.")
+        response.headers[accept] = media
+        return response
+    if len(ctx.body) > BODY_KIB * 1024:
+        return ctx.problem("payload_too_large", f"A body is at most {BODY_KIB} KiB.")
+    return None
+
+
 def dispatch(ctx: Ctx, method: str, rest: str) -> Response:
-    if not (rest == "v2" or rest.startswith("v2/")):
-        return ctx.problem("not_found", f"No route at /{rest}.")
     if "page_size" in ctx.query:
         raw = ctx.query["page_size"]
         if not re.fullmatch(r"[0-9]{1,3}", raw) or not 1 <= int(raw) <= 500:
             return ctx.problem(
-                "request_invalid", "Use a page size from 1 to 500.", pointer="/page_size"
+                "request_invalid", "Use a page size from 1 to 500.", parameter="page_size"
             )
     if "page_token" in ctx.query and not re.fullmatch(r"[0-9]{1,10}", ctx.query["page_token"]):
-        return ctx.problem("request_invalid", "Use the issued token.", pointer="/page_token")
-    sub = rest[2:]
+        return ctx.problem("request_invalid", "Use the issued token.", parameter="page_token")
     allowed = []
     for m, pattern, handler in ROUTES:
-        hit = pattern.fullmatch(sub)
+        hit = pattern.fullmatch(rest)
         if hit:
             if m == method:
-                return handler(ctx, **hit.groupdict())
+                return request_checks(ctx, handler) or handler(ctx, **hit.groupdict())
             allowed.append(m)
     if allowed:
         response = ctx.problem(

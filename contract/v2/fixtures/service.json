@@ -6,6 +6,5 @@
   "Under-five mortality in Chad",
   "Top 10 recipients of UK aid in 2022"
  ],
- "formats": ["json", "csv", "parquet", "xlsx", "bundle", "png"],
- "caps": {"question_chars": 2000, "parts": 6, "candidates": 6}
+ "formats": ["json", "csv", "parquet", "xlsx", "bundle", "png"]
 }

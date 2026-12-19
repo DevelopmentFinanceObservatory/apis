@@ -372,10 +372,22 @@ def test_missing_json_response_fails_validation():
         "response_headers": {
             "content-type": "application/json",
             "x-dfo-commit": "a",
+            "x-dfo-trace-id": "t",
+            "server-timing": "total;dur=1",
+            "etag": '"e"',
             "cache-control": "public, max-age=0, must-revalidate, s-maxage=60",
         },
     }
     assert validate_mock.check_http(record) == ["GET /v2 200: missing JSON body"]
+    # Each header the response always sends is required, and a sent header meets its schema.
+    del record["response_headers"]["x-dfo-trace-id"]
+    record["response_headers"]["cache-control"] = "no-store"
+    assert validate_mock.check_http(record) == [
+        "GET /v2 200: Cache-Control 'no-store' does not match "
+        "{'type': 'string', 'const': 'public, max-age=0, must-revalidate, s-maxage=60'}",
+        "GET /v2 200: no x-dfo-trace-id header",
+        "GET /v2 200: missing JSON body",
+    ]
 
 
 def test_relative_growth_accepted():
