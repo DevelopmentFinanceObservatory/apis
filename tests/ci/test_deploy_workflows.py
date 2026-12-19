@@ -959,7 +959,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                 "Point the datasets migration job at the new image": forward,
                 "Run the datasets migration job": forward,
                 "Point the presentation migration job at the new image": forward,
-                "Report held ids recorded under another taxonomy": forward,
+                "Check stored names and held ids against the new image's identity rules": forward,
                 "Run the presentation migration job": forward,
             }.get(step.get("name"), "")
             assert step["if"] == guard, step

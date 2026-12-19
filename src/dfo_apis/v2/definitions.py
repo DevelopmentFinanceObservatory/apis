@@ -15,11 +15,15 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   role is stored with `left_out`, the canonicaliser's default. A definition that omits
   `family` where the taxonomy has its five-tuple answers `400 request_invalid` naming the
   families to choose from.
-- `{"id": "spec_...", "definition": {...}}` restores: the definition is stored as written when
-  its canonical bytes hash to `id`, with no family requirement, else `400 request_invalid` at
-  `/id`. An old id the id map has, by the rule route 6 resolves it with
-  (`known.registered_dataset`), is replaced by its identity version 2 id first, so a restore
-  under an old id stores, and answers, the dataset the old id moved to.
+- `{"id": "spec_...", "definition": {...}}` restores. An old id the id map has, by the rule
+  route 6 resolves it with (`known.registered_dataset`), is replaced by its identity version 2
+  id first, so a restore under an old id stores, and answers, the dataset the old id moved to.
+  A restore whose RFC 8785 bytes are the bytes the registry holds under `id` is trusted: the
+  registry's bytes are stored, and no alias table, taxonomy, graph or derive check is read, so
+  an alias row, a graph change or the daily delete since the store leaves it restorable. Any
+  other restore is checked as a new definition is, without the family requirement: it is
+  canonicalised under the current rules and its canonical bytes must hash to `id`, else `400
+  request_invalid` at `/id`, and its members are checked against the graph.
 - `{"import": {...}}` imports an identity version 1 definition, one the contract's
   `DefinitionV1` schema admits (else `400 request_invalid` at the member it refuses). It goes through
   the importer over the cutover taxonomy snapshot (`import_v1.import_publishable`, the import
@@ -32,8 +36,8 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   definition the importer refuses answers `422` with its reason as the code, such as
   `no_family`, `pinned_variable` or `placement_error`.
 
-A new or restored definition, and an edit's `set`, have their role members and facet values
-checked against the bound release's graph before anything is stored.
+A new definition, a restore the registry does not hold, and an edit's `set`, have their role
+members and facet values checked against the bound release's graph before anything is stored.
 The check is `edit_checks.check_graph_refs`, with the role rule the Datasets mint and route 4 refuse by.
 The codes an edit's `set.slots` binds are checked against its code index
 (`edit_checks.checked_edit`). A member the graph has no node for,
@@ -103,6 +107,7 @@ from typing import Any, cast
 
 import jsonschema
 from dfo_spec_kit.identity import IdentityError, mint_spec_id, spec_id_from_value
+from dfo_spec_kit.identity import canonicalize as canonicalize_bytes
 from fastapi import APIRouter, Depends, Request, Response
 
 from dfo_apis.datasets.identities.import_v1 import (
@@ -117,6 +122,7 @@ from dfo_apis.stores.database.v2_versions import (
     get_held_id,
     get_id_mapping,
 )
+from dfo_apis.stores.specs.reader import held_v2_bytes
 from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn, V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
@@ -179,6 +185,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
     canonical: bytes | None
     whole: dict[str, Any] | None = None
     stated: Mapping[str, Any] | None = None
+    held: bytes | None = None
     if isinstance(body, dict) and "whole" in body:
         dataset_id, canonical, whole = _whole_edited(runtime, body)
     elif isinstance(body, dict) and "base" in body:
@@ -197,12 +204,19 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
             stated = definition
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
-                if "inputs" in definition or "steps" in definition:
+                held = _held_restore(runtime, supplied_id, definition)
+                if held is not None:
+                    # A trusted restore reads no rule, taxonomy or graph.
+                    definition, stated = json.loads(held), None
+                elif "inputs" in definition or "steps" in definition:
                     check_restored(runtime, definition)
         if definition is None:
             # A version 1 id the id map has. The load stored its dataset with the mapping.
             assert supplied_id is not None
             dataset_id, canonical = supplied_id, None
+        elif held is not None:
+            assert supplied_id is not None
+            dataset_id, canonical = supplied_id, held
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
         if stated is not None:
@@ -537,8 +551,8 @@ def _canonical(
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `definition` under `rules`, `enabled_rules` by default.
     A new definition (`supplied_id` is `None`) runs the family requirement
-    (`v2.prepare_definition`), and a restore checks only that its bytes hash to
-    `supplied_id`.
+    (`v2.prepare_definition`), and a restore the registry does not hold checks only that its
+    canonical bytes hash to `supplied_id`.
 
     Raises:
         ProblemError: `400 request_invalid` at `pointer` for a definition the canonicaliser
@@ -559,6 +573,34 @@ def _canonical(
             pointer="/id",
         )
     return dataset_id, canonical
+
+
+def _held_restore(
+    runtime: DatasetsRuntime, dataset_id: str, definition: Mapping[str, Any]
+) -> bytes | None:
+    """The bytes the registry holds under `dataset_id` when they are the RFC 8785 bytes of
+    `definition` as written (`reader.held_v2_bytes`), else `None`. Only these restores are
+    trusted: the registry row survives the daily delete, so the server stored these bytes
+    under this id once.
+
+    Raises:
+        StoredBytesMismatch: the registry's bytes do not hash to `dataset_id`.
+    """
+    written = _exact_bytes(definition)
+    if written is None:
+        return None
+    with runtime.store.transaction() as tx:
+        held = held_v2_bytes(tx, dataset_id)
+    return held if held == written else None
+
+
+def _exact_bytes(definition: Mapping[str, Any]) -> bytes | None:
+    """The RFC 8785 bytes of `definition` as written, or `None` for a document RFC 8785 cannot
+    encode, such as one with a non-finite number."""
+    try:
+        return canonicalize_bytes(dict(definition))
+    except (ValueError, TypeError, UnicodeError):
+        return None
 
 
 __all__ = ["definitions_router", "imported_definition"]

@@ -102,7 +102,6 @@ hands its job off then. A request cancelled before its build started never reach
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import threading
 import time
@@ -157,6 +156,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
+from dfo_apis.stores.specs.identity import row_identity
 from dfo_apis.stores.specs.registry import (
     InputMissing,
     InputWithdrawn,
@@ -164,8 +164,7 @@ from dfo_apis.stores.specs.registry import (
     V2Stored,
     store_v2_definition,
 )
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
-from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
@@ -574,9 +573,12 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     A `spec1` row registers as the v1 mint door registers a definition
     (`LiveSpecRegistry.register_definition`). Its dataset row is written when a version of it
     is published (`builds.publication`). A version 2 row registers and writes its dataset row
-    (`store_definition`), and only while identity version 2 is on. A row of another identity
-    version, a version 2 row while identity version 2 is off, and a row that does not hash to
-    `dataset_id` promote nothing. Every registry write and the dataset row insert when absent,
+    (`store_definition`), and only while identity version 2 is on. A version 2 row is read by
+    its bytes (`identity.row_identity`), as route 6 reads it (`known._row_definition`), so an
+    alias row added since it was written leaves it promotable. A row of another identity
+    version, a version 2 row while identity version 2 is off, and a version 2 row the grammar
+    does not read promote nothing. A version 2 row whose bytes do not hash to `dataset_id`
+    raises `StoredBytesMismatch`, which the routes answer `500 internal_error`. Every registry write and the dataset row insert when absent,
     so two concurrent promotions both succeed and write one row apiece.
 
     Raises:
@@ -600,9 +602,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     if row.identity_version != 2 or mint_version() != 2:
         return None
     try:
-        _, canonical = prepare_definition(
-            row.definition, rules=enabled_rules(), supplied_id=dataset_id
-        )
+        canonical = row_identity(dataset_id, row.definition).identity_bytes
     except IdentityError as exc:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
         return None
@@ -645,7 +645,7 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             other bytes at, a retryable `503 service_unavailable` with the wait a pool timeout
             answers (`problems.DEFAULT_RETRY_AFTER_SECONDS`) when the registry or the store
             does not answer, and `500 internal_error` when `canonical` does not hash to
-            `dataset_id`.
+            `dataset_id` or is not the RFC 8785 encoding of an identity version 2 definition.
         InputMissing: the definition is derived and an input is not stored, which route 5
             answers at the input's pointer.
     """
@@ -656,10 +656,8 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             )
         if stored is V2Stored.COLLIDED:
             # Quarantines the collision and raises it.
-            LiveSpecRegistry(store=store).register_definition(
-                identity_definition=json.loads(canonical),
-                schema_version=SCHEMA_VERSION,
-                supplied_spec_id=dataset_id,
+            LiveSpecRegistry(store=store).register_canonical(
+                canonical=canonical, schema_version=SCHEMA_VERSION, supplied_spec_id=dataset_id
             )
     except (IdentityQuarantined, IdentityCollision):
         raise quarantined(dataset_id) from None
@@ -668,6 +666,11 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
     except SpecIdMismatch:
         raise ProblemError(
             "internal_error", detail=f"The stored bytes of {dataset_id} do not hash to it."
+        ) from None
+    except IdentityError:
+        logger.error("canonical bytes of %s are not a stored definition", dataset_id)
+        raise ProblemError(
+            "internal_error", detail=f"The bytes of {dataset_id} are not a stored definition."
         ) from None
     return stored
 

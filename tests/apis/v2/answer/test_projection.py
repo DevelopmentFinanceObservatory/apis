@@ -1233,7 +1233,7 @@ def test_a_switch_of_a_base_route_5_cannot_import_states_route_5_s_refusal_of_th
     if route_5.value.cause is not None:
         expected["params"] = {"cause": route_5.value.cause}
 
-    base = projection._edit_base(edits.public_of(held), held)
+    base = projection._edit_base(edits.public_of(held), held, None)
 
     assert projection._switch("spec_x", base, euros) == expected
 

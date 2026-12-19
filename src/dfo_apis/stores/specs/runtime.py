@@ -230,8 +230,34 @@ def registry_bytes(document: dict) -> bytes:
     return result
 
 
+def input_projection(document: dict) -> dict:
+    """The in-memory form of the public version 2 document `document` a caller supplies
+    (`registry_projection`), refused unless it is canonical under the current rules. A stored
+    definition is read through `registry_projection` alone, since its hash proves it.
+
+    Raises:
+        IdentityError: `document` is not canonical under the current rules, or as
+            `registry_projection` raises.
+    """
+    if json.loads(canonicalize(document, rules=enabled_rules())) != document:
+        raise identity.IdentityError("schema_violation", "Noncanonical definition")
+    return registry_projection(document, "2")
+
+
 def registry_projection(document: dict, version: str) -> dict:
-    """Decode a stored definition using its registry domain, even after a switch."""
+    """The in-memory form of the canonical stored definition `document` at registry `version`.
+
+    It reads `document` alone: the alias table, the taxonomy and the graph leave it unchanged,
+    so a definition reads back the same for as long as it is stored. A spec1 document is its
+    own form. A version 2 document is its engine projection (`engine_definition`, with an empty
+    `facets` or `open_roles` omitted as the identity core omits them), except where that
+    projection would drop a member: a derived definition, an open role beyond provider and
+    recipient, and a null provenance facet keep the public document.
+
+    Raises:
+        IdentityError: the versions disagree, version 2 is disabled, or the engine projection
+            does not write `document` back.
+    """
     if version != str(document.get("identity_version")):
         raise identity.IdentityError(
             "schema_violation", "Registry and document identity versions disagree"
@@ -240,18 +266,18 @@ def registry_projection(document: dict, version: str) -> dict:
         return document
     if version != "2":
         raise identity.IdentityError("unsupported_identity_version", "Unknown registry version")
-    rules = enabled_rules()
-    # Keep the canonical public form where the old projection would discard information.
+    enabled_rules()  # Refuses while identity version 2 is disabled.
     if (
         "inputs" in document
         or "steps" in document
         or set(document.get("open_roles", ())) - {"provider", "recipient"}
         or document.get("facets", {}).get("provenance", False) is None
     ):
-        if json.loads(canonicalize(document, rules=rules)) != document:
-            raise identity.IdentityError("schema_violation", "Noncanonical stored definition")
         return document
-    projection = canonical_projection(engine_definition(document), rules=rules)
+    projection = engine_definition(document)
+    for key in ("facets", "open_roles"):
+        if not projection[key]:
+            del projection[key]
     if public_definition(projection) != document:
         raise identity.IdentityError(
             "schema_violation", "Definition cannot be represented by this engine"

@@ -1,14 +1,15 @@
 """`datasets-maintenance admin repair-definition-rows`: delete the identity version 2 definition
 rows that do not define their dataset.
 
-Route 8 reads a definition row through `prepare_definition`, which accepts the public form of a
-definition and checks that it hashes to the row's key (`dfo_apis.v2.known`). A row that fails
-the check answers `404 dataset_unknown` as if no row were stored, so deleting it loses nothing,
-and the next answer naming the dataset writes the row again. The command checks every identity
+Route 8 reads a definition row by its RFC 8785 bytes, which must hash to the row's key and
+decode as an identity version 2 definition (`identity.row_identity`, read by
+`dfo_apis.v2.known` and `dfo_apis.v2.builds.promote_definition`), with no alias table, taxonomy or
+graph read. A row that fails the check is not served, so deleting it loses nothing, and the next
+answer naming the dataset writes the row again. The command checks every identity
 version 2 row with that same check, expired or not, in batches of `BATCH` rows, one
 transaction each, and deletes the rows that fail. It writes one
 `datasets_definition_rows_repaired` line with the rows checked and deleted. It exits 1, writing
-nothing, while identity version 2 is off, since the check needs its rules.
+nothing, while identity version 2 is off, since the check reads identity version 2.
 """
 
 from __future__ import annotations
@@ -22,8 +23,9 @@ from dfo_spec_kit import identity
 from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
-from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.stores.specs.errors import StoredBytesMismatch
+from dfo_apis.stores.specs.identity import row_identity
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
 
 logger = logging.getLogger(__name__)
@@ -33,10 +35,12 @@ BATCH = 500
 
 
 def _defines(dataset_id: str, definition: Mapping[str, Any]) -> bool:
-    """Whether `definition` is a public definition that hashes to `dataset_id`, as route 8
-    reads it."""
+    """Whether `definition` is the identity version 2 definition row of `dataset_id`, read by
+    its bytes as route 8 reads it (`identity.row_identity`)."""
     try:
-        prepare_definition(definition, rules=enabled_rules(), supplied_id=dataset_id)
+        row_identity(dataset_id, definition)
+    except StoredBytesMismatch:
+        return False
     except identity.IdentityError as exc:
         logger.warning("definition row of %s does not define it: %s", dataset_id, exc.category)
         return False

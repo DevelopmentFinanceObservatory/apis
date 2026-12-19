@@ -26,7 +26,7 @@ The steps become these verbs, every column named in the engine's words (`engine_
 - `compare`: `compare` (`input` less `of`), or `sum_of` for `operation: "sum"`, on the key
   columns both sides share.
 - `join`: `join` on `by`.
-- `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a number
+- `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a whole number
   compared with `period` sent as the year it names.
 
 A relative period counts from one latest period over every input a step with a relative period
@@ -36,6 +36,22 @@ when each is that period moved by its offset. Those inputs are the roots the eng
 rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). An input read
 beside such a step, such as a span joined to a `growth` of an annual input, has no period the
 anchor counts and stays out of it.
+
+The compiler refuses a step whose every build the engine would refuse, whatever the data, by
+raising `StepRefused` with an engine refusal. Each verb's arguments must parse as the engine's
+op-spec request (`dfo_analysis_engine.spec.op_spec.OpSpecRequest`), so a period offset past
+`MIN_ROLLING_OFFSET` or a threshold string past the engine's length refuses `op_spec_invalid`.
+A `filter` comparison reads an ordered column, since the engine orders no role column's codes:
+a role column, or `value` against text, refuses `filter_predicate_type_mismatch`. `period` is
+compared with a period string or a number, which names the year of its whole part, so `2018.5`
+compares as 2018, which the engine computes, so route 5 stores it.
+
+`check_steps` runs the compiler over a definition with no version read, so route 5 stores only
+a definition its build compiles. It also refuses a `join` of a step or input with itself
+(`op_spec_invalid`), which every build refuses. A `join` whose sides are keyed by a column
+beyond `by` compiles: the engine's `join` refuses it (`role_ambiguous`) only where that column
+holds two members with data in one period, which repeats a `by` member, so it is a refusal of
+the build that meets such data.
 """
 
 from __future__ import annotations
@@ -46,12 +62,48 @@ from typing import Any
 
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_frame_grammar.rolling import shift_period
+from pydantic import ValidationError
 
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.spec.op_spec import OpSpecRequestAdapter
 from dfo_apis.datasets.analysis.builds import lines as line_rules
-from dfo_apis.datasets.analysis.builds.lines import PERIOD, Lines, engine_column
-from dfo_apis.datasets.analysis.runner.requests import STAT_VAR_PREFIX, AnalysisRequest
+from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines, engine_column
+from dfo_apis.datasets.analysis.runner.requests import (
+    SLOTS,
+    STAT_VAR_PREFIX,
+    AnalysisRequest,
+)
 
 _THRESHOLDS = {">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "=": "eq", "!=": "ne"}
+# The frame pair each slot of an op-spec names while its arguments are checked, as a run names
+# a computed input.
+_SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+# The step member each op-spec parameter comes from, which a refusal of it points at.
+_MEMBERS = {
+    "window_start": "period",
+    "window_end": "period",
+    "rolling": "period",
+    "limit": "limit",
+    "predicates": "where",
+    "group_by": "by",
+    "join_keys": "by",
+    "numerator_by": "by",
+    "denominator_by": "by",
+}
+# The version and `growth` start `check_steps` compiles a definition under, which it never
+# reads: an input's recorded version and a start are known only once a build reads data.
+_UNREAD_VERSION = "cv_" + "0" * 32
+_UNREAD_START = "0000"
+
+
+class StepRefused(AnalysisRefused):
+    """The engine refusal (`refusal`) every build of the step named `step` meets, whatever its
+    inputs hold, about the step's `member`, `None` for the step as a whole."""
+
+    def __init__(self, refusal: Refusal, *, step: str, member: str | None) -> None:
+        super().__init__(refusal)
+        self.step = step
+        self.member = member
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +137,50 @@ def derived_request(
         anchored = set().union(*(builder.upstream(name) for name in builder.rolling))
         body["anchor_roots"] = [builder.root(name) for name in sorted(anchored)]
     return AnalysisRequest.model_validate(body)
+
+
+def check_steps(definition: Mapping[str, Any], *, lines: Mapping[str, Lines]) -> None:
+    """Compile the canonical derived `definition`, whose inputs' lines are `lines`, as its
+    build does, reading no version: each fixed input at the version it names, each live one
+    and each `growth` start at a stand-in the compiler never reads.
+
+    Raises:
+        StepRefused: as the module docstring lists.
+    """
+    versions = {
+        name: InputVersion(
+            dataset_id=value if isinstance(value, str) else value["dataset"],
+            version_id=_UNREAD_VERSION if isinstance(value, str) else value["version"],
+        )
+        for name, value in definition["inputs"].items()
+    }
+    derived_request(
+        definition,
+        versions=versions,
+        lines=lines,
+        growth_from=dict.fromkeys((name for name, _ in growth_inputs(definition)), _UNREAD_START),
+    )
+    for step in definition["steps"]:
+        if step["op"] == "join":
+            _check_join(step)
+
+
+def input_root(
+    definition: Mapping[str, Any],
+    name: str,
+    *,
+    versions: Mapping[str, InputVersion],
+    lines: Mapping[str, Lines],
+) -> dict[str, Any]:
+    """The input `name` of `definition` as the root its build reads, its `groupby` stated."""
+    builder = _Builder(
+        definition=definition,
+        versions=versions,
+        lines=line_rules.tree_lines(definition["steps"], lines),
+        growth_from={},
+        period=None,
+    )
+    return builder.root(name)
 
 
 def subtree_request(
@@ -142,30 +238,42 @@ class _Builder:
         source = self.lines[step["input"]]
         match step["op"]:
             case "rank":
-                return self._step("rank", self._rank(step, source), step["input"])
+                return self._step("rank", self._rank(step, source), step["input"], step=name)
             case "aggregate":
                 return self._aggregate(step)
             case "share":
                 return self._share(step)
             case "growth":
-                return self._step("growth", self._growth(step, source), step["input"])
+                return self._step("growth", self._growth(step, source), step["input"], step=name)
             case "compare":
                 verb = "sum_of" if step["operation"] == "sum" else "compare"
                 keys = sorted(source.keys & self.lines[step["of"]].keys)
                 arguments = {"on": [self._column(key, source) for key in keys]} if keys else {}
-                return self._step(verb, arguments, step["input"], step["of"])
+                return self._step(verb, arguments, step["input"], step["of"], step=name)
             case "join":
                 column = self._column(step["by"], source)
-                return self._step("join", {"join_keys": [column]}, step["input"], step["of"])
+                return self._step(
+                    "join", {"join_keys": [column]}, step["input"], step["of"], step=name
+                )
             case "filter":
                 return self._step(
-                    "filter", {"predicates": [self._predicate(step, source)]}, step["input"]
+                    "filter",
+                    {"predicates": [self._predicate(step, source)]},
+                    step["input"],
+                    step=name,
                 )
         raise ValueError(f"unknown op {step['op']!r}")
 
     def _step(
-        self, verb: str, arguments: Mapping[str, Any], data: str, other: str | None = None
+        self,
+        verb: str,
+        arguments: Mapping[str, Any],
+        data: str,
+        other: str | None = None,
+        *,
+        step: str,
     ) -> dict[str, Any]:
+        _check_arguments(verb, arguments, step=step)
         inputs = {"data": self.node(data)}
         if other is not None:
             inputs["other"] = self.node(other)
@@ -234,12 +342,14 @@ class _Builder:
             f"{STAT_VAR_PREFIX}{word}" if word in levels else self._column(word, source)
             for word in line_rules.by_words(step)
         ]
+        arguments = {
+            "group_by": sorted({*columns, TIME_PERIOD_COLUMN}),
+            "aggregation": step["operation"],
+        }
+        _check_arguments("aggregate", arguments, step=step["as"])
         return {
             "verb": "aggregate",
-            "arguments": {
-                "group_by": sorted({*columns, TIME_PERIOD_COLUMN}),
-                "aggregation": step["operation"],
-            },
+            "arguments": arguments,
             "inputs": {"data": self.node(step["input"], levels=levels or None)},
         }
 
@@ -251,7 +361,7 @@ class _Builder:
             arguments["numerator_by"] = [column]
             if step["match"] == "keyed":
                 arguments["denominator_by"] = {column: self._column(by, self.lines[step["of"]])}
-        return self._step(verb, arguments, step["input"], step["of"])
+        return self._step(verb, arguments, step["input"], step["of"], step=step["as"])
 
     def _predicate(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
         where = step["where"]
@@ -259,7 +369,24 @@ class _Builder:
         if "in" in where:
             return {"kind": "category_match", "column": column, "values": list(where["in"])}
         value = where["value"]
+        if where["column"] not in (PERIOD, VALUE):
+            raise StepRefused(
+                Refusal.filter_predicate_type_mismatch(
+                    column=column, predicate_kind="ordered_threshold", actual_type="str"
+                ),
+                step=step["as"],
+                member="where",
+            )
+        if where["column"] == VALUE and not isinstance(value, int | float):
+            raise StepRefused(
+                Refusal.filter_predicate_type_mismatch(
+                    column=VALUE, predicate_kind="ordered_threshold", actual_type="number"
+                ),
+                step=step["as"],
+                member="where",
+            )
         if where["column"] == PERIOD and isinstance(value, int | float):
+            # A number names the year of its whole part, so a stored `2018.5` builds as 2018.
             value = str(int(value))
         return {
             "kind": "ordered_threshold",
@@ -267,6 +394,36 @@ class _Builder:
             "op": _THRESHOLDS[where["comparison"]],
             "value": value,
         }
+
+
+def _check_join(step: Mapping[str, Any]) -> None:
+    """Refuse a `join` of a step or input with itself."""
+    if step["of"] == step["input"]:
+        raise StepRefused(
+            Refusal.op_spec_invalid(detail="a join matches two different inputs or steps"),
+            step=step["as"],
+            member="of",
+        )
+
+
+def _check_arguments(verb: str, arguments: Mapping[str, Any], *, step: str) -> None:
+    """Refuse `arguments` of the step `step` that the engine's op-spec request for `verb` does
+    not parse, each slot naming a stand-in pair."""
+    slots = [slot for slot in SLOTS[verb] if slot is not None]
+    try:
+        OpSpecRequestAdapter.validate_python(
+            {**arguments, **dict.fromkeys(slots, _SLOT_PAIR), "verb": verb}
+        )
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        # The first part of the location is the verb the discriminated union chose.
+        place = ".".join(str(part) for part in error["loc"][1:])
+        parameter = str(error["loc"][1]) if len(error["loc"]) > 1 else ""
+        raise StepRefused(
+            Refusal.op_spec_invalid(detail=f"{place}: {error['msg']}" if place else error["msg"]),
+            step=step,
+            member=_MEMBERS.get(parameter),
+        ) from None
 
 
 def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str]]:
@@ -278,4 +435,12 @@ def growth_inputs(definition: Mapping[str, Any]) -> Sequence[tuple[str, str]]:
     ]
 
 
-__all__ = ["InputVersion", "derived_request", "growth_inputs", "subtree_request"]
+__all__ = [
+    "InputVersion",
+    "StepRefused",
+    "check_steps",
+    "derived_request",
+    "growth_inputs",
+    "input_root",
+    "subtree_request",
+]

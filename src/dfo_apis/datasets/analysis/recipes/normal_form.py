@@ -18,7 +18,7 @@ from dfo_frame_grammar.grammar import (
     unit_cell_from_json,
     unit_cell_to_json,
 )
-from dfo_spec_kit.identity import IdentityError
+from dfo_spec_kit.identity import IdentityError, mint_spec_id
 from pydantic import ValidationError
 
 from dfo_analysis_engine.refusal import AnalysisRefused
@@ -66,6 +66,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     VersionFactsMissing,
 )
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import SpecReader
@@ -582,16 +583,35 @@ def scope_fixed_point(specs: SpecReader, spec_id: str, scope: str) -> bool:
     such a definition is, so the root's spec identifies the scoped definition and the runner,
     which reads the spec alone, reads the rows the scope kept. False when no definition is
     registered under `spec_id`, it is quarantined, or the scope is no mint scope
-    (`mint_models.Scope`)."""
+    (`mint_models.Scope`). An identity version 2 definition is compared with no alias table
+    (`_v2_fixed_point`); a spec1 definition is recomputed."""
     try:
         parsed = Scope.model_validate_json(scope)
         stored = specs.read_definition(spec_id)
         if stored is None:
             return False
         scoped = apply_scope_surgery(stored.identity, scope=parsed)
+        if stored.identity_version == "2":
+            return _v2_fixed_point(stored.identity, scoped, spec_id)
         return recompute_identity(scoped).spec_id == spec_id
     except (ValidationError, IdentityError, IdentityQuarantined):
         return False
+
+
+def _v2_fixed_point(
+    stored: Mapping[str, object], scoped: Mapping[str, object], spec_id: str
+) -> bool:
+    """Whether `scoped`, the stored identity version 2 definition `stored` of `spec_id` with a
+    scope applied, is that definition. It is canonicalised (`runtime.engine_bytes`), which
+    sorts and NFC-normalises its refs and folds its defaults as a mint does, and its id
+    compared. A stored definition holds first names, which no alias row renames. A definition
+    stored in public form, a derived one or one the engine projection cannot hold, has no
+    engine shape a scope applies to, so only a scope that leaves it unchanged is a fixed
+    point."""
+    shape = stored.get("shape")
+    if not (isinstance(shape, Mapping) and "kind" in shape):
+        return scoped == stored
+    return mint_spec_id(runtime.engine_bytes(scoped)) == spec_id
 
 
 def _with_cleared_scopes(

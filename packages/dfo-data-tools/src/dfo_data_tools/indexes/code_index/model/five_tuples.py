@@ -290,11 +290,9 @@ def taxonomy_families_by_five_tuple(
             for provenances in groups.values()
         ]
         built.sort(key=lambda family: serving_order(family.datasets[0]))
-        undeclared = tuple(
-            row for row in rows if not row.datasets or not set(row.datasets) <= declared
-        )
+        undeclared = tuple(row for row in rows if not set(row.datasets) & declared)
         if undeclared:
-            provenances = {p for row in undeclared for p in row.datasets if p not in declared}
+            provenances = {p for row in undeclared for p in row.datasets}
             built.append(_family(five_tuple, undeclared, tuple(sorted(provenances))))
         families[five_tuple] = tuple(built)
     return families
