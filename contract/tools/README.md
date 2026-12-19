@@ -90,7 +90,7 @@ uv run contract/tools/capture_client_contract.py record --cloud-run-token
 uv run contract/tools/validate_unit_vectors.py
 ```
 
-The `test-extras` job in `.github/workflows/ci.yml` runs all of them through `validate_all.sh`, then runs `pytest contract/tools/tests`. It runs on every pull request and on every push to `dev` or `v2`, unless the tree already passed. A draft pull request runs no jobs until it is marked ready for review.
+The `test-extras` job in `.github/workflows/ci.yml` runs every `validate_*.py` through `validate_all.sh`, then `check_preview.sh` and `pytest contract/tools/tests`. It runs on every pull request and on every push to `dev` or `v2`, unless the tree already passed. A draft pull request runs no jobs until it is marked ready for review.
 
 ## Compare the deployed surfaces
 
