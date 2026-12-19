@@ -47,7 +47,7 @@ pytestmark = [
 _PATH = "/v2/components"
 
 # One row a saved v1 card shows, in the Parquet's row form `component_render.LegacyFrames.rows`
-# returns (`frame_rows.stored_rows`): the variable's `dcid:` id, the period, the value and the
+# returns (`row_projection.saved_card_rows`): the variable's `dcid:` id, the period, the value and the
 # unit's canonical struct.
 SAVED_FRAME_ROW = {
     "stat_var": "dcid:Amount_ODA",
@@ -622,6 +622,43 @@ def test_an_owner_revises_an_unavailable_drawing_with_its_withdrawal_validator(
     assert revised.status_code == 200, revised.text
     assert (revised.json()["revision"], revised.json()["select"]) == (2, {"limit": 5})
     assert revised.headers["etag"] == client.get(path, headers=owner).headers["etag"]
+
+
+def test_a_write_refuses_a_selection_whose_projected_rows_its_read_would_refuse(
+    store, presentation, tmp_path, monkeypatch
+):
+    """A create or a revise whose stored rows fit but whose rows as the read sends them, with
+    labels, pass the 2 MiB row envelope is refused with the read's code and stores nothing."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    kept = client.post(_PATH, json={**table, "select": {"limit": 1}}, headers=owner)
+    assert kept.status_code == 201, kept.text
+    path = kept.headers["location"]
+    before = _components(presentation)
+
+    deps = rig.runtime.definition_deps()
+    monkeypatch.setattr(
+        deps,
+        "enrichment",
+        SimpleNamespace(lookup=lambda refs, **_: {ref: {"label": "K" * 2_200_000} for ref in refs}),
+    )
+    created = client.post(_PATH, json={**table, "select": {"limit": 2}}, headers=owner)
+    # The read of the kept card now refuses too, and offers the owner its current validator.
+    current = client.get(path, headers=owner)
+    assert current.json()["code"] == "select_limit_exceeded"
+    revised = _patch(client, path, {"select": {"limit": 2}}, owner, etag=current.headers["etag"])
+
+    for refused in (created, revised):
+        assert (refused.status_code, refused.json()["code"]) == (422, "select_limit_exceeded")
+    assert _components(presentation) == before
+    with presentation.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT current_revision FROM presentation.v2_component WHERE id = %s",
+            (kept.json()["id"],),
+        )
+    assert row["current_revision"] == 1
 
 
 def test_an_unpublish_of_an_expired_drawing_is_validated_against_its_version(

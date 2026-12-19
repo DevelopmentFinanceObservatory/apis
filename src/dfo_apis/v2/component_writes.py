@@ -61,6 +61,7 @@ from dfo_apis.v2.components import (
     validator_cache_control,
 )
 from dfo_apis.v2.contract import document
+from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import (
@@ -204,14 +205,36 @@ def _source(
             drawn = head.dataset.latest_version
         version = available_version(tx, dataset_id=dataset, version_id=drawn)
     body["source"] = {"dataset": dataset} | ({"version": fixed} if fixed is not None else {})
-    if (
-        body["kind"] in {"line", "bar", "table", "key_number"}
-        and not stored_payload(runtime, version, kind=body["kind"], state=body)["rows"]
-    ):
+    if body["kind"] in {"line", "bar", "table", "key_number"}:
+        _check_selection(runtime, version, kind=body["kind"], state=body)
+    return dataset, fixed, version.version_id
+
+
+def _check_selection(
+    runtime: DatasetsRuntime,
+    version: v2_versions.Version,
+    *,
+    kind: str,
+    state: dict[str, Any],
+    stored_selection: bool = False,
+) -> None:
+    """Refuse, before the write stores it, a selection that the component's read would refuse
+    on `version`: one that draws no value, or whose rows, projected and bounded as the read
+    sends them (`frame_rows.served_rows`), pass the row or byte bound.
+
+    Raises:
+        ProblemError: `binding_invalid` for a selection that draws no value,
+            `select_limit_exceeded` for one past the bound, and the label read's
+            `service_unavailable` when the graph read fails.
+    """
+    rows = stored_payload(
+        runtime, version, kind=kind, state=state, stored_selection=stored_selection
+    )["rows"]
+    if not rows:
         raise ProblemError(
             "binding_invalid", detail="The component selection draws no values.", pointer="/select"
         )
-    return dataset, fixed, version.version_id
+    served_rows(runtime, rows)
 
 
 def _visible_members(
@@ -307,18 +330,9 @@ def _candidate(
         ):
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            if not stored_payload(
-                runtime,
-                version,
-                kind=kind,
-                state=body,
-                stored_selection=not selection_changed,
-            )["rows"]:
-                raise ProblemError(
-                    "binding_invalid",
-                    detail="The component selection draws no values.",
-                    pointer="/select",
-                )
+            _check_selection(
+                runtime, version, kind=kind, state=body, stored_selection=not selection_changed
+            )
     else:
         dataset, fixed, drawn = _source(runtime, body)
     kept = owner is not None and owner.kind != "guest"
