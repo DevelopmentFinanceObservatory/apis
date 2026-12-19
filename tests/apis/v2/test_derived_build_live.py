@@ -277,9 +277,10 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
     if chained:
         public = public_definition(dict(base.identity))
         public["roles"] = {"provider": [donor], "recipient": list(values)}
-        peer, _ = prepare_definition(public, rules=enabled_rules())
+        peer, canonical = prepare_definition(public, rules=enabled_rules())
         assert peer != base.spec_id
-        _store_definition(rig.store, peer, public)
+        # A definition row holds the canonical public definition its id hashes.
+        _store_definition(rig.store, peer, json.loads(canonical))
         inputs["peer"] = peer
         rank_input = "combined"
         steps.append(

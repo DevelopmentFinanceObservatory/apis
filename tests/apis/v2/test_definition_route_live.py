@@ -3,6 +3,7 @@ Postgres clone, with identity version 2 on over the contract's fixture taxonomy.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import time
@@ -36,6 +37,7 @@ from dfo_apis.v2 import builds, definitions
 from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.naming import Named, write_named
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from tests.apis.stores.database.live_database import (
@@ -278,6 +280,32 @@ def test_a_restore_naming_a_node_the_graph_lacks_stores_only_when_the_registry_h
 
     assert response.status_code == 201, response.text
     assert response.json()["definition"] == json.loads(raw)
+
+
+def test_a_definition_row_in_another_form_reads_as_absent_until_an_answer_names_it_again(
+    client: TestClient, store: LiveDatasetStore, caplog: pytest.LogCaptureFixture
+):
+    posted = {**_V2_DEFINITION, "roles": {"recipient": ["country/SEN", "country/KEN"]}}
+    dataset_id, canonical = _canonical(posted)
+    assert canonical["roles"] != posted["roles"]
+    # A row in posted order: the rules canonicalise it to its key, its own bytes do not.
+    _store_definition(store, dataset_id, posted)
+
+    with caplog.at_level("ERROR"):
+        _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+    assert any(
+        record.levelname == "ERROR" and dataset_id in record.getMessage()
+        for record in caplog.records
+    )
+    # Route 4's write of the row an answer naming the dataset keeps.
+    named = Named()
+    named.put(dataset_id, canonical)
+    write_named(store, named.rows_of({"dataset": {"id": dataset_id}}))
+
+    read = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert read.status_code == 200, read.text
+    assert read.json()["definition"] == canonical
 
 
 def test_registry_bytes_that_do_not_hash_to_their_id_answer_500_and_are_never_served(
@@ -578,9 +606,15 @@ def test_a_derive_answers_201_then_200_with_the_derived_dataset(client: TestClie
         ({"inputs": {"a": {"dataset": "BASE"}}, "steps": [_rank("a")]}, "/derive/inputs/a"),
         ({"inputs": {"a": "BASE"}, "steps": [_rank("b")]}, "/derive/steps/0/input"),
         ({"inputs": {"a": "BASE"}, "steps": [_rank("a", "a")]}, "/derive/steps/0/as"),
-        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "by": "rows"}]}, "/derive/steps/0"),
-        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "limit": 1001}]}, "/derive/steps/0"),
-        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "period": 99}]}, "/derive/steps/0"),
+        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "by": "rows"}]}, "/derive/steps/0/by"),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "limit": 1001}]},
+            "/derive/steps/0/limit",
+        ),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "period": 99}]},
+            "/derive/steps/0/period",
+        ),
         (
             {"inputs": {"a": "BASE"}, "steps": [_growth("a", {"from": 2020, "to": 2019})]},
             "/derive/steps/0/period",
@@ -695,6 +729,78 @@ def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
 
     assert _problem(refused, 400, "request_invalid")["pointer"] == "/definition/inputs/a"
     assert restored.status_code == 201, restored.text
+
+
+def _fixed_restore(client: TestClient, store: LiveDatasetStore) -> tuple[str, str, dict]:
+    """A base, a stored derive over a fixed version of it, and the derive's restore body,
+    whose bytes are the bytes the registry holds."""
+    base = _stored(client, _V2_DEFINITION)
+    version = "cv_" + "e" * 32
+    _version(store, base, version)
+    derived = _derived(client, {"a": {"dataset": base, "version": version}})
+    definition = client.get(f"/v2/datasets/{derived}").json()["definition"]
+    return base, version, {"id": derived, "definition": definition}
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "code", "pointer"),
+    [
+        ("input-unknown", 404, "dataset_unknown", "/definition/inputs/a/dataset"),
+        ("input-quarantined", 409, "identity_quarantined", "/definition/inputs/a/dataset"),
+        ("version-withdrawn", 410, "version_withdrawn", "/definition/inputs/a/version"),
+        ("version-gone", 404, "dataset_unknown", "/definition/inputs/a/version"),
+    ],
+)
+def test_a_trusted_restore_of_a_derive_is_refused_once_its_input_is(
+    client: TestClient, store: LiveDatasetStore, change: str, status: int, code: str, pointer: str
+):
+    base, version, body = _fixed_restore(client, store)
+    assert client.post("/v2/datasets", json=body).status_code == 200
+    if change == "input-unknown":
+        # As the daily delete leaves it: the registry row without the dataset row.
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
+        _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", base)
+    elif change == "input-quarantined":
+        _sql(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+            "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+            base,
+            b"held",
+            b"incoming",
+        )
+    elif change == "version-withdrawn":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'test')",
+            version,
+        )
+    else:
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
+
+    problem = _problem(client.post("/v2/datasets", json=body), status, code)
+
+    assert problem["pointer"] == pointer
+
+
+def test_a_trusted_restore_of_a_derive_reads_no_alias_row_added_after_its_store(
+    client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch
+):
+    base = _stored(client, _V2_DEFINITION)
+    kept = {"column": "recipient", "in": ["country/KEN"]}
+    derived = _derived(
+        client, {"a": base}, [{"as": "kept", "op": "filter", "input": "a", "where": kept}]
+    )
+    body = {"id": derived, "definition": client.get(f"/v2/datasets/{derived}").json()["definition"]}
+    rules = identity_runtime.enabled_rules()
+    added = dataclasses.replace(rules, aliases={**rules.aliases, "country/KEN": "country/KENYA"})
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: added)
+    # The current rules canonicalise the stored filter to another id.
+    assert mint_spec_id(canonicalize(body["definition"], rules=added)) != derived
+
+    restored = client.post("/v2/datasets", json=body)
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["definition"] == body["definition"]
 
 
 @pytest.mark.parametrize(

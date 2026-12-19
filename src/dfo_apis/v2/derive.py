@@ -61,7 +61,9 @@ name, so the table leaves each stored column name as stored. It changes only a p
 later names.
 
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
-definition as written, with no input replaced, since its bytes must hash to its id. An old id
+definition as written, with no input replaced, since its bytes must hash to its id. A restore
+of the bytes the registry holds under its id runs the input and depth checks alone
+(`check_held_inputs`). An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
 owns the fixed version. A `share` by `by` must state the `match` its lines give.
 """
@@ -226,10 +228,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     pointer = "/definition"
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
-    tree = _Tree()
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        for name, value in inputs.items():
-            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+    tree = _restored_inputs(runtime, inputs, pointer=pointer)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
     except IdentityError:
@@ -237,6 +236,29 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     document = json.loads(canonical)
     _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=True)
     _promote(runtime, tree)
+
+
+def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> None:
+    """Check the inputs of the derived `definition` whose bytes the registry holds under its id
+    as `check_restored` checks them: each input dataset resolves as route 6 resolves it, a
+    fixed version has its row, and the tree stays within `derive_depth`. A dataset of the tree
+    known only by a definition row is promoted. It reads no rule, line or step, so the store's
+    own state, a quarantined input among it, is what refuses.
+
+    Raises:
+        ProblemError: as the module docstring's steps 2 and 3 list, at `/definition`.
+    """
+    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition")
+    _promote(runtime, tree)
+
+
+def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
+    """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
+    tree = _Tree()
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        for name, value in inputs.items():
+            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+    return tree
 
 
 def _checked_form(derive: object, *, pointer: str) -> tuple[dict[str, Any], list[Any]]:
@@ -732,4 +754,4 @@ def _invalid(detail: str, *, pointer: str) -> ProblemError:
     return ProblemError("request_invalid", detail=detail, pointer=pointer)
 
 
-__all__ = ["check_restored", "derive_definition"]
+__all__ = ["check_held_inputs", "check_restored", "derive_definition"]

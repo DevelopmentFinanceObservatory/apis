@@ -4,8 +4,9 @@ rows that do not define their dataset.
 Route 8 reads a definition row by its RFC 8785 bytes, which must hash to the row's key and
 decode as an identity version 2 definition (`identity.row_identity`, read by
 `dfo_apis.v2.known` and `dfo_apis.v2.builds.promote_definition`), with no alias table, taxonomy or
-graph read. A row that fails the check is not served, so deleting it loses nothing, and the next
-answer naming the dataset writes the row again. The command checks every identity
+graph read. A row that fails the check is read as no row and not served, so deleting it loses
+nothing, and the next answer naming the dataset writes the row again. The command only removes
+such rows sooner, and nothing needs it to run. It checks every identity
 version 2 row with that same check, expired or not, in batches of `BATCH` rows, one
 transaction each, and deletes the rows that fail. It writes one
 `datasets_definition_rows_repaired` line with the rows checked and deleted. It exits 1, writing

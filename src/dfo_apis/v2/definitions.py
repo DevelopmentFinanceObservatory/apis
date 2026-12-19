@@ -19,8 +19,11 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   route 6 resolves it with (`known.registered_dataset`), is replaced by its identity version 2
   id first, so a restore under an old id stores, and answers, the dataset the old id moved to.
   A restore whose RFC 8785 bytes are the bytes the registry holds under `id` is trusted: the
-  registry's bytes are stored, and no alias table, taxonomy, graph or derive check is read, so
-  an alias row, a graph change or the daily delete since the store leaves it restorable. Any
+  registry's bytes are stored, and no alias table, taxonomy, graph or line check is read, so
+  an alias row, a graph change or the daily delete since the store leaves it restorable. A
+  trusted derived restore still has its inputs resolved against the store
+  (`derive.check_held_inputs`), so an unknown or quarantined input refuses it as route 6
+  refuses that input. Any
   other restore is checked as a new definition is, without the family requirement: it is
   canonicalised under the current rules and its canonical bytes must hash to `id`, else `400
   request_invalid` at `/id`, and its members are checked against the graph.
@@ -91,7 +94,8 @@ The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the deriv
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the
 id the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result
 as a new definition is stored. A restore of a derived definition runs the same checks on the
-definition as written (`derive.check_restored`). The store locks each input's row, so an input
+definition as written (`derive.check_restored`), and a trusted one the input checks alone
+(`derive.check_held_inputs`). The store locks each input's row, so an input
 the daily delete removes after those checks answers `404 dataset_unknown` at the input
 (`registry.InputMissing`), and a fixed input withdrawn after them answers the `410` the checks
 give it at its `version` (`registry.InputWithdrawn`).
@@ -130,7 +134,7 @@ from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
-from dfo_apis.v2.derive import check_restored, derive_definition
+from dfo_apis.v2.derive import check_held_inputs, check_restored, derive_definition
 from dfo_apis.v2.edit_checks import EditChecks, check_graph_refs, checked_edit, edit_checks
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
@@ -208,6 +212,8 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
                 if held is not None:
                     # A trusted restore reads no rule, taxonomy or graph.
                     definition, stated = json.loads(held), None
+                    if "inputs" in definition:
+                        check_held_inputs(runtime, definition)
                 elif "inputs" in definition or "steps" in definition:
                     check_restored(runtime, definition)
         if definition is None:
@@ -589,7 +595,7 @@ def _held_restore(
     written = _exact_bytes(definition)
     if written is None:
         return None
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         held = held_v2_bytes(tx, dataset_id)
     return held if held == written else None
 
