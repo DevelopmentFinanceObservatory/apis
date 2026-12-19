@@ -31,12 +31,13 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -149,17 +150,182 @@ def node_entries(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str], Any]:
     return entries
 
 
-# How many times each recorded exchange other than a one-page `/v2/node` read was read in
-# this process, by exchange key (`count`). The gate compares them through `read_counts`.
+SUBCLASS_LISTING = "<-subClassOf"
+"""The `/v2/node` property the Graph schema build lists subclasses with. Which classes it
+lists depends on answer timing (`count`), so `record` lists every class those listings
+reach (`complete_subclass_closures`)."""
+
+COMPLETION_CHUNK = 12
+"""Classes per completion listing: the schema build's own `NODE_READ_CHUNK`, which keeps
+each answer inside one page."""
+
+
+class RecordingIncomplete(RuntimeError):
+    """A subclass listing in a recording is cut short, so the recording cannot answer
+    every listing a replay may send."""
+
+
+def subclass_closures(rows: Iterable[dict[str, Any]]) -> dict[str, tuple[set[str], set[str]]]:
+    """Per node-read URL, the classes the recorded `<-subClassOf` listings list and the
+    subclasses they find.
+
+    Raises:
+        RecordingIncomplete: a listing was not answered 200 in one page with every class
+            it names, or asked for a later page.
+    """
+    closures: dict[str, tuple[set[str], set[str]]] = {}
+    for row in rows:
+        if row["method"] != "POST" or not row["url"].endswith(NODE_PATH):
+            continue
+        try:
+            fields = json.loads(decode(row["body"]))
+        except ValueError:
+            continue
+        if not isinstance(fields, dict) or fields.get("property") != SUBCLASS_LISTING:
+            continue
+        nodes = fields.get("nodes") or []
+        where = f"{SUBCLASS_LISTING} listing of {', '.join(nodes)[:200]}"
+        if row["status"] != 200 or "text" not in row["response"]:
+            raise RecordingIncomplete(f"{where} answered {row['status']}")
+        answer = json.loads(row["response"]["text"])
+        data = answer.get("data") if isinstance(answer, dict) else None
+        if fields.get("nextToken") or not isinstance(data, dict) or answer.get("nextToken"):
+            raise RecordingIncomplete(f"{where} is paged")
+        if left_out := [node for node in nodes if node not in data]:
+            raise RecordingIncomplete(f"{where} leaves out {', '.join(left_out)}")
+        listed, found = closures.setdefault(row["url"], (set(), set()))
+        listed.update(nodes)
+        for entry in data.values():
+            for arc in entry.get("arcs", {}).values():
+                found.update(node["dcid"] for node in arc.get("nodes", []))
+    return closures
+
+
+def complete_subclass_closures(
+    rows: Callable[[], Iterable[dict[str, Any]]], send: Callable[[str, list[str]], None]
+) -> int:
+    """List the `<-subClassOf` subjects of every class the listings in `rows()` find and
+    do not list, through `send(url, classes)`, until no new class appears, and return how
+    many listings were sent. The per-node assembly in `Exchanges.lookup` then answers any
+    grouping of those classes.
+
+    Raises:
+        RecordingIncomplete: a listing, recorded or sent, is cut short.
+    """
+    sent = 0
+    previous: dict[str, list[str]] = {}
+    while True:
+        fresh = {
+            url: sorted(found - listed)
+            for url, (listed, found) in subclass_closures(rows()).items()
+            if found - listed
+        }
+        if not fresh:
+            return sent
+        if fresh == previous:
+            raise RecordingIncomplete(f"sent listings stored nothing for {fresh}"[:300])
+        previous = fresh
+        for url, classes in fresh.items():
+            for start in range(0, len(classes), COMPLETION_CHUNK):
+                send(url, classes[start : start + COMPLETION_CHUNK])
+                sent += 1
+
+
+# The replayed reads of this process, by read item (`read_items`), as `count` records
+# them. The gate compares them between the trees.
 READS: Counter[str] = Counter()
 
+# A batched read names its items in a list under one of these keys: `nodes` in a JSON
+# body, and any `dcids`, as the query parameters `variable.dcids` and `entity.dcids` or
+# the body objects `{"variable": {"dcids": [...]}}`.
+BATCH_KEYS = frozenset({"nodes", "dcids"})
 
-def count(name: str, read: tuple[str, list[str]] | None) -> None:
-    """Count one replayed read in `READS`. A one-page `/v2/node` read is not counted: the
-    graph leg's background schema walk reads a different set of nodes from run to run on
-    one tree."""
-    if read is None:
-        READS[name] += 1
+
+def read_items(method: str, url: str, body: bytes) -> tuple[list[str], bool]:
+    """The items one upstream request reads, each a key that does not depend on how the
+    caller grouped its reads, and whether the request is a batched read. A batched read,
+    one whose query or JSON body lists dcids or nodes (`BATCH_KEYS`), reads one item per
+    combination of its listed values, keyed by those values and by every other parameter,
+    query parameters sorted and JSON keys sorted. Any other request, such as a model call,
+    is one item keyed by its URL and the digest of its body."""
+    from urllib.parse import parse_qsl, urlsplit
+
+    parts = urlsplit(url)
+    base = f"{method} {parts.scheme}://{parts.netloc}{parts.path}"
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    dimensions: dict[str, list[str]] = {}
+    rest = []
+    for name, value in query:
+        if name.rsplit(".", 1)[-1] in BATCH_KEYS:
+            dimensions.setdefault(f"query {name}", []).append(value)
+        else:
+            rest.append((name, value))
+    fields: Any = None
+    if body:
+        try:
+            fields = json.loads(body)
+        except ValueError:
+            fields = None
+
+    def strip(value: Any, path: str) -> Any:
+        if isinstance(value, dict):
+            kept = {}
+            for name, item in value.items():
+                where = f"{path}.{name}" if path else name
+                if (
+                    name in BATCH_KEYS
+                    and isinstance(item, list)
+                    and all(isinstance(entry, str) for entry in item)
+                ):
+                    dimensions.setdefault(f"body {where}", []).extend(item)
+                else:
+                    kept[name] = strip(item, where)
+            return kept
+        return value
+
+    whole = f"{base}?{parts.query} {hashlib.sha256(body).hexdigest()}"
+    if body and fields is None:
+        return [whole], False
+    remainder = strip(fields, "") if fields is not None else None
+    if not dimensions:
+        return [whole], False
+    shared = f"{base} {json.dumps(sorted(rest))} {json.dumps(remainder, sort_keys=True)}"
+    items = [shared]
+    for name in sorted(dimensions):
+        items = [f"{item} {name}={value}" for item in items for value in dimensions[name]]
+    return items, True
+
+
+def count(request: Any) -> None:
+    """Record one replayed request in `READS`. A request that is not a batched read counts
+    each send, so a repeated model call or health read shows. A batched read marks each
+    item it reads as read, with the count held at 1: on one tree a dcid is read once or
+    twice depending on how concurrent callers batch it, while whether it is read at all
+    does not change. A one-page `/v2/node` read is left out: the Graph schema build
+    (`build_schema` in `dfo_apis.graph.schema.schema_document`) lists `<-subClassOf`
+    subjects in landing order and stops a range once its closure passes a cap, so which
+    nodes it reads, and how often, depends on timing."""
+    method, url, body = request.method, str(request.url), request.content
+    if node_read(method, url, body) is not None:
+        return
+    items, batched = read_items(method, url, body)
+    for item in items:
+        READS[item] = 1 if batched else READS[item] + 1
+
+
+# A seeded delay before each replayed answer, off unless set: `V1_WIRE_GATE_REPLAY_JITTER`
+# holds an integer seed, and each answer waits a draw of 0 to 5 ms, so concurrent
+# callers group their batched reads differently from run to run.
+_JITTER = os.environ.get("V1_WIRE_GATE_REPLAY_JITTER")
+_JITTER_DRAWS = None if _JITTER is None else random.Random(int(_JITTER))
+_JITTER_LOCK = threading.Lock()
+
+
+def jitter() -> float:
+    if _JITTER_DRAWS is None:
+        return 0.0
+    with _JITTER_LOCK:
+        return _JITTER_DRAWS.uniform(0.0, 0.005)
 
 
 @dataclass
@@ -181,8 +347,6 @@ class Exchanges:
         found = self.stored.get(name)
         read = node_read(request.method, url, request.content)
         if found is not None:
-            if self.mode == "replay":
-                count(name, read)
             return library.Response(
                 found["status"],
                 headers=found["headers"],
@@ -195,8 +359,6 @@ class Exchanges:
             self._nodes = node_entries(self.stored.values())
         if any((read[0], node) not in self._nodes for node in read[1]):
             return None
-        if self.mode == "replay":
-            count(name, read)
         data = {
             node: self._nodes[read[0], node]
             for node in read[1]
@@ -211,8 +373,10 @@ class Exchanges:
 
     def answer(self, request: Any) -> Any:
         found = self.lookup(request)
+        if found is not None:
+            count(request)
         if found is None:
-            body = request.content.decode("utf-8", "replace")[:300]
+            body = request.content.decode("utf-8", "replace")
             self.misses.append(f"{request.method} {request.url} {body}".rstrip())
             raise miss_error(request, f"no recorded exchange for {request.method} {request.url}")
         return found
@@ -317,7 +481,7 @@ def raise_for_misses(exchanges: Exchanges, leg: str) -> None:
     base = os.environ.get("V1_WIRE_GATE_BASE_COMMIT", "unknown")[:12]
     recorded = ", ".join(commit[:12] for commit in exchanges.commits) or "no commit"
     lines = [
-        f"{leg}: replay missed {miss[:200]} | recorded on {recorded}, base tree at "
+        f"{leg}: replay missed {miss} | recorded on {recorded}, base tree at "
         f"{base} | re-record: python3 scripts/v1_wire_gate.py record <base-tree> {leg} "
         "--credentials <env-file>"
         for miss in sorted(set(exchanges.misses))
@@ -410,6 +574,8 @@ def exchanges(
             with ACTIVITY.request():
                 request.read()
                 if mode == "replay":
+                    if delay := jitter():
+                        time.sleep(delay)
                     return current.answer(request)
                 if known is not None and (found := known.lookup(request)) is not None:
                     return found
@@ -428,6 +594,8 @@ def exchanges(
             with ACTIVITY.request():
                 await request.aread()
                 if mode == "replay":
+                    if delay := jitter():
+                        await asyncio.sleep(delay)
                     return current.answer(request)
                 if known is not None and (found := known.lookup(request)) is not None:
                     return found
@@ -469,12 +637,24 @@ def leg_recording(data: Path, leg: str, *, recording: bool) -> Iterator[Exchange
     known = load(path) if path.exists() else Exchanges(mode="replay")
     with exchanges(path, mode="record", known=known) as seen:
         yield seen
+        listings = complete_subclass_closures(
+            lambda: [*known.stored.values(), *seen.stored.values()], send_listing
+        )
+        print(f"{leg}: sent {listings} subclass completion listings", file=sys.stderr)
     fresh = {name: row for name, row in seen.stored.items() if name not in known.stored}
     print(f"{leg}: recorded {len(fresh)} new exchanges", file=sys.stderr)
     merged = Exchanges(mode="record", stored=known.stored | fresh, commits=known.commits)
     commit = os.environ.get("V1_WIRE_GATE_RECORD_COMMIT", "unknown")
     live = os.environ.get("V1_WIRE_GATE_RECORD_GRAPH_BASE", "")
     save(merged, path, secrets=[*secret_values(), live], commits=[commit])
+
+
+def send_listing(url: str, classes: list[str]) -> None:
+    """Send one `<-subClassOf` listing of `classes` to `url` through the patched
+    transport, so the recorder stores it."""
+    body = json.dumps({"nodes": classes, "property": SUBCLASS_LISTING}).encode("utf-8")
+    with httpx.Client(timeout=120.0) as client:
+        client.post(url, content=body, headers={"content-type": "application/json"})
 
 
 def secret_values() -> list[str]:

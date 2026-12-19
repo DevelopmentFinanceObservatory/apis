@@ -389,16 +389,20 @@ def allowances_of(data: Path) -> dict[str, str]:
     return found
 
 
-def ratchet_failures(base_tree: Path) -> list[str]:
+def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[str]:
     """Each operation the head's `uncovered.json` lists that the base tree's does not: the
-    list only shrinks. A base tree with no list sets no ratchet."""
+    list only shrinks. When the base tree has no list, as a pull request into a branch
+    whose merge base with dev predates the gate, the target branch's list (`target_list`)
+    sets the ratchet; with neither there is none."""
     listed = base_tree / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     if not listed.exists():
-        return []
+        if target_list is None or not target_list.exists():
+            return []
+        listed = target_list
     before = set(read_json(listed)["operations"])
     after = set(read_json(DATA / "uncovered.json")["operations"])
     return [
-        f"uncovered.json adds {operation}, which the base tree's list does not hold"
+        f"uncovered.json adds {operation}, which {listed} does not hold"
         for operation in sorted(after - before)
     ]
 
@@ -697,6 +701,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("base", type=Path, help="checkout of the base commit")
     parser.add_argument("head", type=Path, help="checkout of the head commit")
     parser.add_argument("--keep", type=Path, help="write both dumps into this directory")
+    parser.add_argument(
+        "--ratchet-list",
+        type=Path,
+        help="the target branch's uncovered.json, for a base tree that has none",
+    )
     args = parser.parse_args(argv)
     base_tree, head_tree = args.base.resolve(), args.head.resolve()
 
@@ -752,7 +761,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     failures += check_base(dumps["base"], corpus)
     failures += coverage_failures(dumps["base"], read_json(DATA / "uncovered.json")["operations"])
-    failures += ratchet_failures(base_tree)
+    failures += ratchet_failures(base_tree, args.ratchet_list)
     if models := new_settings_models(dumps["base"], dumps["head"]):
         report_input_changes(models, "settings models new in the head, with their defaults")
     found, notes = judge(

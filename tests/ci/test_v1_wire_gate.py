@@ -606,6 +606,84 @@ def test_a_miss_the_app_swallows_still_fails_the_leg(tmp_path: Path) -> None:
         httpx.post(NODE_URL, content=b"unrecorded")
 
 
+SUBCLASSES = {"Thing": ["A", "B"], "A": ["A1", "A2"], "B": ["B1"], "A1": [], "A2": [], "B1": []}
+
+
+def listing(*nodes: str) -> bytes:
+    return json.dumps({"nodes": list(nodes), "property": "<-subClassOf"}).encode()
+
+
+def subclass_graph(paged: str | None = None, failing: str | None = None):
+    """A graph answering `<-subClassOf` listings from `SUBCLASSES`, paging a listing that
+    names `paged` and failing one that names `failing`."""
+
+    def sent(_transport: object, request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        if failing in nodes:
+            return httpx.Response(503, json={"error": "busy"}, request=request)
+        data = {
+            node: {"arcs": {"subClassOf": {"nodes": [{"dcid": s} for s in SUBCLASSES[node]]}}}
+            if SUBCLASSES[node]
+            else {}
+            for node in nodes
+        }
+        answer = {"data": data} | ({"nextToken": "n1"} if paged in nodes else {})
+        return httpx.Response(200, json=answer, request=request)
+
+    return sent
+
+
+def test_record_lists_every_subclass_so_any_grouping_replays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("V1_WIRE_GATE_RECORD_GRAPH_BASE", raising=False)
+    with (
+        patch.object(httpx.HTTPTransport, "handle_request", subclass_graph()),
+        transport.leg_recording(tmp_path, "leg", recording=True),
+    ):
+        # The leg itself lists only the root.
+        httpx.post(NODE_URL, content=listing("Thing"))
+
+    with transport.leg_recording(tmp_path, "leg", recording=False):
+        regrouped = httpx.post(NODE_URL, content=listing("B1", "A", "Thing"))
+    assert regrouped.json()["data"] == {
+        "B1": {},
+        "A": {"arcs": {"subClassOf": {"nodes": [{"dcid": "A1"}, {"dcid": "A2"}]}}},
+        "Thing": {"arcs": {"subClassOf": {"nodes": [{"dcid": "A"}, {"dcid": "B"}]}}},
+    }
+    # A class outside every recorded closure misses, and the miss fails the leg.
+    with (
+        pytest.raises(transport.ExchangeMiss, match='"Outside"'),
+        transport.leg_recording(tmp_path, "leg", recording=False),
+        contextlib.suppress(httpx.TransportError),
+    ):
+        httpx.post(NODE_URL, content=listing("A", "Outside"))
+
+
+@pytest.mark.parametrize(
+    ("graph", "reason"),
+    [(subclass_graph(paged="A"), "is paged"), (subclass_graph(failing="B1"), "answered 503")],
+    ids=["paged", "errored"],
+)
+def test_record_refuses_a_subclass_closure_it_cannot_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, graph: object, reason: str
+) -> None:
+    monkeypatch.delenv("V1_WIRE_GATE_RECORD_GRAPH_BASE", raising=False)
+    with (
+        pytest.raises(transport.RecordingIncomplete, match=reason),
+        patch.object(httpx.HTTPTransport, "handle_request", graph),
+        transport.leg_recording(tmp_path, "leg", recording=True),
+    ):
+        httpx.post(NODE_URL, content=listing("Thing"))
+    assert not transport.recording_path(tmp_path, "leg").exists()
+
+
+def test_a_recorded_listing_leaving_out_a_class_is_incomplete() -> None:
+    rows = recorded(NODE_URL, b'{"data": {"A": {}}}', listing("A", "B")).stored.values()
+    with pytest.raises(transport.RecordingIncomplete, match="leaves out B"):
+        transport.subclass_closures(rows)
+
+
 def test_a_database_leg_without_its_server_settings_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.v1_wire_gate_legs import stores
 
@@ -828,8 +906,15 @@ def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_pa
     assert any(line.startswith(edited) and "an older reason" in line for line in lines)
     assert f"allowance removed: strict /probe/gone = {json.dumps(gone, sort_keys=True)}" in lines
     assert not any(line.startswith("allowance added: strict") for line in lines)
+    listed = data / "uncovered.json"
     assert gate.ratchet_failures(base) == [
-        f"uncovered.json adds {dropped}, which the base tree's list does not hold"
+        f"uncovered.json adds {dropped}, which {listed} does not hold"
+    ]
+    target = tmp_path / "target-uncovered.json"
+    listed.rename(target)
+    assert gate.ratchet_failures(base) == []
+    assert gate.ratchet_failures(base, target) == [
+        f"uncovered.json adds {dropped}, which {target} does not hold"
     ]
 
 
@@ -910,6 +995,33 @@ def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
     assert sha == f"sha={dev}"
     assert "identical trees" not in printed
 
+    listed = origin / "scripts" / "v1_wire_gate_data" / "uncovered.json"
+    listed.parent.mkdir(parents=True)
+    listed.write_text('{"operations": {}}', encoding="utf-8")
+    git("checkout", "-qb", "v2", cwd=origin)
+    git("add", ".", cwd=origin)
+    git("commit", "-qm", "list", cwd=origin)
+    output = tmp_path / "output"
+    output.write_text("", encoding="utf-8")
+    subprocess.run(
+        ["bash", "-c", script],
+        cwd=head,
+        env={
+            "PATH": os.environ["PATH"],
+            "EVENT": "pull_request",
+            "BEFORE": "",
+            "TARGET": "v2",
+            "GITHUB_OUTPUT": str(output),
+            "HOME": str(tmp_path),
+        },
+        capture_output=True,
+        check=True,
+    )
+    assert "ratchet=--ratchet-list=target-uncovered.json" in output.read_text(encoding="utf-8")
+    assert (tmp_path / "target-uncovered.json").read_text(encoding="utf-8") == (
+        '{"operations": {}}'
+    )
+
 
 def test_a_route_that_begins_to_redirect_answers_its_redirect() -> None:
     from fastapi import FastAPI
@@ -926,42 +1038,55 @@ def test_a_route_that_begins_to_redirect_answers_its_redirect() -> None:
     assert answered["headers"]["location"] == "/h2"
 
 
-def test_each_replayed_read_is_counted_so_an_extra_read_differs(tmp_path: Path) -> None:
-    from scripts import v1_wire_gate_probe as probe
+def test_read_counts_ignore_batching_and_keep_each_extra_read() -> None:
+    import random
 
+    obs = "https://un.example/core/api/v2/observation"
+    node = "https://g.example/core/api/v2/node"
+    model = "https://model.example/v1/generate"
+    dcids = [f"v{n}" for n in range(12)]
+
+    def counted(seed: int, *, extra: list[str] = (), doubled: bool = False) -> dict:
+        draws = random.Random(seed)
+        order = dcids + list(extra)
+        draws.shuffle(order)
+        cut = draws.randint(1, len(order) - 1)
+        transport.READS.clear()
+        # A dcid read in two overlapping batches on one tree.
+        for batch in (order[:cut], order[cut:], order[:1]):
+            query = "&".join(
+                ["select=variable", "select=entity"] + [f"variable.dcids={d}" for d in batch]
+            )
+            for request in (
+                httpx.Request("GET", f"{obs}?entity.dcids=country%2FKEN&{query}"),
+                httpx.Request(
+                    "POST", node, content=json.dumps({"nodes": batch, "property": "->name"})
+                ),
+            ):
+                transport.count(request)
+        for _ in range(2 if doubled else 1):
+            transport.count(httpx.Request("POST", model, content=b'{"prompt": "ODA to Kenya"}'))
+        return {"reads": {"search": dict(transport.READS)}}
+
+    assert gate.judge(counted(1), counted(2), masks=[], allowed={})[0] == []
+    assert not any("/v2/node" in item for item in counted(1)["reads"]["search"])
+    extra, _ = gate.judge(counted(1), counted(3, extra=["v12"]), masks=[], allowed={})
+    assert [line.split("\n")[0].rsplit(" ", 1)[1] for line in extra] == ["variable.dcids=v12"]
+    twice, _ = gate.judge(counted(1), counted(1, doubled=True), masks=[], allowed={})
+    assert [line.split("\n")[1:] for line in twice] == [["  base: 1", "  head: 2"]]
+
+
+def test_a_replayed_answer_counts_its_read_items(tmp_path: Path) -> None:
     url = "https://up.example/a"
     path = tmp_path / "leg.json.gz"
-    exchanges = recorded(url)
-    get = httpx.Request("GET", url)
-    exchanges.keep(get, httpx.Response(200, content=b"{}", request=get))
-    transport.save(exchanges, path, commits=["c0ffee"], day="2026-12-18")
-
-    def reads(gets: int, posts: int) -> dict:
-        transport.READS.clear()
-        with transport.exchanges(path, mode="replay"):
-            for _ in range(gets):
-                httpx.get(url)
-            for _ in range(posts):
-                httpx.post(url, content=b"")
-        return {"reads": {"graph": probe.read_counts(transport.READS, transport.key)}}
-
-    once = reads(1, 1)
-    assert once["reads"]["graph"] == {f"GET {url}": 1, f"POST {url}": 1}
-    failures, _ = gate.judge(once, reads(6, 1), masks=[], allowed={})
-    assert [line.split("\n")[0] for line in failures] == [
-        f"difference at /reads/graph/{gate.escape(f'GET {url}')}"
-    ]
-
-
-def test_requests_with_a_body_count_distinct_bodies() -> None:
-    from scripts import v1_wire_gate_probe as probe
-
-    url = "https://up.example/obs"
-    reads = {
-        transport.key("POST", url, b"a"): 3,
-        transport.key("POST", url, b"b"): 1,
+    transport.save(recorded(url), path, commits=["c0ffee"], day="2026-12-18")
+    transport.READS.clear()
+    with transport.exchanges(path, mode="replay"):
+        for _ in range(3):
+            httpx.post(url, content=b"")
+    assert dict(transport.READS) == {
+        f"POST {url}? {__import__('hashlib').sha256(b'').hexdigest()}": 3
     }
-    assert probe.read_counts(reads, transport.key) == {f"POST {url} bodies": 2}
 
 
 def test_component_writes_defaulting_on_fails_against_its_recorded_default(

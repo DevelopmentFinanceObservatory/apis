@@ -30,7 +30,7 @@ import sys
 import tempfile
 import traceback
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -433,30 +433,13 @@ def replay_leg(data: Path, work: Path, leg: str, *, recording: bool) -> list[dic
     if REFUSED:
         hosts = ", ".join(sorted(set(REFUSED)))
         raise ConnectionRefusedError(f"{leg}: connections outside the recorder to {hosts}")
-    LEG_READS[leg] = read_counts(transport.READS, transport.key)
+    LEG_READS[leg] = dict(sorted(transport.READS.items()))
     return answers
 
 
-# Each replayed leg's upstream read counts (`read_counts`), startup reads included.
+# Each replayed leg's upstream read counts (`transport.read_items`), startup reads
+# included.
 LEG_READS: dict[str, dict[str, int]] = {}
-
-
-def read_counts(reads: Mapping[str, int], key: Callable[[str, str, bytes], str]) -> dict[str, int]:
-    """The counts the gate compares from a leg's `transport.READS`. A request without a
-    body counts each time it is sent, under `METHOD URL`. Requests with a body count as
-    the number of distinct bodies sent to `METHOD URL`, under `METHOD URL bodies`: a
-    batched read groups its items differently from run to run, so how often one body
-    repeats varies on one tree, while the number of distinct bodies does not."""
-    empty = key("", "", b"").rsplit(" ", 1)[1]
-    counts: dict[str, int] = {}
-    for name, times in reads.items():
-        method, _, rest = name.partition(" ")
-        url, _, digest = rest.rpartition(" ")
-        if digest == empty:
-            counts[f"{method} {url}"] = counts.get(f"{method} {url}", 0) + times
-        else:
-            counts[f"{method} {url} bodies"] = counts.get(f"{method} {url} bodies", 0) + 1
-    return dict(sorted(counts.items()))
 
 
 SECRET_NAME = re.compile(r"key|token|secret|password|credential|principal|hmac|dsn", re.I)

@@ -10,3 +10,6 @@
 /scripts/v1_wire_gate_legs/ @jm-rivera
 /scripts/v1_wire_gate_data/ @jm-rivera
 /tests/ci/test_v1_wire_gate.py @jm-rivera
+/.github/workflows/ci.yml @jm-rivera
+/.github/CODEOWNERS @jm-rivera
+/tests/ci/test_v2_defaults.py @jm-rivera

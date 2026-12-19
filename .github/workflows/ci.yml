@@ -745,6 +745,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          TARGET: ${{ github.base_ref }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
@@ -762,6 +763,16 @@ jobs:
             echo "::notice title=v1 wire gate::base $base and head have identical trees"
           fi
           echo "sha=$base" >> "$GITHUB_OUTPUT"
+          # A pull request's target branch holds the uncovered list the gate ratchets
+          # against when the base commit predates the gate.
+          listed=scripts/v1_wire_gate_data/uncovered.json
+          if [[ -n "${TARGET:-}" ]]; then
+            git fetch --no-tags origin "+refs/heads/$TARGET:refs/remotes/origin/$TARGET"
+            if git cat-file -e "origin/$TARGET:$listed" 2>/dev/null; then
+              git show "origin/$TARGET:$listed" > ../target-uncovered.json
+              echo "ratchet=--ratchet-list=target-uncovered.json" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -784,7 +795,9 @@ jobs:
           done
 
       - name: Compare the v1 wire at default settings
-        run: python3 head/scripts/v1_wire_gate.py base head
+        env:
+          RATCHET: ${{ steps.base.outputs.ratchet }}
+        run: python3 head/scripts/v1_wire_gate.py base head ${RATCHET:+"$RATCHET"}
 
   # actionlint (with shellcheck over every run block) and zizmor read the
   # files under .github only. The actionlint image is pinned by digest and
