@@ -63,16 +63,17 @@ _EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
 _DEFINITION_LOCK_CLASS = 0x4446_4446  # "DFDF" packed into an int4
 
 
+def lock_key(dataset_id: str) -> int:
+    """The second key of `dataset_id`'s advisory lock under `_DEFINITION_LOCK_CLASS`: the first
+    four bytes of the SHA-256 of the id, as a signed int4."""
+    return int.from_bytes(hashlib.sha256(dataset_id.encode()).digest()[:4], "big", signed=True)
+
+
 def _lock_ids(tx: Transaction, dataset_ids: Collection[str]) -> None:
     """Take the advisory lock of each id of `dataset_ids` until `tx` ends, in one statement in
     key order, so every writer of definition rows serialises on an id, stored or not, before
     it locks or inserts the row, and two writers take shared keys in the same order."""
-    keys = sorted(
-        {
-            int.from_bytes(hashlib.sha256(dataset_id.encode()).digest()[:4], "big", signed=True)
-            for dataset_id in dataset_ids
-        }
-    )
+    keys = sorted({lock_key(dataset_id) for dataset_id in dataset_ids})
     if keys:
         tx.execute(
             "SELECT count(pg_advisory_xact_lock(%s, key)) FROM unnest(%s::int4[]) AS key",
