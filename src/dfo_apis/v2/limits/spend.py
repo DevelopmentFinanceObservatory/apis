@@ -644,35 +644,61 @@ async def _retry_settlement(
     `SETTLE_RETRY_S` has passed, then log at error what the ledger could not record. Once an
     attempt may have committed (`maybe_written`), every retry adds the cost and releases
     nothing, so the reservation is never released twice, and the retries stop at the second
-    attempt that may have committed."""
+    attempt that may have committed. A cancelled task, as at shutdown, logs at error what the
+    ledger does not record and ends cancelled."""
     started = time.monotonic()
     wait = SETTLE_RETRY_FIRST_S
-    # The last wait is cut to the time left, so the last retry falls at `SETTLE_RETRY_S`.
-    while (left := SETTLE_RETRY_S - (time.monotonic() - started)) > 0:
-        await asyncio.sleep(min(wait, left))
-        outcome = await asyncio.to_thread(
-            ledger.settle, reservation, actual_micros, release=not maybe_written
-        )
-        if outcome is Settled.AMBIGUOUS:
-            _note_ambiguous(reservation, actual_micros)
-            if maybe_written:
+    # A cancel cannot stop a settle already sent to its thread, which may still commit.
+    settling = False
+    try:
+        # The last wait is cut to the time left, so the last retry falls at `SETTLE_RETRY_S`.
+        while (left := SETTLE_RETRY_S - (time.monotonic() - started)) > 0:
+            await asyncio.sleep(min(wait, left))
+            settling = True
+            outcome = await asyncio.to_thread(
+                ledger.settle, reservation, actual_micros, release=not maybe_written
+            )
+            settling = False
+            if outcome is Settled.AMBIGUOUS:
+                _note_ambiguous(reservation, actual_micros)
+                if maybe_written:
+                    return
+                maybe_written = True
+            elif outcome is not Settled.REFUSED:
                 return
-            maybe_written = True
-        elif outcome is not Settled.REFUSED:
-            return
-        wait *= 2
-    charged = min(actual_micros, reservation.amount_micros)
+            wait *= 2
+    except asyncio.CancelledError:
+        # A shutdown cancels the held task: the amount is logged before the task ends.
+        logger.error(
+            "a settlement's retries were cancelled after %.0f s, so the ledger does not record it",
+            time.monotonic() - started,
+            extra={
+                "spend_event": "settlement_retry_cancelled",
+                **_unrecorded(reservation, actual_micros, maybe_written=maybe_written or settling),
+            },
+        )
+        raise
     logger.error(
         "the store refused a settlement for %.0f s, so the ledger does not record it",
         time.monotonic() - started,
-        extra={
-            "spend_unrecorded_micros": charged,
-            "spend_reserved_micros": reservation.amount_micros,
-            "spend_day": reservation.day.isoformat(),
-            "spend_hour": reservation.hour,
-            "spend_maybe_recorded": maybe_written,
-        },
+        extra=_unrecorded(reservation, actual_micros, maybe_written=maybe_written),
     )
+
+
+def _unrecorded(
+    reservation: Reservation, actual_micros: int, *, maybe_written: bool
+) -> dict[str, object]:
+    """The log fields of a settlement the ledger does not record: its amount, its
+    reservation, and the rows it was to settle, by share, day, hour and slot."""
+    return {
+        "spend_unrecorded_micros": min(actual_micros, reservation.amount_micros),
+        "spend_reserved_micros": reservation.amount_micros,
+        "spend_share": reservation.share.value,
+        "spend_day": reservation.day.isoformat(),
+        "spend_hour": reservation.hour,
+        "spend_slots": [list(slot) for slot in reservation.slots],
+        "spend_maybe_recorded": maybe_written,
+    }
 
 
 def _note_ambiguous(reservation: Reservation, actual_micros: int) -> None:

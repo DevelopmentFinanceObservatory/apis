@@ -800,6 +800,25 @@ class _RefusingSettlements(_Ledger):
         return Settled.WRITTEN if self.refusals < 0 else Settled.REFUSED
 
 
+def _drive_clock(monkeypatch, *, parked_after: int | None = None) -> list[float]:
+    """Drive `spend`'s clock by its sleeps, with no real sleep, and return the waits it
+    slept. With `parked_after`, every sleep past that many never ends."""
+    clock = [0.0]
+    slept: list[float] = []
+    yield_once = asyncio.sleep
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock[0] += seconds
+        if parked_after is not None and len(slept) > parked_after:
+            await asyncio.get_running_loop().create_future()
+        await yield_once(0)
+
+    monkeypatch.setattr(spend_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(spend_module.asyncio, "sleep", sleep)
+    return slept
+
+
 @pytest.mark.parametrize(
     ("refusals", "waits", "logged"),
     [(2, [1, 2], []), (99, [1, 2, 4, 8, 16, 29], ["ERROR"])],
@@ -810,17 +829,7 @@ def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never
 ):
     """On a driven clock, waits of 1, 2, 4, 8 and 16 s leave 29 s of the 60 s window, and the
     last retry waits those 29 s, so it falls at the window's end."""
-    clock = [0.0]
-    slept: list[float] = []
-    yield_once = asyncio.sleep
-
-    async def sleep(seconds: float) -> None:
-        slept.append(seconds)
-        clock[0] += seconds
-        await yield_once(0)
-
-    monkeypatch.setattr(spend_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
-    monkeypatch.setattr(spend_module.asyncio, "sleep", sleep)
+    slept = _drive_clock(monkeypatch)
     events: list = []
     scope = _answer_scope(_RefusingSettlements(events, refusals=refusals))
 
@@ -847,6 +856,87 @@ def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never
     assert [getattr(record, "spend_unrecorded_micros", None) for record in caplog.records] == [
         each
     ] * len(logged)
+
+
+class _BlockingThirdSettle(_RefusingSettlements):
+    """A ledger double that refuses every settlement and holds its third in its thread until
+    `release` is set."""
+
+    def __init__(self, events: list) -> None:
+        super().__init__(events, refusals=99)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+    ) -> Settled:
+        if len(self.releases) == 2:
+            self.entered.set()
+            assert self.release.wait(10)
+        return super().settle(reservation, actual_cost_micros, release=release)
+
+
+@pytest.mark.parametrize(
+    ("cancelled_in", "maybe_recorded"),
+    [("wait", False), ("settle", True)],
+    ids=["during-the-wait", "during-the-settle"],
+)
+def test_a_cancelled_settlement_retry_logs_what_the_ledger_does_not_record(
+    monkeypatch, caplog, cancelled_in, maybe_recorded
+):
+    """A shutdown cancels the retries in their third wait, or while their third settle runs in
+    its thread: the task logs the unrecorded amount and the rows it was to settle, and ends
+    cancelled. A settle cancelled in flight may still commit, so it may be recorded."""
+    yield_once = asyncio.sleep
+    slept = _drive_clock(monkeypatch, parked_after=2 if cancelled_in == "wait" else None)
+    events: list = []
+    ledger = _BlockingThirdSettle(events)
+    reservation = Reservation(
+        share=Share.ANONYMOUS,
+        day=date(2026, 12, 14),
+        hour=12,
+        amount_micros=40_000,
+        slots=(("tier:anonymous", 12, 7), ("tier:total", None, 7)),
+    )
+
+    async def run():
+        retrying = asyncio.ensure_future(
+            spend_module._retry_settlement(ledger, reservation, 25_000, maybe_written=False)
+        )
+        while len(slept) < 3 if cancelled_in == "wait" else not ledger.entered.is_set():
+            await yield_once(0)
+        retrying.cancel()
+        try:
+            with pytest.raises(asyncio.CancelledError):
+                await retrying
+        finally:
+            # The settle's thread ends before the loop shuts its executor down.
+            ledger.release.set()
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(run())
+    assert slept == [1, 2, 4]
+    (record,) = caplog.records
+    assert record.levelname == "ERROR"
+    assert (
+        record.spend_event,
+        record.spend_unrecorded_micros,
+        record.spend_reserved_micros,
+        record.spend_share,
+        record.spend_day,
+        record.spend_hour,
+        record.spend_slots,
+        record.spend_maybe_recorded,
+    ) == (
+        "settlement_retry_cancelled",
+        25_000,
+        40_000,
+        "anonymous",
+        "2026-12-14",
+        12,
+        [["tier:anonymous", 12, 7], ["tier:total", None, 7]],
+        maybe_recorded,
+    )
 
 
 def test_a_reservation_written_after_the_answer_closed_is_settled_to_nothing_and_refused():
