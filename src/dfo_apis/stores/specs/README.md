@@ -18,6 +18,25 @@ The compact UTF-8 JSON encoding of the identity document has a maximum size of 6
 Identity Core Document -> Projection -> Canonical JCS Bytes -> SHA-256 -> spec_<hex[:32]>
 ```
 
+Identity version 2 canonicalisation writes each node under its first name, which `taxonomy/aliases.json` maps every later name to. A first name never changes. An alias row maps a new name to a first name, and its key is a name no identity has used: the served graph does not have it when the row lands, and never had it. The table then leaves a stored identity as stored and its id where it is. A caller's words that use the new name mint the id of the first name.
+
+A rename puts its row in an image that takes traffic before the graph release that adds the new name is published. Otherwise the serving image, which has no row yet, issues ids under the new name. The next deploy's store check then refuses the row, and the two names keep two ids. Once the graph serves both names with no row, the two names keep two ids. Two gates enforce the rule. First, at authoring, CI refuses a table that drops a row, changes a row's first name, keys a row by a first name, or adds a key the working taxonomy states, compared with the pull request's base (`contract/tools/validate_identity_rules.py`, run by `contract/tools/validate_all.sh`). The taxonomy list covers the five-tuple members, properties, datasets, member provenances, fixed binding values and variable codes of every family, and it only grows, so it also covers such a name after the graph drops it. The graph half of the rule is a read the author runs for each key the check lists as added, against the graph release the change serves with:
+
+```sh
+curl -sS -X POST "$SEARCH_GRAPH_BASE/core/api/v2/node" \
+  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+  -H "x-graph-token: $SEARCH_GRAPH_TOKEN" -H 'content-type: application/json' \
+  -d '{"nodes": ["<key>"], "property": "->typeOf"}'
+```
+
+A key the graph has answers with its `arcs`, such as `{"data": {"country/KEN": {"arcs": {"typeOf": ...}}}}`. A key it lacks answers `{"data": {"<key>": {}}}`. The key must also be neither a party the code index lists (`CodeIndex.parties`) nor a provenance the code index declares, since the graph check accepts those names with no graph read. The code index ships with the graph release, so no packaged list in this repository holds its parties, and the author checks them against the bound release's index. A key that fails any of these tests stays out of the table.
+
+The graph read is the author's step, and no CI job runs it. It covers the names no packaged list holds: places and other node dcids, and code index parties. It cannot see a name the graph served once and has since dropped, and such a name is still an invalid key. Only the taxonomy list catches it, for the names the taxonomy states. The enforced half of this step is the deploy's store check: `held_digests` runs `alias_keys.held_alias_keys` over every registry definition and definition row, and before traffic moves it refuses, with `alias_key_held` and exit 5, an image whose alias key names an identity the store holds. That check sees only the stores this service reads. Where both miss a broken row, a document a caller saved (a website permalink, a dfo-ai request, an SDK script) and posts again takes the first name's id, so its id moves. A row the store holds is refused at the next deploy. The remedy for a refused row is to remove it, and the two names then keep two ids.
+
+Ids also hash definitions canonicalised under the two taxonomy files, so those follow the same rule. `taxonomy/cutover.json.gz` is frozen: once committed, its content never changes. `taxonomy/working.json.gz` only grows: a family may gain members and datasets as `Taxonomy.check_extension` allows, and no family or binding it states changes or goes. `scripts/identity_taxonomy.py --write` writes both files on the first export, and after that replaces the working file alone. The same CI check (`contract/tools/validate_identity_rules.py`) refuses a cutover file whose content differs from the base's, a working file that does not extend the base's, and a checkout missing any of the three files.
+
+A definition that states a family reads the family's members from the working taxonomy when it builds (`runtime.legacy_member_document`), so a taxonomy change to that family changes the rows of a base built after it, by design.
+
 ## Storage contracts
 
 `spec_registry` interacts with PostgreSQL (`datasets` schema) using the following relational model:

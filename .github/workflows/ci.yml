@@ -749,16 +749,31 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
-          [[ "$(git rev-parse --is-shallow-repository)" == false ]]
-          base="$(git merge-base origin/dev HEAD)"
-          if [[ "$base" == "$(git rev-parse HEAD)" ]] \
-            && [[ "$EVENT" == push && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] \
-            && git cat-file -e "$BEFORE^{commit}" \
-            && git merge-base --is-ancestor "$BEFORE" HEAD; then
-            base="$BEFORE"
+          head="$(git rev-parse HEAD)"
+          dev="$(git rev-parse origin/dev)"
+          if [[ "$(git rev-parse --is-shallow-repository)" != false ]]; then
+            echo "::error title=v1 wire gate::the clone of $head is shallow, so its merge base with dev's tip $dev cannot be found; check it out with fetch-depth: 0"
+            exit 1
           fi
-          if [[ "$base" == "$(git rev-parse HEAD)" ]]; then
-            echo "::error title=v1 wire gate::no base to compare $base with"
+          if ! base="$(git merge-base origin/dev HEAD)"; then
+            echo "::error title=v1 wire gate::$head and dev's tip $dev have no merge base: the branch shares no history with dev"
+            exit 1
+          fi
+          if [[ "$base" == "$head" ]]; then
+            if [[ "$EVENT" != push ]]; then
+              why="only a push has an old tip to compare with"
+            elif [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]]; then
+              why="the push created the branch, so it has no old tip"
+            elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              why="its old tip $BEFORE is not in the clone"
+            elif ! git merge-base --is-ancestor "$BEFORE" HEAD; then
+              why="its old tip $BEFORE is no ancestor of it, as after a force push"
+            else
+              base="$BEFORE"
+            fi
+          fi
+          if [[ "$base" == "$head" ]]; then
+            echo "::error title=v1 wire gate::no base to compare $head with: dev holds it, and $why"
             exit 1
           fi
           echo "v1 wire gate base: $base"

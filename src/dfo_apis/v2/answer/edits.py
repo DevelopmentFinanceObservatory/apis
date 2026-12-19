@@ -15,7 +15,9 @@ translation here:
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
 - An entity role, as route 7 lists it: `member_toggle_edits` adds an entity to its members or
-  removes one, and `role_clearing_edit` returns it to unstated.
+  removes one, and `role_clearing_edit` returns it to unstated. The entity reads under its
+  first name (`taxonomy/aliases.json`). A base binds members by their first names only, so
+  the table leaves a member's name as the base states it and maps only a later name.
 - A constraint slot's code, as route 7 lists it: `slot_edit` binds the slot to it.
 - A scope option no binding edit states: `options_edit` switches it on by its id, as route 5's
   `options` compile it (`scope_edit.options_definition`), or gives the reason route 5
@@ -68,11 +70,13 @@ _STORED_SCOPES: ContextVar[dict[str, StoredScope] | None] = ContextVar(
 )
 
 
-def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The identity version 2 public definition an edit of the identity document applies to
-    (`public_or_refusal`), or `None` for a document the identity rules refuse or the
-    importer reads."""
-    public = public_or_refusal(identity_document)
+def public_of(
+    identity_document: Mapping[str, Any], *, dataset_id: str | None = None
+) -> dict[str, Any] | None:
+    """The identity version 2 public definition an edit of the identity document, named by
+    `dataset_id` where the answer names it, applies to (`public_or_refusal`), or `None` for a
+    document the identity rules refuse or the importer reads."""
+    public = public_or_refusal(identity_document, dataset_id=dataset_id)
     return None if isinstance(public, EditRefused) else public
 
 
@@ -85,16 +89,20 @@ class EditRefused:
     cause: str | None = None
 
 
-def public_or_refusal(identity_document: Mapping[str, Any]) -> dict[str, Any] | EditRefused:
+def public_or_refusal(
+    identity_document: Mapping[str, Any], *, dataset_id: str | None = None
+) -> dict[str, Any] | EditRefused:
     """The identity version 2 public definition an edit of the identity document applies to
     (`v2.edits.public_base`). For a spec1 document it is the import under the packaged cutover taxonomy,
     or the refusal route 5 answers every edit of that base with (`scope_edit.public_v2`).
     That refusal is the importer's reason, such as `no_family`, for a document the importer
     declines, and `placement_error` for one the identity rules do not read. A version 2
     document is engine-shaped or, as a wire identity dumps it, already public
-    (`runtime.registry_bytes` reads both)."""
+    (`runtime.registry_bytes` reads both). A version 2 document that is the stored definition
+    of `dataset_id` is read by its bytes (`v2.edits.public_base`). One whose bytes hash to
+    another id is a defect, and `NamedIdentityMismatch` fails the request."""
     try:
-        return public_base(identity_document, rules=runtime.runtime_rules())
+        return public_base(identity_document, rules=runtime.runtime_rules(), dataset_id=dataset_id)
     except ProblemError as refused:
         return EditRefused(refused.code, refused.cause)
     except IdentityError:

@@ -3716,12 +3716,14 @@ components:
           type: string
         by:
           anyOf:
-          - minLength: 1
+          - maxLength: 200
+            minLength: 1
             type: string
           - $ref: '#/components/schemas/StoredDerivedV2_Level'
           - items:
               anyOf:
-              - minLength: 1
+              - maxLength: 200
+                minLength: 1
                 type: string
               - $ref: '#/components/schemas/StoredDerivedV2_Level'
             minItems: 1
@@ -3746,11 +3748,13 @@ components:
       additionalProperties: false
       properties:
         column:
+          maxLength: 200
           minLength: 1
           title: Column
           type: string
         in:
           items:
+            maxLength: 500
             minLength: 1
             type: string
           minItems: 1
@@ -3797,6 +3801,7 @@ components:
       additionalProperties: false
       properties:
         column:
+          maxLength: 200
           minLength: 1
           title: Column
           type: string
@@ -3812,7 +3817,8 @@ components:
           type: string
         value:
           anyOf:
-          - type: string
+          - maxLength: 21
+            type: string
           - type: integer
           - type: number
           title: Value
@@ -3937,6 +3943,7 @@ components:
           title: Of
           type: string
         by:
+          maxLength: 200
           minLength: 1
           title: By
           type: string
@@ -3952,6 +3959,7 @@ components:
       additionalProperties: false
       properties:
         last:
+          maximum: 10000
           minimum: 1
           title: Last
           type: integer
@@ -3964,6 +3972,7 @@ components:
       properties:
         latest:
           maximum: 0
+          minimum: -9999
           title: Latest
           type: integer
       required:
@@ -3974,6 +3983,7 @@ components:
       additionalProperties: false
       properties:
         role:
+          maxLength: 200
           minLength: 1
           title: Role
           type: string
@@ -4053,6 +4063,7 @@ components:
           title: Of
           type: string
         by:
+          maxLength: 200
           minLength: 1
           title: By
           type: string

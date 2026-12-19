@@ -19,7 +19,9 @@ from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    StoredBytesMismatch,
 )
+from dfo_apis.stores.specs.identity import stored_identity
 from dfo_apis.stores.specs.runtime import mint_version, registry_projection
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
@@ -72,7 +74,16 @@ def read_stored_definitions(
 ) -> tuple[set[str], dict[str, StoredDefinition]]:
     """Inside `tx`, the quarantined ids that refuse a read of `spec_ids` (`_quarantined`) and
     the stored definition of each registered one, at `schema_version` or its highest stored
-    version."""
+    version.
+
+    An identity version 2 definition is read from its registry bytes, which are the canonical
+    bytes written once at registration, proved by themselves (`identity.stored_identity`) and
+    decoded (`registry_projection`), with no alias table, taxonomy or graph read.
+
+    Raises:
+        StoredBytesMismatch: the registry bytes of an identity version 2 id do not hash to
+            that id.
+    """
     placeholders = ", ".join(["%s"] * len(spec_ids))
     quarantined_ids = _quarantined(tx, spec_ids)
     registry_rows = tx.fetch_all(
@@ -108,22 +119,45 @@ def read_stored_definitions(
         registry_row = registry_by_id.get(spec_id)
         if registry_row is None:
             continue
-        definition = cast(Mapping[str, object], definition_row["definition"])
-        identity = definition["identity"]
-        if isinstance(identity, (bytes, str)):
-            identity = json.loads(identity)
         version = cast(str, registry_row["identity_version"])
-        if version == "2" and mint_version() != 2:
-            continue
+        identity_bytes = cast(bytes, registry_row["identity_bytes"])
+        identity_digest = cast(str, registry_row["identity_digest"])
+        if version == "2":
+            if mint_version() != 2:
+                continue
+            identity = json.loads(stored_identity(spec_id, identity_bytes).identity_bytes)
+        else:
+            definition = cast(Mapping[str, object], definition_row["definition"])
+            identity = definition["identity"]
+            if isinstance(identity, (bytes, str)):
+                identity = json.loads(identity)
         result[spec_id] = StoredDefinition(
             spec_id=spec_id,
             schema_version=cast(int, definition_row["schema_version"]),
             identity=registry_projection(cast(dict, identity), version),
-            identity_bytes=cast(bytes, registry_row["identity_bytes"]),
-            identity_digest=cast(str, registry_row["identity_digest"]),
+            identity_bytes=identity_bytes,
+            identity_digest=identity_digest,
             identity_version=version,
         )
     return quarantined_ids, result
+
+
+def held_v2_bytes(tx: Transaction, spec_id: str) -> bytes | None:
+    """Inside `tx`, the identity version 2 bytes the registry holds under `spec_id`, proved by
+    themselves (`identity.stored_identity`), or `None` when it holds no version 2 row there.
+
+    Raises:
+        StoredBytesMismatch: the bytes do not hash to `spec_id`.
+        IdentityError: as `identity.stored_identity` raises.
+    """
+    row = tx.fetch_one(
+        "SELECT identity_bytes FROM datasets.spec_registry "
+        "WHERE spec_id = %s AND identity_version = '2'",
+        (spec_id,),
+    )
+    if row is None:
+        return None
+    return stored_identity(spec_id, cast(bytes, row["identity_bytes"])).identity_bytes
 
 
 def refused_ids(tx: Transaction, spec_ids: Sequence[str]) -> set[str]:
@@ -220,6 +254,8 @@ class LiveSpecReader:
                 quarantined_ids, result = read_stored_definitions(
                     tx, spec_ids, schema_version=schema_version
                 )
+        except StoredBytesMismatch:
+            raise
         except PoolTimeoutError as exc:
             failure = f"reading spec_id(s) {spec_ids!r} failed: {safe_diagnostics(exc)}"
             unavailable = True

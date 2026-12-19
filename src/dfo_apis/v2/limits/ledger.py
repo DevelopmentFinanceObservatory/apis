@@ -1,18 +1,50 @@
 """Model spend and daily counts of `/v2`, kept in `datasets.daily_count`.
 
-Spend is reserved before it is spent. Before a model call `SpendLedger.reserve` adds the most
-the call can cost (`dfo_apis.v2.limits.prices.max_cost_micros`) to the caller's tier rows. They are the
-tier's row for the UTC day and, for an anonymous caller, the anonymous row for the clock hour.
-One statement adds to every row only while every total stays within its ceiling, so concurrent
-reservations cannot overrun one. With `parts` the same statement adds an answer's parts to the
-caller's daily `answer` rows, so the counts and reservation are written together or not at
-all. A guest has a subject row and shares its address row with other callers there. An answer's parts counted past those it delivers are taken back from the count of the day
-that counted them (`release_parts`). After the call `SpendLedger.settle` corrects the rows once, to the actual cost, in the
-day and hour the reservation names, so a call that spans midnight is corrected in the day it
-reserved. A correction charges at most the amount reserved, so a settlement never takes a row
-past its ceiling; a cost above it is a broken bound, which the spend scope logs as an
-overshoot. A call whose outcome is unknown stays unsettled and keeps its full reservation. A
-retry reserves again, when it is sent, in the day and hour it is sent.
+Spend is reserved before it is spent. Before an answer's model calls `SpendLedger.reserve`
+adds the most they can cost to the caller's tier rows. They are the tier's row for the UTC day
+and, for an anonymous caller, the anonymous row for the clock hour. A spend row keeps what
+settled calls cost, `spend_micros`, apart from what open reservations add, `reserved_micros`
+and `prior_reserved_micros`. One statement adds a reservation to every row only while every
+row's spent plus reserved stays within its ceiling, so concurrent reservations cannot overrun
+one. With `parts` the same statement adds an answer's parts to the caller's daily `answer`
+rows, so the counts and reservation are written together or not at all. A guest has a subject
+row and shares its address row with other callers there. An answer's parts counted past those
+it delivers are taken back from the count of the day that counted them (`release_parts`).
+
+`SpendLedger.settle` closes a reservation once, in the day and hour it names, so spend that
+spans midnight is settled in the day it reserved: it releases the whole reservation and adds
+the actual cost to the spent total. A settlement charges at most the amount reserved, so it
+never takes spent plus reserved up; a cost above it is a broken bound, which the spend scope
+logs as an overshoot.
+
+Every reservation is settled at every exit of its answer (`spend.RequestSpend.close`): at
+what its calls cost, or at its whole amount where a call's outcome is unknown. An answer's
+settlement the store refuses is retried for `spend.SETTLE_RETRY_S`. A reservation never settled, because its
+process stopped or the store refused every retry, is counted out by its slot. Each row counts reservations in two slots of `RESERVATION_SLOT_S`
+seconds: the row's slot, `reserved_slot`, and the one before it. A reservation moves the row to
+the reservation's slot, moving the old slot's amount to `prior_reserved_micros` when it is
+the one before and dropping it otherwise, and every check counts only what the two slots contain.
+So an unsettled reservation stops counting between one and two slots after it was made, in
+the statement that checks the next reservation, with no sweep. `RESERVATION_SLOT_S` outlasts
+the longest answer, so a reservation is not counted out while its answer can still spend it.
+A settlement takes its amount from the slot it was made in, or from nothing once that slot
+has been counted out. So recorded spend trails real spend only by the answers in flight on an
+instance that stops, or through a store outage longer than the settlement's retries, and by
+at most each such answer's cost.
+
+A settlement whose commit failed while it was sent may have been written, and resolves to the
+larger charge. An answer's settlement is retried with no release (`settle` without
+`release`): it adds the cost and leaves the reservation in its slot. If the first attempt
+landed, the answer's cost is recorded twice in its hour and day. If it did not, the
+reservation stays counted until its slot is counted out, and the cost is recorded once. Both
+overstate spend, so both refuse sooner, and no reservation is ever released twice. The
+retries stop at the second attempt that may have committed. A service call's settlement, a
+refund, is not retried when the store refuses it or its commit fails, so the call stays
+charged at most its whole reservation. Each such case is logged at warning with its
+micro-USD.
+
+A service call's reservation (`spent`) joins the spent total when it is made and its
+settlement takes back what the call did not cost, so one never settled stays charged in full.
 
 | Tier         | Spend rows                         | Ceiling                                     |
 | :----------- | :--------------------------------- | :------------------------------------------ |
@@ -26,8 +58,13 @@ the same statement. The shares are read from the current `SpendSettings` on ever
 revisions with different splits, or a split changed during the day, can both admit a share's
 reservation. The total row keeps the day to the ceiling.
 
-A spent share refuses `503 model_unavailable` with `Retry-After` until the window ends
-(`SpendExhausted`). A daily count over the tier's limit (`x-limits` in the contract) refuses
+A refused reservation answers `503 model_unavailable` (`SpendExhausted`). When the spent
+total alone leaves room for it, open reservations refused it, and they settle within seconds:
+cause `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent: cause
+`spend_share_spent` with `Retry-After` until the window ends. Of several rows that refuse a
+reservation, one whose spent total alone refuses it is reported, with its own window.
+
+A daily count over the tier's limit (`x-limits` in the contract) refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
 (`CountExhausted`).
 
@@ -39,8 +76,8 @@ within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`), and under a count's `deadline` n
 it. A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs only with its
 reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
-read) that the store cannot write is skipped, and the request is served. A correction or a release the
-store cannot write is skipped too, which keeps the full reservation or count. A correction or a
+read) that the store cannot write is skipped, and the request is served. A release the store
+cannot write is skipped too, which keeps the full count. A settlement or a
 release runs under its deadline, `CLEANUP_BOUND_S` from when it starts, in place of the
 request's, so one made after the request's deadline has passed writes all the same.
 
@@ -78,6 +115,11 @@ STATEMENT_TIMEOUT = f"{_STATEMENT_TIMEOUT_MS}ms"
 # The bound of a correction or a release: a borrow, a lock wait and a statement.
 CLEANUP_BOUND_S = 1.0
 SPEND_CLASS = "spend"
+RESERVATION_SLOT_S = 120
+"""The seconds of one reservation slot (module docstring): past route 4's longest answer, the
+90 s resubmit read and its 2 s grace, with room for the settlement's cleanup bound."""
+IN_FLIGHT_RETRY_S = 5
+"""The `Retry-After` of a refusal that open reservations caused."""
 # The caller key of the day row every reservation adds to, limited by the whole ceiling.
 TOTAL_KEY = "tier:total"
 ANSWER_CLASS = "answer"
@@ -160,15 +202,30 @@ class Window:
         )
 
 
+class Settled(StrEnum):
+    """How a settlement ended (`SpendLedger.settle`): `written`; `refused`, a store fault
+    before its commit was sent, so nothing was written; `ambiguous`, a fault while its commit
+    was sent, so it may have been written; `broken`, a reservation with no rows."""
+
+    WRITTEN = "written"
+    REFUSED = "refused"
+    AMBIGUOUS = "ambiguous"
+    BROKEN = "broken"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Reservation:
-    """Spend added to a share's rows before a model call: the day row of `day` and, for the
-    anonymous share, the hour row of `hour`."""
+    """Spend reserved on a share's rows and the total row: the day rows of `day` and, for the
+    anonymous share, the hour row of `hour`. `slots` names the reservation slot each spend row
+    counts it in, as caller key, hour and slot. A `spent` reservation was added to the spent
+    total, and its settlement gives back what the calls did not cost (`SpendLedger.reserve`)."""
 
     share: Share
     day: date
     hour: int | None
     amount_micros: int
+    slots: tuple[tuple[str, int | None, int], ...] = ()
+    spent: bool = False
 
 
 class LedgerUnavailable(ProblemError):
@@ -181,18 +238,36 @@ class LedgerUnavailable(ProblemError):
 
 
 class SpendExhausted(ProblemError):
-    """A share's spend for the day, or the anonymous spend for the hour, is at its ceiling.
-    `Retry-After` counts to the end of that window."""
+    """A share's spend for the day, or the anonymous spend for the hour, would pass its ceiling,
+    counting what is spent and what open reservations have. `window.used` is the two together.
 
-    def __init__(self, *, share: Share, hourly: bool, window: Window) -> None:
+    `in_flight` says the spent total alone leaves room for the reservation, so open
+    reservations refused it: cause `spend_in_flight`, `Retry-After` `IN_FLIGHT_RETRY_S`.
+    Otherwise the share is spent: cause `spend_share_spent`, `Retry-After` to the end of the
+    window."""
+
+    def __init__(
+        self, *, share: Share, hourly: bool, window: Window, in_flight: bool = False
+    ) -> None:
         self.share = share
         self.hourly = hourly
         self.window = window
+        self.in_flight = in_flight
         period = "clock hour" if hourly else "UTC day"
+        if in_flight:
+            super().__init__(
+                "model_unavailable",
+                detail=f"the {share} model-spend share for this {period} is reserved by answers "
+                "in progress; retry shortly",
+                retry_after=IN_FLIGHT_RETRY_S,
+                cause="spend_in_flight",
+            )
+            return
         super().__init__(
             "model_unavailable",
             detail=f"the {share} model-spend share for this {period} is spent",
             retry_after=window.reset_seconds,
+            cause="spend_share_spent",
         )
 
 
@@ -244,6 +319,7 @@ class _Add:
     hour: int | None = None
     count: int = 0
     count_limit: int | None = None
+    reserve_micros: int = 0
     spend_micros: int = 0
     spend_limit_micros: int | None = None
 
@@ -258,48 +334,85 @@ class _Refused(Exception):
         self.used = used
 
 
-_ADD_ROW = "(%s, %s, %s::date, %s::smallint, %s::bigint, %s::bigint, %s::bigint, %s::bigint)"
+_ADD_ROW = (
+    "(%s, %s, %s::date, %s::smallint, %s::bigint, %s::bigint, %s::bigint, %s::bigint,"
+    " %s::bigint, %s::bigint)"
+)
+
+# The open reservations a row counts at the slot `{slot}` (module docstring). A row ahead of
+# `{slot}`, moved there by an instance whose clock runs ahead, counts both of its slots.
+_LIVE_RESERVED = """CASE WHEN {row}.reserved_slot >= {slot}
+          THEN {row}.reserved_micros + {row}.prior_reserved_micros
+          WHEN {row}.reserved_slot = {slot} - 1 THEN {row}.reserved_micros
+          ELSE 0 END"""
 
 # Rows are written in one order, so two statements over the same rows lock them alike. A new
 # row past its limit is not inserted, and an existing one is not updated, so it is missing
-# from the rows returned.
+# from the rows returned. Every expression of the update reads the row as it was.
 _ADD_SQL = """
 INSERT INTO datasets.daily_count AS d
-    (caller_key, class, day, hour, count, count_limit, spend_micros, spend_limit_micros)
-SELECT w.caller_key, w.class, w.day, w.hour, w.count, w.count_limit, w.spend_micros,
-       w.spend_limit_micros
-  FROM (VALUES {rows}) AS w (caller_key, class, day, hour, count, count_limit, spend_micros,
-                             spend_limit_micros)
+    (caller_key, class, day, hour, count, count_limit, reserved_micros, spend_micros,
+     spend_limit_micros, reserved_slot)
+SELECT w.caller_key, w.class, w.day, w.hour, w.count, w.count_limit, w.reserve_micros,
+       w.spend_micros, w.spend_limit_micros, w.slot
+  FROM (VALUES {rows}) AS w (caller_key, class, day, hour, count, count_limit, reserve_micros,
+                             spend_micros, spend_limit_micros, slot)
  WHERE (w.count_limit IS NULL OR w.count <= w.count_limit)
-   AND (w.spend_limit_micros IS NULL OR w.spend_micros <= w.spend_limit_micros)
+   AND (w.spend_limit_micros IS NULL
+        OR w.reserve_micros + w.spend_micros <= w.spend_limit_micros)
  ORDER BY w.caller_key, w.class, w.hour NULLS FIRST
 ON CONFLICT ON CONSTRAINT daily_count_window DO UPDATE
    SET count = d.count + excluded.count,
        count_limit = excluded.count_limit,
        spend_micros = d.spend_micros + excluded.spend_micros,
+       reserved_micros = excluded.reserved_micros
+           + CASE WHEN d.reserved_slot >= excluded.reserved_slot THEN d.reserved_micros
+                  ELSE 0 END,
+       prior_reserved_micros = CASE
+           WHEN d.reserved_slot >= excluded.reserved_slot THEN d.prior_reserved_micros
+           WHEN d.reserved_slot = excluded.reserved_slot - 1 THEN d.reserved_micros
+           ELSE 0 END,
+       reserved_slot = greatest(d.reserved_slot, excluded.reserved_slot),
        spend_limit_micros = excluded.spend_limit_micros
  WHERE (excluded.count_limit IS NULL OR d.count + excluded.count <= excluded.count_limit)
    AND (excluded.spend_limit_micros IS NULL
-        OR d.spend_micros + excluded.spend_micros <= excluded.spend_limit_micros)
-RETURNING d.caller_key, d.class, d.hour
+        OR d.spend_micros + {live} + excluded.reserved_micros + excluded.spend_micros
+           <= excluded.spend_limit_micros)
+RETURNING d.caller_key, d.class, d.hour, d.reserved_slot
 """
 
-# The share's rows and the total row, locked in `_ADD_SQL`'s order.
+_SETTLE_ROW = "(%s::text, %s::smallint, %s::bigint)"
+
+# The reservation's spend rows, each with the slot it was made in, locked in `_ADD_SQL`'s
+# order. The amount released leaves that slot, or nothing once the slot is counted out, and the
+# change to the spent total joins it: the cost charged, or for a spent reservation what the
+# calls did not cost, taken back. `short` marks a row whose slot held less than the amount
+# released, which a release made once never meets; the floor of zero keeps the row valid.
 _SETTLE_SQL = """
-WITH locked AS (
-    SELECT caller_key, class, day, hour
-      FROM datasets.daily_count
-     WHERE class = 'spend' AND day = %s
-       AND ((caller_key = %s AND (hour IS NULL OR hour = %s))
-            OR (caller_key = %s AND hour IS NULL))
-     ORDER BY caller_key, hour NULLS FIRST
-       FOR UPDATE
+WITH made (caller_key, hour, slot) AS (VALUES {rows}),
+locked AS (
+    SELECT d.caller_key, d.class, d.day, d.hour, made.slot, d.reserved_slot AS was_slot,
+           d.reserved_micros AS was_reserved, d.prior_reserved_micros AS was_prior
+      FROM datasets.daily_count AS d
+      JOIN made ON d.caller_key = made.caller_key AND d.hour IS NOT DISTINCT FROM made.hour
+     WHERE d.class = 'spend' AND d.day = %s
+     ORDER BY d.caller_key, d.hour NULLS FIRST
+       FOR UPDATE OF d
 )
 UPDATE datasets.daily_count AS d
-   SET spend_micros = greatest(0, d.spend_micros - %s + %s)
+   SET spend_micros = d.spend_micros + %s,
+       reserved_micros = CASE WHEN d.reserved_slot = locked.slot
+                              THEN greatest(0, d.reserved_micros - %s)
+                              ELSE d.reserved_micros END,
+       prior_reserved_micros = CASE WHEN d.reserved_slot = locked.slot + 1
+                                    THEN greatest(0, d.prior_reserved_micros - %s)
+                                    ELSE d.prior_reserved_micros END
   FROM locked
  WHERE d.caller_key = locked.caller_key AND d.class = locked.class AND d.day = locked.day
    AND d.hour IS NOT DISTINCT FROM locked.hour
+RETURNING d.caller_key, d.hour,
+          (locked.was_slot = locked.slot AND locked.was_reserved < %s)
+          OR (locked.was_slot = locked.slot + 1 AND locked.was_prior < %s) AS short
 """
 
 _RELEASE_SQL = """
@@ -316,6 +429,11 @@ UPDATE datasets.daily_count AS d
  WHERE d.caller_key = locked.caller_key AND d.class = locked.class AND d.day = locked.day
    AND d.hour IS NULL
 """
+
+
+def reservation_slot(now: datetime) -> int:
+    """The reservation slot of `now` (module docstring)."""
+    return int(now.timestamp()) // RESERVATION_SLOT_S
 
 
 def _seconds_to_hour_end(now: datetime) -> int:
@@ -337,18 +455,23 @@ class SpendLedger:
         max_cost_micros: int,
         *,
         parts: int = 0,
+        spent: bool = False,
         now: datetime | None = None,
     ) -> Reservation:
         """Add `max_cost_micros` to the caller's tier rows, and `parts` to its daily `answer`
-        count, all or none.
+        count, all or none. A `spent` reservation joins the rows' spent total at once and is
+        never counted out, so a call whose settlement never comes is charged its whole
+        reservation. A service call reserves so, since nothing closes its calls; an answer
+        reserves in its slot, since `RequestSpend.close` settles it.
 
         Raises:
             CountExhausted: the `answer` count would pass the tier's daily limit.
             SpendExhausted: the share's day, the anonymous hour, or the whole day would pass
-                its ceiling.
+                its ceiling, counting what is spent and what open reservations have.
             LedgerUnavailable: the store failed or the statement timed out.
         """
         now = now or datetime.now(UTC)
+        amounts = {"spend_micros" if spent else "reserve_micros": max_cost_micros}
         share = share_of(caller.tier)
         day = utc_day(now)
         hour = now.astimezone(UTC).hour if share is Share.ANONYMOUS else None
@@ -362,14 +485,14 @@ class SpendLedger:
                 caller_key=share.key,
                 metered_class=SPEND_CLASS,
                 day=day,
-                spend_micros=max_cost_micros,
+                **amounts,
                 spend_limit_micros=daily_ceiling,
             ),
             _Add(
                 caller_key=TOTAL_KEY,
                 metered_class=SPEND_CLASS,
                 day=day,
-                spend_micros=max_cost_micros,
+                **amounts,
                 spend_limit_micros=self._settings.ceiling_micros,
             ),
         ]
@@ -380,43 +503,67 @@ class SpendLedger:
                     metered_class=SPEND_CLASS,
                     day=day,
                     hour=hour,
-                    spend_micros=max_cost_micros,
+                    **amounts,
                     spend_limit_micros=self._settings.anonymous_hourly_micros,
                 )
             )
         if parts > 0:
             adds.extend(self._count_adds(caller, parts, day))
         try:
-            self._add(adds, f"reserving spend of {caller.key!r}")
+            slots = self._add(adds, f"reserving spend of {caller.key!r}", now=now)
         except _Refused as refused:
             raise self._refusal(refused, now, share=share) from None
         except _StoreFailed:
             raise LedgerUnavailable() from None
-        return Reservation(share=share, day=day, hour=hour, amount_micros=max_cost_micros)
+        return Reservation(
+            share=share,
+            day=day,
+            hour=hour,
+            amount_micros=max_cost_micros,
+            slots=slots,
+            spent=spent,
+        )
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> bool:
-        """Correct the reservation's rows, its share's and the total row, once, from the amount
-        reserved to `actual_cost_micros`, charging at most the amount reserved. So no correction
-        takes a row past the ceiling its reservation was admitted under. A store fault skips
-        the correction, which keeps the full reservation, and returns False. Runs under the
-        ledger's deadline (`CLEANUP_BOUND_S`)."""
-        charged = min(actual_cost_micros, reservation.amount_micros)
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+    ) -> Settled:
+        """Close the reservation on its rows, its share's and the total row, once: release the
+        whole amount reserved and add `actual_cost_micros` to the spent total, charging at most
+        the amount reserved. A `spent` reservation is in the spent total already, so its
+        settlement takes back what the calls did not cost. So no settlement takes spent plus
+        reserved past the ceiling the reservation was admitted under. Returns how it ended
+        (`Settled`): a store fault before the commit was sent writes nothing, and one while it
+        was sent may have written it, and the spend scope retries or stops by that (module
+        docstring). A reservation with no rows is broken: it is logged at error and writes
+        nothing. Without `release` the settlement only adds the charge and leaves the
+        reservation in its slot, as a retry after an attempt that may have committed does, so
+        no reservation is released twice. A release past what its slot holds is a broken
+        bound, logged at error. Runs under the ledger's deadline (`CLEANUP_BOUND_S`)."""
+        amount = reservation.amount_micros
+        if not reservation.slots:
+            logger.error(
+                "a reservation came back without its rows, so it is not settled",
+                extra={"spend_reserved_micros": amount},
+            )
+            return Settled.BROKEN
+        charged = min(actual_cost_micros, amount)
+        spend_change, released = (charged - amount, 0) if reservation.spent else (charged, amount)
+        if not release:
+            released = 0
+        params: list[object] = [value for row in reservation.slots for value in row]
+        params += [reservation.day, spend_change, released, released, released, released]
+        sql = _SETTLE_SQL.format(rows=", ".join([_SETTLE_ROW] * len(reservation.slots)))
         try:
             with self._transaction("settling a reservation", cleanup=True) as tx:
-                tx.execute(
-                    _SETTLE_SQL,
-                    (
-                        reservation.day,
-                        reservation.share.key,
-                        reservation.hour,
-                        TOTAL_KEY,
-                        reservation.amount_micros,
-                        charged,
-                    ),
-                )
-        except _StoreFailed:
-            return False
-        return True
+                rows = tx.fetch_all(sql, params)
+        except _StoreFailed as failed:
+            return Settled.AMBIGUOUS if failed.committing else Settled.REFUSED
+        if short := [(row["caller_key"], row["hour"]) for row in rows if row["short"]]:
+            logger.error(
+                "a settlement released more than its slot held",
+                extra={"spend_released_micros": released, "spend_short_rows": short},
+            )
+        return Settled.WRITTEN
 
     def count(
         self,
@@ -485,7 +632,7 @@ class SpendLedger:
         first = adds[0]
         doing = f"counting {first.metered_class} of {first.caller_key!r}"
         try:
-            self._add(adds, doing, deadline=deadline)
+            self._add(adds, doing, now=now, deadline=deadline)
         except _Refused as refused:
             raise self._refusal(refused, now, share=None) from None
         except _StoreFailed:
@@ -513,7 +660,7 @@ class SpendLedger:
         try:
             with self._transaction("reading a daily count") as tx:
                 for add in adds:
-                    used = _read_row(tx, add)
+                    used = _read_row(tx, add, slot=reservation_slot(now))
                     if used is not None and add.count_limit is not None:
                         windows.append(
                             Window(
@@ -535,8 +682,9 @@ class SpendLedger:
         instant, leaves. The request's bound deadline narrows `deadline`. A `cleanup`
         transaction binds `CLEANUP_BOUND_S` from now in its place. A store fault, a timeout or
         a deadline passed before the first statement raises `_StoreFailed` after the
-        transaction rolls back."""
-        failed = False
+        transaction rolls back. A fault once the statements have run, while the commit is sent,
+        raises it with `committing`, since the commit may have landed."""
+        failed = committing = False
         if cleanup:
             deadline = narrowed = time.monotonic() + CLEANUP_BOUND_S
         else:
@@ -556,21 +704,31 @@ class SpendLedger:
                     (lock_timeout, statement_timeout),
                 )
                 yield tx
+                committing = True
         except _Refused:
             raise
         except Exception as exc:
             logger.warning("%s failed: %s", doing, safe_diagnostics(exc))
             failed = True
         if failed:
-            raise _StoreFailed
+            raise _StoreFailed(committing=committing)
 
-    def _add(self, adds: Sequence[_Add], doing: str, *, deadline: float | None = None) -> None:
-        """Write `adds` in one statement, all or none.
+    def _add(
+        self,
+        adds: Sequence[_Add],
+        doing: str,
+        *,
+        now: datetime,
+        deadline: float | None = None,
+    ) -> tuple[tuple[str, int | None, int], ...]:
+        """Write `adds` in one statement, all or none, and return the slot each spend row
+        counts its reservation in, as caller key, hour and slot.
 
         Raises:
             _Refused: an addition would pass its row's limit. Nothing is written.
             _StoreFailed: the store failed or the statement timed out.
         """
+        slot = reservation_slot(now)
         params: list[object] = []
         for add in adds:
             params += [
@@ -580,25 +738,37 @@ class SpendLedger:
                 add.hour,
                 add.count,
                 add.count_limit,
+                add.reserve_micros,
                 add.spend_micros,
                 add.spend_limit_micros,
+                slot,
             ]
-        sql = _ADD_SQL.format(rows=", ".join([_ADD_ROW] * len(adds)))
+        sql = _ADD_SQL.format(
+            rows=", ".join([_ADD_ROW] * len(adds)),
+            live=_LIVE_RESERVED.format(row="d", slot="excluded.reserved_slot"),
+        )
         with self._transaction(doing, deadline=deadline) as tx:
-            written = {
-                (str(row["caller_key"]), str(row["class"]), row["hour"])
-                for row in tx.fetch_all(sql, params)
-            }
+            returned = tx.fetch_all(sql, params)
+            written = {(str(row["caller_key"]), str(row["class"]), row["hour"]) for row in returned}
             refused = [add for add in _in_refusal_order(adds) if add.row not in written]
             if not refused:
-                return
+                return tuple(
+                    (str(row["caller_key"]), _hour(row), _bigint(row, "reserved_slot"))
+                    for row in returned
+                    if row["class"] == SPEND_CLASS
+                )
             first = refused[0]
             if first.metered_class == SPEND_CLASS:
-                raise _Refused(first, _read_row(tx, first))
+                # Counts sort first, so every refused row is a spend row. A row whose spent
+                # total alone refuses the reservation is reported before one that open
+                # reservations refused, since a retry clears only the second.
+                read = [(add, _read_row(tx, add, slot=slot)) for add in refused]
+                spent = [pair for pair in read if not _in_flight(*pair)]
+                raise _Refused(*(spent or read)[0])
             # A guest's subject and address share a limit. Report the tighter
             # window even when neither row admitted the request.
             counts = (
-                (add, _read_row(tx, add))
+                (add, _read_row(tx, add, slot=slot))
                 for add in refused
                 if add.metered_class == first.metered_class
             )
@@ -611,14 +781,18 @@ class SpendLedger:
         used = refused.used or {}
         if add.metered_class == SPEND_CLASS:
             hourly = add.hour is not None
+            limit = add.spend_limit_micros or 0
+            spent = _bigint(used, "spend_micros")
             window = Window(
-                limit=add.spend_limit_micros or 0,
-                used=_bigint(used, "spend_micros"),
+                limit=limit,
+                used=spent + _bigint(used, "reserved_micros"),
                 reset_seconds=_seconds_to_hour_end(now) if hourly else seconds_to_reset(now),
             )
             if add.caller_key != TOTAL_KEY or share is None:
                 share = Share.ANONYMOUS if add.caller_key == Share.ANONYMOUS.key else Share.OTHER
-            return SpendExhausted(share=share, hourly=hourly, window=window)
+            return SpendExhausted(
+                share=share, hourly=hourly, window=window, in_flight=_in_flight(add, used)
+            )
         window = Window(
             limit=add.count_limit or 0,
             used=_bigint(used, "count"),
@@ -628,7 +802,19 @@ class SpendLedger:
 
 
 class _StoreFailed(Exception):
-    """The store failed or a statement timed out. The transaction rolled back."""
+    """The store failed or a statement timed out. The transaction rolled back, unless the
+    failure came while it committed (`committing`), when it may have committed."""
+
+    def __init__(self, *, committing: bool = False) -> None:
+        super().__init__()
+        self.committing = committing
+
+
+def _in_flight(add: _Add, used: Mapping[str, object] | None) -> bool:
+    """Whether the spend row's spent total in `used` alone leaves room for `add`, so open
+    reservations refused it."""
+    spent = _bigint(used or {}, "spend_micros")
+    return spent + add.reserve_micros + add.spend_micros <= (add.spend_limit_micros or 0)
 
 
 def _in_refusal_order(adds: Sequence[_Add]) -> list[_Add]:
@@ -644,11 +830,24 @@ def _bigint(row: Mapping[str, object], column: str) -> int:
     return value
 
 
-def _read_row(tx: Transaction, add: _Add) -> Mapping[str, object] | None:
+def _hour(row: Mapping[str, object]) -> int | None:
+    hour = row["hour"]
+    assert hour is None or isinstance(hour, int)
+    return hour
+
+
+_READ_ROW_SQL = (
+    "SELECT count, spend_micros, "
+    + _LIVE_RESERVED.format(row="r", slot="%s::bigint")
+    + " AS reserved_micros FROM datasets.daily_count AS r WHERE caller_key = %s"
+    " AND class = %s AND day = %s AND hour IS NOT DISTINCT FROM %s"
+)
+
+
+def _read_row(tx: Transaction, add: _Add, *, slot: int) -> Mapping[str, object] | None:
+    """The row's count, its spent total, and the open reservations it counts at `slot`."""
     return tx.fetch_one(
-        "SELECT count, spend_micros FROM datasets.daily_count "
-        "WHERE caller_key = %s AND class = %s AND day = %s AND hour IS NOT DISTINCT FROM %s",
-        (add.caller_key, add.metered_class, add.day, add.hour),
+        _READ_ROW_SQL, (slot, slot, add.caller_key, add.metered_class, add.day, add.hour)
     )
 
 
@@ -658,8 +857,10 @@ __all__ = [
     "CITE_CLASS",
     "CLEANUP_BOUND_S",
     "COMPONENT_CLASS",
+    "IN_FLIGHT_RETRY_S",
     "RATE_LIMIT_HEADERS",
     "READ_HEAVY_CLASS",
+    "RESERVATION_SLOT_S",
     "SPEND_CLASS",
     "TOKENLESS_COMPONENT_CLASS",
     "TOTAL_KEY",
@@ -667,6 +868,7 @@ __all__ = [
     "CountExhausted",
     "LedgerUnavailable",
     "Reservation",
+    "Settled",
     "Share",
     "SpendExhausted",
     "SpendLedger",
@@ -675,5 +877,6 @@ __all__ = [
     "component_count_problem",
     "daily_limit",
     "rate_limit_headers",
+    "reservation_slot",
     "share_of",
 ]

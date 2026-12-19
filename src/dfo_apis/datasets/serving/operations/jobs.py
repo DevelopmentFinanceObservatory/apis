@@ -32,8 +32,9 @@ A lapsed lease is lost progress of unknown cause. `settle_lapsed` counts the lap
 A claim whose derived build finds an input's job live in another caller's hands returns the
 job to `pending` (`defer`) and runs no attempt. Its claim still increments `attempt_count`,
 the fencing token every write checks, so no two claims share a token. `deferrals` counts those
-returns, and the cap reads `attempt_count - deferrals`, the attempts that ran. The deferred job
-records the input's job in `waiting_on`, which the next claim keeps and `record_inputs` clears.
+returns and route 8's hand-offs of an inline build to the worker (`hand_off`), and the cap
+reads `attempt_count - deferrals`, the attempts that ran. The deferred job records the input's
+job in `waiting_on`, which the next claim keeps and `record_inputs` clears.
 When that job publishes, fails or completes, its runner dispatches each `pending` job that
 waits on it (`waiters`), as does a settle of its lapsed lease that fails it
 (`dispatch.claim_and_dispatch_job`, the worker's claim), and the `recover` task's re-dispatch
@@ -46,8 +47,12 @@ backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
 lock. Only an insert counts against either cap: a request that joins a live job is never refused
 by them, and a worker request reads its key again once it has the lock, so one that lost the
-race to a same-key insert joins that job. A queued job makes v1's move facts sweep yield
-(`foreground_waiting`) only at `foreground` priority.
+race to a same-key insert joins that job. The hand-off of an inline job to the worker
+(`hand_off`) meets both caps as a worker insert does, and fails the job at its attempt when it
+is over one. The caller cap is the starting caller's, so a job failed at it reads as that
+caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
+(`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+`foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
 at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
@@ -214,6 +219,34 @@ BUILD_INTERRUPTED: Mapping[str, object] = {
     "action": "retry",
     "detail": f"The build stopped {JOB_MAX_ATTEMPTS} times before it finished.",
 }
+# The problems a hand-off fails an inline job with when the worker job it would become meets a
+# cap `create_or_join` checks: what route 8 answers for the same cap at a worker insert.
+BACKLOG_FULL: Mapping[str, object] = {
+    "status": 503,
+    "code": "capacity_exhausted",
+    "action": "retry",
+    "detail": "The build queue is full.",
+    "retry_after": 30,
+}
+CALLER_QUEUE_FULL: Mapping[str, object] = {
+    "status": 429,
+    "code": "rate_limited",
+    "cause": "caller_queue_full",
+    "action": "retry",
+    "detail": f"A caller may have {CALLER_QUEUED_MAX} queued builds.",
+    "retry_after": 60,
+}
+# The problem of a job failed with `CALLER_QUEUE_FULL` as any caller other than the job's own
+# reads it (`problem_for`): the cap was the starting caller's, and a retry by another caller
+# inserts a build of its own.
+JOINED_QUEUE_FULL: Mapping[str, object] = {
+    "status": 503,
+    "code": "capacity_exhausted",
+    "action": "retry",
+    "detail": "The build this request joined was stopped at its starting caller's queue cap. "
+    "Ask again to start a build of your own.",
+    "retry_after": 3,
+}
 FILES_REPLACED: Mapping[str, object] = {
     "status": 410,
     "code": "version_expired",
@@ -340,7 +373,8 @@ class Job:
     `memory_fraction` the instance memory that write recorded. `inputs` are the input versions
     the current attempt resolved. `problem` is the body a failed job ends with, `INTERNAL_ERROR`
     on a job v1's abandonment failed. `result_version` is the `cv_` a
-    succeeded job published. `deferrals` counts the claims `defer` returned to the queue, and
+    succeeded job published. `deferrals` counts the claims `defer` returned to the queue and
+    the inline attempts route 8 handed to the worker (`LiveJobStore.hand_off`), and
     `waiting_on` is the job a deferred job waits on, kept through the next claim so the resumed
     attempt can read that job's outcome, and cleared when the attempt records its inputs
     (`record_inputs`). `options` is the JSON object the insert stored. Route 8 stores an empty
@@ -1045,9 +1079,12 @@ class LiveJobStore:
                 return raised, True
         return found, False
 
-    def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
+    def _check_backlog(
+        self, tx: Transaction, clock: datetime | None, *, already_counted: int = 0
+    ) -> None:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
-        which the caller has already taken."""
+        which the caller has already taken. `already_counted` live rows are the caller's own
+        and are left out of the count."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),
@@ -1056,7 +1093,7 @@ class LiveJobStore:
         row = tx.fetch_one(
             f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE {live}", (clock,)
         )
-        in_flight = cast(int, row["n"]) if row is not None else 0
+        in_flight = (cast(int, row["n"]) if row is not None else 0) - already_counted
         if in_flight >= self._backlog_max:
             raise OperationBacklogFull(in_flight=in_flight, limit=self._backlog_max)
 
@@ -1264,6 +1301,51 @@ class LiveJobStore:
             ),
         )
 
+    def hand_off(self, id: str, *, attempt: int, priority: JobPriority | None = None) -> Job | None:
+        """Returns a running job of this attempt to `pending` on a new submission with no
+        recorded dispatch, live lease or lapsed, for the worker to run: the hand-off of an
+        inline build whose request stopped waiting for it. It is `settle_lapsed`'s statement
+        with the attempt left uncounted: it counts in `deferrals`, so it uses none of
+        `JOB_MAX_ATTEMPTS`, and adds nothing to `oom_attempts`. With `priority` the job takes
+        that priority, so its task goes to that priority's queue (`dispatch.job_queue`).
+
+        The job meets the caps a worker insert meets (`create_or_join`), under the same backlog
+        lock: with the live rows other than itself at the backlog cap it fails at this attempt
+        with `BACKLOG_FULL`, and with its caller at `CALLER_QUEUED_MAX` queued jobs with
+        `CALLER_QUEUE_FULL`, the problems route 8 answers for those caps. Returns the job as
+        the statement left it, or `None` when the attempt is stale or the job left `running`."""
+
+        def _run(tx: Transaction, clock: datetime | None) -> Job | None:
+            _lock_backlog(tx)
+            current = _fetch_job(
+                tx,
+                f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
+                f"WHERE {_V2} AND id = %s AND attempt_count = %s AND state = 'running'",
+                (_STATEMENT_CLOCK, id, attempt),
+                clock,
+            )
+            if current is None:
+                return None
+            try:
+                # The running job is one of the live rows the cap counts.
+                self._check_backlog(tx, clock, already_counted=1)
+            except OperationBacklogFull:
+                return fail_job(tx, job_id=id, attempt=attempt, problem=BACKLOG_FULL, at=clock)
+            if current.caller is not None and _caller_queue_full(tx, current.caller):
+                return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
+            return self._settle(
+                tx,
+                clock,
+                id=id,
+                attempt=attempt,
+                new_submission=True,
+                kinds=self._kinds,
+                handed_off=True,
+                priority=priority,
+            )
+
+        return self._one(f"handing job {id!r} to the worker", _run)
+
     def _settle(
         self,
         tx: Transaction,
@@ -1273,28 +1355,52 @@ class LiveJobStore:
         attempt: int,
         new_submission: bool,
         kinds: list[str],
+        handed_off: bool = False,
+        priority: JobPriority | None = None,
     ) -> Job | None:
-        moves = f"({_RETRIES} AND %s)"
+        """The one statement that returns a running attempt's job to `pending`, for one of two
+        causes: its lease lapsed, which counts the attempt and may fail the job
+        (`settle_lapsed`), or route 8 handed it to the worker, which counts no attempt and
+        always returns it (`hand_off`)."""
+        if handed_off:
+            oom_counted, retries, out_of_memory, interrupted = (
+                "oom_attempts",
+                "TRUE",
+                "FALSE",
+                "FALSE",
+            )
+            held, uncounted = "state = 'running'", 1
+        else:
+            oom_counted, retries, out_of_memory, interrupted = (
+                _OOM_COUNTED,
+                _RETRIES,
+                _OUT_OF_MEMORY,
+                _INTERRUPTED,
+            )
+            held, uncounted = _LAPSED, 0
+        moves = f"({retries} AND %s)"
         return _update(
             tx,
             set_sql=(
-                f"oom_attempts = {_OOM_COUNTED}, "
-                f"state = CASE WHEN {_RETRIES} THEN 'pending' ELSE 'failed' END, "
-                f"problem = CASE WHEN {_OUT_OF_MEMORY} THEN %s::jsonb "
-                f"WHEN {_INTERRUPTED} THEN %s::jsonb END, "
-                f"refusal_code = CASE WHEN {_OUT_OF_MEMORY} THEN 'too_many_rows' "
-                f"WHEN {_INTERRUPTED} THEN 'service_unavailable' END, "
-                f"retryable = CASE WHEN {_RETRIES} THEN NULL ELSE {_INTERRUPTED} END, "
+                f"oom_attempts = {oom_counted}, "
+                f"state = CASE WHEN {retries} THEN 'pending' ELSE 'failed' END, "
+                f"problem = CASE WHEN {out_of_memory} THEN %s::jsonb "
+                f"WHEN {interrupted} THEN %s::jsonb END, "
+                f"refusal_code = CASE WHEN {out_of_memory} THEN 'too_many_rows' "
+                f"WHEN {interrupted} THEN 'service_unavailable' END, "
+                f"retryable = CASE WHEN {retries} THEN NULL ELSE {interrupted} END, "
                 "claimed_at = NULL, lease_seconds = NULL, final_delivery = NULL, "
-                "memory_fraction = NULL, "
+                f"memory_fraction = NULL, deferrals = deferrals + {uncounted}, "
+                "priority = COALESCE(%s::text, priority), "
                 f"submission_count = submission_count + CASE WHEN {moves} THEN 1 ELSE 0 END, "
                 f"dispatched_at = CASE WHEN {moves} THEN NULL ELSE dispatched_at END, "
                 f"submitted_at = CASE WHEN {moves} THEN {_NOW} ELSE submitted_at END"
             ),
-            where_sql=f"id = %s AND attempt_count = %s AND kind = ANY(%s) AND {_LAPSED}",
+            where_sql=f"id = %s AND attempt_count = %s AND kind = ANY(%s) AND {held}",
             params=(
                 json.dumps(TOO_MANY_ROWS),
                 json.dumps(BUILD_INTERRUPTED),
+                priority,
                 new_submission,
                 new_submission,
                 new_submission,
@@ -1561,6 +1667,21 @@ def _queued_jobs(tx: Transaction, caller: str) -> int:
     return cast(int, row["n"]) if row is not None else 0
 
 
+def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
+    """The problem of the failed `job` as `caller`, a caller key, reads it: the stored problem,
+    or `JOINED_QUEUE_FULL` for a job failed at its own caller's queue cap
+    (`CALLER_QUEUE_FULL`) read by any other caller. Every reader of a job's problem other
+    than the job's own caller passes its key, so the cap's `429` reaches only that caller."""
+    problem = job.problem
+    if (
+        problem is not None
+        and problem.get("cause") == CALLER_QUEUE_FULL["cause"]
+        and caller != job.caller
+    ):
+        return JOINED_QUEUE_FULL
+    return problem
+
+
 def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
     """The refusal of a new worker job for `caller` at the cap. Runs under the backlog lock
     `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
@@ -1571,8 +1692,10 @@ def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
 
 
 __all__ = [
+    "BACKLOG_FULL",
     "BUILD_INTERRUPTED",
     "CALLER_QUEUED_MAX",
+    "CALLER_QUEUE_FULL",
     "FILE_KINDS",
     "FILE_MODE_PREFIX",
     "FILE_RESTART_BACKOFF",
@@ -1581,6 +1704,7 @@ __all__ = [
     "JOB_KINDS",
     "JOB_LEASE_SECONDS",
     "JOB_MAX_ATTEMPTS",
+    "JOINED_QUEUE_FULL",
     "OOM_ATTEMPTS_TO_FAIL",
     "OOM_MEMORY_FRACTION",
     "OOM_REPEAT_WINDOW",
@@ -1609,6 +1733,7 @@ __all__ = [
     "new_job_id",
     "pass_cursor",
     "pass_fingerprint",
+    "problem_for",
     "ready_in",
     "rebuild_mode",
     "recover_retries",

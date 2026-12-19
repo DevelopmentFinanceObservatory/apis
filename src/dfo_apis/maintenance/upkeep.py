@@ -30,7 +30,7 @@ from dfo_apis.datasets.serving.builds.expiry import (
     delete_unused_definitions,
     mark_expired,
 )
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, recover_keeps
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, RecoveredKeeps, recover_keeps
 from dfo_apis.datasets.serving.builds.share_holds import (
     holders_to_repair,
     live_slot_pass_enabled,
@@ -38,6 +38,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    Reconciled,
     Takedown,
     TakedownLockTimeout,
     TakedownRefused,
@@ -47,6 +48,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
 )
 from dfo_apis.datasets.serving.operations.dispatch import (
     RECOVER_JOBS_BATCH,
+    RecoveredJobs,
     dispatch_job_if_due,
     recover_jobs,
 )
@@ -68,8 +70,8 @@ from dfo_apis.datasets.versions.storage.head_store import (
     delete_aged_file_reads,
     delete_aged_sum_refusals,
 )
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.maintenance import conversation_export
 from dfo_apis.maintenance.edge import (
     EdgePurge,
     EdgePurgeFailed,
@@ -210,6 +212,34 @@ UNPURGED_ERROR_AFTER = timedelta(hours=24)
 `recover`, before it is an `ERROR` that fails the run. Alerting only: no purge reads it."""
 
 
+def _run_step[T, F](
+    *,
+    task: str,
+    step: str,
+    run: Callable[[], T],
+    fallback: F,
+    failures: list[str] | None = None,
+) -> T | F:
+    """Run one step of `task` and return what it returns. A step that raises writes one
+    `datasets_maintenance_failed` `ERROR` line naming `step`, with the exception and its
+    traceback, adds `step` to `failures` when given and returns `fallback`, so the steps after
+    it run."""
+    try:
+        return run()
+    except Exception as exc:
+        if failures is not None:
+            failures.append(step)
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task=task,
+            step=step,
+            error=f"{type(exc).__name__}: {exc}",
+            stack_trace=traceback.format_exc(),
+        )
+        return fallback
+
+
 def run_recover(
     *,
     store: DatasetStore,
@@ -223,7 +253,7 @@ def run_recover(
     file jobs that may run again and insert the file jobs a live version lacks, within one
     budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). It emits the counts on one line. Then it checks the objects of withdrawn
+    (`repair_slots`). Then it checks the objects of withdrawn
     versions
     (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
     whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
@@ -234,7 +264,10 @@ def run_recover(
     one when the run made lookups and the queues answered none of them
     (`RecoveredJobs.lookups_unavailable`), plus how many job listings the store could not
     answer (`RecoveredJobs.failed_listings`, on one `datasets_job_listings_failed` `ERROR`
-    line), plus how many slot repairs failed, plus how many
+    line), plus how many slot repairs failed, plus one when the legacy component mapping raised
+    (on one `datasets_component_mapping_failed` `ERROR` line, after which the run goes on to its
+    counts and checks), plus one per other step that raised (`_run_step`, named under
+    `failed_steps` on the counts line; the steps after it still run), plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus how many versions the revocation check found. v1 operations are left to the reads that
     poll them and to `age-operations`.
@@ -252,48 +285,50 @@ def run_recover(
     naming each version and its revoked pairs, and an `admin takedown` of each version
     withdraws it."""
     assert isinstance(artifact_store, LiveArtifactStore)
-    recovered = recover_keeps(
-        store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+    artifacts = artifact_store
+    failed_steps: list[str] = []
+    step = partial(_run_step, task="recover", failures=failed_steps)
+    recovered = step(
+        step="recover_keeps",
+        run=lambda: recover_keeps(
+            store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+        ),
+        fallback=RecoveredKeeps(finished=0, expired=0, failed=0),
     )
-    jobs = recover_jobs(
-        job_store=job_store if job_store is not None else LiveJobStore(store=store),
-        task_client=task_client,
+    jobs = step(
+        step="recover_jobs",
+        run=lambda: recover_jobs(
+            job_store=job_store if job_store is not None else LiveJobStore(store=store),
+            task_client=task_client,
+        ),
+        fallback=RecoveredJobs(dispatched=0, failed=0, undispatched=0),
     )
+    no_repairs = SlotRepairs(repaired=0, ended=0, failed=0)
     slots = (
-        repair_slots(store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned))
+        step(
+            step="repair_slots",
+            run=lambda: repair_slots(
+                store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
+            ),
+            fallback=no_repairs,
+        )
         if live_slot_pass_enabled()
-        else SlotRepairs(repaired=0, ended=0, failed=0)
+        else no_repairs
     )
     component_writes = _repair_component_writes(store)
-    mapped = _map_legacy_period(store, artifact_store) if mapping_enabled() else Mapped(0, 0, None)
-    emit(
-        "datasets_recovered",
-        finished_keeps=recovered.finished,
-        expired_keeps=recovered.expired,
-        failed_keeps=recovered.failed,
-        dispatched_jobs=jobs.dispatched,
-        failed_jobs=jobs.failed,
-        undispatched_jobs=jobs.undispatched,
-        retried_file_jobs=jobs.retried,
-        inserted_file_jobs=jobs.inserted,
-        skipped_file_jobs=jobs.skipped,
-        repaired_slots=slots.repaired,
-        ended_slot_holds=slots.ended,
-        failed_slot_repairs=slots.failed,
-        settled_component_writes=component_writes.settled,
-        released_component_withdrawals=component_writes.released,
-        failed_component_repair=component_writes.failed,
-        mapped_legacy_components=mapped.mapped,
-        deferred_legacy_components=mapped.deferred,
-        next_legacy_id=mapped.next_after,
-        task_lookups=jobs.lookups,
-        failed_task_lookups=jobs.failed_lookups,
-        denied_task_lookups=jobs.denied_lookups,
-        timed_out_task_lookups=jobs.timed_out_lookups,
-        unasked_jobs=jobs.unasked,
-        failed_job_listings=list(jobs.failed_listings),
-        job_recovery_cut_short=jobs.cut_short,
-    )
+    mapping_failed = 0
+    mapped = Mapped(0, 0, None)
+    if mapping_enabled():
+        try:
+            mapped = _map_legacy_period(store, artifact_store)
+        except Exception as exc:
+            mapping_failed = 1
+            emit(
+                "datasets_component_mapping_failed",
+                severity="ERROR",
+                error=f"{type(exc).__name__}: {exc}",
+                stack_trace=traceback.format_exc(),
+            )
     if jobs.failed_listings:
         emit(
             "datasets_job_listings_failed",
@@ -322,11 +357,15 @@ def run_recover(
             failed_task_lookups=jobs.failed_lookups,
             action="Cloud Tasks answered none of the run's lookups; check the queues' health",
         )
-    checked = reconcile_withdrawn(
-        store,
-        {tier: artifact_store.named_objects(tier) for tier in Tier},
-        tombstone=False,
-        verified_by="recover",
+    checked = step(
+        step="reconcile_withdrawn",
+        run=lambda: reconcile_withdrawn(
+            store,
+            {tier: artifacts.named_objects(tier) for tier in Tier},
+            tombstone=False,
+            verified_by="recover",
+        ),
+        fallback=Reconciled(),
     )
     if checked.late or checked.failed:
         emit(
@@ -347,8 +386,7 @@ def run_recover(
         emit("datasets_withdrawals_purged", versions=checked.purged)
     overdue: list[str] = []
     if checked.unpurged:
-        with store.transaction() as tx:
-            overdue = withdrawals.withdrawn_before(tx, checked.unpurged, UNPURGED_ERROR_AFTER)
+        overdue = step(step="withdrawn_before", run=lambda: _overdue(store, checked), fallback=[])
         emit(
             "datasets_withdrawals_unpurged",
             severity="ERROR" if overdue else "WARNING",
@@ -360,7 +398,9 @@ def run_recover(
                 "tombstones every registered and listed name and writes the purge row"
             ),
         )
-    unpaired = unwithdrawn_revocations(store)
+    unpaired = step(
+        step="unwithdrawn_revocations", run=lambda: unwithdrawn_revocations(store), fallback=[]
+    )
     if unpaired:
         emit(
             "datasets_revoked_pins_unwithdrawn",
@@ -372,6 +412,36 @@ def run_recover(
                 "each pair v1 revoked"
             ),
         )
+    emit(
+        "datasets_recovered",
+        finished_keeps=recovered.finished,
+        expired_keeps=recovered.expired,
+        failed_keeps=recovered.failed,
+        dispatched_jobs=jobs.dispatched,
+        failed_jobs=jobs.failed,
+        undispatched_jobs=jobs.undispatched,
+        retried_file_jobs=jobs.retried,
+        inserted_file_jobs=jobs.inserted,
+        skipped_file_jobs=jobs.skipped,
+        repaired_slots=slots.repaired,
+        ended_slot_holds=slots.ended,
+        failed_slot_repairs=slots.failed,
+        settled_component_writes=component_writes.settled,
+        released_component_withdrawals=component_writes.released,
+        failed_component_repair=component_writes.failed,
+        mapped_legacy_components=mapped.mapped,
+        deferred_legacy_components=mapped.deferred,
+        next_legacy_id=mapped.next_after,
+        failed_legacy_mapping=mapping_failed,
+        task_lookups=jobs.lookups,
+        failed_task_lookups=jobs.failed_lookups,
+        denied_task_lookups=jobs.denied_lookups,
+        timed_out_task_lookups=jobs.timed_out_lookups,
+        unasked_jobs=jobs.unasked,
+        failed_job_listings=list(jobs.failed_listings),
+        job_recovery_cut_short=jobs.cut_short,
+        failed_steps=list(failed_steps),
+    )
     return (
         recovered.failed
         + jobs.undispatched
@@ -380,11 +450,19 @@ def run_recover(
         + len(jobs.failed_listings)
         + slots.failed
         + component_writes.failed
+        + mapping_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
         + len({pair.version_id for pair in unpaired})
+        + len(failed_steps)
     )
+
+
+def _overdue(store: DatasetStore, checked: Reconciled) -> list[str]:
+    """The unpurged versions of `checked` withdrawn more than `UNPURGED_ERROR_AFTER` ago."""
+    with store.transaction() as tx:
+        return withdrawals.withdrawn_before(tx, checked.unpurged, UNPURGED_ERROR_AFTER)
 
 
 def _version_of(entry: str) -> str:
@@ -462,7 +540,9 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
 def map_components_command(
     *, after: str, limit: int, owner_export: Path | None, drain: bool
 ) -> int:
-    """Map old components manually and optionally drain every remaining batch."""
+    """Map old components manually and optionally drain every remaining batch. Exits 1 when a
+    component is deferred, or when one batch without `drain` leaves pages, which its
+    `legacy_component_mapping` line names by `next_after`."""
     owners: dict[str, str | None] = {}
     if owner_export is not None:
         owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
@@ -492,7 +572,7 @@ def map_components_command(
                     next_after=result.next_after,
                 )
                 if not drain or result.next_after is None:
-                    return deferred
+                    return deferred or int(result.next_after is not None)
                 cursor = result.next_after
         finally:
             close_presentation_pool()
@@ -645,41 +725,34 @@ def run_age_operations(
 ) -> int:
     """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
     published retention and file reads past `FILE_READ_RETENTION`, and emit the four counts.
-    A failed refusal or read delete is logged, its count emitted as `None` beside the others,
-    and returned as one failure. Operations are judged on the database's clock, which `now`
+    A step that raises writes its `datasets_maintenance_failed` line (`_run_step`), its count is
+    emitted as `None` beside the others, the steps after it run, and the return is 1. Operations are judged on the database's clock, which `now`
     replaces in a test."""
-    failed = fail_abandoned_operations(store=store, deadline=deadline, kinds=JOB_KINDS, now=now)
-    deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
-    refusals: int | None = None
-    try:
-        refusals = delete_aged_sum_refusals(
-            store=store,
-            older_than=WORKING_TIER_RETENTION,
-            now=now if now is not None else utc_now,
-        )
-    except DatasetsStoreUnavailable as exc:
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="age-operations",
-            step="delete_aged_sum_refusals",
-            error=str(exc),
-        )
-    reads: int | None = None
-    try:
-        reads = delete_aged_file_reads(
-            store=store,
-            older_than=FILE_READ_RETENTION,
-            now=now if now is not None else utc_now,
-        )
-    except DatasetsStoreUnavailable as exc:
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="age-operations",
-            step="delete_aged_file_reads",
-            error=str(exc),
-        )
+    failures: list[str] = []
+    step = partial(_run_step, task="age-operations", fallback=None, failures=failures)
+    clock = now if now is not None else utc_now
+    failed = step(
+        step="fail_abandoned_operations",
+        run=lambda: fail_abandoned_operations(
+            store=store, deadline=deadline, kinds=JOB_KINDS, now=now
+        ),
+    )
+    deleted = step(
+        step="delete_terminal_operations",
+        run=lambda: delete_terminal_operations(
+            store=store, older_than=WORKING_TIER_RETENTION, now=now
+        ),
+    )
+    refusals = step(
+        step="delete_aged_sum_refusals",
+        run=lambda: delete_aged_sum_refusals(
+            store=store, older_than=WORKING_TIER_RETENTION, now=clock
+        ),
+    )
+    reads = step(
+        step="delete_aged_file_reads",
+        run=lambda: delete_aged_file_reads(store=store, older_than=FILE_READ_RETENTION, now=clock),
+    )
     emit(
         "datasets_operations_aged",
         failed_abandoned_operations=failed,
@@ -687,7 +760,7 @@ def run_age_operations(
         deleted_sum_refusals=refusals,
         deleted_file_reads=reads,
     )
-    return 0 if refusals is not None and reads is not None else 1
+    return 1 if failures else 0
 
 
 DAILY_COUNT_RETENTION_DAYS = 3
@@ -707,6 +780,10 @@ def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> in
 
 
 def age_operations() -> int:
+    """Age the operation ledger (`run_age_operations`), then delete the expired memos, the
+    aged daily counts and, with Presentation's database configured, the aged component writes,
+    then run the v2 retention (`run_v2_retention`). Each step runs whatever the others did, and
+    a step that fails writes its own `ERROR` line. Exits 1 when any step failed."""
     try:
         settings = OperationAgeingSettings()
     except ValidationError as exc:
@@ -714,21 +791,26 @@ def age_operations() -> int:
         return 1
     store = LiveDatasetStore(connections=shared_pool())
     try:
-        status = run_age_operations(
-            store=store,
-            deadline=timedelta(seconds=settings.operation_deadline_seconds),
+        status = _run_step(
+            task="age-operations",
+            step="run_age_operations",
+            run=lambda: run_age_operations(
+                store=store,
+                deadline=timedelta(seconds=settings.operation_deadline_seconds),
+            ),
+            fallback=1,
         )
-        # Memo maintenance is independent of the operation ledger. Keep its failure
-        # visible without changing the existing task's result during a rollback.
         try:
             removed = delete_expired_memos(store)
         except Exception as exc:
+            status = 1
             emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_memo_aged", deleted_memos=removed)
         try:
             counts = delete_aged_daily_counts(store=store)
         except Exception as exc:
+            status = 1
             emit("datasets_daily_count_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_daily_counts_aged", deleted_daily_counts=counts)
@@ -740,6 +822,7 @@ def age_operations() -> int:
                 finally:
                     close_presentation_pool()
             except Exception as exc:
+                status = 1
                 emit(
                     "datasets_component_write_cleanup_failed",
                     severity="ERROR",
@@ -747,9 +830,13 @@ def age_operations() -> int:
                 )
             else:
                 emit("datasets_component_writes_aged", deleted_component_writes=removed)
-        # The v2 retention is independent of the operation ledger too, and acts only on v2
-        # rows: its failure is logged at ERROR and leaves the task's result as it was.
-        run_v2_retention(store=store)
+        if _run_step(
+            task="age-operations",
+            step="run_v2_retention",
+            run=lambda: run_v2_retention(store=store),
+            fallback=1,
+        ):
+            status = 1
         return status
     finally:
         close_shared_pool()
@@ -838,15 +925,21 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
 # tombstone pass by a writer that registered nothing. A rerun tombstones it.
 TAKEDOWN_WITHDRAWING = 3
 
+# `admin takedown`'s exit status when every version it reached is `purged` while
+# `DFO_TAKEDOWN_COMPONENTS` is off and a component or page not yet withdrawn draws on the
+# versions, or the count of those could not be read. The incident stays open until a run with
+# component takedown on, or one that finds nothing drawn, exits 0.
+TAKEDOWN_AFTERMATH_NOT_RUN = 4
+
 
 class _ComponentTakedownSettings(BaseSettings):
     dfo_takedown_components: bool = False
 
 
-def _takedown_impact(
-    store: DatasetStore, outcome: Takedown, *, by: str, edge: EdgePurge | None
-) -> tuple[TakedownImpact, int, bool]:
-    versions = sorted({*outcome.withdrawn, *outcome.already})
+def _reached_versions(store: DatasetStore, outcome: Takedown) -> list[str]:
+    """The versions a takedown reached: those it withdrew or found withdrawn, and every version
+    an earlier run withdrew under the same root."""
+    versions = {*outcome.withdrawn, *outcome.already}
     with store.transaction() as tx:
         # Inherited withdrawals outlive their version rows. Include them on a rerun
         # even if no live metadata row still connects the descendant to this root.
@@ -854,7 +947,49 @@ def _takedown_impact(
             "SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = %s",
             (v2_versions.LINEAGE_PREFIX + outcome.version_id,),
         )
-        versions = sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
+    return sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
+
+
+def drawn_components(versions: Sequence[str]) -> int:
+    """How many components and pages not yet withdrawn draw on `versions`, read from
+    Presentation's database. With no v2 component table in it, none can exist and the count
+    is 0.
+
+    Raises:
+        ValueError: `PRESENTATION_STORE_RUNTIME_DB_USER` is unset. Every environment that takes
+            a version down has a Presentation store, so the count cannot be read.
+        Exception: The count could not be read.
+    """
+    if not versions:
+        return 0
+    if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+        raise ValueError(
+            "PRESENTATION_STORE_RUNTIME_DB_USER is unset, so the drawn components cannot be read"
+        )
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        with presentation.transaction() as tx:
+            present = tx.fetch_one(
+                "SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"
+            )
+            if present is None:
+                return 0
+            row = tx.fetch_one(
+                "SELECT count(DISTINCT c.id) AS n FROM presentation.v2_component_version v "
+                "JOIN presentation.v2_component c ON c.id = v.comp_id "
+                "WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL",
+                (list(versions),),
+            )
+    finally:
+        close_presentation_pool()
+    return 0 if row is None else cast(int, row["n"])
+
+
+def _takedown_impact(
+    store: DatasetStore, outcome: Takedown, *, by: str, edge: EdgePurge | None
+) -> tuple[TakedownImpact, int, bool]:
+    versions = _reached_versions(store, outcome)
+    with store.transaction() as tx:
         # The gateway caches both v2 version URLs and their v1 aliases.
         file_tags = sorted({*versions, *pinned_map.legacy_content_versions(tx, versions)})
 
@@ -900,7 +1035,12 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
     old generation sits in soft delete until the operator removes it. Exits 1 when a listing
     or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
-    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses, or one
+    version is `withdrawing`, `TAKEDOWN_AFTERMATH_NOT_RUN` once all are `purged` while
+    component takedown is off and a component or page not yet withdrawn draws on the versions
+    it reached, or that count could not be read, and 0 once all are `purged` otherwise. With
+    component takedown off, the run counts those components and pages (`drawn_components`) and
+    writes the count as `drawn_components` on the line, or `drawn_components_unread` with the
+    error when it could not be read. A run the takedown refuses, or one
     that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
     `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
     1, having written nothing."""
@@ -933,6 +1073,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+        aftermath_owed = False
+        if not components_on:
+            try:
+                drawn = drawn_components(_reached_versions(store, outcome))
+            except Exception as exc:
+                aftermath_owed = True
+                aftermath["drawn_components"] = None
+                aftermath["drawn_components_unread"] = f"{type(exc).__name__}: {exc}"
+            else:
+                aftermath_owed = drawn > 0
+                aftermath["drawn_components"] = drawn
         if components_on:
             impact, edge_count, aftermath_failed = _takedown_impact(
                 store, outcome, by=by, edge=edge
@@ -968,7 +1119,11 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         close_shared_pool()
     emit(
         "datasets_version_taken_down",
-        severity="ERROR" if outcome.failed or aftermath_failed else "INFO",
+        severity="ERROR"
+        if outcome.failed or aftermath_failed
+        else "WARNING"
+        if aftermath_owed
+        else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
         state="withdrawing" if outcome.withdrawing else "purged",
@@ -984,7 +1139,9 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     )
     if outcome.failed or aftermath_failed:
         return 1
-    return TAKEDOWN_WITHDRAWING if outcome.withdrawing else 0
+    if outcome.withdrawing:
+        return TAKEDOWN_WITHDRAWING
+    return TAKEDOWN_AFTERMATH_NOT_RUN if aftermath_owed else 0
 
 
 def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
@@ -1077,10 +1234,10 @@ class Rehearsal(NamedTuple):
     aliases: dict[str, str]
 
 
-def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
-    """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report at
-    `report` over the references of the snapshot at `snapshot`, with the snapshot's taxonomy
-    and aliases. The report names the snapshot it rehearsed by the SHA-256 of its bytes
+def read_rehearsal(report: bytes, snapshot: bytes) -> Rehearsal:
+    """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report
+    `report` over the references of the snapshot `snapshot`, each the bytes of its file, with
+    the snapshot's taxonomy and aliases. The report names the snapshot it rehearsed by the SHA-256 of its bytes
     (`snapshot_sha256`).
 
     Raises:
@@ -1089,8 +1246,8 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
             reference's outcome.
     """
     try:
-        outcomes = json.loads(report.read_bytes())
-        snapshot_bytes = snapshot.read_bytes()
+        outcomes = json.loads(report)
+        snapshot_bytes = snapshot
         digest = hashlib.sha256(snapshot_bytes).hexdigest()
         if not isinstance(outcomes, dict) or outcomes.get("snapshot_sha256") != digest:
             raise ValueError(f"the report rehearses no snapshot of SHA-256 {digest}")
@@ -1106,7 +1263,7 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
         if not isinstance(outcome_map, dict):
             raise ValueError("the report's references are not an object")
         return Rehearsal(reduce_outcomes(references, outcome_map), taxonomy, aliases)
-    except (OSError, KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
+    except (KeyError, TypeError, ValidationError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
 
 
@@ -1304,14 +1461,36 @@ def serving_digest(rehearsal: Rehearsal) -> str:
     return rules.import_digest
 
 
-def load_id_map_command(*, report: Path, snapshot: Path) -> int:
+def load_id_map_command(
+    *, bucket: str, report: str, report_sha256: str, snapshot: str, snapshot_sha256: str
+) -> int:
     """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
-    target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
-    and exits 1 for a rehearsal it cannot read, before the database opens, a deployment with
-    identity version 2 off, or any refused mapping, an `ops_` id without its redirect
-    among them."""
+    target first (`load_id_map`). The report and the snapshot are the objects `report` and
+    `snapshot` of `bucket`, each verified against its SHA-256
+    (`conversation_export.read_pinned_object`). Writes one `datasets_id_map_loaded` line with
+    the counts. Exits 1, before the database opens, for an object absent or of other bytes
+    (`reason` `unreadable` or `digest_mismatch`), a rehearsal it cannot read, a deployment
+    with identity version 2 off, or other aliases than the image serves, and after the load
+    for any refused mapping, an `ops_` id without its redirect among them."""
     try:
-        rehearsal = read_rehearsal(report, snapshot)
+        with conversation_export.bucket_reads(bucket) as reads:
+            report_bytes = conversation_export.read_pinned_object(
+                reads, report, sha256=report_sha256
+            )
+            snapshot_bytes = conversation_export.read_pinned_object(
+                reads, snapshot, sha256=snapshot_sha256
+            )
+    except conversation_export.ExportRefused as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="load-id-map",
+            reason=exc.reason.value,
+            error=str(exc),
+        )
+        return 1
+    try:
+        rehearsal = read_rehearsal(report_bytes, snapshot_bytes)
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no target can be stored")
     except ValueError as exc:

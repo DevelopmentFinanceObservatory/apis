@@ -5,8 +5,9 @@ per token in micro-USD. So a call's cost is its tokens times the prices, plus th
 fee, rounded up to a whole micro-USD.
 
 Every row bounds a call's cost by construction: its input is bounded, and its output is either
-capped by the client or not billed. A Gemini generate_content call is sent with the row's
-output-token limit as its `max_output_tokens`. That limit covers thinking and answer together
+capped by the client or not billed. A Gemini generate_content call is sent with its stage's
+output-token cap (`clients.llm_clients.STAGE_OUTPUT_TOKENS`), at most the row's limit, as its
+`max_output_tokens`. That limit covers thinking and answer together
 (`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there. Flash-Lite
 bills thinking tokens at its output price. A client that
 puts no cap on output can use a row only when the row bills no output, as the Gemini Decisions API's

@@ -297,14 +297,22 @@ def exporter_commit(checkout: Path) -> str:
 
 
 def write_taxonomy(taxonomy: dict, directory: Path) -> None:
-    """Write `taxonomy` as both the cutover snapshot and the working taxonomy in RFC 8785
-    canonical JSON, gzipped with no timestamp so equal taxonomies give equal bytes, and an
-    empty alias table. These are the files `dfo_apis.stores.specs.runtime.load_rules` reads."""
+    """Write `taxonomy` in RFC 8785 canonical JSON, gzipped with no timestamp so equal
+    taxonomies give equal bytes, into the files `dfo_apis.stores.specs.runtime.load_rules`
+    reads. Version 2 ids hash definitions under these files, so the cutover file is frozen
+    and the working file only grows. The first write makes both files from `taxonomy` and an
+    empty alias table. A later write replaces the working file alone and leaves the cutover
+    file and the alias table as they are. `taxonomy` must then extend the working file it
+    replaces, which `contract/tools/validate_identity_rules.py` checks in CI against the
+    pull request's base."""
     packed = gzip.compress(rfc8785.dumps(taxonomy) + b"\n", compresslevel=9, mtime=0)
     directory.mkdir(parents=True, exist_ok=True)
-    for name in TAXONOMY_FILES:
-        (directory / name).write_bytes(packed)
-    (directory / "aliases.json").write_text("{}\n", encoding="utf-8")
+    cutover, working = TAXONOMY_FILES
+    if not (directory / cutover).exists():
+        (directory / cutover).write_bytes(packed)
+    (directory / working).write_bytes(packed)
+    if not (directory / "aliases.json").exists():
+        (directory / "aliases.json").write_text("{}\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -315,7 +323,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--catalogue-build", help="the build id the catalogue must serve, required with it"
     )
-    parser.add_argument("--write", type=Path, help="write the three taxonomy files here")
+    parser.add_argument(
+        "--write",
+        type=Path,
+        help="write the working taxonomy here, and the cutover file and alias table if absent",
+    )
     args = parser.parse_args()
     if (args.catalogue is None) != (args.catalogue_build is None):
         parser.error("--catalogue and --catalogue-build go together")

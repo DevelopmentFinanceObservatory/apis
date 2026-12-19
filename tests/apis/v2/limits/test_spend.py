@@ -5,6 +5,7 @@ process's live ledger."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import threading
 import time
@@ -14,8 +15,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
-from dfo_apis.search.runtime.clients.llm import LLM, generate_structured_async
-from dfo_apis.search.runtime.clients.llm_clients import SENT_CALL, LLMMemo
+from dfo_apis.search.runtime import config as search_config
+from dfo_apis.search.runtime.clients.llm import LLM, for_stage, generate_structured_async
+from dfo_apis.search.runtime.clients.llm_clients import SENT_CALL, STAGE_OUTPUT_TOKENS, LLMMemo
 from dfo_apis.search.runtime.clients.spend import (
     UNMETERED,
     NoSpendScope,
@@ -32,12 +34,15 @@ from dfo_apis.v2.limits.ledger import (
     CountExhausted,
     LedgerUnavailable,
     Reservation,
+    Settled,
     Share,
     SpendExhausted,
+    SpendLedger,
     Window,
 )
 from dfo_apis.v2.limits.prices import (
     PRICES,
+    SpendSettings,
     UnpricedModel,
     check_priced,
     cost_micros,
@@ -49,6 +54,7 @@ from dfo_apis.v2.limits.spend import (
     live_ledger,
     spending,
 )
+from dfo_apis.v2.limits.stages import answer_reserve_micros
 from dfo_apis.v2.problems import ProblemError
 
 _MODEL = "gemini-3.5-flash-lite"
@@ -68,20 +74,32 @@ class _Ledger:
         self.events = events
         self.refusal = refusal
         self.delay_s = delay_s
+        self.spent: list[bool] = []
+        self.releases: list[bool] = []
 
-    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
+    def reserve(
+        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+    ) -> Reservation:
         time.sleep(self.delay_s)
         if self.refusal is not None:
             raise self.refusal
+        self.spent.append(spent)
         self.events.append(("reserve", max_cost_micros))
         if parts:
             self.events.append(("parts", parts))
         return Reservation(
-            share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
+            share=Share.OTHER,
+            day=date(2026, 12, 14),
+            hour=None,
+            amount_micros=max_cost_micros,
+            spent=spent,
         )
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+    ) -> None:
         self.events.append(("settle", actual_cost_micros))
+        self.releases.append(release)
 
     def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         self.events.append(("count", amount))
@@ -225,14 +243,20 @@ def test_every_gemini_row_sends_its_limit_as_the_cap_and_reserves_it_in_full(mon
     ("finish", "error"),
     [("MAX_TOKENS", None), ("STOP", RuntimeError("connection reset"))],
 )
-def test_a_cut_answer_or_a_failure_after_sending_keeps_the_reservation(monkeypatch, finish, error):
+def test_a_cut_answer_or_a_failure_after_sending_is_charged_its_full_reservation(
+    monkeypatch, finish, error
+):
+    """A service scope's call is reserved into the spent total, so the call no client settles
+    stays charged its whole reservation."""
     events: list = []
-    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    ledger = _Ledger(events)
+    scope = RequestSpend(ledger=ledger, caller=_CALLER)
     gemini = _Gemini(events, finish=finish, error=error)
     with pytest.raises(LLMInfraError):
         _ask(_llm(monkeypatch, gemini), scope)
 
     assert [name for name, _ in events] == ["reserve", "send"]
+    assert ledger.spent == [True]
     assert scope.open_micros == scope.reserved_micros > 0
 
 
@@ -524,7 +548,9 @@ def test_a_service_call_beside_an_answer_reserves_as_first_party_with_its_own_re
     granted: list[V2Caller] = []
 
     class Ledger(_Ledger):
-        def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0):
+        def reserve(
+            self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        ):
             if caller.anonymous:
                 raise SpendExhausted(
                     share=Share.ANONYMOUS,
@@ -562,7 +588,9 @@ class _HeldLedger(_Ledger):
         self.release = threading.Event()
         self.writes = 0
 
-    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
+    def reserve(
+        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+    ) -> Reservation:
         self.writes += 1
         if self.writes == 1:
             self.events.append(("held", parts))
@@ -640,3 +668,404 @@ def test_a_metered_and_an_unmetered_flight_do_not_share_a_call(monkeypatch):
     caps = sorted(config.max_output_tokens or 0 for config in gemini.configs)
     assert caps == [0, PRICES[_MODEL].max_output_tokens]
     assert [name for name, _ in events].count("settle") == 1
+
+
+# ---------------------------------------------------------------- one reservation per answer
+
+
+def _answer_scope(ledger: _Ledger, *, parts: int = 1) -> RequestSpend:
+    return RequestSpend(ledger=ledger, caller=_CALLER, parts=parts, per_answer=True)
+
+
+def test_an_answer_reserves_its_stages_once_and_settles_once_when_it_closes(monkeypatch):
+    """Three model calls draw from one ledger reservation for the answer's stages, and the
+    answer settles it once, to what the three calls cost."""
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+    llm = _llm(monkeypatch, _Gemini(events))
+
+    async def run():
+        with spending(scope):
+            for _ in range(3):
+                await llm.generate_structured(prompt="p", system="s", schema=_Answer)
+        await scope.close()
+
+    asyncio.run(run())
+    actual = cost_micros(PRICES[_MODEL], input_tokens=100, output_tokens=20 + 30)
+    assert events == [
+        ("reserve", answer_reserve_micros(search_config.settings(), parts=1)),
+        ("parts", 1),
+        ("send", _MODEL),
+        ("send", _MODEL),
+        ("send", _MODEL),
+        ("settle", 3 * actual),
+    ]
+    assert (scope.ledger_reservations, scope.spent_micros, scope.open_micros) == (1, 3 * actual, 0)
+
+
+def test_a_draw_past_what_the_answer_has_left_reserves_the_shortfall_once(caplog):
+    """A call whose bound passes what the answer has left writes one more reservation, for the
+    shortfall alone, and `close` settles it with the answer's first."""
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+    whole = answer_reserve_micros(search_config.settings(), parts=1)
+
+    async def run():
+        first = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        large = await scope.reserve(model=_MODEL, input_tokens=10_000_000, capped=True)
+        await scope.settle(first, input_tokens=10, output_tokens=10, calls=1)
+        await scope.settle(large, input_tokens=10, output_tokens=10, calls=1)
+        await scope.close()
+        return first, large
+
+    with caplog.at_level("WARNING"):
+        first, large = asyncio.run(run())
+    drawn = first.reservation.amount_micros + large.reservation.amount_micros  # type: ignore[attr-defined]
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert events == [
+        ("reserve", whole),
+        ("parts", 1),
+        ("reserve", drawn - whole),
+        ("settle", 2 * each),
+        ("settle", 0),
+    ]
+    assert scope.ledger_reservations == 2
+    assert [r.spend_topup_micros for r in caplog.records] == [drawn - whole]
+
+
+def test_a_shortfall_the_ledger_refuses_refuses_the_call_with_the_ledgers_refusal():
+    events: list = []
+    refusal = SpendExhausted(
+        share=Share.OTHER,
+        hourly=False,
+        window=Window(limit=1, used=1, reset_seconds=60),
+        in_flight=True,
+    )
+
+    class _OneOnly(_Ledger):
+        def reserve(
+            self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+        ):
+            if any(event[0] == "reserve" for event in self.events):
+                raise refusal
+            return super().reserve(caller, max_cost_micros, parts=parts)
+
+    scope = _answer_scope(_OneOnly(events))
+    whole = answer_reserve_micros(search_config.settings(), parts=1)
+
+    async def run():
+        first = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        with pytest.raises(SpendExhausted) as refused:
+            await scope.reserve(model=_MODEL, input_tokens=10_000_000, capped=True)
+        await scope.settle(first, input_tokens=10, output_tokens=10, calls=1)
+        await scope.close()
+        return refused.value
+
+    assert asyncio.run(run()) is refusal
+    assert scope.refusal is refusal
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert events == [("reserve", whole), ("parts", 1), ("settle", each)]
+
+
+def test_a_closed_answer_charges_open_calls_in_full_and_refuses_later_ones():
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+
+    async def run():
+        hold = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        await scope.close()
+        await scope.close()
+        with pytest.raises(ProblemError) as late:
+            await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        return hold, late.value
+
+    hold, late = asyncio.run(run())
+    drawn = hold.reservation.amount_micros  # type: ignore[attr-defined]
+    assert [e for e in events if e[0] == "settle"] == [("settle", drawn)]
+    assert late.code == "model_unavailable"
+
+
+class _RefusingSettlements(_Ledger):
+    """A ledger double whose store refuses the first `refusals` settlements."""
+
+    def __init__(self, events: list, *, refusals: int) -> None:
+        super().__init__(events)
+        self.refusals = refusals
+
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+    ) -> Settled:
+        super().settle(reservation, actual_cost_micros, release=release)
+        self.refusals -= 1
+        return Settled.WRITTEN if self.refusals < 0 else Settled.REFUSED
+
+
+@pytest.mark.parametrize(
+    ("refusals", "waits", "logged"),
+    [(2, [1, 2], []), (99, [1, 2, 4, 8, 16, 29], ["ERROR"])],
+    ids=["lands", "never-lands"],
+)
+def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never_lands(
+    monkeypatch, caplog, refusals, waits, logged
+):
+    """On a driven clock, waits of 1, 2, 4, 8 and 16 s leave 29 s of the 60 s window, and the
+    last retry waits those 29 s, so it falls at the window's end."""
+    clock = [0.0]
+    slept: list[float] = []
+    yield_once = asyncio.sleep
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock[0] += seconds
+        await yield_once(0)
+
+    monkeypatch.setattr(spend_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(spend_module.asyncio, "sleep", sleep)
+    events: list = []
+    scope = _answer_scope(_RefusingSettlements(events, refusals=refusals))
+
+    async def run():
+        hold = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        await scope.settle(hold, input_tokens=10, output_tokens=10, calls=1)
+        await scope.close()
+        loop = asyncio.get_running_loop()
+        await asyncio.gather(*(task for task in spend_module._RELEASING if task.get_loop() is loop))
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(run())
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert slept == waits
+    # The first attempt at the close, then one retry after each wait.
+    assert [event for event in events if event[0] == "settle"] == [("settle", each)] * (
+        len(waits) + 1
+    )
+    assert scope.skipped_settles == 1
+    assert [record.levelname for record in caplog.records] == logged
+    assert [record.getMessage() for record in caplog.records] == [
+        "the store refused a settlement for 60 s, so the ledger does not record it"
+    ] * len(logged)
+    assert [getattr(record, "spend_unrecorded_micros", None) for record in caplog.records] == [
+        each
+    ] * len(logged)
+
+
+def test_a_reservation_written_after_the_answer_closed_is_settled_to_nothing_and_refused():
+    """The answer closes while its first reservation is being written: the reservation is
+    settled to nothing as soon as it lands, and the call is refused."""
+    events: list = []
+    scope = _answer_scope(_Ledger(events, delay_s=0.2))
+
+    async def run():
+        reserving = asyncio.ensure_future(scope.reserve(model=_MODEL, input_tokens=10, capped=True))
+        await asyncio.sleep(0.05)
+        await scope.close()
+        with pytest.raises(ProblemError) as refused:
+            await reserving
+        return refused.value
+
+    refused = asyncio.run(run())
+    assert (refused.code, refused.detail) == ("model_unavailable", "the answer has ended")
+    assert events == [
+        ("reserve", answer_reserve_micros(search_config.settings(), parts=1)),
+        ("parts", 1),
+        ("settle", 0),
+    ]
+
+
+class _SettleOutcomes(_Ledger):
+    """A ledger double whose settlements end as `outcomes`, then as written."""
+
+    def __init__(self, events: list, *outcomes: Settled) -> None:
+        super().__init__(events)
+        self.outcomes = list(outcomes)
+
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+    ) -> Settled:
+        super().settle(reservation, actual_cost_micros, release=release)
+        return self.outcomes.pop(0) if self.outcomes else Settled.WRITTEN
+
+
+def _settled_once(scope: RequestSpend, *, answer: bool) -> None:
+    async def run():
+        hold = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        await scope.settle(hold, input_tokens=10, output_tokens=10, calls=1)
+        if answer:
+            await scope.close()
+        loop = asyncio.get_running_loop()
+        await asyncio.gather(*(task for task in spend_module._RELEASING if task.get_loop() is loop))
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "settles"),
+    [
+        ((Settled.AMBIGUOUS,), 2),
+        ((Settled.AMBIGUOUS, Settled.REFUSED), 3),
+        ((Settled.AMBIGUOUS, Settled.AMBIGUOUS), 2),
+    ],
+    ids=["retried-once-written", "retried-past-a-refusal", "stops-at-the-second-ambiguous"],
+)
+def test_an_ambiguous_answer_settlement_is_retried_and_recorded_at_most_twice(
+    monkeypatch, caplog, outcomes, settles
+):
+    monkeypatch.setattr(spend_module, "SETTLE_RETRY_FIRST_S", 0.01)
+    events: list = []
+    ledger = _SettleOutcomes(events, *outcomes)
+    scope = _answer_scope(ledger)
+    with caplog.at_level("WARNING"):
+        _settled_once(scope, answer=True)
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert [event for event in events if event[0] == "settle"] == [("settle", each)] * settles
+    # Only the first attempt releases; every retry after it adds the cost alone.
+    assert ledger.releases == [True] + [False] * (settles - 1)
+    ambiguous = [record for record in caplog.records if hasattr(record, "spend_ambiguous_micros")]
+    assert [(record.levelname, record.spend_ambiguous_micros) for record in ambiguous] == [
+        ("WARNING", each)
+    ] * outcomes.count(Settled.AMBIGUOUS)
+
+
+@pytest.mark.parametrize("outcome", [Settled.AMBIGUOUS, Settled.REFUSED])
+def test_an_unconfirmed_service_refund_is_not_retried_so_the_call_stays_charged(
+    monkeypatch, caplog, outcome
+):
+    monkeypatch.setattr(spend_module, "SETTLE_RETRY_FIRST_S", 0.01)
+    events: list = []
+    scope = RequestSpend(ledger=_SettleOutcomes(events, outcome), caller=_CALLER)
+    with caplog.at_level("WARNING"):
+        _settled_once(scope, answer=False)
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert [event for event in events if event[0] == "settle"] == [("settle", each)]
+    (record,) = [record for record in caplog.records if hasattr(record, "spend_unrefunded_micros")]
+    assert (record.levelname, record.spend_unrefunded_micros, record.spend_outcome) == (
+        "WARNING",
+        scope.reserved_micros - each,
+        outcome.value,
+    )
+
+
+class _FailingStore:
+    """A `DatasetStore` double whose transactions fail at a statement or at their commit."""
+
+    def __init__(self, *, at: str) -> None:
+        self.at = at
+
+    @contextlib.contextmanager
+    def transaction(self, *, deadline: float | None = None):
+        tx = SimpleNamespace(fetch_one=lambda *_: None, fetch_all=self._fetch_all)
+        yield tx
+        if self.at == "commit":
+            raise ConnectionResetError("the connection dropped while the commit was sent")
+
+    def _fetch_all(self, *_: object) -> list:
+        if self.at == "statement":
+            raise ConnectionResetError("the connection dropped before the commit")
+        return []
+
+
+@pytest.mark.parametrize(
+    ("at", "outcome"), [("statement", Settled.REFUSED), ("commit", Settled.AMBIGUOUS)]
+)
+def test_a_settlement_failing_at_its_commit_is_ambiguous_and_one_failing_before_is_refused(
+    at, outcome
+):
+    ledger = SpendLedger(store=_FailingStore(at=at), settings=SpendSettings())  # type: ignore[arg-type]
+    reservation = Reservation(
+        share=Share.OTHER,
+        day=date(2026, 12, 14),
+        hour=None,
+        amount_micros=10,
+        slots=(("tier:other", None, 1),),
+    )
+    assert ledger.settle(reservation, 5) is outcome
+
+
+@pytest.mark.parametrize("stage", ["query_read", "bind", "stated_words"])
+def test_each_stage_call_sends_and_reserves_its_stage_cap(monkeypatch, stage):
+    events: list = []
+    gemini = _Gemini(events)
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    _ask(for_stage(_llm(monkeypatch, gemini), stage), scope)  # type: ignore[arg-type]
+    cap = STAGE_OUTPUT_TOKENS[stage]
+    assert gemini.configs[0].max_output_tokens == cap
+    hold_input = scope.reserved_micros - cost_micros(
+        PRICES[_MODEL], input_tokens=0, output_tokens=cap
+    )
+    assert 0 < hold_input < cost_micros(PRICES[_MODEL], input_tokens=10_000, output_tokens=0)
+
+
+def test_parts_the_read_finds_past_those_asked_are_reserved_once_after_the_read(caplog):
+    """A question admitted for one part reads six: the next call reserves the five more parts'
+    primary route in one ledger reservation, and later calls draw from it."""
+    events: list = []
+    scope = _answer_scope(_Ledger(events))
+
+    async def run():
+        await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        scope.found_parts(6)
+        for _ in range(3):
+            await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        await scope.close()
+
+    with caplog.at_level("WARNING"):
+        asyncio.run(run())
+    one, six = (answer_reserve_micros(search_config.settings(), parts=n) for n in (1, 6))
+    assert [event for event in events if event[0] == "reserve"] == [
+        ("reserve", one),
+        ("reserve", six - one),
+    ]
+    assert [getattr(record, "spend_found_parts", None) for record in caplog.records] == [6]
+
+
+class _RefusesTopUps(_Ledger):
+    """A `_Ledger` that grants the answer's first reservation and refuses every one after
+    with `top_up_refusal`."""
+
+    def __init__(self, events: list, *, top_up_refusal: Exception) -> None:
+        super().__init__(events)
+        self.top_up_refusal = top_up_refusal
+        self.refused = 0
+
+    def reserve(
+        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+    ) -> Reservation:
+        if any(event[0] == "reserve" for event in self.events):
+            self.refused += 1
+            raise self.top_up_refusal
+        return super().reserve(caller, max_cost_micros, parts=parts, spent=spent)
+
+
+def test_after_a_refused_top_up_no_later_call_of_the_answer_is_sent(monkeypatch):
+    """The answer's top-up is refused; its next call raises that refusal before it draws,
+    writes or sends, and the answer's reservation still settles at close."""
+    refusal = SpendExhausted(
+        share=Share.OTHER, hourly=False, window=Window(limit=1, used=1, reset_seconds=60)
+    )
+    ledger_events: list = []
+    sent: list = []
+    ledger = _RefusesTopUps(ledger_events, top_up_refusal=refusal)
+    scope = _answer_scope(ledger)
+    whole = answer_reserve_micros(search_config.settings(), parts=1)
+
+    async def run():
+        held = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        with pytest.raises(SpendExhausted) as topped:
+            await scope.reserve(model=_MODEL, input_tokens=10 * whole, capped=True)
+        assert topped.value is refusal
+        with spending(scope), pytest.raises(SpendExhausted) as later:
+            await _llm(monkeypatch, _Gemini(sent)).generate_structured(
+                prompt="p", system="s", schema=_Answer
+            )
+        assert later.value is refusal
+        await scope.settle(held, input_tokens=10, output_tokens=10, calls=1)
+        await scope.close()
+
+    asyncio.run(run())
+    # The later call wrote nothing: the one refused write is the top-up's.
+    assert (sent, ledger.refused) == ([], 1)
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+    assert [event for event in ledger_events if event[0] in ("reserve", "settle")] == [
+        ("reserve", whole),
+        ("settle", each),
+    ]

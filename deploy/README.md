@@ -121,6 +121,7 @@ The execution's exit status decides: 0 approves, 3 refuses, and any other status
 | `v2_jobs_present`, `v2_versions_present`, `v2_definitions_present`, `account_pin_principals` (Datasets); `answer_shares_present`, `v2_components_present`, `component_writes_present`, `component_subjects_present`, `component_withdrawals_present` (Presentation) | refused | The store holds v2 state that the other image, which lacks the migration the line's `subject` names, misreads or rewrites. | Never override. Keep the serving image with the v2 settings off, or pick a target that carries the `subject` migration. |
 | `migration_unrecorded` | refused | The other image holds a migration the store never recorded and the newer image lacks, so the two commits come from different histories. | Never override. Pick a target on the serving image's history. |
 | `migration_digest_differs` | refused | The other image's file differs from the one the store or the newer image holds under the same name, or the store's row predates digests. | Pick another target. Override only once `git diff <target> <serving> -- <the file>` shows the two files apply the same statements. |
+| `migration_absent` | refused | On a forward deploy, the store records a migration the incoming image does not hold, so its `migrate up` would refuse the store. A deploy that migrated and then a commit that removed the file leaves this. | Never override. Deploy a commit that holds the file at the recorded digest. |
 | `history_ambiguous` | refused | The store applied a migration the other image lacks before one they share, so the other image's history does not match the store's. | Never override. Pick another target. |
 | `migration_unapproved` | refused | The newer image holds a migration that has no rollback approval at its digest (`_ROLLBACK_SAFE` in `src/dfo_apis/stores/database/migrate.py`). | Never override. On a rollback, pick a target that carries the migration. On a deploy, the migration needs an approval before the serving image can run beside it. |
 | `precondition_rows` | refused | An approved migration's precondition still matches rows, `count` of them. | Never override. Let the work that clears those rows end, then dispatch again. |
@@ -132,7 +133,7 @@ The execution's exit status decides: 0 approves, 3 refuses, and any other status
 | none, exit 1 | direction | The **rollback** input disagrees with the commits; the line names the direction. | Dispatch again with **rollback** flipped. The override does not change this. |
 | `rollback_target_layout`, exit 1 | layout | The rollback target's tree has no `packages/dfo-data-tools/src/dfo_data_tools`, so the run cannot run its catalogue and graph release jobs. The run stops before it logs in. | Roll back by hand ([Roll back a target without dfo_data_tools](#roll-back-a-target-without-dfo_data_tools)). The override does not change this. |
 
-On a forward deploy, the state codes and `precondition_rows`, `history_ambiguous` and `migration_unapproved` for a file the store has already applied print as `warning` lines and do not stop the deploy, because the serving image already runs beside those rows and the incoming image replaces it. A forward deploy still refuses on `migration_unrecorded`, `migration_digest_differs`, and `migration_unapproved` for a file about to apply.
+On a forward deploy, the state codes and `precondition_rows`, `history_ambiguous` and `migration_unapproved` for a file the store has already applied and the incoming image holds print as `warning` lines and do not stop the deploy, because the serving image already runs beside those rows and the incoming image replaces it. A forward deploy still refuses on `migration_unrecorded`, `migration_digest_differs`, `migration_unapproved` for a file about to apply, and `migration_absent`. A forward check that approves prints the `gcloud logging read` query for its execution, since its `warning` lines reach only that execution's log.
 
 **override_compatibility**, set to the full commit the run deploys, turns every refusal and every unchecked store of the run into a warning at once, so read every `refused` and `unchecked` line first. Use it only where the table allows it: for a refusal the operator has verified false, or for a state the check cannot read for a known reason. It must never pass a v2 state code, `migration_unrecorded`, `migration_unapproved`, `history_ambiguous` or `precondition_rows`, since the other image would then run beside state it mishandles. Any other value of the input fails the run before the check.
 
@@ -310,7 +311,7 @@ The reference gate is `datasets-maintenance reference-gate`, the one command of 
 
    ```sh
    REFERENCES="gs://$WORKING_BUCKET/maintenance/frame-references-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
-   ACCEPTS=""  # ",--accept=SPEC_ID@CONTENT_VERSION=DISPOSITION" once per accepted pair
+   ACCEPTS=""
    if gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
      --wait --args=list-frame-references,--out=$REFERENCES$ACCEPTS; then
      GATE=0
@@ -322,7 +323,7 @@ The reference gate is `datasets-maintenance reference-gate`, the one command of 
    echo "list-frame-references exit $GATE"
    if [ "$GATE" -ne 2 ]; then
      gcloud storage cp "$REFERENCES" references.jsonl &&
-       python -m harness.recipe_backfill --publish-unserved --references references.jsonl  # in the dfo-ai checkout at 64c1eef0
+       python -m harness.recipe_backfill --publish-unserved --references references.jsonl
    fi
    ```
 
@@ -330,12 +331,10 @@ The reference gate is `datasets-maintenance reference-gate`, the one command of 
 
    Run the listing again, with the backfill after each listing, until it exits 0. A `recipe_missing` line names a recipe the backfill has not published yet. The publish door stores the backfill's recipe at version 2, or stores one it cannot bring there as sent at version 1, so the pair reads `recipe_unmigrated` or `recipe_frozen` on the next listing, as those lines say. A version 2 body outside the canonical form is refused with `request_invalid` naming its faults and stores nothing, so the pair stays `recipe_missing`: settle it with its owner or accept it. A `recipe_unmigrated` line names a row the sweep left at version 1, which fails the gate until it is settled or the owner accepts it. A `recipe_frozen` line names a card or share slot on a recipe the runner never computes again, which keeps the frame it loads. An `artifact_missing` line names a pair no read can draw, for a reason the table gives; settle it with its owner. An `artifact_expired` line names a frame the card load refuses until a refresh restores it. Pass each pair the owner has accepted as `--accept=SPEC_ID@CONTENT_VERSION=DISPOSITION`, the disposition its lines show, one flag per pair, each appended to `ACCEPTS` after a comma. An acceptance covers every card and share slot drawing that pair while the pair takes that disposition, so a pair the owner has not accepted fails the gate, and so does an accepted pair that takes another disposition, as a `recipe_frozen` pair whose frame ages out and turns `artifact_missing`. The summary line lists the accepts that matched a reference in `accepted` and those that matched none in `accepts_unmatched`. An `--accept` naming a disposition alone exits 2. Acceptance is keyed on the pair, not the card, because an owner's edit gives a card a new revision, and a pair in the same state is the same frame whatever card draws it.
 
-   Once the listing exits 0, write the entries the last listing took to a new object in the pinned bucket and read its generation:
+   Once the listing exits 0, write the entries the last listing took to `accepts.txt`, one `SPEC_ID@CONTENT_VERSION=DISPOSITION` per line, then copy it to a new object in the pinned bucket and read its generation. The upload creates the object or fails, so the generation it reads is the one this upload wrote:
 
    ```sh
    ACCEPTS_OBJECT="gs://$PINNED_BUCKET/reference-gate/accepts-$(date -u +%Y%m%dT%H%M%SZ).txt"
-   # One SPEC_ID@CONTENT_VERSION=DISPOSITION per line. The upload creates the object or fails,
-   # so the generation described next is the one this upload wrote.
    gcloud storage cp --if-generation-match=0 accepts.txt "$ACCEPTS_OBJECT" &&
      GENERATION=$(gcloud storage objects describe "$ACCEPTS_OBJECT" --format='value(generation)') &&
      echo "REFERENCE_GATE_ACCEPTS_URI=$ACCEPTS_OBJECT#$GENERATION"
@@ -450,7 +449,14 @@ SERVICE="$SERVICE_APIS" REGION="$REGION" PROJECT_ID="$PROJECT_ID" \
   .github/scripts/deploy_reconcile.sh
 ```
 
-The last command points the three scheduled jobs at the digest the older revision serves, which Cloud Run records for the service. Setting a job by tag (`dfo-apis:$OLDER_SHA`) would leave an image string that never equals the serving digest, so the next push to the branch would see the job behind, deploy, and undo the rollback. Run the script from a checkout of this repository after the traffic move, so the serving revision is the older one. The recipe moves the worker, then the apis service, then all three scheduled jobs after the traffic move. A dispatch moves the graph release and search catalogue jobs before the services and the origin catalogue job after them; both end with the worker and the scheduled jobs on the apis service's image. The datasets maintenance job and the two migration jobs stay on the newer image: the maintenance job's scheduled tasks run there as they do between a deploy's steps, and leaving it there is what keeps the older `settle` from ever running. The recipe skips the dispatch's candidate job steps and relies on the older format roots still holding their last build (see [deploy/origin-catalogue.md](origin-catalogue.md) and [deploy/graph-release.md](graph-release.md)). Dispatch the current commit again before turning keys back on.
+On a target without the `dfo_data_tools` package, run these two as well:
+
+```sh
+gcloud run jobs update "$JOB_ORIGIN_CATALOGUE" --args=-m,origin_catalogue.job --region="$REGION" --project="$PROJECT_ID" --quiet
+gcloud run jobs update "$JOB_GRAPH_RELEASE" --args=-m,graph_release.job --region="$REGION" --project="$PROJECT_ID" --quiet
+```
+
+They set the origin catalogue and graph release jobs' args to that image's modules, since a deploy of the current layout set them to `dfo_data_tools.indexes.origin_catalogue.build.job` and `dfo_data_tools.release.jobs.job`, which the older image lacks, and every tick of either job would fail and leave the older image's catalogue and release unrefreshed. The reconcile command points the three scheduled jobs at the digest the older revision serves, which Cloud Run records for the service. Setting a job by tag (`dfo-apis:$OLDER_SHA`) would leave an image string that never equals the serving digest, so the next push to the branch would see the job behind, deploy, and undo the rollback. Run the script from a checkout of this repository after the traffic move, so the serving revision is the older one. The recipe moves the worker, then the apis service, then all three scheduled jobs after the traffic move. A dispatch moves the graph release and search catalogue jobs before the services and the origin catalogue job after them; both end with the worker and the scheduled jobs on the apis service's image. The datasets maintenance job and the two migration jobs stay on the newer image: the maintenance job's scheduled tasks run there as they do between a deploy's steps, and leaving it there is what keeps the older `settle` from ever running. The recipe skips the dispatch's candidate job steps and relies on the older format roots still holding their last build (see [deploy/origin-catalogue.md](origin-catalogue.md) and [deploy/graph-release.md](graph-release.md)). Dispatch the current commit again before turning keys back on.
 
 ## Datasets v2 operator tasks
 
@@ -464,33 +470,319 @@ With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, 
 
 ### Takedown
 
-`admin takedown cv_... --reason TEXT` runs under an operator identity with `storage.objectAdmin` on both datasets buckets. It withdraws the version and every version derived from it, tombstones every registered and listed name in both buckets, and writes each version's purge row in the same run, exiting 0 with `state` `purged`. Exit 3 means a check after the tombstones found a live object, and exit 1 a listing or write that failed; a second run retries both. The `datasets_version_taken_down` line counts `tombstoned_objects` and `failed_writes`, and lists in `soft_deleted_pinned` the pinned objects a tombstone replaced, whose old generations stay in soft delete until the bucket's hard-delete time, and no operator action removes them sooner. A tombstone does not destroy bytes. Soft delete keeps a replaced generation, and a withdrawn version's bytes can be restored for 90 days; this is accepted.
+`admin takedown cv_... --reason TEXT` runs under an operator identity with `storage.objectAdmin` on both datasets buckets. It withdraws the version and every version derived from it, tombstones every registered and listed name in both buckets, and writes each version's purge row in the same run, exiting 0 with `state` `purged` when nothing is owed. Exit 3 means a check after the tombstones found a live object, and exit 1 a listing or write that failed; a second run retries both. Exit 4 means every version is purged while `DFO_TAKEDOWN_COMPONENTS` is off and components or pages not yet withdrawn still draw on the versions it reached, or that count could not be read. The line names the count as `drawn_components`, or the error as `drawn_components_unread`, which names `PRESENTATION_STORE_RUNTIME_DB_USER` when the job has no Presentation database user. A takedown that finds nothing drawn exits 0 with component takedown off. The `datasets_version_taken_down` line counts `tombstoned_objects` and `failed_writes`, and lists in `soft_deleted_pinned` the pinned objects a tombstone replaced, whose old generations stay in soft delete until the bucket's hard-delete time, and no operator action removes them sooner. A tombstone does not destroy bytes. Soft delete keeps a replaced generation, and a withdrawn version's bytes can be restored for 90 days; this is accepted.
 
 The run withdraws the version and every version derived from it in one transaction, so a run cut short has withdrawn the whole tree or none of it, and a rerun tombstones what is left. It waits at most 30 seconds for each lock, the retention lock that publications, name registrations and pinned map rows hold while they commit and every row lock after it; a run that times out writes nothing, writes a `datasets_maintenance_failed` line naming the lock in `waited_on`, exits 1, and is rerun.
 
 ### Identity map
 
-`admin prove-ops SNAPSHOT --map` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It checks rows again on every run, writes one `datasets.ops_proof` row per normal form the first time that form is proven, and writes each proven `ops_` id's redirect in the same run, building nothing. It writes a redirect only for an id the rehearsal would map: an `ops_` reference made with an option other than a rendering leaves its id unmapped, and the report names it `held`. When an earlier run's redirect of such an id stands, the run leaves it, names it `held_mapped` and lists its target under `held_mapped`, and exits 1 so an operator decides. The `redirects` member of its report names what each write did: `loaded`, `already_present`, `held`, or `recipes_changed`, `unproven`, `conflicting` or `held_mapped`, which exit 1. Without `--map` the run writes no redirect, and `--dry-run` counts the recipes and writes nothing.
+`admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX --map` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It checks rows again on every run, writes one `datasets.ops_proof` row per normal form the first time that form is proven, and writes each proven `ops_` id's redirect in the same run, building nothing. It writes a redirect only for an id the rehearsal would map: an `ops_` reference made with an option other than a rendering leaves its id unmapped, and the report names it `held`. When an earlier run's redirect of such an id stands, the run leaves it, names it `held_mapped` and lists its target under `held_mapped`, and exits 1 so an operator decides. The `redirects` member of its report names what each write did: `loaded`, `already_present`, `held`, or `recipes_changed`, `unproven`, `conflicting` or `held_mapped`, which exit 1. A bare `ops_` id the run leaves unproven gets no redirect, and the run exits 1 while any is left. The `datasets_ops_proved` line gives `found`, `completed` and `left`. Without `--map` the run writes no redirect, and `--dry-run` counts the recipes and writes nothing.
 
-`admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. The load writes no `ops_` mapping: an `ops_` id counts as `already_present` when `admin prove-ops --map` wrote its redirect, and as `unproven` otherwise, which exits 1.
+`admin load-id-map --bucket BUCKET --report OBJECT --report-sha256 HEX --snapshot OBJECT --snapshot-sha256 HEX` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. The load writes no `ops_` mapping: an `ops_` id counts as `already_present` when `admin prove-ops --map` wrote its redirect, and as `unproven` otherwise, which exits 1.
 
 `admin load-id-map` alone writes and replaces `datasets.held_id` records, each with the import digest of the image it runs (`IdentityRules.import_digest`), and refuses a rehearsal made under another cutover taxonomy or other aliases (`rehearsal_taxonomy_differs`). Route 5's import form answers a record's reason whatever its digest. A stale record, one whose digest differs from the image's, still serves, and means the registry rehearsal must run again under the image's taxonomy. Every deploy except a rollback runs `python -m dfo_apis.stores.specs.held_digests` on the new image as an execution of the datasets migration job, after the migrations. It writes a `datasets_held_digest_stale` line per stale digest, naming both digests and the count, and a `datasets_held_digests_checked` line whose `stale_ids` counts every stale record, then exits 3. The deploy step reads that exit status, writes a warning and a job-summary line naming the execution, and goes on. Run the rehearsal under the new image's taxonomy and load it to clear them. A store the check cannot read exits 4 and fails the deploy. With identity version 2 on, the service writes the same lines at startup.
 
-Both commands run with identity version 2 on, in three steps:
+The same execution first checks the new image's alias table (`taxonomy/aliases.json`) against the store. A first name never changes, so no name a stored definition contains is ever an alias key (`src/dfo_apis/stores/specs/README.md` gives the rule and the authoring checks that come first). The check reads every registry definition, of either identity version, and every definition row. For each alias key some document contains, it writes a `datasets_alias_key_held` `ERROR` line with `code` `alias_key_held`, the key, the first name the row maps it to, the count of documents and up to 20 of their ids. It then exits 5, and the deploy fails before traffic moves. The remedy is to remove the row, and the two names then keep two ids. An empty table reads nothing.
+
+Both commands read their files from a bucket, as objects pinned by the SHA-256 of their bytes, and refuse an object that is absent (`unreadable`) or has other bytes (`digest_mismatch`) on one `datasets_maintenance_failed` line, exit 1, before the database opens. The maintenance job's identity reads the working bucket (`DATASETS_ARTIFACT_BUCKET_WORKING`, for example `v2-fin-observatory-datasets-working`), so copy the rehearsal there under `maintenance-inputs/`. The bucket's 30-day lifecycle rule removes the copies, and `sweep` lists only `sha256:` names, so it does not report them:
+
+```sh
+: "${DATASETS_ARTIFACT_BUCKET_WORKING:?set DATASETS_ARTIFACT_BUCKET_WORKING to the working bucket of the environment}"
+INPUTS="gs://$DATASETS_ARTIFACT_BUCKET_WORKING/maintenance-inputs/identity-$(date -u +%Y%m%dT%H%M%SZ)"
+gcloud storage cp pilot-report.json "$INPUTS/pilot-report.json"
+gcloud storage cp snapshot.json "$INPUTS/snapshot.json"
+REPORT_SHA256=$(shasum -a 256 pilot-report.json | cut -d' ' -f1)
+SNAPSHOT_SHA256=$(shasum -a 256 snapshot.json | cut -d' ' -f1)
+PREFIX=${INPUTS#gs://$DATASETS_ARTIFACT_BUCKET_WORKING/}
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,load-id-map,--bucket=$DATASETS_ARTIFACT_BUCKET_WORKING,--report=$PREFIX/pilot-report.json,--report-sha256=$REPORT_SHA256,--snapshot=$PREFIX/snapshot.json,--snapshot-sha256=$SNAPSHOT_SHA256
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,prove-ops,--bucket=$DATASETS_ARTIFACT_BUCKET_WORKING,--snapshot=$PREFIX/snapshot.json,--snapshot-sha256=$SNAPSHOT_SHA256,--map
+```
+
+`prove-ops` prints its report to the execution's logs. Both commands run with identity version 2 on, in three steps:
 
 1. `admin load-id-map` maps the `spec_` ids. Every `ops_` id counts as `unproven` and the run exits 1; that is expected on this pass.
 1. Build the root heads of the `ops_` recipes under the serving release.
-1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. A second run writes nothing for an id already mapped.
+1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. It exits 1 while any bare `ops_` id is unproven. A second run writes nothing for an id already mapped.
+
+### Definition rows stored in another form
+
+An identity version 2 definition row is stored in another form when its payload canonicalises to its key under the identity rules while its own RFC 8785 bytes hash to another id, for example recipients out of order or a definition in Search's engine form. Any store where identity version 2 was on with route 4 mounted can hold such rows, since route 4 writes the rows an answer names whatever `DFO_V2_DEFINITION_ROWS` says, and a revision of `SERVICE_APIS` whose route 4 writes a row without the canonical check in `naming.Named.put` writes them.
+
+The routes read such a row as no row. `GET /v2/datasets/{id}`, an edit naming the id as its base, and a route 8 build that promotes it answer `404 dataset_unknown` when no registered dataset stands for the id, write one error line naming the definition row and the id, and serve none of its bytes. A row that defines no dataset at all, one whose definition hashes to another id or that the grammar does not read, reads the same way.
+
+Three things rewrite a row to its canonical form: an answer that names the dataset through route 4 (`naming.Named.put`), Search's confirm of an id an answer names without minting it (`definition_rows.confirm_definitions`, while identity version 2 is on), and `admin repair-definition-rows`. A route 8 read, an edit and a build write no row. An id that only a saved link names therefore stays unknown until the repair runs, so the repair runs once on each store where identity version 2 was on with route 4 mounted, after every revision that writes rows in another form has stopped serving. Run it with `--dry-run` first:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --update-env-vars=DFO_V2_IDENTITY=true --args=admin,repair-definition-rows,--dry-run
+```
+
+Then run it again without the flag:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --update-env-vars=DFO_V2_IDENTITY=true --args=admin,repair-definition-rows
+```
+
+The repair checks every identity version 2 row, expired or not, in batches of 500 rows, one transaction each. It rewrites a row whose canonical form under the current rules hashes to its key to that form, keeping its expiry, and deletes a row that defines no dataset. It also counts the datasets with a stored derived definition, in the registry or in a row, past the step bounds the published derived schema states, such as `last: 20000`. Such a dataset still reads, with a body that schema refuses, and no build of it compiles. The run writes one error line naming each. It writes one `datasets_definition_rows_repaired` line with `checked`, `rewritten`, `deleted`, `derived_out_of_bounds` and `dry_run`. `--dry-run` writes nothing and counts the same. A row another transaction holds is skipped and checked on the next run, and a second run rewrites and deletes nothing. The command exits 0 once every row is checked, out-of-bounds derived definitions included, and exits 1, writing a `datasets_maintenance_failed` line and nothing else, while identity version 2 is off in its own run.
 
 ### Cited frames
 
-`admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX [--accept DATASET_ID@VERSION_ID=REASON]...` writes nothing and classes every pair of live pins, live references and `ai`'s conversation export. It refuses an export whose bytes do not hash to `HEX`, whose pair count differs from its lines, or that is more than 24 hours old. A pair passes only as `kept`: its version, the one its `pinned_version_map` row names or its own v2 version, has `kept_at`, no withdrawal of it or an input, a live `hold` row of every holder its live citers need, and every object its `files` record in the pinned bucket, the xlsx and the bundle included. A live citer is a pin with a live holder, a live reference, or a conversation role other than `requested`. A card head cites the pair its latest revision draws, under its `component` holder. A live share slot cites the pair it serves, its check's or else its card's, under the slot's holder while the slot pass keeps the slot (`DFO_V2_LIVE_SLOT_PASS` on and the card's frame a v2 version of its dataset), and under no holder of its own otherwise, since a settle of such a slot ends every hold of its holder. A slot serving a frame other than its card's also cites the card's frame, which a read draws `stale` when the served frame cannot be drawn, under the card's `component` holder. The holders needed are the union over the live citers: each live-holder pin's holders; a live reference's own holder, a component's, which `pins.release_pin` ends, or a slot's, which the slot's next switch or the share's delete ends; and the `pin` holder `cited-frames`, which no door releases, for a conversation role other than `requested` and for a reference with no holder of its own. So a pair a pin and a conversation both cite needs the pin's holders and `cited-frames`. A kept version that lost any of those objects fails as `objects_missing`, naming each object, and the backfill does not restore it. An unkept version needs only its Parquet, CSV and codebook in the working bucket: when the keep finds its xlsx or bundle gone, it drops that file from the version's record and writes its file job again, which `admin backfill-cited-frames` dispatches once the keep commits. A pair no live citer names is excluded after the derived and revoked checks and before its version is read, as `requested_only` (only a card's write requested it) or `holder_gone` (every component that made its pins is gone), and the backfill leaves it. A pair is also excluded by rule as `derived_frame`, `revoked` or `dataset_unmapped`, or, when only the export names it, as `never_served` or `aged_out` (no v1 location is servable today and `ai`'s frame bucket has no frame of it). Any other class fails. `imported`, `v2_version` and `kept_unheld` are servable versions the backfill has not kept for the pair's citers. `v2_expired` is a version of the pair's own dataset past its expiry with no v1 record: a live citer reads `410`, and no backfill can restore it, since a fresh route 8 build can give other rows and another id. The owner may accept a `v2_expired` pair by name with `--accept DATASET_ID@VERSION_ID=REASON`, one flag per pair; no other class can be accepted. The gate writes one `datasets_cited_frame_failing` line per failing pair, one `datasets_cited_frame_accepted` line per accepted pair with its reason, and one `datasets_cited_frame_accept_unmatched` line per `--accept` that matched no `v2_expired` pair. It exits 0 only when every pair passes, is excluded or is accepted, and every `--accept` matched a pair, so a stale accept list fails the gate.
+`admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` writes nothing and classes every pair of live pins, live references and `ai`'s conversation export. It refuses an export whose bytes do not hash to `HEX`, whose pair count differs from its lines, or that is more than 24 hours old. A pair passes only as `kept`: its version, the one its `pinned_version_map` row names or its own v2 version, has `kept_at`, no withdrawal of it or an input, a live `hold` row of every holder its live citers need, and every object its `files` record in the pinned bucket, the xlsx and the bundle included. A live citer is a pin with a live holder, a live reference, or a conversation role other than `requested`. A card head cites the pair its latest revision draws, under its `component` holder. A live share slot cites the pair it serves, its check's or else its card's, under the slot's holder while the slot pass keeps the slot (`DFO_V2_LIVE_SLOT_PASS` on and the card's frame a v2 version of its dataset), and under no holder of its own otherwise, since a settle of such a slot ends every hold of its holder. A slot serving a frame other than its card's also cites the card's frame, which a read draws `stale` when the served frame cannot be drawn, under the card's `component` holder. The holders needed are the union over the live citers: each live-holder pin's holders; a live reference's own holder, a component's, which `pins.release_pin` ends, or a slot's, which the slot's next switch or the share's delete ends; and the `pin` holder `cited-frames`, which no door releases, for a conversation role other than `requested` and for a reference with no holder of its own. So a pair a pin and a conversation both cite needs the pin's holders and `cited-frames`. A kept version that lost any of those objects fails as `objects_missing`, naming each object, and the backfill does not restore it. An unkept version needs only its Parquet, CSV and codebook in the working bucket: when the keep finds its xlsx or bundle gone, it drops that file from the version's record and writes its file job again, which `admin backfill-cited-frames` dispatches once the keep commits. A pair no live citer names is excluded after the derived and revoked checks and before its version is read, as `requested_only` (only a card's write requested it) or `holder_gone` (every component that made its pins is gone), and the backfill leaves it. A pair is also excluded by rule as `derived_frame` or `revoked`, or, when only the export names it, as `never_served` or `aged_out` (no v1 location is servable today and `ai`'s frame bucket has no frame of it). Any other class fails. `imported`, `v2_version` and `kept_unheld` are servable versions the backfill has not kept for the pair's citers. `dataset_unmapped` is a pair a live citer names whose old id has no `spec_v1` mapping and no identity version 2 registration, so no v2 dataset can keep it. `pinned_in_apis` is a frame in apis' pinned bucket whose rows mint the old `cv_`, which `admin migrate-pins` keeps, and `rows_unproven` one with the bytes of its digest whose rows do not read as a canonical frame or mint another `cv_`. `v2_expired` is a version of the pair's own dataset past its expiry with no v1 record: a live citer reads `410`, and no backfill can restore it, since a fresh route 8 build can give other rows and another id. The owner may accept a `v2_expired` pair by name with `--accept DATASET_ID@VERSION_ID=REASON`, one flag per pair, and every `dataset_unmapped` pair at once with `--accept-shortfall dataset_unmapped`; no other class can be accepted, `objects_missing` and `rows_unproven` included. `--accept-shortfall` takes the same list on the gate, the backfill and `admin migrate-pins`: `dataset_unmapped`, `derived_frame` and `derived_rendering`. The gate writes one `datasets_cited_frame_failing` line per failing pair, one `datasets_cited_frame_accepted` line per accepted pair with its reason, and one `datasets_cited_frame_accept_unmatched` line per `--accept` that matched no `v2_expired` pair. The gate refuses to run while identity version 2 is off. It also refuses a baseline it cannot establish: an inventory with no pair (`inventory_empty`), and a `dataset_unmapped` pair while the id map has no `spec_v1` row, as before `admin load-id-map` has run (`id_map_empty`). A run that passes no pair while `--accept-shortfall` covers one proved nothing and refuses as `nothing_proven`. No flag accepts a refusal. Each accepted code writes one `datasets_maintenance_shortfall_accepted` line with what it covered, and a code that covered an item makes the summary line a `WARNING`. Each refusal writes one `datasets_maintenance_refused` line, and the `datasets_cited_frames_gate` line carries `found`, `completed`, `left`, `left_out_of_scope`, `shortfall_accepted`, `refused` and `exit_code`. It exits 0 only when every pair passes, is excluded or is accepted, every `--accept` matched a pair, so a stale accept list fails the gate, and no refusal stands.
 
-At the cutover, run these in order: set the `ai` buckets read-only, so no pin or reference appears after the export; export the conversations and note the file's SHA-256; run the gate with that export inside its 24-hour limit. The buckets stay read-only until the gate exits 0.
+`admin backfill-cited-frames` takes the same arguments, `--accept-shortfall` included, `--dry-run` besides, and runs after `admin migrate-pins`. It classes each pair as the gate does, acts on the pairs it can repair, and classes them again, so each pair ends in the class the gate gives it. Every pair a live citer names is kept for the holders the gate requires, so a reference's frame is held by its own holder. A slot's hold is placed by settling the slot under its lock, on the version it then serves. A `v2_expired` pair is left failing; the backfill takes the gate's `--accept` flags, and leaves the pairs they pass out of its failures. A pair with a servable version not yet kept for them (`imported`, `v2_version` or `kept_unheld`) is kept from that version's stored objects (`kept`), copied from the working bucket to the pinned bucket, with no read of `ai`'s bucket. A pair a live holder's pin cites with no servable version is kept from the copy `ai` keeps (`backfilled`), unless `migrate-pins` can keep it from apis' own pinned copy (`pinned_in_apis`); a pinned copy whose rows do not mint the old `cv_` (`rows_unproven`) leaves `ai`'s copy as the source. A kept version that lost an object in the pinned bucket ends `none` with the class `objects_missing`, and the gate fails it naming each object. Any other pair with no servable version is `imported`: its Parquet and CSV go to the working bucket, with an unkept version row, its file jobs and a `pinned_version_map` row, and the same run then keeps it for the holders its live citers need. An expired import is imported again, and an unexpired import that lost an object has it `placed_again`, each kept after. A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it. A pair a live reference names takes none of the export's exclusions. Each pair is reported with its action and its final class on the `datasets_cited_frame_skipped` line when the class fails or the action was refused, and the `datasets_cited_frames_backfilled` line counts both. The command exits 1 when any final class fails the gate and no `--accept` or `--accept-shortfall` passes it, any action raised, or a refusal of the gate's (`inventory_empty`, `id_map_empty`, `nothing_proven`) stands. A refused `keep_in_flight` clears on a rerun once the keep copying that version ends. `kept_expired` is a kept version whose last `hold` ended more than 30 days ago, which the daily delete removes; a pair a pin with a live holder cites is kept again in place from `ai`'s copy, unless its canonical frame is in apis' pinned bucket: then it ends `pinned_in_apis` and `migrate-pins` keeps it. A pair no pin with a live holder cites, which `migrate-pins` never keeps, is kept again from `ai`'s copy, or from its v1 record's canonical frame in the pinned bucket when `ai` has no copy or its copy's rows do not mint the old `cv_`. The pair needs a v1 record and one of those frames, and fails otherwise. `withdrawn` is a version taken down while the pair's v1 record is not revoked, a state takedown does not leave, so it is read by hand. `--dry-run` names the action each pair would take beside its current class, an import with the keep that follows it, and writes nothing.
 
-`admin backfill-cited-frames` takes the same arguments, `--dry-run` besides, and runs after `admin migrate-pins`. It classes each pair as the gate does, acts on the pairs it can repair, and classes them again, so each pair ends in the class the gate gives it. Every pair a live citer names is kept for the holders the gate requires, so a reference's frame is held by its own holder. A slot's hold is placed by settling the slot under its lock, on the version it then serves. A `v2_expired` pair is left failing; the backfill takes the gate's `--accept` flags, and leaves the pairs they pass out of its failures. A pair with a servable version not yet kept for them (`imported`, `v2_version` or `kept_unheld`) is kept from that version's stored objects (`kept`), copied from the working bucket to the pinned bucket, with no read of `ai`'s bucket. A pair a live holder's pin cites with no servable version is kept from the copy `ai` keeps (`backfilled`), unless `migrate-pins` can keep it from apis' own pinned copy (`pinned_in_apis`). A kept version that lost an object in the pinned bucket ends `none` with the class `objects_missing`, and the gate fails it naming each object. Any other pair with no servable version is `imported`: its Parquet and CSV go to the working bucket, with an unkept version row, its file jobs and a `pinned_version_map` row, and the same run then keeps it for the holders its live citers need. An expired import is imported again, and an unexpired import that lost an object has it `placed_again`, each kept after. A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it. A pair a live reference names takes none of the export's exclusions. Each pair is reported with its action and its final class on the `datasets_cited_frame_skipped` line when the class fails or the action was refused, and the `datasets_cited_frames_backfilled` line counts both. The command exits 1 when any final class fails the gate or any action raised. A refused `keep_in_flight` clears on a rerun once the keep copying that version ends. `kept_expired` is a kept version whose last `hold` ended more than 30 days ago, which the daily delete removes; a pair a pin with a live holder cites is kept again in place from `ai`'s copy, unless its canonical frame is in apis' pinned bucket: then it ends `pinned_in_apis` and `migrate-pins` keeps it. A pair no pin with a live holder cites, which `migrate-pins` never keeps, is kept again from `ai`'s copy, or from its v1 record's canonical frame in the pinned bucket when `ai` has no copy or its copy's rows do not mint the old `cv_`. The pair needs a v1 record and one of those frames, and fails otherwise. `withdrawn` is a version taken down while the pair's v1 record is not revoked, a state takedown does not leave, so it is read by hand. `--dry-run` names the action each pair would take beside its current class, an import with the keep that follows it, and writes nothing.
+At the cutover, `ai` stops writing conversations while the backfill and the gate read its export. The gate and the backfill read live pins and live references from apis' stores on each run, so only the conversation export is a snapshot, and `ai`'s service writes the conversations it holds, on each Studio turn and card write. The backfill is safe to repeat. A pair that passes takes no action. A pair kept for some of its holders is kept for the holders it lacks. A pair it keeps from the same rows gets the same `cv_`, and an object an earlier run staged with the same bytes is kept as it is. So a second run over a later export acts only on the pairs that export adds, and the cutover runs in two passes, with `ai` closed for the second alone. Studio is then closed for the drain of 16 minutes, the lease check, the second pass's export and backfill, the gate, and `ai`'s deploy with its own recipe gate, which can execute dfo-apis' reference gate job and is bounded at 75 minutes; the v2 drill times the deploy. A single pass would close it for the full backfill instead.
+
+Two dfo-infra changes must be applied in the environment before the window. The apis stack must hold `datasets_backfill_reads_ai_frames` (`datasets_maintenance_job.tf`), set to `true` for the environment. The `ai` stack must hold the four harness maintenance jobs of `harness_maintenance_jobs.tf`: `$SERVICE_AI-plan-rewrite`, `$SERVICE_AI-price-key-rewrite`, `$SERVICE_AI-conversion-restore` and `$SERVICE_AI-cited-frames-export`. Both commands read `ai`'s frame bucket, `$PROJECT_ID-ai-materialisation-store`, as the apis runtime account, and `datasets_backfill_reads_ai_frames` grants that account `roles/storage.objectViewer` on it. dfo-infra's apply workflow applies each changed stack and each stack that calls a changed module, and an apply of the `ai` stack restores the invoker grant the close removes. So until `ai` reopens, merge no dfo-infra change to the `ai` stack or to a module it calls, apply the `ai` stack by hand nowhere, and deploy neither service but for the `ai` deploy below. Run `admin migrate-pins` before the first pass. The serving `ai` release has no `harness.cited_frames_export`, and `ai`'s deploy workflow builds an image only as it deploys it, so the first pass runs the export from the v2 environment's `ai` image, the one the v2 drill ran. Production's export job runs it from a copy in production's `ai` registry, by digest, and nothing is deployed. First check that the harness, the workspace packages it runs on and the lockfile are the same at that image's commit and at the release commit: in a dfo-ai checkout the `git diff --stat` below must print nothing. `services/` holds the harness and the three MCP services it depends on, and `packages/common` holds `common`, which the export's decoder imports (`harness.db.version_1` imports `common.apis.identity_view`). The loop after it must print the four job names. The job runs as `ai`'s runtime account, which has `roles/storage.objectCreator` on the frame bucket, and it reads `ai`'s database in one read-only transaction.
+
+```sh
+: "${PROJECT_ID:?set PROJECT_ID to the production project}" "${REGION:?set REGION to the region}" "${JOB_DATASETS_MAINTENANCE:?set JOB_DATASETS_MAINTENANCE to the maintenance job}"
+: "${SERVICE_AI:?set SERVICE_AI to the ai service, NAMESPACE-ai}" "${AR_REPO:?set AR_REPO to the ai Artifact Registry repository}"
+: "${V2_PROJECT_ID:?set V2_PROJECT_ID to the v2 project}" "${V2_SERVICE_AI:?set V2_SERVICE_AI to the v2 ai service}" "${RELEASE_COMMIT:?set RELEASE_COMMIT to the ai release commit}"
+AI_BUCKET="$PROJECT_ID-ai-materialisation-store"
+URL=$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" --format='value(status.url)')
+V2_IMAGE=$(gcloud run services describe "$V2_SERVICE_AI" --region="$REGION" --project="$V2_PROJECT_ID" --format='value(spec.template.spec.containers[0].image)')
+V2_REVISION=$(gcloud run services describe "$V2_SERVICE_AI" --region="$REGION" --project="$V2_PROJECT_ID" --format='value(status.latestReadyRevisionName)')
+V2_DIGEST=$(gcloud run revisions describe "$V2_REVISION" --region="$REGION" --project="$V2_PROJECT_ID" --format='value(status.imageDigest)')
+V2_DIGEST=${V2_DIGEST##*@}
+V2_COMMIT=${V2_IMAGE##*:}
+git fetch origin && git diff --stat "$V2_COMMIT" "$RELEASE_COMMIT" -- services packages/common uv.lock
+for JOB in plan-rewrite price-key-rewrite conversion-restore cited-frames-export; do
+  gcloud run jobs describe "$SERVICE_AI-$JOB" --region="$REGION" --project="$PROJECT_ID" --format='value(metadata.name)'
+done
+```
+
+With the diff empty and the four jobs present, and with the owner's approval, since both steps write to production, copy the image and point the export job at its digest:
+
+```sh
+AI_V2_TAG="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-ai:cutover-export-$V2_COMMIT"
+docker buildx imagetools create --tag "$AI_V2_TAG" "${V2_IMAGE%:*}@$V2_DIGEST"
+docker buildx imagetools inspect "$AI_V2_TAG" | grep -F "$V2_DIGEST"
+gcloud run jobs update "$SERVICE_AI-cited-frames-export" --image="${AI_V2_TAG%:*}@$V2_DIGEST" \
+  --region="$REGION" --project="$PROJECT_ID"
+```
+
+The export job's default arguments print its usage and write nothing, so each pass passes the module and `--bucket`. The execution's log prints the object it wrote and its SHA-256, and the pass reads both from the log of the one execution that started after it began. `export_pass` below runs the export, reads the two values into `EXPORT`, `NAME` and `SHA256`, and stops when the execution fails, its log lacks either line, or another execution's lines appear beside it. Cloud Logging can take a minute to show the lines, so it reads the log for up to two minutes.
+
+```sh
+export_pass() {
+  START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  gcloud run jobs execute "$SERVICE_AI-cited-frames-export" --region="$REGION" --project="$PROJECT_ID" \
+    --wait --args=-m,harness.cited_frames_export,--bucket,$AI_BUCKET || return 1
+  EXPORT= SHA256=
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    LOG=$(gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$SERVICE_AI-cited-frames-export\" AND timestamp>=\"$START\" AND (textPayload:\"object: \" OR textPayload:\"sha256: \")" \
+      --project="$PROJECT_ID" --format='value(textPayload)')
+    EXPORT=$(printf '%s\n' "$LOG" | sed -n 's/^object: //p')
+    SHA256=$(printf '%s\n' "$LOG" | sed -n 's/^sha256: //p')
+    [ -n "$EXPORT" ] && [ -n "$SHA256" ] && break
+    sleep 10
+  done
+  [ -n "$EXPORT" ] && [ -n "$SHA256" ] || { echo "no object or sha256 line since $START" >&2; return 1; }
+  [ "$(printf '%s\n' "$EXPORT" | wc -l)" -eq 1 ] || { echo "more than one export since $START: $EXPORT" >&2; return 1; }
+  NAME=${EXPORT#gs://$AI_BUCKET/}
+  echo "export $EXPORT sha256 $SHA256"
+}
+```
+
+Each pass runs the backfill on its export within 24 hours of it. Add the owner's `--accept` and `--accept-shortfall` flags to `--args` when the run needs them, and give the gate the same flags. `--args` splits on commas, so a reason that holds a comma needs gcloud's delimiter form, which names another separator between carets, and a reason with a space needs the whole flag quoted:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --wait \
+  "--args=^;^admin;backfill-cited-frames;--ai-bucket=$AI_BUCKET;--conversation-export=$NAME;--sha256=$SHA256;--accept=spec_a@cv_b=rebuilt by route 8, owner approved"
+```
+
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,backfill-cited-frames,--ai-bucket=$AI_BUCKET,--conversation-export=$NAME,--sha256=$SHA256
+```
+
+In each environment the origin catalogue job reads the graph service that environment's search reads (`datasets_graph_base_url` and `search_graph_base` name one service in dfo-infra's apis stack), and a full build slows every search while it runs. Cloud Scheduler starts the scheduled job every 15 minutes through the trigger `$JOB_ORIGIN_CATALOGUE-tick` (`origin_catalogue.tf` in dfo-infra's apis stack). A new ISO week, an ingestion and a new image each give the job a new build identity ([Identity and skip](origin-catalogue.md#identity-and-skip)), so the first tick after any of them starts a full build. So pause the trigger before the first pass and keep it paused until `ai` reopens. A pause stops new executions and leaves a running one alone. The alert in `origin_catalogue.tf` on no run completing can fire while the trigger is paused. The `describe` below must print `PAUSED`:
+
+```sh
+: "${JOB_ORIGIN_CATALOGUE:?set JOB_ORIGIN_CATALOGUE to the scheduled origin catalogue job}" "${SERVICE_APIS:?set SERVICE_APIS to the apis service}"
+gcloud scheduler jobs pause "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
+gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
+```
+
+Then wait until no execution of the job is unfinished. The first listing below prints each running execution. The second prints each execution with no completion time, which includes one that has not started and so has no `runningCount`. Repeat both until they print nothing. A full build can run for the job's 7200-second task timeout.
+
+```sh
+gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+  --filter='status.runningCount>0' --format='value(name,status.startTime)'
+gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+  --limit=100 --format='value(name,status.completionTime)' | awk -F'\t' '$2 == ""'
+```
+
+Then prove that `current.json` names the build the released image's job would make now. The deploy moves the scheduled job to the apis service's image after traffic moves, so the block first checks that the job runs the image of the apis service's latest ready revision. It then runs the job once and waits for the execution to end. A run whose identity `current.json` already holds logs `origin_catalogue_job_noop`, a run that builds logs `origin_catalogue_job_published` once `current.json` names its build, and a run that retries a carried-forward UN stage and fails logs `origin_catalogue_job_un_retry_failed` with its identity still published. Each of the three lines carries the run's `identity`, the hash the job computes over its inputs, its own code and the ISO week included. The block compares that identity with the `identity` in `current.json` at the newest format root of the job's bucket, `$JOB_ORIGIN_CATALOGUE-$PROJECT_ID` as `origin_catalogue.tf` names it. The identity hashes the format version too, so it can match only the pointer of the job's own format root. A run that skips (`origin_catalogue_job_skipped`, for a held ingestion lock, a held lease or an import that did not succeed), refuses (`origin_catalogue_job_refused`) or fails (`origin_catalogue_job_failed`) writes none of the three lines. The block reads what was published, so it stops on any of them whatever the execution's exit status.
+
+```sh
+CATALOGUE_RUN=
+APIS_REVISION=$(gcloud run services describe "$SERVICE_APIS" --region="$REGION" --project="$PROJECT_ID" --format='value(status.latestReadyRevisionName)')
+APIS_DIGEST=$(gcloud run revisions describe "$APIS_REVISION" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
+CATALOGUE_IMAGE=$(gcloud run jobs describe "$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+  --format='value(spec.template.spec.template.spec.containers[0].image)')
+if [ -n "$APIS_DIGEST" ] && [ "${CATALOGUE_IMAGE##*@}" = "${APIS_DIGEST##*@}" ]; then
+  CATALOGUE_RUN=$(gcloud run jobs execute "$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+    --async --format='value(metadata.name)')
+fi
+if [ -n "$CATALOGUE_RUN" ]; then
+  until [ -n "$(gcloud run jobs executions describe "$CATALOGUE_RUN" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.completionTime)')" ]; do sleep 30; done
+  POINTER=$(gcloud storage ls "gs://$JOB_ORIGIN_CATALOGUE-$PROJECT_ID/format-*/current.json" |
+    awk -F/format- '{print $2 + 0, $0}' | sort -n | tail -1 | cut -d' ' -f2)
+  PUBLISHED=$(gcloud storage cat "$POINTER" | python3 -c 'import json, sys; print(json.load(sys.stdin)["identity"])')
+  BUILT=
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    BUILT=$(gcloud logging read "labels.\"run.googleapis.com/execution_name\"=\"$CATALOGUE_RUN\" AND jsonPayload.event=(\"origin_catalogue_job_noop\" OR \"origin_catalogue_job_published\" OR \"origin_catalogue_job_un_retry_failed\")" \
+      --project="$PROJECT_ID" --freshness=1d --format='value(jsonPayload.identity)')
+    [ -n "$BUILT" ] && break
+    sleep 10
+  done
+  if [ -n "$PUBLISHED" ] && [ "$BUILT" = "$PUBLISHED" ]; then
+    echo "published: $POINTER holds identity $PUBLISHED, which $CATALOGUE_RUN computed"
+  else
+    echo "stop: $CATALOGUE_RUN logged identity [$BUILT], $POINTER holds [$PUBLISHED]" >&2
+  fi
+else
+  echo "stop: the job runs $CATALOGUE_IMAGE and $APIS_REVISION runs $APIS_DIGEST, or the execution did not start" >&2
+fi
+```
+
+On `stop`, read the execution's `origin_catalogue_job_skipped`, `origin_catalogue_job_refused` or `origin_catalogue_job_failed` line, settle its cause, wait until both listings print nothing, and run the block again with the trigger still paused. Each reopen of `ai` below resumes the trigger. When the cutover stops before the close, resume it with the same `resume` command.
+
+Run the first pass with `ai` open: `export_pass`, then the backfill. Settle what it reports before the window, since the second pass meets the same pairs, and keep its object name as `FIRST_NAME="$NAME"`. Then merge `ai`'s release to `main` and let CI finish. `deploy-prod.yml` calls `build-deploy.yml`, whose deploy job runs in the `production` GitHub Environment, and a required reviewer on that Environment holds the job until someone approves it; confirm in the Environment's settings that it has one before the merge. That approval is the only hold: approve the deploy only after the cited-frames gate exits 0. Then close `ai`. Its service is public (`allow_unauthenticated = true` in dfo-infra's `ai` stack), and no other principal holds `roles/run.invoker` on it: the website reaches Studio and the `/mcp` mounts through the public URL with a bearer token. Removing `allUsers` refuses every request with 403. The removal takes about two minutes to reach every front end (dfo-infra's prod apis README), and one 403 shows only that the front end which answered has it. So the block probes the public URL every 10 seconds and notes the time only once 300 seconds have passed since the removal and every probe of the last 120 seconds answered 403. It then waits 960 seconds: a request already running can last the service's 900-second timeout, Cloud Run gives an instance 10 seconds of shutdown grace after it, and the rest is margin.
+
+```sh
+gcloud run services remove-iam-policy-binding "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+  --member=allUsers --role=roles/run.invoker &&
+REMOVED=$(date +%s) && LAST_OPEN=$REMOVED &&
+until [ $(( $(date +%s) - REMOVED )) -ge 300 ] && [ $(( $(date +%s) - LAST_OPEN )) -ge 120 ]; do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/status/telemetry")" = 403 ] || LAST_OPEN=$(date +%s)
+  sleep 10
+done &&
+CLOSED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) &&
+sleep 960
+```
+
+Then check that no conversation holds a live lease. The plan rewrite job's `--count` mode reads every conversation read-only and writes nothing. Run it on the image the service serves, and read `busy` from its `plan_rewrite_summary` line, which counts the conversations whose lease is live; it must read 0. Its exit status also counts other reasons, so `execute` can report a failure while `busy` reads 0, and an empty read means the line has not reached Cloud Logging yet: read again. The count is a second check after the drain: a lease lapses 45 seconds after its last renewal, so `busy` at 0 does not on its own prove that no stream runs.
+
+```sh
+SERVING_IMAGE=$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+  --format='value(spec.template.spec.containers[0].image)')
+gcloud run jobs update "$SERVICE_AI-plan-rewrite" --image="$SERVING_IMAGE" --region="$REGION" --project="$PROJECT_ID"
+START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+gcloud run jobs execute "$SERVICE_AI-plan-rewrite" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=-m,harness.db.plan_rewrite,--count
+gcloud logging read "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"$SERVICE_AI-plan-rewrite\" AND timestamp>=\"$START\" AND jsonPayload.event=\"plan_rewrite_summary\"" \
+  --project="$PROJECT_ID" --format='value(jsonPayload.busy)'
+```
+
+The plan rewrite's dry run and `--apply`, the price key rewrite, the legacy plan retire and the conversion restore's `--apply` write conversations, and none of them runs from the close until the gate exits 0.
+
+Then run the second pass: `export_pass`, then the block below. It runs the backfill and then the gate on the new export, with any `--accept` and `--accept-shortfall` flags on both, only when the export is not the first pass's and its header's `generated_at` is later than `CLOSED_AT`. Otherwise it stops: the frames cited between the two exports would be missing.
+
+```sh
+GENERATED_AT=$(gcloud storage cat "$EXPORT" | head -1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["generated_at"])')
+if [ "$NAME" != "${FIRST_NAME:?set FIRST_NAME to the first pass export}" ] && [[ "$GENERATED_AT" > "${CLOSED_AT:?}" ]]; then
+  gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+    --wait --args=admin,backfill-cited-frames,--ai-bucket=$AI_BUCKET,--conversation-export=$NAME,--sha256=$SHA256 &&
+  gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+    --wait --args=admin,cited-frames-gate,--ai-bucket=$AI_BUCKET,--conversation-export=$NAME,--sha256=$SHA256
+else
+  echo "stop: the second export is not new ($NAME, generated $GENERATED_AT, closed $CLOSED_AT)" >&2
+fi
+```
+
+When the gate fails on pairs that cannot be settled within the window, reopen `ai` on the release it serves with the reopen block below, reject the pending deploy, and deploy nothing. `ai` then serves as it did before the close, and nothing is lost. Both passes' backfill writes stay: kept versions with their `hold` rows and `pinned_version_map` rows, imported versions with their file jobs, and the objects it staged. From the first backfill without `--dry-run`, the store holds `datasets.v2_version` rows, so the [compatibility check](#compatibility-check) refuses every apis rollback to an image without the v2 migrations with `v2_versions_present`. Settle the failing pairs with `ai` open, then restart the cutover at the origin catalogue check, with a fresh export. `ai`'s release is already on `main` at the restart, so in place of the merge, rerun the rejected run with `gh run rerun RUN_ID --repo DevelopmentFinanceObservatory/ai`, `RUN_ID` being that run's id. Its deploy job waits for approval again.
+
+Once the gate exits 0, approve the pending deploy in the `main` run of `deploy-prod.yml`. Its `build-deploy.yml` job, with the input `environment` set to `production`, builds and pushes `REGION-docker.pkg.dev/PROJECT_ID/AR_REPO/dfo-ai:<commit>`, runs the recipe gate, which executes dfo-apis' reference gate job while the serving image reads recipe level 1 and stops after 75 minutes, moves the service with `gcloud run services update "$SERVICE_AI" --image=IMAGE --region=REGION --project=PROJECT_ID`, which leaves IAM alone, and points the Langfuse export job at the image where the environment sets `JOB_LANGFUSE_EXPORT`. It calls no route of the service, so it deploys while `ai` is closed. The new revision applies the harness's migrations at startup. Before the reopen, check with your own identity token that the new revision is ready and serves all traffic, and that the app answers. Cloud Run's front end answers `/healthz` itself, so the request goes to `/status/telemetry`, which reaches the app:
+
+```sh
+gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+  --format='value(status.latestCreatedRevisionName,status.latestReadyRevisionName,status.traffic[0].revisionName,status.traffic[0].percent)'
+curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/status/telemetry"
+```
+
+The three revision names must match and the percent must read 100, and `curl` must print a `telemetry` value. When the new revision never becomes ready, keep `ai` closed: traffic stays on the previous image, which keeps serving. The new revision's startup may already have applied the harness migrations; its log shows a `schema: applied NAME` line for each. Once `0008_conversation_last_write_xid.sql` is applied, its triggers record each write after a conversation's `/v2` conversion, which is how `conversion_restore` leaves a conversation written since. So restore first, from the new revision's image by digest. That revision is the service's latest created revision, `status.latestCreatedRevisionName`; the latest ready one is the previous image. Read its digest before anything redeploys the previous image, which would create a newer revision. Its dry run, the job's default, counts in its `conversion_restore_summary` line, under `outcomes`, the conversations it would put back as `restored`. A revision that took no traffic converted little or nothing, since a conversation converts only when it is loaded. `gcloud run jobs execute --wait` exits 1 for every failure, so `run_restore` below reads the exit status from the execution's task, as `.github/scripts/deploy_compatibility.sh` does. It runs one execution of the restore job with the arguments it is given, waits for it to end, and prints the execution's name and exit status. The tool exits 0 when nothing is left, 1 when a conversation errs or the database refuses, and 3 when only busy conversations remain, or when a trigger verb's table lock is not granted. The block ends with the dry run:
+
+```sh
+run_restore() {
+  RUN=$(gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" \
+    --async --format='value(metadata.name)' "$@") && [ -n "$RUN" ] || { echo "the execution did not start" >&2; return 1; }
+  until [ -n "$(gcloud run jobs executions describe "$RUN" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.completionTime)')" ]; do sleep 10; done
+  if [ "$(gcloud run jobs executions describe "$RUN" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.succeededCount)')" = 1 ]; then CODE=0
+  else
+    CODE=$(gcloud run jobs executions tasks list --execution="$RUN" --region="$REGION" --project="$PROJECT_ID" \
+      --format='value(status.lastAttemptResult.exitCode)')
+  fi
+  echo "$RUN exit ${CODE:-unknown}"
+}
+NEW_REVISION=$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" --format='value(status.latestCreatedRevisionName)')
+NEW_DIGEST=$(gcloud run revisions describe "$NEW_REVISION" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
+gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="$NEW_DIGEST" --region="$REGION" --project="$PROJECT_ID"
+run_restore
+```
+
+When the dry run's `restored` count is above zero, apply the restore. Run it again while it prints exit 3. Exit 1 stops the rollback until the execution's summary line is read:
+
+```sh
+run_restore --args=-m,harness.db.conversion_restore,--apply
+```
+
+Then drop the triggers, which deadlock the previous image's turn writes, and only then reopen on the previous image with the reopen block below. dfo-ai's `deploy/README.md` gives the drop's steps in "Rolling back from `/v2`", under "Rollback". Its drop refuses while any conversation can still be restored, and its restore refuses once the triggers are gone. Otherwise reopen `ai`, and set `datasets_backfill_reads_ai_frames` back to `false`. Every reopen, after the gate passes or on an abort, runs this block, which also resumes the origin catalogue trigger. The `describe` must print `ENABLED`:
+
+```sh
+gcloud run services add-iam-policy-binding "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+  --member=allUsers --role=roles/run.invoker
+gcloud scheduler jobs resume "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
+gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
+```
+
+A rollback after the `/v2` revision has served takes the steps of dfo-ai's "Rolling back from `/v2`" in this order, every job on the `/v2` image by digest, since the previous image has no `harness.db.conversion_restore`. None of these commands has run against a deployed environment yet, and the v2 drill is their first run.
+
+1. Record the `/v2` image's digest, as `NEW_REVISION` and `NEW_DIGEST` above, while its revision is still the latest created, since serving the previous image creates a newer one.
+1. Serve the previous image by digest, `PREVIOUS_IMAGE` from `gcloud run revisions list`, so no new turn runs on `/v2`. Where traffic is pinned to a revision, send it to the new one with `update-traffic --to-latest`:
+
+   ```sh
+   gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+     --image="${PREVIOUS_IMAGE:?set PREVIOUS_IMAGE to the image of the previous revision, named by digest}"
+   ```
+
+1. Check with the `describe` command above that the new revision is ready and holds all traffic, then delete each revision created since the turn-on whose image digest differs from `PREVIOUS_IMAGE`'s. A revision at 0% traffic still serves a client whose session cookie routes there, and Cloud Run refuses to delete the latest revision, which is the previous image's. Set `REVISION_TO_DELETE` to each such revision in turn. `V2_REVISION`, from the first cutover block, names a revision in the v2 project:
+
+   ```sh
+   gcloud run revisions delete "${REVISION_TO_DELETE:?set REVISION_TO_DELETE to a revision created since the turn-on}" \
+     --region="$REGION" --project="$PROJECT_ID" --quiet && unset REVISION_TO_DELETE
+   ```
+
+1. Wait 910 seconds from the last delete, the service's 900 second request timeout and Cloud Run's 10 second shutdown grace, so no request on a deleted revision still writes a conversation.
+1. Point `"$SERVICE_AI-conversion-restore"` at the `/v2` image and read its dry run, then restore, with `run_restore` from the restore block above, which prints each execution's exit status. Run the `--apply` again while it prints exit 3, which means only busy conversations remain. Exit 0 means nothing is left, and exit 1 stops the rollback until the execution's summary line is read:
+
+   ```sh
+   gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="$NEW_DIGEST" --region="$REGION" --project="$PROJECT_ID"
+   run_restore
+   run_restore --args=-m,harness.db.conversion_restore,--apply
+   ```
+
+1. Drop the triggers, which deadlock the previous image's turn writes, dry run first. Run a verb again while it prints exit 3, which means its table lock was not granted:
+
+   ```sh
+   run_restore --args=-m,harness.db.conversion_restore,--drop-triggers
+   run_restore --args=-m,harness.db.conversion_restore,--drop-triggers,--apply
+   ```
+
+Before rolling forward again, put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
 
 ### recover and age-operations
+
+A route 8 build runs inline only while its request waits, and a job still running when the wait ends goes to the worker. Keep the five-minute `recover` schedule on wherever `DFO_V2_MOUNT_DATASETS` or `DFO_V2_MOUNT_JOBS` is on, since it is what finds a job whose instance died before the job was handed off or finished.
 
 `recover` runs every five minutes once `datasets_recover_schedule_enabled` is on in `infra`. Turn it on in every environment that mounts `/v2` jobs (`DFO_V2_MOUNT_JOBS`) before they mount: it is the only path that recovers a lost task. It checks each withdrawal with no purge row and writes a `datasets_withdrawals_unpurged` warning naming the versions whose objects are not yet tombstones, until an operator reruns `admin takedown` for each. The line becomes an `ERROR` listing the versions as `overdue` once one was withdrawn more than 24 hours ago. A live object under a version purged in the last 24 hours goes on a `datasets_withdrawn_objects_found` `ERROR` line, and a v1 revocation of a pair kept as a v2 version that has no withdrawal on a `datasets_revoked_pins_unwithdrawn` `ERROR` line; `admin takedown` of the version clears both.
 

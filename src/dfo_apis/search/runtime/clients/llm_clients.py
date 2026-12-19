@@ -9,7 +9,7 @@ import re
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, NamedTuple, Protocol, TypeVar
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -243,6 +243,21 @@ STAGE_THINKING_LEVELS: dict[str, str | None] = {
     "bind": "minimal",
     "stated_words": "minimal",
 }
+
+type Stage = Literal["query_read", "bind", "stated_words"]
+"""The answer stages that call Gemini through `generate_structured_async`, each wrapping its
+client in `for_stage`."""
+
+STAGE_OUTPUT_TOKENS: dict[Stage, int] = {
+    "query_read": 8_192,
+    "bind": 16_384,
+    "stated_words": 1_024,
+}
+"""The `max_output_tokens` each stage's call is sent with under a metered spend scope, thinking
+and answer together: eight times the largest output the stage was seen to give, rounded up
+to a power of two, and at least 1,024. The parser fallback's largest of 130 live calls was
+861 tokens (719 of them thinking); bind's largest finished answer in the bank was 2,044
+tokens and the stated-words read's 112."""
 
 
 def validate_stage_thinking_levels() -> None:

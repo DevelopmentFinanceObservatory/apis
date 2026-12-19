@@ -39,6 +39,7 @@ every edit it offers.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -49,10 +50,13 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_publishable
 from dfo_apis.stores.specs import runtime
-from dfo_apis.stores.specs.definition import engine_definition
+from dfo_apis.stores.specs.definition import engine_definition, public_definition
+from dfo_apis.stores.specs.identity import stored_identity
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize
 from dfo_apis.stores.specs.v2 import _role_dcid as role_dcid
 from dfo_apis.v2.problems import ProblemError
+
+logger = logging.getLogger(__name__)
 
 SET_MEMBERS = frozenset(
     {"shape", "slots", "roles", "open_roles", "window", "unit", "facets", "party_totals"}
@@ -110,18 +114,63 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
     return edited
 
 
-def public_base(document: Mapping[str, Any], *, rules: IdentityRules) -> dict[str, Any]:
+class NamedIdentityMismatch(Exception):
+    """An answer names a dataset by an id its stated identity does not hash to. Ids and wire
+    bytes are both the canonical public definition (`runtime.engine_bytes`), so this marks a
+    fault in the answer, and the request fails. Route 4 checks each named identity before it
+    keeps the document as the id's definition row (`naming.Named.put`), so the fault writes no
+    row."""
+
+    def __init__(self, *, dataset_id: str, hashed: str) -> None:
+        super().__init__(f"the answer identity named {dataset_id!r} hashes to {hashed!r}")
+        self.dataset_id = dataset_id
+        self.hashed = hashed
+
+
+def named_public(document: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
+    """The public definition of the version 2 document `document` that an answer names by
+    `dataset_id`, read by its RFC 8785 bytes with no rule read.
+
+    Raises:
+        NamedIdentityMismatch: the bytes hash to another id, logged at error with both ids.
+        IdentityError: `document` is no identity version 2 definition.
+    """
+    shape = document.get("shape")
+    try:
+        public = (
+            public_definition(dict(document))
+            if isinstance(shape, Mapping) and "kind" in shape
+            else dict(document)
+        )
+        encoded = identity.canonicalize(public)
+    except (KeyError, ValueError, TypeError, UnicodeError) as error:
+        raise IdentityError("schema_violation", "Invalid identity in the answer") from error
+    if (hashed := identity.mint_spec_id(encoded)) != dataset_id:
+        logger.error("the answer identity named %s hashes to %s", dataset_id, hashed)
+        raise NamedIdentityMismatch(dataset_id=dataset_id, hashed=hashed)
+    return json.loads(stored_identity(dataset_id, encoded).identity_bytes)
+
+
+def public_base(
+    document: Mapping[str, Any], *, rules: IdentityRules, dataset_id: str | None = None
+) -> dict[str, Any]:
     """The identity version 2 public definition an edit of the engine identity `document`
-    applies to. A version 2 document, engine-shaped or public, is its canonical public
-    definition (`runtime.registry_bytes`). A spec1 document is imported under the cutover
-    taxonomy of `rules` (`import_v1.import_publishable`).
+    applies to. A version 2 document an answer names by `dataset_id` is that definition, read
+    by its bytes (`identity.stored_identity`) with no rule read. A version 2 document with no
+    id, a new definition such as an alternative's target, is its canonical public definition
+    (`runtime.registry_bytes`). A spec1 document is imported under the cutover taxonomy of
+    `rules` (`import_v1.import_publishable`).
 
     Raises:
         ProblemError: `422` with the importer's reason as the code for a spec1 document the
             import refuses.
         IdentityError: `document` is no identity the rules read.
+        NamedIdentityMismatch: a version 2 `document` named by `dataset_id` hashes to another
+            id.
     """
     if document.get("identity_version") == 2:
+        if dataset_id is not None:
+            return named_public(document, dataset_id)
         return json.loads(runtime.registry_bytes(dict(document)))
     projection = identity.build_projection(dict(document))
     spec_id = identity.spec_id_from_value(projection)

@@ -7,8 +7,15 @@ per distinct pair `{"spec_id", "content_version", "roles", "conversations", "las
 prints the object's name and the SHA-256 of its bytes, which the operator hands to
 `admin backfill-cited-frames` and `admin cited-frames-gate`.
 
-`read_conversation_export` reads the object and refuses it (`ExportRefused`, with a `Refusal`
-reason) when its bytes do not hash to the SHA-256 given, when the header's `pairs` differs from
+`read_pinned_object` reads one object an operator names with the SHA-256 of its bytes, and
+refuses it (`ExportRefused`, with a `Refusal` reason) when it is absent or the read fails, a
+denied permission or missing credentials among them (`unreadable`, naming the cause), or its
+bytes hash to another SHA-256 (`digest_mismatch`). Every maintenance input read from a bucket
+goes through it: the conversation export, and the rehearsal report and snapshot `admin
+load-id-map` and `admin prove-ops` read (`bucket_reads` opens the bucket).
+
+`read_conversation_export` reads the export through `read_pinned_object` and also refuses it
+when when the header's `pairs` differs from
 the number of pair lines, when its `generated_at` is more than `EXPORT_MAX_AGE` before now, or
 when a line does not parse as the format states. Each pair's `roles` lists how conversations
 name it (`Role`).
@@ -18,11 +25,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
+from google.cloud import storage
+
+from dfo_apis.stores.artifacts.named import GcsNamedObjects, NamedReads, ObjectMissing
 
 EXPORT_VERSION = 1
 EXPORT_MAX_AGE = timedelta(hours=24)
@@ -83,6 +94,54 @@ class ConversationExport:
     pairs: tuple[ExportedPair, ...]
 
 
+@contextmanager
+def bucket_reads(bucket: str) -> Generator[NamedReads]:
+    """Reads of the objects of `bucket`, through a storage client closed on exit.
+
+    Raises:
+        ExportRefused: No storage client could be made, as with no credentials (`UNREADABLE`).
+    """
+    try:
+        client = storage.Client()
+    except Exception as exc:
+        raise ExportRefused(
+            Refusal.UNREADABLE,
+            f"no storage client for gs://{bucket}: {type(exc).__name__}: {exc}",
+        ) from exc
+    try:
+        yield GcsNamedObjects(client=client, bucket=bucket)
+    finally:
+        client.close()
+
+
+def read_pinned_object(reads: NamedReads, object_name: str, *, sha256: str) -> bytes:
+    """The bytes of the object `object_name` in `reads`, verified against `sha256`.
+
+    Raises:
+        ExportRefused: The object is absent or its read failed, as on a denied permission
+            (`UNREADABLE`), or its bytes hash to another SHA-256 (`DIGEST_MISMATCH`).
+    """
+    try:
+        data = reads.read(object_name)
+    except ObjectMissing:
+        raise ExportRefused(
+            Refusal.UNREADABLE, f"gs://{reads.bucket}/{object_name} does not exist"
+        ) from None
+    except Exception as exc:
+        # The storage boundary: a denied grant, missing credentials or a transport failure.
+        raise ExportRefused(
+            Refusal.UNREADABLE,
+            f"gs://{reads.bucket}/{object_name} could not be read: {type(exc).__name__}: {exc}",
+        ) from exc
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != sha256.lower():
+        raise ExportRefused(
+            Refusal.DIGEST_MISMATCH,
+            f"gs://{reads.bucket}/{object_name} hashes to {digest}, not {sha256}",
+        )
+    return data
+
+
 def read_conversation_export(
     reads: NamedReads, object_name: str, *, sha256: str, now: datetime
 ) -> ConversationExport:
@@ -93,15 +152,7 @@ def read_conversation_export(
             pair count differs from its pair lines, it was generated more than
             `EXPORT_MAX_AGE` before `now`, or a line does not parse.
     """
-    try:
-        data = reads.read(object_name)
-    except ObjectMissing:
-        raise ExportRefused(
-            Refusal.UNREADABLE, f"gs://{reads.bucket}/{object_name} does not exist"
-        ) from None
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != sha256.lower():
-        raise ExportRefused(Refusal.DIGEST_MISMATCH, f"the export hashes to {digest}, not {sha256}")
+    data = read_pinned_object(reads, object_name, sha256=sha256)
     try:
         header, *lines = [json.loads(line) for line in data.decode().splitlines() if line]
         if header.get("export_version") != EXPORT_VERSION:
@@ -150,5 +201,7 @@ __all__ = [
     "ExportedPair",
     "Refusal",
     "Role",
+    "bucket_reads",
     "read_conversation_export",
+    "read_pinned_object",
 ]

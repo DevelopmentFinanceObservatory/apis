@@ -33,8 +33,10 @@
 # included, means the check could not run. A failure prints its class, the
 # execution's name and a `gcloud logging read` query an operator can paste to
 # see the execution's JSON lines, which name each code; the script reads no
-# logs. A manifest longer than Cloud Run's limit for one environment variable
-# value (MAX_MANIFEST_BYTES) is unchecked before its execution starts. Any
+# logs. A forward approval prints the same query, since its `warning` lines
+# live in the execution's log alone. A manifest longer than Cloud Run's limit
+# for one environment variable value (MAX_MANIFEST_BYTES) is unchecked before
+# its execution starts. Any
 # state it cannot check (split traffic, an unreadable service, job or image, a
 # serving image that changed since the first rollback check, a commit the
 # clone lacks, a manifest that cannot be built) counts as unchecked. Nothing
@@ -355,8 +357,13 @@ for store in datasets presentation; do
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --format='value(status.succeededCount)')" || succeeded=""
+  query="gcloud logging read 'labels.\"run.googleapis.com/execution_name\"=\"$execution\"' --project=$PROJECT_ID --freshness=1d --format='value(jsonPayload,textPayload)'"
   if [ "$succeeded" = 1 ]; then
-    echo "$store approves (execution $execution)."
+    if [ "$MODE" = forward ]; then
+      echo "$store approves (execution $execution). A forward check prints any warning lines to its log only: $query"
+    else
+      echo "$store approves (execution $execution)."
+    fi
     continue
   fi
   code="$(gcloud run jobs executions tasks list \
@@ -364,7 +371,6 @@ for store in datasets presentation; do
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --format='value(status.lastAttemptResult.exitCode)')" || code=""
-  query="gcloud logging read 'labels.\"run.googleapis.com/execution_name\"=\"$execution\"' --project=$PROJECT_ID --freshness=1d --format='value(jsonPayload,textPayload)'"
   if [ "$code" = "$REFUSED_EXIT" ]; then
     fail refused "$store: refused (exit $code) in execution $execution. Its refused lines name each code: $query"
   else

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.serving.builds.publication import Refused
 from dfo_apis.maintenance.pin_migration import PinMigration
 from tests.apis.retention.invariants import Checker
 from tests.apis.retention.operations import TargetRetention
@@ -215,6 +216,19 @@ def deleted_then_kept_with_every_file(checker: Checker, outcome: Outcome) -> lis
     ]
 
 
+def refused_with_the_head_moved(checker: Checker, outcome: Outcome) -> list[str]:
+    """The refusal after the takedown refused the target and moved its dataset's head to it,
+    so its transaction wrote `latest_version`: the move clears the takedown's `stale_at`."""
+    if not isinstance(outcome.results.get("refusal#after"), Refused):
+        return [f"control: the refusal returned {outcome.results.get('refusal#after')!r}"]
+    world = checker.world
+    head = checker.rows(
+        "SELECT latest_version, stale_at FROM datasets.v2_dataset WHERE dataset_id = %s",
+        world.dataset,
+    )
+    return [] if head == [(world.target, None)] else [f"control: the head is {head}"]
+
+
 @dataclass(frozen=True)
 class Named:
     """A named schedule: the fixture state, A, what runs while A is parked or after it
@@ -339,6 +353,18 @@ NAMED = [
             ("remove_references", "pinned_expiry"),
             park=stored_and_mapped,
             expect=deleted_then_kept_with_every_file,
+        )
+    ),
+    # A build that computed the target after its takedown is refused, and the refusal moves
+    # the head (`publication.refuse_withdrawn`); the daily delete then runs on the dataset.
+    _named(
+        Named(
+            "takedown-then-refusal-then-definition-expiry",
+            "unkept",
+            "takedown",
+            (),
+            after=("refusal", "definition_expiry"),
+            expect=refused_with_the_head_moved,
         )
     ),
 ]

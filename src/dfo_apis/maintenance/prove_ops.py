@@ -1,4 +1,5 @@
-"""`datasets-maintenance admin prove-ops SNAPSHOT [--dry-run | --map]`: prove the legacy `ops_`
+"""`datasets-maintenance admin prove-ops --bucket BUCKET --snapshot NAME --snapshot-sha256 HEX
+[--dry-run | --map]`: prove the legacy `ops_`
 recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`), and with
 `--map` write the `ops` redirect of each proven id in the same run.
 
@@ -15,7 +16,6 @@ import sys
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -34,6 +34,8 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
+from dfo_apis.maintenance import conversation_export
+from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
@@ -153,7 +155,9 @@ def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generato
         )
 
 
-def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = False) -> int:
+def prove_ops_command(
+    *, bucket: str, snapshot: str, snapshot_sha256: str, dry_run: bool, map_redirects: bool = False
+) -> int:
     """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
     the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
     "proof_checks", "references"}`, `release` being the snapshot's, `proof_checks` the version
@@ -167,20 +171,36 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
     the rehearsal leaves unmapped, or `held_mapped` when an earlier run's redirect of it
     stands, which the run leaves as it is and names with its target in the report
     (`held_mapped`, by `ops_` id), adds what each write did to the report (`redirects`, by
-    `ops_` id) and the counts to the line, and exits 1 when a write is refused
-    (`ops_proof.REFUSED`). `--dry-run` runs check 1 alone,
+    `ops_` id), the counts and the run's `RunOutcome` fields to the line (`found` bare `ops_`
+    ids, `completed` proven, the rest `left` by reason), and exits 1 when a write is refused
+    (`ops_proof.REFUSED`) or a bare `ops_` id is left unproven, since an unproven id gets no
+    redirect and no later step reads it. `--dry-run` runs check 1 alone,
     writes nothing, and writes the counts on one `datasets_ops_counted` line.
 
-    Exits 1 for a snapshot it cannot read, identity version 2 off, or any other failure of the
-    run, with one `datasets_maintenance_failed` line and no report."""
+    The snapshot is the object `snapshot` of `bucket`, verified against `snapshot_sha256`
+    (`conversation_export.read_pinned_object`). Exits 1, before the database opens, for an
+    object absent or of other bytes (`reason` `unreadable` or `digest_mismatch`), a snapshot it
+    cannot read or identity version 2 off, and for any other failure of the run, each with one
+    `datasets_maintenance_failed` line and no report."""
     try:
-        data = snapshot.read_bytes()
+        with conversation_export.bucket_reads(bucket) as reads:
+            data = conversation_export.read_pinned_object(reads, snapshot, sha256=snapshot_sha256)
+    except conversation_export.ExportRefused as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="prove-ops",
+            reason=exc.reason.value,
+            error=str(exc),
+        )
+        return 1
+    try:
         rehearsed, snapshot_references = ops_references(data)
         references = [reference for reference in snapshot_references if not reference.options]
         settings = MaintenanceSettings()
         if not dry_run and mint_version() != 2:
             raise ValueError("identity version 2 is off, so no proven dataset can be stored")
-    except (OSError, ValueError, ValidationError) as exc:
+    except (ValueError, ValidationError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="prove-ops", error=str(exc))
         return 1
     store = LiveDatasetStore(connections=shared_pool())
@@ -237,10 +257,19 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
         counts[key] = counts.get(key, 0) + 1
     unwritten = [written for written in redirects.values() if written in REFUSED]
     fields: dict[str, object] = {"references": len(outcomes), "outcomes": counts}
+    failed = bool(unwritten)
     if map_redirects:
         fields["redirects"] = dict(sorted(Counter(map(str, redirects.values())).items()))
-    emit("datasets_ops_proved", severity="ERROR" if unwritten else "INFO", **fields)
-    return 1 if unwritten else 0
+        left = Counter(
+            str(outcome.unproven.reason) for outcome in proved if outcome.unproven is not None
+        )
+        run = RunOutcome(
+            task="prove-ops", found=len(proved), completed=len(proved) - left.total(), left=left
+        )
+        fields.update(run.summary_fields())
+        failed = failed or bool(run.exit_code)
+    emit("datasets_ops_proved", severity="ERROR" if failed else "INFO", **fields)
+    return 1 if failed else 0
 
 
 __all__ = [

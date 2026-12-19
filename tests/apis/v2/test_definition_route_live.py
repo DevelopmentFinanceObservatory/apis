@@ -3,7 +3,9 @@ Postgres clone, with identity version 2 on over the contract's fixture taxonomy.
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import logging
 import os
 import time
 from collections.abc import Iterator
@@ -12,13 +14,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
+from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_value
+from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
-from dfo_apis.stores.database.definition_rows import confirm_definitions
+from dfo_apis.stores.database.definition_rows import (
+    DefinitionRow,
+    confirm_definitions,
+    write_definition_rows,
+)
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -35,6 +42,7 @@ from dfo_apis.v2 import builds, definitions
 from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.naming import Named, write_named
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import level_axes
 from tests.apis.stores.database.live_database import (
@@ -86,6 +94,11 @@ def _v1_vector(name: str) -> dict:
 
 # A recorded identity version 1 definition of the fixture taxonomy's flow family.
 _V1_FLOW = _v1_vector("binding-states-exact")
+
+
+def _self_hashed(definition: dict) -> dict:
+    """A restore body of `definition` under the id its RFC 8785 bytes hash to."""
+    return {"id": mint_spec_id(jcs(definition)), "definition": definition}
 
 
 @pytest.fixture
@@ -242,6 +255,106 @@ def test_a_restore_stores_as_written_without_the_family_requirement(client: Test
     assert "test-flow" in problem["detail"]
 
 
+def _registry_bytes(dataset_id: str) -> list[bytes]:
+    return [
+        bytes(row[0])
+        for row in _sql(
+            "SELECT identity_bytes FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+        )
+    ]
+
+
+def test_a_restore_naming_a_node_the_graph_lacks_stores_only_when_the_registry_holds_it(
+    client: TestClient, store: LiveDatasetStore
+):
+    definition = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["Togo"]}}
+    raw = canonicalize(definition, rules=identity_runtime.enabled_rules())
+    dataset_id = mint_spec_id(raw)
+    body = {"id": dataset_id, "definition": json.loads(raw)}
+
+    unregistered = client.post("/v2/datasets", json=body)
+    assert _problem(unregistered, 422, "invalid_role_ref")["pointer"] == (
+        "/definition/roles/recipient/0"
+    )
+    assert _registry_bytes(dataset_id) == []
+    # Stored while the graph had the node, then removed by the daily delete.
+    assert builds.store_definition(store, dataset_id=dataset_id, canonical=raw) is V2Stored.NEW
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+
+    response = client.post("/v2/datasets", json=body)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["definition"] == json.loads(raw)
+
+
+def test_a_definition_row_in_another_form_reads_as_absent_until_an_answer_names_it_again(
+    client: TestClient, store: LiveDatasetStore, caplog: pytest.LogCaptureFixture
+):
+    posted = {**_V2_DEFINITION, "roles": {"recipient": ["country/SEN", "country/KEN"]}}
+    dataset_id, canonical = _canonical(posted)
+    assert canonical["roles"] != posted["roles"]
+    # A row in posted order: the rules canonicalise it to its key, its own bytes do not.
+    _store_definition(store, dataset_id, posted)
+
+    with caplog.at_level("WARNING"):
+        _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+    assert _row_logs(caplog, dataset_id) == [("dfo_apis.stores.specs.identity", "ERROR")]
+    # Route 4's write of the row an answer naming the dataset keeps.
+    named = Named()
+    named.put(dataset_id, canonical)
+    write_named(store, named.rows_of({"dataset": {"id": dataset_id}}))
+
+    read = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert read.status_code == 200, read.text
+    assert read.json()["definition"] == canonical
+
+
+def _row_logs(caplog: pytest.LogCaptureFixture, dataset_id: str) -> list[tuple[str, str]]:
+    """The logger and level of each record at warning or above naming `dataset_id`."""
+    return [
+        (record.name, record.levelname)
+        for record in caplog.records
+        if record.levelno >= logging.WARNING and dataset_id in record.getMessage()
+    ]
+
+
+def test_a_definition_row_the_grammar_does_not_read_logs_one_error_and_reads_as_absent(
+    client: TestClient, store: LiveDatasetStore, caplog: pytest.LogCaptureFixture
+):
+    dataset_id = "spec_" + "9" * 32
+    with store.transaction() as tx:
+        write_definition_rows(tx, {dataset_id: DefinitionRow(identity_version=2, definition=None)})
+
+    with caplog.at_level("WARNING"):
+        _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+
+    assert _row_logs(caplog, dataset_id) == [("dfo_apis.stores.specs.identity", "ERROR")]
+
+
+def test_registry_bytes_that_do_not_hash_to_their_id_answer_500_and_are_never_served(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+):
+    dataset_id, _ = _canonical(_V2_DEFINITION)
+    assert client.post("/v2/datasets", json={"definition": _V2_DEFINITION}).status_code == 201
+    other = canonicalize(_FLOW, rules=identity_runtime.enabled_rules())
+    _sql(
+        "UPDATE datasets.spec_registry SET identity_bytes = %s WHERE spec_id = %s",
+        other,
+        dataset_id,
+    )
+    unraised = TestClient(client.app, raise_server_exceptions=False)
+
+    with caplog.at_level("ERROR"):
+        response = unraised.get(f"/v2/datasets/{dataset_id}")
+
+    assert _problem(response, 500, "internal_error")
+    assert any(
+        record.levelname == "ERROR" and dataset_id in record.getMessage()
+        for record in caplog.records
+    )
+
+
 def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
     client: TestClient, store: LiveDatasetStore
 ):
@@ -388,6 +501,17 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
         ({"definition": {**_V2_DEFINITION, "identity_version": 1}}, "/definition"),
         ({"id": "spec_" + "0" * 32, "definition": _V2_DEFINITION}, "/id"),
         ({"id": "ops_1", "definition": _V2_DEFINITION}, "/id"),
+        (
+            _self_hashed(
+                {**_V2_DEFINITION, "roles": {"recipient": ["country/UGA", "country/KEN"]}}
+            ),
+            "/id",
+        ),
+        (_self_hashed({"identity_version": 2, "nonsense": True}), "/definition"),
+        (
+            {"id": spec_id_from_value(_V1_FLOW), "definition": build_projection(_V1_FLOW)},
+            "/definition",
+        ),
         ({"definition": _V2_DEFINITION, "extra": 1}, "/extra"),
         ([_V2_DEFINITION], ""),
     ],
@@ -397,6 +521,9 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
         "version-1",
         "id-mismatch",
         "id-grammar",
+        "noncanonical-self-hashed",
+        "grammar-invalid-self-hashed",
+        "version-1-projection-under-its-id",
         "extra-member",
         "not-object",
     ],
@@ -410,6 +537,10 @@ def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
         (0,)
     ]
+    if isinstance(body, dict) and isinstance(body.get("id"), str):
+        assert _sql(
+            "SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", body["id"]
+        ) == [(0,)]
 
 
 def _rank(source: str, name: str = "top") -> dict:
@@ -499,9 +630,15 @@ def test_a_derive_answers_201_then_200_with_the_derived_dataset(client: TestClie
         ({"inputs": {"a": {"dataset": "BASE"}}, "steps": [_rank("a")]}, "/derive/inputs/a"),
         ({"inputs": {"a": "BASE"}, "steps": [_rank("b")]}, "/derive/steps/0/input"),
         ({"inputs": {"a": "BASE"}, "steps": [_rank("a", "a")]}, "/derive/steps/0/as"),
-        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "by": "rows"}]}, "/derive/steps/0"),
-        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "limit": 1001}]}, "/derive/steps/0"),
-        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "period": 99}]}, "/derive/steps/0"),
+        ({"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "by": "rows"}]}, "/derive/steps/0/by"),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "limit": 1001}]},
+            "/derive/steps/0/limit",
+        ),
+        (
+            {"inputs": {"a": "BASE"}, "steps": [{**_rank("a"), "period": 99}]},
+            "/derive/steps/0/period",
+        ),
         (
             {"inputs": {"a": "BASE"}, "steps": [_growth("a", {"from": 2020, "to": 2019})]},
             "/derive/steps/0/period",
@@ -616,6 +753,78 @@ def test_a_restored_derive_is_held_to_the_same_depth(client: TestClient):
 
     assert _problem(refused, 400, "request_invalid")["pointer"] == "/definition/inputs/a"
     assert restored.status_code == 201, restored.text
+
+
+def _fixed_restore(client: TestClient, store: LiveDatasetStore) -> tuple[str, str, dict]:
+    """A base, a stored derive over a fixed version of it, and the derive's restore body,
+    whose bytes are the bytes the registry holds."""
+    base = _stored(client, _V2_DEFINITION)
+    version = "cv_" + "e" * 32
+    _version(store, base, version)
+    derived = _derived(client, {"a": {"dataset": base, "version": version}})
+    definition = client.get(f"/v2/datasets/{derived}").json()["definition"]
+    return base, version, {"id": derived, "definition": definition}
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "code", "pointer"),
+    [
+        ("input-unknown", 404, "dataset_unknown", "/definition/inputs/a/dataset"),
+        ("input-quarantined", 409, "identity_quarantined", "/definition/inputs/a/dataset"),
+        ("version-withdrawn", 410, "version_withdrawn", "/definition/inputs/a/version"),
+        ("version-gone", 404, "dataset_unknown", "/definition/inputs/a/version"),
+    ],
+)
+def test_a_trusted_restore_of_a_derive_is_refused_once_its_input_is(
+    client: TestClient, store: LiveDatasetStore, change: str, status: int, code: str, pointer: str
+):
+    base, version, body = _fixed_restore(client, store)
+    assert client.post("/v2/datasets", json=body).status_code == 200
+    if change == "input-unknown":
+        # As the daily delete leaves it: the registry row without the dataset row.
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
+        _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", base)
+    elif change == "input-quarantined":
+        _sql(
+            "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+            "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+            base,
+            b"held",
+            b"incoming",
+        )
+    elif change == "version-withdrawn":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'test')",
+            version,
+        )
+    else:
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", version)
+
+    problem = _problem(client.post("/v2/datasets", json=body), status, code)
+
+    assert problem["pointer"] == pointer
+
+
+def test_a_trusted_restore_of_a_derive_reads_no_alias_row_added_after_its_store(
+    client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch
+):
+    base = _stored(client, _V2_DEFINITION)
+    kept = {"column": "recipient", "in": ["country/KEN"]}
+    derived = _derived(
+        client, {"a": base}, [{"as": "kept", "op": "filter", "input": "a", "where": kept}]
+    )
+    body = {"id": derived, "definition": client.get(f"/v2/datasets/{derived}").json()["definition"]}
+    rules = identity_runtime.enabled_rules()
+    added = dataclasses.replace(rules, aliases={**rules.aliases, "country/KEN": "country/KENYA"})
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: added)
+    # The current rules canonicalise the stored filter to another id.
+    assert mint_spec_id(canonicalize(body["definition"], rules=added)) != derived
+
+    restored = client.post("/v2/datasets", json=body)
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["definition"] == body["definition"]
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,8 @@ The gate fails when:
 - the environment file names a v2 setting, or the trees' shared fixture files differ;
 - the negative control in `v1_wire_gate_data/control/` shows no difference;
 - either tree fails to import or dump, the corpus is empty, or a leg has no request;
-- a base answer is a 5xx, an exception, or misses its recorded `expect` status;
+- a base answer is a 5xx, an exception, or misses its recorded `expect` status, unless
+  a landed `strict` entry changes that status to the one the base answers;
 - a value differs at a JSON pointer that `masks.json` does not list under `exact`, that
   no `value_only` pattern covers with the member on both sides, and that no entry of
   `differences.json` names with both values, or a `strict` entry matches nothing.
@@ -249,7 +250,7 @@ def judge(
         if n in landed:
             notes.append(
                 f"::warning title=v1 wire gate landed entry::strict entry {entry['pointer']} "
-                "has landed: the base holds its head value. Remove this entry."
+                f"has landed: the base holds its head value. {landed_step(entry)}"
             )
         elif kind == "pending":
             if n not in matched:
@@ -389,6 +390,19 @@ def allowances_of(data: Path) -> dict[str, str]:
     return found
 
 
+def ratchet_list_error(path: Path) -> str | None:
+    """Why `path` cannot serve as the target branch's `uncovered.json`, or `None`."""
+    if not path.is_file():
+        return f"--ratchet-list {path} does not exist"
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return f"--ratchet-list {path} is not JSON"
+    if not isinstance(listed, dict) or not isinstance(listed.get("operations"), dict):
+        return f"--ratchet-list {path} holds no operations object"
+    return None
+
+
 def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[str]:
     """Each operation the head's `uncovered.json` lists that the base tree's does not: the
     list only shrinks. When the base tree has no list, as a pull request into a branch
@@ -396,7 +410,7 @@ def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[s
     sets the ratchet; with neither there is none."""
     listed = base_tree / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     if not listed.exists():
-        if target_list is None or not target_list.exists():
+        if target_list is None:
             return []
         listed = target_list
     before = set(read_json(listed)["operations"])
@@ -504,6 +518,23 @@ def report_input_changes(
             out.write(
                 f"## v1 wire gate: {heading}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
             )
+
+
+LANDED_STATUS = re.compile(r"/(?:probe|replay/(?P<leg>[^/]+))/(?P<id>[^/]+)/(?P<n>\d+)/status")
+
+
+def landed_step(entry: Mapping[str, Any]) -> str:
+    """What to change once strict `entry` has landed. An entry on an answer's status also
+    needs its corpus row's `expect` set to the head status, since `check_base` holds the
+    base to `expect` once the entry is gone."""
+    found = LANDED_STATUS.fullmatch(entry["pointer"])
+    if found is None:
+        return "Remove this entry."
+    row = f"{found['leg'] or 'probe'}/{found['id']}"
+    return (
+        f"Remove this entry and set answer {found['n']} of the expect of corpus row {row} "
+        f"to {entry['head']}."
+    )
 
 
 def check_base(
@@ -719,6 +750,9 @@ def main(argv: list[str] | None = None) -> int:
         help="the target branch's uncovered.json, for a base tree that has none",
     )
     args = parser.parse_args(argv)
+    if args.ratchet_list is not None and (error := ratchet_list_error(args.ratchet_list)):
+        print(f"FAIL {error}")
+        return 1
     base_tree, head_tree = args.base.resolve(), args.head.resolve()
 
     env = read_env(DATA / "env") | {"V1_WIRE_GATE_BASE_COMMIT": commit_of(base_tree)}

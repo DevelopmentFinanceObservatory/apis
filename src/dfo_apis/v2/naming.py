@@ -36,6 +36,7 @@ from dfo_apis.stores.database.definition_rows import (
 )
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, refused_ids
+from dfo_apis.v2.edits import named_public
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
@@ -88,12 +89,24 @@ class Named:
 
     def put(self, dataset_id: str, document: Mapping[str, Any]) -> None:
         """Keep the identity document `dataset_id` was minted from. The first definition kept
-        for an id stays, since an id hashes exactly one definition."""
+        for an id stays, since an id hashes exactly one definition.
+
+        A `spec1` document is kept as given. A version 2 document is kept as its public
+        definition read by its RFC 8785 bytes (`edits.named_public`), the bytes its id hashes,
+        so every version 2 row this map holds is one `identity.row_identity` reads.
+
+        Raises:
+            NamedIdentityMismatch: a version 2 document hashes to another id. The map keeps no
+                row for the id.
+            IdentityError: a version 2 document is no identity version 2 definition.
+        """
+        if dataset_id in self._rows:
+            return
         # A document without the member was hashed as `spec1` (`recompute_identity`).
         version = document.get("identity_version", SPEC1)
-        self._rows.setdefault(
-            dataset_id, DefinitionRow(identity_version=version, definition=document)
-        )
+        if version == 2:
+            document = named_public(document, dataset_id)
+        self._rows[dataset_id] = DefinitionRow(identity_version=version, definition=document)
 
     def put_stored(self, stored: StoredDefinition) -> None:
         """Keep the stored definition a route read for its id."""

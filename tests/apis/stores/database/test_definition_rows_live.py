@@ -2,6 +2,7 @@
 renewal, and the memo cleanup that leaves them alone."""
 
 import asyncio
+import json
 import os
 from contextlib import aclosing
 
@@ -18,6 +19,9 @@ from dfo_apis.stores.database.definition_rows import (
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import insert_dataset
+from dfo_apis.stores.specs.identity import canonical_row
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.v2 import prepare_definition
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -25,6 +29,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
     live_params,
 )
+from tests.apis.v2.test_versions_live import _V2_DEFINITION, _enable_v2_identity
 
 pytestmark = [
     pytest.mark.live,
@@ -201,6 +206,39 @@ def test_confirm_names_registered_and_unexpired_ids_and_renews_rows(store):
         )
         assert _lasts_a_year(tx, deleted)
         assert read_definition_row(tx, registered) is None
+
+
+def test_confirm_rewrites_a_row_in_another_form_and_leaves_a_row_that_defines_nothing(
+    store, monkeypatch, request
+):
+    """A version 2 row out of order whose canonical form hashes to its key is rewritten to that
+    form, renewed and confirmed. A row whose definition does not hash to its key is neither
+    renewed nor confirmed, so it expires."""
+    _enable_v2_identity(monkeypatch, request)
+    reordered, canonical = prepare_definition(
+        {**_V2_DEFINITION, "roles": {"recipient": ["country/SEN", "country/KEN"]}},
+        rules=enabled_rules(),
+    )
+    out_of_order = json.loads(canonical)
+    out_of_order["roles"]["recipient"].reverse()
+    with store.transaction() as tx:
+        write_definition_rows(
+            tx,
+            {
+                reordered: DefinitionRow(identity_version=2, definition=out_of_order),
+                _FIRST: DefinitionRow(identity_version=2, definition=_V2_DEFINITION),
+            },
+        )
+        _age(tx, reordered, "2 days")
+        _age(tx, _FIRST, "2 days")
+
+        confirmed = confirm_definitions(tx, [reordered, _FIRST], canonical=canonical_row)
+        assert confirmed == {reordered}
+        assert read_definition_row(tx, reordered) == DefinitionRow(
+            identity_version=2, definition=json.loads(canonical)
+        )
+        assert _lasts_a_year(tx, reordered)
+        assert not _lasts_a_year(tx, _FIRST)
 
 
 def test_purge_and_ageing_leave_definition_rows(store):

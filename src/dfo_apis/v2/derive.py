@@ -20,7 +20,9 @@ in this order:
    it for good.
 3. Depth. A base dataset has depth 0 and a derived dataset one more than its deepest input.
    The walk reads each dataset of the tree once and stops below `derive_depth`, so a derive
-   deeper than `derive_depth` answers `400 request_invalid` at the input that makes it so.
+   deeper than `derive_depth` answers `400 request_invalid` at the input that makes it so. A
+   live derive the walk reaches rebuilds from its own fixed inputs, so a withdrawn one answers
+   its `410` at the input whose tree holds it.
 4. The definition. The canonicaliser (`v2.prepare_definition`, `derived.canonical_derived`)
    refuses a step of the wrong form, a step whose `input` or `of` names neither an input nor an
    earlier step, and a name used twice, with `400 request_invalid` at the step.
@@ -44,9 +46,26 @@ in this order:
 6. The tree. A `growth` whose `from` is not before its `to`, a step no later step reads other
    than the last, and a tree that expands past `max_nodes` analysis nodes, a step read twice
    counted twice (`lines.expanded_nodes`), answer `400 request_invalid`.
+7. The build. The definition compiles to the analysis request its build computes, with no
+   version read (`tree.check_steps`), so a step every build would refuse is refused here with
+   the engine's refusal as its `/v2` code at the step's member: arguments past the engine's
+   bounds, a `filter` comparing `period` with a fraction, and a `join` of a step with itself
+   (`400 request_invalid`), and a `filter` comparison on a role column or of `value` with text
+   (`422 filter_predicate_type_mismatch`). A request the compiled steps make that the analysis
+   request schema refuses answers `400 request_invalid` at the steps. A refusal that depends on the data,
+   such as a `join` whose sides are keyed by a column beyond `by`, which the engine refuses
+   only where that column holds two members in one period, is the build's.
+
+Each input's lines name a base's columns through the node alias table
+(`derived.column_name`), the table the canonicaliser reads a posted step's words through. A
+stored definition names nodes by their first names only, and no alias row is keyed by a first
+name, so the table leaves each stored column name as stored. It changes only a posted step's
+later names.
 
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
-definition as written, with no input replaced, since its bytes must hash to its id. An old id
+definition as written, with no input replaced, since its bytes must hash to its id. A restore
+of the bytes the registry holds under its id runs the input and depth checks alone
+(`check_held_inputs`). An old id
 among its inputs is checked as the dataset it moved to unless the original dataset still
 owns the fixed version. A `share` by `by` must state the `match` its lines give.
 """
@@ -55,7 +74,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -64,6 +83,7 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
+from dfo_apis.datasets.analysis.builds.tree import StepRefused, check_steps
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -72,6 +92,7 @@ from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
+from dfo_apis.v2.codes import v2_code
 from dfo_apis.v2.contract import input_bounds
 from dfo_apis.v2.datasets import stored_definition
 from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
@@ -209,10 +230,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     pointer = "/definition"
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
-    tree = _Tree()
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-        for name, value in inputs.items():
-            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+    tree = _restored_inputs(runtime, inputs, pointer=pointer)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
     except IdentityError:
@@ -220,6 +238,29 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     document = json.loads(canonical)
     _check_lines(runtime, document, posted=steps, tree=tree, pointer=pointer, restored=True)
     _promote(runtime, tree)
+
+
+def check_held_inputs(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> None:
+    """Check the inputs of the derived `definition` whose bytes the registry holds under its id
+    as `check_restored` checks them: each input dataset resolves as route 6 resolves it, a
+    fixed version has its row, and the tree stays within `derive_depth`. A dataset of the tree
+    known only by a definition row is promoted. It reads no rule, line or step, so the store's
+    own state, a quarantined input among it, is what refuses.
+
+    Raises:
+        ProblemError: as the module docstring's steps 2 and 3 list, at `/definition`.
+    """
+    tree = _restored_inputs(runtime, definition["inputs"], pointer="/definition")
+    _promote(runtime, tree)
+
+
+def _restored_inputs(runtime: DatasetsRuntime, inputs: Mapping[str, Any], *, pointer: str) -> _Tree:
+    """The tree of the restored `inputs`, each checked as written (`_resolved_input`)."""
+    tree = _Tree()
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        for name, value in inputs.items():
+            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
+    return tree
 
 
 def _checked_form(derive: object, *, pointer: str) -> tuple[dict[str, Any], list[Any]]:
@@ -351,9 +392,11 @@ def _check_depth(
     tree: _Tree,
     version_id: str | None = None,
 ) -> None:
-    """Refuse an input whose depth makes the derive deeper than `derive_depth`."""
+    """Refuse an input whose depth makes the derive deeper than `derive_depth`, and one whose
+    tree holds a withdrawn fixed input (`_depth`)."""
     limit = input_bounds()["derive_depth"]
-    if _depth(tx, known, tree=tree, budget=limit, version_id=version_id) >= limit:
+    depth = _depth(tx, known, tree=tree, budget=limit, version_id=version_id, pointer=pointer)
+    if depth >= limit:
         raise _invalid(
             f"Derived inputs nest to a depth of at most {limit}, and {known.dataset.id} is "
             f"derived {limit} deep or more.",
@@ -362,10 +405,21 @@ def _check_depth(
 
 
 def _depth(
-    tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int, version_id: str | None
+    tx: Transaction,
+    known: KnownDefinition,
+    *,
+    tree: _Tree,
+    budget: int,
+    version_id: str | None,
+    pointer: str,
 ) -> int:
     """The depth of `known`, or `budget` when it is at least that deep. The walk reads no
-    level below `budget`."""
+    level below `budget`, and stops early only once the derive is too deep.
+
+    A live derive of the tree rebuilds from its own fixed inputs, so a withdrawn one refuses
+    the derive as the build would, with its `410` at `pointer` (`versions.withdrawal_problem`).
+    A fixed version of a derive is read as built, so the versions it recorded are not checked.
+    """
     if budget == 0:
         return 0
     definition = tree.definition(known)
@@ -373,8 +427,15 @@ def _depth(
         return 0
     deepest = 0
     for owner, version in tree.children(tx, definition, version_id).values():
+        if version_id is None and version is not None:
+            withdrawal = v2_versions.get_withdrawal(tx, version)
+            if withdrawal is not None:
+                raise withdrawal_problem(tx, withdrawal, pointer=pointer)
         inner = tree.at_id(tx, owner)
-        deepest = max(deepest, _depth(tx, inner, tree=tree, budget=budget - 1, version_id=version))
+        deepest = max(
+            deepest,
+            _depth(tx, inner, tree=tree, budget=budget - 1, version_id=version, pointer=pointer),
+        )
         if deepest == budget - 1:
             break
     return 1 + deepest
@@ -390,16 +451,35 @@ def _canonical(definition: Mapping[str, Any], *, pointer: str) -> tuple[str, byt
     try:
         DERIVED.validate_python(definition, strict=True)
     except ValidationError as error:
-        location = error.errors()[0]["loc"]
-        at = "/".join(str(part) for part in location[:2])
         raise _invalid(
             "The derive does not match the derived definition schema.",
-            pointer=f"{pointer}/{at}" if at else pointer,
+            pointer=_schema_pointer(error, pointer=pointer),
         ) from None
     try:
         return prepare_definition(definition, rules=enabled_rules())
     except IdentityError as exc:
         raise _invalid(str(exc), pointer=pointer) from None
+
+
+def _schema_pointer(error: ValidationError, *, pointer: str) -> str:
+    """The deepest member every refusal of `error` shares, as a JSON pointer under `pointer`.
+
+    A union reports one location per branch, each with the branch's name after the members the
+    caller wrote, so the members all branches share are the ones the caller wrote. A step's
+    location carries its `op` after the index, which is a tag and not a member. Where the
+    refusals fall in several steps, only the first failing step's count.
+    """
+    locations = [tuple(item["loc"]) for item in error.errors()]
+    if locations[0][:1] == ("steps",):
+        locations = [parts for parts in locations if parts[:2] == locations[0][:2]]
+    shared = []
+    for parts in zip(*locations, strict=False):
+        if len(set(parts)) > 1:
+            break
+        shared.append(parts[0])
+    if shared[:1] == ["steps"] and len(shared) > 2:
+        del shared[2]
+    return "/".join([pointer, *(str(part) for part in shared)])
 
 
 def _check_references(definition: Mapping[str, Any], *, pointer: str) -> None:
@@ -433,19 +513,51 @@ def _check_lines(
     pointer: str,
     restored: bool,
 ) -> None:
-    """Run the line and tree checks of the module docstring on the canonical derived
-    `document`, whose steps are the `posted` steps in canonical form, and state each share's
-    `match` in it. A `restored` definition must state the `match` already.
+    """Run the line, tree and build checks of the module docstring on the canonical derived
+    `document`, whose steps are the `posted` steps in canonical form, over its inputs' lines
+    (`_Tree.lines_of`), and state each share's `match` in it.
 
     Raises:
-        ProblemError: as the module docstring's steps 5 and 6 list, at the posted member.
+        ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
     """
     with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         lines = {
             name: tree.lines_of(tx, tree.target(tx, value))
             for name, value in document["inputs"].items()
         }
+
+    def rollup_roles() -> frozenset[str]:
+        with runtime.request_scope():
+            return frozenset(level_axes(runtime.definition_deps().code_index.declarations))
+
+    _check_steps(
+        document,
+        lines,
+        posted=posted,
+        pointer=pointer,
+        restored=restored,
+        rollup_roles=rollup_roles,
+    )
+
+
+def _check_steps(
+    document: dict[str, Any],
+    inputs: Mapping[str, Lines],
+    *,
+    posted: Sequence[Any],
+    pointer: str,
+    restored: bool,
+    rollup_roles: Callable[[], frozenset[str]],
+) -> None:
+    """The checks of the module docstring's steps 5 to 7 over the input lines `inputs`, which
+    state each share's `match` in `document`. A `restored` definition must state the `match`
+    already. `rollup_roles` gives the roles an `aggregate` may roll up by level.
+
+    Raises:
+        ProblemError: as the module docstring's steps 5 to 7 list, at the posted member.
+    """
     aliases = enabled_rules().aliases
+    lines = dict(inputs)
     steps = document["steps"]
     for index, step in enumerate(steps):
         at = f"{pointer}/steps/{index}"
@@ -455,7 +567,9 @@ def _check_lines(
             case "rank" | "growth":
                 _check_periods(step, source, at=at)
             case "aggregate":
-                _check_aggregate(runtime, step, posted_step, source, at=at, aliases=aliases)
+                _check_aggregate(
+                    step, posted_step, source, at=at, aliases=aliases, rollup_roles=rollup_roles
+                )
             case "share":
                 _check_share(step, posted_step, lines, at=at, restored=restored)
             case "compare":
@@ -478,6 +592,22 @@ def _check_lines(
                     _check_column(column, source, name=step["input"], pointer=f"{at}/where/column")
         lines[step["as"]] = line_rules.step_lines(step, lines)
     _check_tree(steps, pointer=pointer)
+    try:
+        check_steps(document, lines=inputs)
+    except StepRefused as refused:
+        index = next(i for i, step in enumerate(steps) if step["as"] == refused.step)
+        at = f"{pointer}/steps/{index}"
+        raise ProblemError(
+            v2_code(refused.code.value),
+            detail=refused.refusal.message,
+            pointer=at if refused.member is None else f"{at}/{refused.member}",
+        ) from None
+    except ValidationError as error:
+        raise _invalid(
+            "The derive compiles to an analysis request its schema refuses: "
+            f"{error.errors()[0]['msg']}",
+            pointer=f"{pointer}/steps",
+        ) from None
 
 
 def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
@@ -515,13 +645,13 @@ def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
 
 
 def _check_aggregate(
-    runtime: DatasetsRuntime,
     step: Mapping[str, Any],
     posted: Any,
     source: Lines,
     *,
     at: str,
     aliases: Mapping[str, str],
+    rollup_roles: Callable[[], frozenset[str]],
 ) -> None:
     """Refuse an `aggregate` by a column its input lacks, and a roll-up by level the module
     docstring's step 5 rules out."""
@@ -542,8 +672,7 @@ def _check_aggregate(
                 ),
                 pointer=item_at,
             )
-        with runtime.request_scope():
-            allowed = level_axes(runtime.definition_deps().code_index.declarations)
+        allowed = rollup_roles()
         if word not in allowed:
             raise ProblemError(
                 "rollup_not_summable",
@@ -647,4 +776,4 @@ def _invalid(detail: str, *, pointer: str) -> ProblemError:
     return ProblemError("request_invalid", detail=detail, pointer=pointer)
 
 
-__all__ = ["check_restored", "derive_definition"]
+__all__ = ["check_held_inputs", "check_restored", "derive_definition"]

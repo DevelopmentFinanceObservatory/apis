@@ -46,12 +46,13 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 
+from dfo_apis.datasets.admission.oidc import OidcUnavailable
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job, recovery_due
-from dfo_apis.datasets.serving.operations.jobs import Job, ready_in
+from dfo_apis.datasets.serving.operations.jobs import Job, problem_for, ready_in
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.caching import CacheClass
-from dfo_apis.v2.callers import v2_caller
+from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
@@ -122,8 +123,9 @@ def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
     return result
 
 
-def job_body(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
-    """The contract's `Job` for `job`."""
+def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[str, Any]:
+    """The contract's `Job` for `job`, read by the caller of key `caller`, whose failed job's
+    problem is the one that caller reads (`jobs.problem_for`)."""
     body: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
@@ -135,7 +137,7 @@ def job_body(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
     if job.status == "succeeded" and job.result_version is not None:
         body["result"] = job_result(runtime, job)
     elif job.status == "failed":
-        body["problem"] = job_problem(job.problem)
+        body["problem"] = job_problem(problem_for(job, caller))
     return body
 
 
@@ -226,6 +228,19 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
     return job
 
 
+def _reader(runtime: DatasetsRuntime, request: Request) -> V2Caller | None:
+    """The caller reading a failed job, whose problem depends on who reads it
+    (`jobs.problem_for`), or `None` when the request's credentials do not resolve.
+
+    `callers` has no resolver that does not refuse, and a job read without a wait refuses no
+    credential, so a refusal here, or a principal check the certificate service cannot make,
+    reads as no caller: the view of a caller other than the job's own."""
+    try:
+        return v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
+    except (ProblemError, OidcUnavailable):
+        return None
+
+
 def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
     """Route 12, reading the runtime in `cell`. Without a cell the group declares no route."""
     router = APIRouter()
@@ -243,6 +258,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         if job is None:
             raise ProblemError("not_found", detail=f"No job {job_id}.")
         headers: dict[str, str] = {}
+        caller: V2Caller | None = None
         if wait and time.monotonic() < deadline:
             caller = v2_caller(
                 request, principals=runtime.principals, caller=runtime.settings.caller
@@ -251,7 +267,10 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
                 if admitted:
                     job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
-        body = await blocking(job_body, runtime, job)
+        if job.status == "failed" and caller is None:
+            caller = _reader(runtime, request)
+        key = None if caller is None else caller.key
+        body = await blocking(job_body, runtime, job, caller=key)
         return json_response(body, headers=headers)
 
     return router

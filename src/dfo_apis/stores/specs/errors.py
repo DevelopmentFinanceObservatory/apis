@@ -66,6 +66,20 @@ class SpecRegistryStoreError(SpecRegistryError):
     """
 
 
+class StoredBytesMismatch(SpecRegistryError):
+    """The stored identity version 2 bytes under `spec_id`, a registry row's or a definition
+    row's, do not hash to it, so the row is not the definition the id names, and the bytes are
+    never served. For registry bytes it reaches the route unchanged and answers `500
+    internal_error` with the contract's retry action: the bytes are corrupted, the error log
+    naming the id is the operator's signal, and a client that retries a few times does no harm.
+    A definition row is a memo the next answer naming the dataset writes again, so its readers
+    (`known._row_definition`, `builds.promote_definition`) read such a row as no row."""
+
+    def __init__(self, *, spec_id: str) -> None:
+        super().__init__(f"the stored identity bytes of {spec_id!r} do not hash to its id")
+        self.spec_id = spec_id
+
+
 class SpecRegistryUnavailable(SpecRegistryError, Refusal):
     """Pool borrow timed out before the write began. Wire error is retryable
     `service_unavailable`."""

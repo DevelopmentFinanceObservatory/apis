@@ -92,6 +92,8 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
             "bundle_codes",
             "code",
         ),
+        # A run outcome's shortfall or refusal reason, a field of a maintenance log line.
+        ("src/dfo_apis/maintenance/run_outcome.py", "emit_shortfalls", "code"),
     }
 )
 

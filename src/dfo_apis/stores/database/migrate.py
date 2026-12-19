@@ -268,6 +268,13 @@ _ROLLBACK_SAFE = {
         precondition="SELECT id FROM datasets.operation "
         "WHERE kind = 'component_pass' AND state IN ('pending', 'running')",
     ),
+    # Defaulted spend columns the prior image never names. It reserves in `spend_micros` and
+    # admits on it alone, ignoring what this image holds in `reserved_micros`, which the slots
+    # count out two to four minutes after it was reserved. So while both images serve, and for
+    # 240 s after a rollback, a row's committed spend stays within twice its ceiling.
+    (_BOOKKEEPING_TABLE, "1022_daily_count_reserved.sql"): RollbackApproval(
+        "9583c90f417e67f2519b700d616378415e7605f5446d76451f49f672fc2dfe98"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -507,7 +514,9 @@ def verify_compatible(
     every recorded file and every row, and this image replaces it. The reasons about a recorded
     file it lacks (`history_ambiguous`, `migration_unapproved`, `precondition_rows`) and the
     `V2_STATE` counts are warnings; the files of `other` and the files about to apply still
-    refuse. `rollback` is the default, so a caller that names no direction gets every refusal.
+    refuse, and so does a recorded file this image does not hold (`migration_absent`) or holds
+    at another digest, since `up` refuses both. `rollback` is the default, so a caller that
+    names no direction gets every refusal.
 
     Raises the driver's error when the store cannot be read."""
     forward = direction == "forward"
@@ -532,12 +541,15 @@ def verify_compatible(
             elif recorded.get(name, digest) != digest or own.get(name, digest) != digest:
                 # A legacy row records no digest, so nothing proves its file is the other's.
                 refusals.append(Refusal("migration_digest_differs", name))
-        lacked = sorted((recorded.keys() | own.keys()) - other.keys())
+        absent = recorded.keys() - own.keys() if forward else set()
+        # `up` refuses a recorded file this image does not hold, whether `other` holds it or not.
+        refusals.extend(Refusal("migration_absent", name) for name in sorted(absent))
+        lacked = sorted((recorded.keys() | own.keys()) - other.keys() - absent)
         shared = [applied_at[name] for name in other if name in applied_at]
         for name in lacked:
             digest = recorded[name] if name in recorded else own[name]
             warn = forward and name in recorded
-            if warn and name in own and own[name] != digest:
+            if warn and own[name] != digest:
                 # `up` refuses a recorded file whose bytes this image changed.
                 refusals.append(Refusal("migration_digest_differs", name))
             if name in applied_at and shared and applied_at[name] <= max(shared):

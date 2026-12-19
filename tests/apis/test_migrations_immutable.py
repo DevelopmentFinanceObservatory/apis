@@ -188,6 +188,7 @@ _DATASET_STORE = {
     "1019_held_id.sql": "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e",
     "1020_v2_component_settlement.sql": "b4aaf8319fc34a258014f0fbd4609c277b40e8924e63cf473cf9ac22060a00d7",
     "1021_v2_live_components.sql": "a04515486471845848b7ab1f9f8808e252539d82b3fa4579d546730517fc4f1a",
+    "1022_daily_count_reserved.sql": "9583c90f417e67f2519b700d616378415e7605f5446d76451f49f672fc2dfe98",
 }
 
 _PRESENTATION_STORE = {

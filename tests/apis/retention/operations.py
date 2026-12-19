@@ -19,7 +19,7 @@ from typing import Any
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
-from dfo_apis.datasets.serving.builds.publication import Refused
+from dfo_apis.datasets.serving.builds.publication import Refused, refuse_withdrawn
 from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
     reconcile_withdrawn,
@@ -314,6 +314,36 @@ def _publication(env: Env) -> object:
     )
 
 
+def _refusal(env: Env) -> object:
+    """A `latest` build of the target's dataset that computed the target, refused before it
+    uploads when the target has a withdrawal row (`publication.refuse_withdrawn`), the head
+    move of a refusal included: the build read under the head's release pointer, after the
+    head's build. With no withdrawal row the build publishes, which `publication` covers, so
+    it stops after reading the row."""
+    target, dataset = env.world.target, env.world.dataset
+    with env.store.transaction() as tx:
+        withdrawn = v2_versions.get_withdrawal(tx, target) is not None
+        head = v2_versions.get_dataset(tx, dataset)
+    if not withdrawn or head is None:
+        return None
+    jobs = LiveJobStore(store=env.store, backlog_max=20, deadline_seconds=3_600)
+    try:
+        job = _claimed(jobs, dataset)
+    except AssertionError:
+        return Refusal(RuntimeError("the build job is claimed by another attempt"))
+    now = datetime.now(UTC)
+    return refuse_withdrawn(
+        env.store,
+        job=job,
+        dataset_id=dataset,
+        version_id=target,
+        observation=v2_versions.Observation(
+            activation=head.observed_activation, read_at=now, release_read_at=now
+        ),
+        sources=(),
+    )
+
+
 @dataclass(frozen=True)
 class HeadMoved:
     """A `latest` rebuild of the derived version, refused for a withdrawal it inherits from
@@ -408,6 +438,7 @@ OPERATIONS: dict[str, Operation] = {
         Operation("expire_target", _expire_target, frozenset()),
         Operation("target_retention", _target_retention, frozenset()),
         Operation("backfill_keep_fails_once", _backfill_keep_fails_once, frozenset()),
+        Operation("refusal", _refusal, frozenset()),
     )
 }
 

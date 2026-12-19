@@ -23,12 +23,13 @@ from pydantic import TypeAdapter
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
 from dfo_apis.search.models.doors.response import ROW_IDENTITY_CONTEXT, PartSource
+from dfo_apis.search.models.spec.spec_id import identity_spec_id, mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, WireIdentity
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
 from dfo_apis.v2.answer import edits
-from dfo_apis.v2.answer.identity_entry import base_definition
+from dfo_apis.v2.answer.identity_entry import base_definition, describe_entry
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -269,3 +270,90 @@ def test_an_edit_reads_a_version_2_identity_in_its_engine_and_its_wire_form(
     row = row.model_copy(update={"identity": identity})
     cached = row.model_dump_json(context=ROW_IDENTITY_CONTEXT)
     assert PartSource.model_validate_json(cached).identity == identity
+
+
+def _perturbed(engine: dict[str, Any], construction: str) -> dict[str, Any]:
+    document = json.loads(json.dumps(engine))
+    if construction == "reordered":
+        document["entities"]["destination"] = [_GTM, _KEN]
+    elif construction == "duplicated":
+        document["entities"]["destination"] = [_GTM, _GTM]
+    else:
+        document["slots"].append({"property": _MODALITY, "binding": {"state": "unbound"}})
+    return document
+
+
+@pytest.mark.parametrize("construction", ["reordered", "duplicated", "unbound-slot"])
+def test_a_non_canonical_engine_identity_states_bytes_that_hash_to_its_id(
+    open_donor_v2: StoredDefinition, construction: str
+):
+    """The wire identity is the identity's normal form with no alias table, so an identity
+    whose model holds refs out of order, a repeated ref or an unbound family slot states the
+    bytes its id hashes."""
+    engine = runtime.registry_projection(dict(open_donor_v2.identity), "2")
+    model = BaseIdentity.model_validate(_perturbed(engine, construction))
+    wire = TypeAdapter(WireIdentity).dump_python(model, mode="json", exclude_none=True)
+    assert identity.mint_spec_id(identity.canonicalize(wire)) == identity_spec_id(model)
+
+
+def _renamed(*, aliases: dict[str, str]) -> Any:
+    """The current rules with the alias table `aliases`."""
+    return patch.object(
+        runtime,
+        "runtime_rules",
+        return_value=dataclasses.replace(runtime.runtime_rules(), aliases=aliases),
+    )
+
+
+def _engine(stored: StoredDefinition) -> StoredDefinition:
+    """`stored` as the reader gives it: its identity the engine projection of its bytes."""
+    return dataclasses.replace(
+        stored, identity=runtime.registry_projection(json.loads(stored.identity_bytes), "2")
+    )
+
+
+def test_a_stored_definition_describes_with_its_stored_id_after_its_node_gains_a_new_name(
+    rig: Rig, open_donor_v2: StoredDefinition
+):
+    """A legal alias row maps a new name to a stored first name. The stored definition still
+    builds a describe entry under its stored id, which is also route 7's base, route 4
+    describes it under that id, and its wire identity is its stored bytes."""
+    with _renamed(aliases={f"{_GTM}_NEW": _GTM}):
+        entry = describe_entry(_engine(open_donor_v2))
+        wire = TypeAdapter(WireIdentity).dump_python(entry.identity, mode="json", exclude_none=True)
+        base = edits.public_of(wire, dataset_id=open_donor_v2.spec_id)
+        answer, _ = _base_answer(rig, open_donor_v2)
+
+    assert entry.dataset_id == identity_spec_id(entry.identity) == open_donor_v2.spec_id
+    assert wire == base == json.loads(open_donor_v2.identity_bytes)
+    (part,) = answer["parts"]
+    assert part["dataset"]["id"] == open_donor_v2.spec_id
+
+
+def test_words_naming_a_node_by_its_new_name_mint_the_id_of_its_first_name(
+    open_donor_v2: StoredDefinition,
+):
+    """The engine mints a projection built from caller words (`spec_id.mint_identity`) under
+    the alias table, so words that reach a node by its new name mint the stored id."""
+    engine = runtime.registry_projection(json.loads(open_donor_v2.identity_bytes), "2")
+    renamed = {**engine, "entities": {"destination": [f"{_GTM}_NEW"]}}
+
+    with _renamed(aliases={f"{_GTM}_NEW": _GTM}):
+        first_id, _ = mint_identity(engine)
+        new_id, minted = mint_identity(renamed)
+
+    assert new_id == first_id == open_donor_v2.spec_id
+    assert minted.entities == BaseIdentity.model_validate(engine).entities
+
+
+def test_a_model_copy_scope_edit_states_bytes_that_hash_to_its_id(
+    open_donor_v2: StoredDefinition,
+):
+    """A scope edit that builds its identity with `model_copy`, as `scope.edits` does, holds
+    its refs in the order it appended them, and its wire bytes still hash to its id."""
+    held = BaseIdentity.model_validate(
+        runtime.registry_projection(json.loads(open_donor_v2.identity_bytes), "2")
+    )
+    edited = held.model_copy(update={"entities": {"destination": [_KEN, _GTM, _KEN]}})
+    wire = TypeAdapter(WireIdentity).dump_python(edited, mode="json", exclude_none=True)
+    assert identity.mint_spec_id(identity.canonicalize(wire)) == identity_spec_id(edited)
