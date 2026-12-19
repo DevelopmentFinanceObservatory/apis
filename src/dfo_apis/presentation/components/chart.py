@@ -53,6 +53,7 @@ from dfo_data_tools.materialise.output.formats import (
     canonical_frame_document,
     read_canonical_frame_table,
 )
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
     from dfo_apis.stores.database.store import DatasetStore
@@ -309,7 +310,8 @@ def _read_frame(
         )
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
-    manifest = chart_manifest(version, datasets=datasets)
+    # The lineage read keeps the bound request deadline, as the label read below does.
+    manifest = chart_manifest(version, datasets=datasets, deadline=bounded_deadline(None))
     continuation = frame_continuation(manifest=manifest)
     resolved = version.resolved_periods or {}
     period, rule = resolved.get("period"), resolved.get("rule")
@@ -326,7 +328,7 @@ def _read_frame(
         manifest=manifest,
         labels=labels,
         retrieved_on=version.built_at.astimezone(UTC).date(),
-        anchor=RollingAnchor(period=period, rule=rule)
+        anchor=RollingAnchor(period=period, rule=rule, left_out=None)
         if isinstance(period, str) and isinstance(rule, str)
         else None,
         continuation=continuation,
@@ -337,7 +339,6 @@ def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, s
     if enrichment is None:
         return {}
     from dfo_apis.datasets.serving.builds.facts import frame_refs
-    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
     refs = frame_refs(lambda: iter((frame,)))
     try:
@@ -351,8 +352,11 @@ def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, s
     return {**bare, **{f"dcid:{ref}": label for ref, label in bare.items()}}
 
 
-def chart_manifest(version: Version, *, datasets: DatasetStore | None) -> Mapping[str, object]:
-    """Use recorded input lineage when a derived version has no native manifest."""
+def chart_manifest(
+    version: Version, *, datasets: DatasetStore | None, deadline: float | None = None
+) -> Mapping[str, object]:
+    """Use recorded input lineage when a derived version has no native manifest. The lineage
+    read's connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given."""
     if version.manifest is not None:
         return version.manifest
     manifest: dict[str, object] = {"computed": bool(version.inputs)}
@@ -363,7 +367,7 @@ def chart_manifest(version: Version, *, datasets: DatasetStore | None) -> Mappin
     from dfo_apis.stores.database.v2_versions import Lineage, get_lineages
 
     citations: dict[str, Mapping[str, object]] = {}
-    with datasets.transaction() as tx:
+    with datasets.transaction(deadline=deadline) as tx:
 
         def read(ids: Sequence[str]) -> Mapping[str, Lineage]:
             lineages = get_lineages(tx, ids)

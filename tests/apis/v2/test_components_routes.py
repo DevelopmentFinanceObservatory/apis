@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -70,7 +71,7 @@ class Store:
         }
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         yield self
 
     def fetch_one(self, sql, args=()):
@@ -491,9 +492,11 @@ def test_a_legacy_projection_reads_its_frame_after_the_presentation_transaction(
 
     store = Store()
     active = []
+    deadlines: list[float | None] = []
 
     @contextmanager
-    def transaction():
+    def transaction(*, deadline: float | None = None):
+        deadlines.append(deadline)
         active.append(True)
         try:
             yield store
@@ -508,9 +511,17 @@ def test_a_legacy_projection_reads_its_frame_after_the_presentation_transaction(
     monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
     monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
     monkeypatch.setattr(components, "legacy_card_projection", project)
+    started = time.monotonic()
     response = _client(store).get(f"/v2/components/{NOTE}?view=legacy")
     assert response.status_code == 200, response.text
     assert response.json() == {"id": NOTE, "record": "saved"}
+    finished = time.monotonic()
+    # Each presentation transaction borrows by the components timeout the read binds.
+    timeout = components.PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+    assert deadlines
+    assert all(d is not None and started + timeout <= d <= finished + timeout for d in deadlines), (
+        deadlines
+    )
 
 
 def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit(

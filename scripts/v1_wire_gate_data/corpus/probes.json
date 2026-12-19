@@ -1,0 +1,261 @@
+[
+ {
+  "id": "preflight-resolve",
+  "expect": [
+   200
+  ],
+  "method": "OPTIONS",
+  "path": "/api/search/resolve",
+  "headers": {
+   "Origin": "https://app.example.com",
+   "Access-Control-Request-Method": "POST",
+   "Access-Control-Request-Headers": "content-type, x-dfo-client"
+  }
+ },
+ {
+  "id": "preflight-resolve-auth",
+  "expect": [
+   400
+  ],
+  "method": "OPTIONS",
+  "path": "/api/search/resolve",
+  "headers": {
+   "Origin": "https://app.example.com",
+   "Access-Control-Request-Method": "POST",
+   "Access-Control-Request-Headers": "authorization"
+  }
+ },
+ {
+  "id": "preflight-resolve-key",
+  "expect": [
+   400
+  ],
+  "method": "OPTIONS",
+  "path": "/api/search/resolve",
+  "headers": {
+   "Origin": "https://app.example.com",
+   "Access-Control-Request-Method": "POST",
+   "Access-Control-Request-Headers": "x-api-key, if-match"
+  }
+ },
+ {
+  "id": "preflight-shares-patch",
+  "expect": [
+   400
+  ],
+  "method": "OPTIONS",
+  "path": "/api/presentation/shares",
+  "headers": {
+   "Origin": "https://app.example.com",
+   "Access-Control-Request-Method": "PATCH",
+   "Access-Control-Request-Headers": "content-type"
+  }
+ },
+ {
+  "id": "preflight-shares-put",
+  "expect": [
+   400
+  ],
+  "method": "OPTIONS",
+  "path": "/api/presentation/shares",
+  "headers": {
+   "Origin": "https://app.example.com",
+   "Access-Control-Request-Method": "PUT",
+   "Access-Control-Request-Headers": "content-type, x-dfo-write-token"
+  }
+ },
+ {
+  "id": "preflight-other-origin",
+  "expect": [
+   400
+  ],
+  "method": "OPTIONS",
+  "path": "/api/search/resolve",
+  "headers": {
+   "Origin": "https://other.example",
+   "Access-Control-Request-Method": "POST"
+  }
+ },
+ {
+  "id": "code-not-found",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/codes/not_found",
+  "headers": {
+   "Origin": "https://app.example.com"
+  }
+ },
+ {
+  "id": "code-share-not-convertible",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/codes/share_not_convertible"
+ },
+ {
+  "id": "code-version-required",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/codes/version_required"
+ },
+ {
+  "id": "code-unknown",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/codes/no_such_code"
+ },
+ {
+  "id": "v2-root",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/v2"
+ },
+ {
+  "id": "v2-openapi",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/v2/openapi.json"
+ },
+ {
+  "id": "v2-resolve",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/v2/search/resolve",
+  "body": {}
+ },
+ {
+  "id": "v2-dataset",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/v2/datasets/spec_00000000000000000000000000000000"
+ },
+ {
+  "id": "internal-components",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/internal/components/sample"
+ },
+ {
+  "id": "no-such-path",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/no-such-path"
+ },
+ {
+  "id": "readyz",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/readyz"
+ },
+ {
+  "id": "stated-scope-read",
+  "expect": [
+   404
+  ],
+  "method": "POST",
+  "path": "/api/search/stated-scope-read",
+  "body": {}
+ },
+ {
+  "id": "resolve-delete",
+  "expect": [
+   405
+  ],
+  "method": "DELETE",
+  "path": "/api/search/resolve"
+ },
+ {
+  "id": "search-capabilities-delete",
+  "expect": [
+   405
+  ],
+  "method": "DELETE",
+  "path": "/api/search/capabilities"
+ },
+ {
+  "id": "datasets-capabilities",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/datasets/capabilities"
+ },
+ {
+  "id": "datasets-capabilities-delete",
+  "expect": [
+   405
+  ],
+  "method": "DELETE",
+  "path": "/api/datasets/capabilities"
+ },
+ {
+  "id": "graph-capabilities",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/graph/capabilities"
+ },
+ {
+  "id": "graph-capabilities-delete",
+  "expect": [
+   405
+  ],
+  "method": "DELETE",
+  "path": "/api/graph/capabilities"
+ },
+ {
+  "id": "presentation-capabilities",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/presentation/capabilities"
+ },
+ {
+  "id": "presentation-capabilities-delete",
+  "expect": [
+   405
+  ],
+  "method": "DELETE",
+  "path": "/api/presentation/capabilities"
+ },
+ {
+  "id": "skills-capabilities-delete",
+  "expect": [
+   405
+  ],
+  "method": "DELETE",
+  "path": "/api/skills/capabilities"
+ },
+ {
+  "id": "mint-empty",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/datasets",
+  "body": {}
+ }
+]

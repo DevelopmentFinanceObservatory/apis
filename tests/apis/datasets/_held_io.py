@@ -110,7 +110,7 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     @contextmanager
     def refusing(
-        self: FakeVersionRecordDatasetStore,
+        self: FakeVersionRecordDatasetStore, *, deadline: float | None = None
     ) -> Generator[_VersionRecordFakeTransaction, None, None]:
         frames = _service_frames()
         store_read = bool(frames) and (Path(frames[-1].filename).name, frames[-1].name) == (
@@ -120,7 +120,7 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             opened = _opened_by(frames)
             refused.append(opened)
             raise HeldTransactionRefused(opened)
-        with transaction(self) as tx:
+        with transaction(self, deadline=deadline) as tx:
             yield tx
 
     # Read back by a second call in the same test.

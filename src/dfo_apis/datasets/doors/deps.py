@@ -59,7 +59,8 @@ from dfo_apis.datasets.runtime.generation import (
 )
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, keeping_enabled
+from dfo_apis.datasets.runtime.v2_serving import keeping_enabled, v2_serving_enabled
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import (
@@ -515,7 +516,12 @@ async def open_deps(
             )
 
         v2_files = overrides.v2_files
-        if v2_files is None and store is not None and isinstance(artifact_store, LiveArtifactStore):
+        if (
+            v2_files is None
+            and v2_serving_enabled()
+            and store is not None
+            and isinstance(artifact_store, LiveArtifactStore)
+        ):
             v2_files = V2Files(
                 store=store, objects={tier: artifact_store.named_objects(tier) for tier in Tier}
             )

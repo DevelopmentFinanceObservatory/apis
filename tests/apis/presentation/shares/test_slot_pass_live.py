@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -53,9 +52,9 @@ from dfo_apis.stores.database.migrate import (
     _ROLLBACK_SAFE,
     MIGRATIONS_DIR,
     RollbackApproval,
-    RollbackPreconditionError,
     migration_content_hash,
-    verify_rollback,
+    migration_manifest,
+    verify_compatible,
 )
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -628,17 +627,19 @@ def test_a_card_that_cannot_draw_on_c_stays_stale_on_its_frame_and_the_job_succe
     }
 
 
-def _verify_rollback_without_1008(tmp_path: Path) -> list[str]:
-    image = tmp_path / "image"
-    image.mkdir(parents=True)
+def _refusals_without_1008() -> list[tuple[str, str, int | None]]:
     # The image before 1008 has none of the migrations after it either.
-    for path in MIGRATIONS_DIR.glob("*.sql"):
-        if path.name < "1008_v2_pass_jobs.sql":
-            shutil.copy(path, image / path.name)
-    return verify_rollback(connect=connect_live, migrations_dir=image, substitutions={})
+    other = {
+        name: digest
+        for name, digest in migration_manifest(MIGRATIONS_DIR).items()
+        if name < "1008_v2_pass_jobs.sql"
+    }
+    return [
+        (r.code, r.subject, r.count) for r in verify_compatible(connect=connect_live, other=other)
+    ]
 
 
-def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, tmp_path, monkeypatch):
+def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, monkeypatch):
     name = "1008_v2_pass_jobs.sql"
     monkeypatch.setitem(
         _ROLLBACK_SAFE,
@@ -651,10 +652,9 @@ def test_a_rollback_past_1008_waits_for_every_live_pass_job(world, tmp_path, mon
     pass_a = world.publish(_A, minutes=1).pass_job
     assert pass_a is not None
 
-    with pytest.raises(RollbackPreconditionError, match=rf"{name} refused: 1 row"):
-        _verify_rollback_without_1008(tmp_path / "live")
+    assert _refusals_without_1008() == [("precondition_rows", name, 1)]
     world.run(pass_a)
-    assert _verify_rollback_without_1008(tmp_path / "done") == []
+    assert _refusals_without_1008() == []
 
 
 # Reads of a live slot, through the shares door over a fake share store, with the slot pass's

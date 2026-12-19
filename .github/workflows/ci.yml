@@ -692,6 +692,113 @@ jobs:
             exit 1
           fi
 
+  # Answers the v1 wire of the base commit (see "Compute the base commit") and of this tree,
+  # each with its own lock and interpreter under `env -i` and the settings in
+  # scripts/v1_wire_gate_data/env, and fails on any difference that
+  # scripts/v1_wire_gate_data/differences.json does not name with both values.
+  v1-wire-gate:
+    needs: passed-tree
+    if: >-
+      !cancelled() &&
+      needs.passed-tree.outputs.passed != 'true' &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The Datasets and Presentation legs migrate one database per tree on this server
+    # and write artefacts to the storage emulator the first step starts. A service
+    # container takes no arguments, and the emulator needs `-scheme http`.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: v1-wire-gate
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 30
+    env:
+      V1_WIRE_GATE_PG_HOST: 127.0.0.1
+      V1_WIRE_GATE_PG_PORT: "5432"
+      V1_WIRE_GATE_PG_PASSWORD: v1-wire-gate
+      V1_WIRE_GATE_GCS_HOST: http://127.0.0.1:4443
+    steps:
+      - name: Start the storage emulator
+        run: >-
+          docker run --rm -d -p 127.0.0.1:4443:4443
+          fsouza/fake-gcs-server@sha256:797ce226d62f947c009dc40246b30cfb456b8473d8241407f9d6f2c04e4d69ef
+          -scheme http -port 4443 -public-host 127.0.0.1:4443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A pull request compares with its merge base with dev. A push compares with the
+      # branch tip before the push, so a push run never compares a tree with itself; a
+      # push that creates the branch, or a force push whose old tip is not an ancestor
+      # of the new one, falls back to the merge base.
+      - name: Compute the base commit
+        id: base
+        working-directory: head
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          TARGET: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
+          [[ "$(git rev-parse --is-shallow-repository)" == false ]]
+          if [[ "$EVENT" == push && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] \
+            && git cat-file -e "$BEFORE^{commit}" \
+            && git merge-base --is-ancestor "$BEFORE" HEAD; then
+            base="$BEFORE"
+          else
+            base="$(git merge-base origin/dev HEAD)"
+          fi
+          [[ "$base" != "$(git rev-parse HEAD)" ]]
+          echo "v1 wire gate base: $base"
+          if [[ "$(git rev-parse "$base^{tree}")" == "$(git rev-parse "HEAD^{tree}")" ]]; then
+            echo "::notice title=v1 wire gate::base $base and head have identical trees"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+          # A pull request's target branch holds the uncovered list the gate ratchets
+          # against when the base commit predates the gate.
+          listed=scripts/v1_wire_gate_data/uncovered.json
+          if [[ -n "${TARGET:-}" ]]; then
+            git fetch --no-tags origin "+refs/heads/$TARGET:refs/remotes/origin/$TARGET"
+            if git cat-file -e "origin/$TARGET:$listed" 2>/dev/null; then
+              git show "origin/$TARGET:$listed" > ../target-uncovered.json
+              echo "ratchet=--ratchet-list=target-uncovered.json" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: base
+          ref: ${{ steps.base.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: "*/uv.lock"
+
+      - name: Sync each tree from its own lock
+        run: |
+          set -euo pipefail
+          for tree in base head; do
+            (cd "$tree" && uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups --group test)
+          done
+
+      - name: Compare the v1 wire at default settings
+        env:
+          RATCHET: ${{ steps.base.outputs.ratchet }}
+        run: python3 head/scripts/v1_wire_gate.py base head ${RATCHET:+"$RATCHET"}
+
   # actionlint (with shellcheck over every run block) and zizmor read the
   # files under .github only. The actionlint image is pinned by digest and
   # zizmor by release, and zizmor runs offline, so the job depends on no
@@ -735,7 +842,7 @@ jobs:
       always() &&
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
-    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -784,7 +891,7 @@ jobs:
   # keeps a failed upload from failing a run whose suite passed.
   record-passed-tree:
     continue-on-error: true
-    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint, v1-wire-gate]
     if: >-
       github.run_attempt == 1 &&
       (github.event_name == 'push' || github.base_ref == github.event.repository.default_branch) &&
@@ -797,7 +904,8 @@ jobs:
       needs.graph_only_install.result == 'success' &&
       needs.package-install.result == 'success' &&
       needs.docker.result == 'success' &&
-      needs.workflow-lint.result == 'success'
+      needs.workflow-lint.result == 'success' &&
+      needs.v1-wire-gate.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

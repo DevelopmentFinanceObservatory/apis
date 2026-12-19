@@ -33,6 +33,8 @@ elif (kind, verb) == ("jobs", "describe"):
         sys.exit(1)
     print(state["jobs"][name])
 elif (kind, verb) == ("jobs", "update"):
+    if name in state.get("fail_updates", []):
+        sys.exit(1)
     image = next(a.split("=", 1)[1] for a in args if a.startswith("--image="))
     state["jobs"][name] = image
     state_path.write_text(json.dumps(state))
@@ -48,14 +50,23 @@ def install(
     revisions: dict[str, str],
     jobs: dict[str, str],
     fail: bool = False,
+    fail_updates: tuple[str, ...] = (),
 ) -> Path:
     """Writes the state and a `gcloud` shim reading it into `bin_dir`, and returns the state
-    file."""
+    file. A job missing from `jobs` cannot be described, and an update of a job in
+    `fail_updates` fails."""
     bin_dir.mkdir(exist_ok=True)
     state = bin_dir / "state.json"
     state.write_text(
         json.dumps(
-            {"service": service, "revisions": revisions, "jobs": jobs, "fail": fail, "calls": []}
+            {
+                "service": service,
+                "revisions": revisions,
+                "jobs": jobs,
+                "fail": fail,
+                "fail_updates": list(fail_updates),
+                "calls": [],
+            }
         )
     )
     shim = bin_dir / "gcloud"

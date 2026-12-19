@@ -673,7 +673,17 @@ def test_a_job_succeeds_with_its_v2_version(jobs, store):
     assert (done.status, done.result_version) == ("succeeded", version_id)
 
 
-def test_worker_jobs_count_against_the_backlog_and_callers_count_their_queue(store, clock):
+def _create_v1(operations: LiveOperationStore, subject: str) -> None:
+    operations.create_or_get(
+        request_identity={"subject_id": subject},
+        options={},
+        coverage_stamp="cov",
+        origin_catalogue_build_id="b",
+        estimate=_ESTIMATE,
+    )
+
+
+def test_v2_builds_never_refuse_a_v1_operation_and_callers_count_their_queue(store, clock):
     capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
     operations = LiveOperationStore(
         store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS
@@ -682,19 +692,24 @@ def test_worker_jobs_count_against_the_backlog_and_callers_count_their_queue(sto
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "1" * 32))
     with pytest.raises(OperationBacklogFull):
         _create(capped, inline=False, caller="key_1", mode=rebuild_mode("cv_" + "2" * 32))
-    with pytest.raises(OperationBacklogFull):
-        operations.create_or_get(
-            request_identity={"subject_id": "spec_x"},
-            options={},
-            coverage_stamp="cov",
-            origin_catalogue_build_id="b",
-            estimate=_ESTIMATE,
-        )
+    _create_v1(operations, "spec_x")
     # An inline build runs in the API, so the worker backlog does not refuse it.
     _create(capped, inline=True, caller="key_1", mode=rebuild_mode("cv_" + "3" * 32))
 
     assert capped.queued_jobs("key_1") == 1
     assert capped.queued_jobs("key_2") == 0
+
+
+def test_v1_operations_and_v2_builds_together_refuse_a_v2_build_at_the_cap(store, clock):
+    capped = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
+    operations = LiveOperationStore(
+        store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS
+    )
+    _create_v1(operations, "spec_x")
+    _create_v1(operations, "spec_y")
+
+    with pytest.raises(OperationBacklogFull):
+        _create(capped, inline=False, caller="key_1")
 
 
 def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):

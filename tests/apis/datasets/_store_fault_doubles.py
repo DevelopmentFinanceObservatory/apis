@@ -24,7 +24,9 @@ class PoolBoundedFakeDatasetStore:
         self._semaphore = threading.Semaphore(pool_size)
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         if not self._semaphore.acquire(blocking=False):
             raise RuntimeError(
                 "PoolBoundedFakeDatasetStore: no free connection -- more transactions "
@@ -60,7 +62,9 @@ class DriverExplodingFakeDatasetStore:
         self._message = message
 
     @contextmanager
-    def transaction(self) -> Generator[_ExplodingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_ExplodingTransaction, None, None]:
         yield _ExplodingTransaction(message=self._message)
 
 
@@ -93,7 +97,9 @@ class SqlstateExplodingFakeDatasetStore:
         self._sqlstate = sqlstate
 
     @contextmanager
-    def transaction(self) -> Generator[_SqlstateExplodingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_SqlstateExplodingTransaction, None, None]:
         yield _SqlstateExplodingTransaction(sqlstate=self._sqlstate)
 
 
@@ -101,7 +107,9 @@ class PoolTimeoutFakeDatasetStore:
     """Raise `PoolTimeoutError` before yielding, as a timed-out pool borrow does."""
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         raise PoolTimeoutError("no connection freed up within 30.0s (pool size 1)")
         yield  # pragma: no cover -- unreachable, satisfies the generator shape
 
@@ -115,7 +123,9 @@ class BlockingFakeDatasetStore:
         self.release = threading.Event()
 
     @contextmanager
-    def transaction(self) -> Generator[FakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[FakeTransaction, None, None]:
         self.entered.set()
         self.release.wait(timeout=5.0)
         with self.state.lock:

@@ -665,8 +665,8 @@ def _description_transactions(store: FakeVersionRecordDatasetStore) -> list[int]
     transaction = store.transaction
 
     @contextmanager
-    def counting():
-        with transaction() as tx:
+    def counting(**kwargs):
+        with transaction(**kwargs) as tx:
             fetch_all = tx.fetch_all
             reads: list[str] = []
 
@@ -1118,7 +1118,7 @@ def test_citation_switch_requires_proof_for_the_exact_version(
     subject_id, cv = NUMERATOR
     record = _record(subject_id, cv, dimensions=None)
     site = PublicSiteSettings(public_site_url="https://site.test", emit_v2_paths=enabled)
-    store = SimpleNamespace(transaction=lambda: nullcontext(object()))
+    store = SimpleNamespace(transaction=lambda *, deadline=None: nullcontext(object()))
     deps = SimpleNamespace(
         settings=SimpleNamespace(site=site), v2_files=SimpleNamespace(store=store)
     )

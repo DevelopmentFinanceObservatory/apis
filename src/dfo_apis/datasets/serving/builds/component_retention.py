@@ -23,6 +23,7 @@ from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Withdrawal
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 type SettlementState = Literal["settled", "refunded", "withdrawn"]
 
@@ -95,20 +96,23 @@ class Settlement:
 
 def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
     """Check that sources exist and are available without writing a `hold` row."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.lock_retention(tx)
         inputs = v2_versions.input_closure(tx, versions)
         v2_versions.lock_input_versions(tx, inputs)
         _check_sources(tx, inputs)
 
 
-def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
+def reserve(
+    store: DatasetStore, copies: NamedCopies, *, write: Write, deadline: float | None = None
+) -> None:
     """Charge and record every planned `hold` row, then copy and keep its versions.
 
     Retry the same intent after an unfinished keep. After cancellation the same
-    intent can neither charge nor write another `hold` row.
+    intent can neither charge nor write another `hold` row. Every connection borrow, the keeps'
+    included, ends by `deadline`, a `time.monotonic` instant, when one is given.
     """
-    with store.transaction() as tx:
+    with store.transaction(deadline=deadline) as tx:
         component = _lock_component(tx, write.component_id)
         row = _lock_settlement(tx, write.component_id, write.intent_key)
         if component["withdrawn_at"] is not None:
@@ -145,9 +149,10 @@ def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
                 version_id=version_id,
                 holder=keeping.Holder("component_attempt", write.intent_key),
                 before_hold=partial(_require_active_reservation, write=write),
+                deadline=deadline,
             )
         except (keeping.VersionExpired, keeping.VersionUnknown):
-            if not _drop_saved_input(store, write=write, version_id=version_id):
+            if not _drop_saved_input(store, write=write, version_id=version_id, deadline=deadline):
                 raise
 
 
@@ -158,15 +163,17 @@ def settle(
     component_id: str,
     outcome: Literal["committed", "lost"],
     page_roots: tuple[str, ...] | None = None,
+    deadline: float | None = None,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
     A lost outcome creates a tombstone even if reserve has never run. A committed
     outcome checks for takedowns before updating the newest drawn state or citing.
-    A page keeps the inputs reachable from its surviving frame references.
+    A page keeps the inputs reachable from its surviving frame references. The connection
+    borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
     """
     total = None
-    with store.transaction() as tx:
+    with store.transaction(deadline=deadline) as tx:
         component = _lock_component(tx, component_id)
         row = _lock_settlement(tx, component_id, intent_key)
         holds = _hold_rows(tx, component_id)
@@ -217,7 +224,7 @@ def settle(
 
 def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
     """Reconcile the component's `hold` rows against its settled draw and pending attempts."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
         v2_versions.lock_versions(tx, [version for version, _ in holds])
@@ -228,7 +235,7 @@ def reconcile_page_holds(
     store: DatasetStore, *, component_id: str, state_seq: int, page_roots: Sequence[str]
 ) -> None:
     """Release settled page inputs that only served a now-withdrawn frame."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         component = _lock_component(tx, component_id)
         if component["withdrawn_at"] is not None or component["drawn_seq"] != state_seq:
             return
@@ -248,9 +255,12 @@ def reconcile_page_holds(
         _release_unneeded(tx, component_id, holds)
 
 
-def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int) -> None:
-    """Permanently stop new `hold` rows and release existing ones, including pending attempts."""
-    with store.transaction() as tx:
+def release_withdrawn(
+    store: DatasetStore, *, component_id: str, state_seq: int, deadline: float | None = None
+) -> None:
+    """Permanently stop new `hold` rows and release existing ones, including pending attempts,
+    the connection borrow ending by `deadline` when one is given."""
+    with store.transaction(deadline=deadline) as tx:
         _lock_component(tx, component_id)
         holds = _hold_rows(tx, component_id)
         v2_versions.lock_versions(tx, [version for version, _ in holds])
@@ -260,7 +270,7 @@ def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int)
 
 def forget_caller(store: DatasetStore, caller_key: str) -> None:
     """Remove a deleted caller's daily counts and stored charge keys."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         tx.execute(
             """
             WITH affected AS (
@@ -329,13 +339,15 @@ def _keep_versions(tx: Transaction, write: Write) -> tuple[list[str], list[str]]
     return versions, v2_versions.saved_frames(tx, write.versions).holds
 
 
-def _drop_saved_input(store: DatasetStore, *, write: Write, version_id: str) -> bool:
+def _drop_saved_input(
+    store: DatasetStore, *, write: Write, version_id: str, deadline: float | None
+) -> bool:
     """Leave an input of a saved source out of the reservation when it can no longer be copied.
     Return whether the write can go without it."""
     if write.moving:
         # A guest move starts a new attempt that excludes the version.
         return False
-    with store.transaction() as tx:
+    with store.transaction(deadline=deadline) as tx:
         _require_active_reservation(tx, write=write)
         if version_id in _required_versions(tx, write):
             return False

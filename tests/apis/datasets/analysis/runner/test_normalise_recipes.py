@@ -3374,7 +3374,7 @@ def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unrea
     class Reading:
         """The Presentation store, recording the Datasets rows each time it is read."""
 
-        def transaction(self) -> Any:
+        def transaction(self, *, deadline: float | None = None) -> Any:
             seen.append(_stored(stores))
             if not presentation_answers:
                 raise PoolTimeoutError("no connection free")
@@ -4358,7 +4358,7 @@ def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
     presentation = _drawing_presentation(("ops_pinned", "ocv_pinned"))
 
     class Down:
-        def transaction(self) -> Any:
+        def transaction(self, *, deadline: float | None = None) -> Any:
             raise PoolTimeoutError("no connection free")
 
     if down == "frozen-cards":

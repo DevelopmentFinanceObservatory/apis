@@ -59,6 +59,7 @@ from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 from search.engine.response_cache_keys import is_storable
@@ -205,7 +206,8 @@ async def described_part(
     links included. `answer` asks for the observations and skills a route 4 answer shows.
     `skip_cache` is the request's cache policy: with it the describe neither reads nor
     writes `parts`. A describe runs under `budget`, the caller's request budget, or a new
-    one when omitted.
+    one when omitted. The stored definition's connection borrow ends by `budget`'s hard
+    deadline, or by the bound request deadline when that comes first.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.
@@ -217,7 +219,8 @@ async def described_part(
         MintedQueryMismatch: the engine read another member query than the stored
             definition's, an internal error naming the dataset.
     """
-    stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
+    deadline = None if budget is None else budget.hard
+    stored = await asyncio.to_thread(_stored_definition, store, dataset_id, deadline=deadline)
     if named is not None:
         named.put_stored(stored)
     stamp = deps.generation.stamp().key
@@ -261,7 +264,8 @@ class DescribedIdentity:
 async def described_identity(dataset_id: str, *, store: DatasetStore) -> DescribedIdentity:
     """The stored identity and public definition of the dataset `dataset_id`, looked up as
     `described_part` looks it up. It serves a read without a described part, such as route 7's
-    entity roles, whose options the options door computes from the identity.
+    entity roles, whose options the options door computes from the identity. Its connection
+    borrow ends by the bound request deadline.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.
@@ -279,9 +283,14 @@ async def described_identity(dataset_id: str, *, store: DatasetStore) -> Describ
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
 
 
-def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition:
+def _stored_definition(
+    store: DatasetStore, dataset_id: str, *, deadline: float | None = None
+) -> StoredDefinition:
+    """The stored definition of `dataset_id`, read in one transaction whose connection borrow
+    ends by `deadline`, a `time.monotonic` instant, or by the bound request deadline when that
+    comes first (`request_deadline.bounded_deadline`)."""
     try:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(deadline)) as tx:
             known: KnownDefinition = known_definition(tx, dataset_id)
     except DefinitionQuarantined as exc:
         raise DefinitionWithheld(dataset_id) from exc

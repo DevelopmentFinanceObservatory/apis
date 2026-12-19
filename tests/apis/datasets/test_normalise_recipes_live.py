@@ -489,7 +489,7 @@ class _ReadRows:
         self.pairs: set[tuple[object, object]] = set()
 
     @contextmanager
-    def transaction(self) -> Iterator[Any]:
+    def transaction(self, *, deadline: float | None = None) -> Iterator[Any]:
         with self._store.transaction() as tx:
             yield _ReadTransaction(tx, self.pairs)
 

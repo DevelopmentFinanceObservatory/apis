@@ -81,7 +81,6 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_search: bool = False
     v2_mount_graph: bool = False
     v2_mount_components: bool = False
-    v2_component_writes: bool = False
     admission: Literal["modules", "classes"] = "modules"
 
     @field_validator(
@@ -100,7 +99,6 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_search",
         "v2_mount_graph",
         "v2_mount_components",
-        "v2_component_writes",
         mode="before",
     )
     @classmethod
@@ -427,7 +425,11 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
         )
     else:
         groups = v2_route_groups()
-        component_writes = "components" in groups and flags.v2_component_writes
+        component_writes = False
+        if "components" in groups:
+            from dfo_apis.stores.database.component_live import ComponentWriteSettings
+
+            component_writes = ComponentWriteSettings().v2_component_writes
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
         search_deps = SearchDepsCell() if "search" in groups else None

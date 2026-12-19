@@ -10,13 +10,17 @@ on:
   workflow_dispatch:
     inputs:
       rollback:
-        description: Roll back to target_sha, verifying both stores against reviewed rollback checksums without applying migrations; a rollback to the datasets v2 floor runs the floor preflight first
+        description: Roll back to target_sha once the serving image's compatibility check approves it for both stores, applying no migration
         type: boolean
         default: true
       target_sha:
         description: The full commit to roll back to, an ancestor of the v2 tip
         type: string
         required: true
+      override_compatibility:
+        description: Type the full commit this run deploys to proceed when the compatibility check refuses or cannot run; leave empty otherwise
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -96,4 +100,5 @@ jobs:
       environment: v2
       rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
       target_sha: ${{ inputs.target_sha || '' }}
+      override_compatibility: ${{ inputs.override_compatibility || '' }}
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee uses the v2 environment

@@ -132,6 +132,7 @@ def scope_document(
     bundle: bool = False,
     studio_routing: bool = False,
     party_totals_left_out: bool = False,
+    counts_bound_options: bool = False,
     row_identities: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
@@ -168,6 +169,8 @@ def scope_document(
     `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
     so an entry stored without them never serves a process whose `/v2` routes read them. The
     member appears only when it is true.
+    `counts_bound_options` is whether its answers count the other values of a bound slot
+    (`bound_options.counts_bound_options`), as routes 4 and 7 do, and appears only when true.
     """
     document = {
         "schema_version": schema_version,
@@ -192,6 +195,8 @@ def scope_document(
     } | ({"definition_rows": True} if definition_rows else {})
     if party_totals_left_out:
         document["party_totals_left_out"] = True
+    if counts_bound_options:
+        document["counts_bound_options"] = True
     if row_identities:
         document["row_identities"] = True
     return document
@@ -326,6 +331,7 @@ def part_memo_key(
     un_system_enabled: bool,
     today: str,
     party_totals_left_out: bool = False,
+    counts_bound_options: bool = False,
 ) -> str:
     """Key one resubmitted identity's region in the part memo.
 
@@ -347,7 +353,9 @@ def part_memo_key(
     regions that do not make any model call (`region.resolve_spec_resubmit`), so the binder a
     request was routed to is not in the key. `party_totals_left_out`, whether the request's
     fresh answers leave party totals out (`observations.party_totals.leaves_party_totals_out`),
-    which a spec1 payload's preview reads, enters only when true."""
+    which a spec1 payload's preview reads, enters only when true, and so does
+    `counts_bound_options`, whether its answers count the other values of a bound slot
+    (`bound_options.counts_bound_options`)."""
     document: dict[str, object] = {
         "payload": payload.model_dump(mode="json"),
         "engine_flags": dict(engine_flags),
@@ -372,6 +380,8 @@ def part_memo_key(
         document["preview_years"] = sorted(preview_years)
     if party_totals_left_out:
         document["party_totals_left_out"] = True
+    if counts_bound_options:
+        document["counts_bound_options"] = True
     return _digest("m", document)
 
 

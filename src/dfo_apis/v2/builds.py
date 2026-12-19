@@ -143,6 +143,7 @@ from dfo_apis.v2.versions import version_problem, withdrawal_problem
 from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 logger = logging.getLogger(__name__)
@@ -431,7 +432,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             version 2 definition is derived and an input is not stored.
     """
     try:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             row = definition_rows.read_definition_row(tx, dataset_id)
         if row is None:
             return None
@@ -453,7 +454,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     try:
         store_definition(store, dataset_id=dataset_id, canonical=canonical)
     except InputWithdrawn as withdrawn:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
@@ -494,7 +495,7 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             answers at the input's pointer.
     """
     try:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             stored = store_v2_definition(
                 tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
             )
@@ -535,7 +536,9 @@ def quarantined(dataset_id: str) -> ProblemError:
 def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
     """The registered dataset `dataset_id`, promoting its definition row
     (`promote_definition`) when the registry does not record it or records an identity version
-    2 dataset whose dataset row the daily delete removed (`known.dataset_stands`).
+    2 dataset whose dataset row the daily delete removed (`known.dataset_stands`). Its
+    transactions end their connection borrows by the bound request deadline, as route 4's base
+    answer binds it.
 
     Raises:
         ProblemError: `dataset_unknown` when neither the registry nor a promotable definition
@@ -544,7 +547,7 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
         DatasetMoved: the id map has `dataset_id`.
     """
     try:
-        with store.transaction() as tx:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
             found = registered_dataset(tx, dataset_id)
             if found is not None and not dataset_stands(tx, found):
                 found = None
@@ -569,10 +572,10 @@ def _stored_state(
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
     stored_dataset(runtime.store, dataset_id)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None
@@ -605,7 +608,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal)
@@ -618,7 +621,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     if named is not None and (
         named.dataset_id == dataset_id or (moved is not None and moved.new_id == dataset_id)
     ):
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)

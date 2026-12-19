@@ -137,6 +137,7 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest, Mater
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.materialise.vocabulary.window import RecordedRead
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.release.serving.service import Release
 
 logger = logging.getLogger(__name__)
@@ -408,7 +409,7 @@ def _build_version(
     sources = version_sources(result.dependencies, release=release)
     inputs = sorted(set(_recorded_inputs(job).values()))
     # A withdrawn cv_ is refused before its bytes reach the bucket again.
-    with services.store.transaction() as tx:
+    with services.store.transaction(deadline=bounded_deadline(None)) as tx:
         grant = write_grants.register(
             tx,
             version_id,

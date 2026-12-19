@@ -1,0 +1,177 @@
+[
+ {
+  "id": "healthz",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/presentation/healthz"
+ },
+ {
+  "id": "release",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/presentation/release"
+ },
+ {
+  "id": "capabilities",
+  "expect": [
+   200,
+   200
+  ],
+  "method": "GET",
+  "path": "/api/presentation/capabilities",
+  "repeat": true
+ },
+ {
+  "id": "share-create-search",
+  "expect": [
+   201,
+   200,
+   200,
+   200
+  ],
+  "method": "POST",
+  "path": "/api/presentation/shares",
+  "body": {
+   "latest": true,
+   "kind": "search",
+   "title": "v1 wire gate",
+   "payload": {
+    "query": "ODA to Kenya"
+   }
+  },
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/{/body/id}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/presentation/shares/{/body/id}/snapshot",
+    "body": {},
+    "headers": {
+     "X-Forwarded-For": "203.0.113.7",
+     "X-DFO-Write-Token": "{/body/write_token}"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/shares/{/body/id}/history"
+   }
+  ],
+  "headers": {
+   "X-Forwarded-For": "203.0.113.7"
+  }
+ },
+ {
+  "id": "share-create-answer",
+  "expect": [
+   400
+  ],
+  "method": "POST",
+  "path": "/api/presentation/shares",
+  "body": {
+   "latest": true,
+   "kind": "search",
+   "answer": {
+    "query": "q",
+    "parts": [
+     {
+      "part_index": 0,
+      "dataset": "spec_00000000000000000000000000000000"
+     }
+    ]
+   }
+  },
+  "headers": {
+   "X-Forwarded-For": "203.0.113.7"
+  }
+ },
+ {
+  "id": "share-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/presentation/shares/00000000"
+ },
+ {
+  "id": "component-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/presentation/components/cmp_missing"
+ },
+ {
+  "id": "frame-miss",
+  "expect": [
+   404
+  ],
+  "method": "GET",
+  "path": "/api/presentation/frames/spec_00000000000000000000000000000000"
+ },
+ {
+  "id": "frame-taken-down",
+  "expect": [
+   200,
+   200,
+   200,
+   404,
+   404,
+   410
+  ],
+  "method": "POST",
+  "path": "/api/datasets",
+  "body": {
+   "input": {
+    "kind": "statvar_set",
+    "statvars": [
+     "dcid:Count_Person"
+    ],
+    "scope": {
+     "entities": {
+      "observationAbout": [
+       "country/KEN"
+      ]
+     },
+     "window": {
+      "kind": "latest"
+     }
+    }
+   }
+  },
+  "then": [
+   {
+    "method": "GET",
+    "path": "/api/presentation/frames/{/body/definition/spec_id}/{/body/content_version}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/frames/{/body/definition/spec_id}"
+   },
+   {
+    "seed": "revoke",
+    "fields": {
+     "subject_id": "{/body/definition/spec_id}",
+     "content_version": "{/body/content_version}"
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/frames/{/body/definition/spec_id}/{/body/content_version}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/presentation/frames/{/body/definition/spec_id}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/datasets/{/body/definition/spec_id}/{/body/content_version}"
+   }
+  ]
+ }
+]
