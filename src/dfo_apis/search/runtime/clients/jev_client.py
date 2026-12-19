@@ -583,7 +583,7 @@ def _settlement(
     chunk whose first request a retry followed, or whose response reports no usage. It is `None`
     when no first request answered with usage, so the whole reservation stands. A chunk's
     last retry settles to its response's usage; a retry before it, or one whose response
-    reports none, keeps its reservation and is not listed."""
+    reports none, is charged its full reservation and is not listed."""
     input_tokens = output_tokens = calls = unmeasured = 0
     reported = False
     retries: list[tuple[spend.SpendHold, dict[str, int]]] = []

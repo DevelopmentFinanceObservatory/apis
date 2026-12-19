@@ -4,7 +4,8 @@ The fallback reads the query as the parser does. Its system prompt is the contra
 `PROMPT`, the prompt the parser's teacher labelled the training data with, and its
 structured output is the contract's `Target`, so `parser_contract.to_parsed` maps its reading
 onto the parsed door as it maps the parser's. The model is `Settings.parser_fallback_model`.
-The call goes through `generate_structured_async`, so the LLM memo coalesces repeats and the
+The call is the `query_read` stage (`clients.llm.for_stage`), which sets its output-token cap.
+It goes through `generate_structured_async`, so the LLM memo coalesces repeats and the
 enclosing `recording_llm_usage` record counts its tokens.
 """
 
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dfo_apis.search.runtime.clients.llm import generate_structured_async, with_model
+from dfo_apis.search.runtime.clients.llm import for_stage, generate_structured_async, with_model
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.clients.parser_contract import (
     PROMPT,
@@ -57,7 +58,7 @@ async def read_with_gemini(query: str, *, year: int, llm: SupportsLLM) -> Fallba
     """
     model = settings().parser_fallback_model
     sampled = await generate_structured_async(
-        with_model(llm, model),
+        for_stage(with_model(llm, model), "query_read"),
         prompt=fallback_message(query, year=year),
         system=PROMPT,
         schema=Target,

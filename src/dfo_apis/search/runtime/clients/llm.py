@@ -16,7 +16,7 @@ import asyncio
 import copy
 import functools
 import json
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
@@ -28,6 +28,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     LLM_MEMO_LEADER_FAILED_DETAIL,
     LLM_WAITER_DEADLINE_EXCEEDED_DETAIL,
     SENT_CALL,
+    STAGE_OUTPUT_TOKENS,
     STAGE_THINKING_LEVELS,
     WARM_REJECTION_CODES,
     WARM_TIMEOUT_S,
@@ -36,6 +37,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     Sampled,
     SchemaT,
     SentCall,
+    Stage,
     SupportsLLM,
     forget_leader,
     get_client,
@@ -61,22 +63,22 @@ if TYPE_CHECKING:
 validate_stage_thinking_levels()
 
 
-def for_stage(
-    llm: SupportsLLM,
-    stage: Literal["bind", "stated_words"],
-) -> SupportsLLM:
-    """Return ``llm`` or a shallow copy with the stage's thinking level.
+def for_stage(llm: SupportsLLM, stage: Stage) -> SupportsLLM:
+    """Return ``llm`` or a shallow copy for the stage: its output-token cap
+    (`STAGE_OUTPUT_TOKENS`), sent under a metered spend scope, and its thinking level.
 
-    The original object wins when the stage has no override, the LLM is a
-    test double, or its instance/config already sets a level. Otherwise the
-    copy pins the stage value without rerunning ``__init__``'s config fallback.
-    It shares the original client, connection pool, and concurrency cap.
+    A test double comes back as it is. The stage's thinking level applies unless the
+    instance or config already sets one. The copy pins both without rerunning
+    ``__init__``'s config fallback. It shares the original client, connection pool, and
+    concurrency cap.
     """
-    level = STAGE_THINKING_LEVELS.get(stage)
-    if level is None or not isinstance(llm, LLM) or llm._thinking_level is not None:
+    if not isinstance(llm, LLM):
         return llm
     clone = copy.copy(llm)
-    clone._thinking_level = level
+    clone._output_tokens = STAGE_OUTPUT_TOKENS[stage]
+    level = STAGE_THINKING_LEVELS.get(stage)
+    if level is not None and llm._thinking_level is None:
+        clone._thinking_level = level
     return clone
 
 
@@ -190,9 +192,7 @@ async def _generate_structured[SchemaT: BaseModel](
 
     memo = llm._memo
     config_obj = llm._resolve_config(system=system, schema=schema)
-    key = memo_key(
-        model=llm._model, prompt=prompt, schema=schema, **_sent_config(llm._model, config_obj)
-    )
+    key = memo_key(model=llm._model, prompt=prompt, schema=schema, **_sent_config(llm, config_obj))
 
     if request is not None:
         key = f"durable:{request.local_generation}:{key}"
@@ -233,9 +233,10 @@ async def _generate_structured[SchemaT: BaseModel](
     return served(published.value, schema, model=llm._model)
 
 
-def _sent_config(model: str, config: GenerateContentConfig) -> dict[str, Any]:
+def _sent_config(llm: LLM, config: GenerateContentConfig) -> dict[str, Any]:
     """The `memo_key` arguments of a call's flight: the configuration it is sent with, with
-    the output-token cap its request's spend scope sends (`SpendScope.output_cap`), and
+    the output-token cap its request's spend scope sends for `llm`'s model and stage
+    (`SpendScope.output_cap`), and
     whether it is metered. A request with no scope keys as unmetered. Its call raises
     `NoSpendScope` before it is sent."""
     try:
@@ -244,7 +245,7 @@ def _sent_config(model: str, config: GenerateContentConfig) -> dict[str, Any]:
         scope = None
     if scope is None:
         return {"config": config}
-    cap = scope.output_cap(model)
+    cap = scope.output_cap(llm._model, output_tokens=llm._output_tokens)
     if cap is not None:
         config = config.model_copy(update={"max_output_tokens": cap})
     return {"config": config, "metered": True}
@@ -390,6 +391,8 @@ class LLM:
         self._thinking_level = (
             thinking_level if thinking_level is not None else config.settings().llm_thinking_level
         )
+        # The stage's output-token cap, which `for_stage` sets; None sends the price row's.
+        self._output_tokens: int | None = None
         # A shared memo serves both app surfaces, and for_stage clones share it.
         # None keeps every call live.
         self._memo = memo
@@ -461,13 +464,13 @@ class LLM:
 
         The call runs under the request's spend scope (`spend.active_scope`), and raises
         `NoSpendScope` unsent outside one. Under a metered scope the call first reserves its
-        maximum cost, is sent with the reservation's output-token limit as its
-        `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit
+        maximum cost, is sent with the reservation's output-token limit, its stage's cap
+        (`for_stage`) or else its price row's, as its `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit
         is set on a copy of `config` here. The memo key has the same limit
         (`_sent_config`). A call that fails or is cancelled before any request began to send
         its headers (`SentCall.headers_sent`) was never sent and releases its reservation. A
-        call that fails once sent keeps its reservation, and so does an answer the limit cut
-        short, which raises `LLMInfraError`. A reply that lacks its prompt or candidate token
+        call that fails once sent is charged its full reservation, and so is an answer the
+        limit cut short, which raises `LLMInfraError`. A reply that lacks its prompt or candidate token
         count settles as one unmeasured call, at the whole reservation. A refused
         reservation is marked on the call's `SentCall`, so a memo leader's followers know the
         call was never sent."""
@@ -477,7 +480,10 @@ class LLM:
         if scope is not None:
             try:
                 hold = await scope.reserve(
-                    model=self._model, input_tokens=_input_bound(prompt, config), capped=True
+                    model=self._model,
+                    input_tokens=_input_bound(prompt, config),
+                    capped=True,
+                    output_tokens=self._output_tokens,
                 )
             except BaseException:
                 if (call := SENT_CALL.get()) is not None:

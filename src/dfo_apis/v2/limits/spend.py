@@ -1,31 +1,61 @@
-"""The spend scope of one `/v2` answer, which makes its caller's reservations in the
-`SpendLedger`, and counts the answer's parts with them.
+"""The spend scope of one `/v2` answer, which makes its caller's reservation in the
+`SpendLedger`, and counts the answer's parts with it.
 
-The answer route builds a `RequestSpend` for its caller and the parts its body asks, and sets it
-for the length of the request with `spending`. Search's model clients find it there
-(`dfo_apis.search.runtime.clients.spend`) and reserve the maximum cost of every call through it,
-priced from `PRICES`. The first reservation adds the parts not yet counted to the caller's
-daily `answer` count in the same statement, so a count and its reservation are written together
-or not at all. Parts no reservation counted, in an answer that did not make a model call or parts the
-answer has past those its body asked, are counted before the answer delivers them (`count_to`).
+The answer route builds a `RequestSpend` for its caller and the parts its body asks, with
+`per_answer`, and sets it for the length of the request with `spending`. Search's model
+clients find it there (`dfo_apis.search.runtime.clients.spend`) and reserve the maximum cost of
+every call through it, priced from `PRICES`.
 
-Every part counted is a reservation. When the answer ends, on every path, the route settles the count
-to the parts it delivered (`settle_parts`), which takes back every part counted past them from
-the day that counted it. So an answer that fails, is cut, or delivers nothing is charged only
-what it delivered.
+The answer makes one ledger reservation and one ledger settlement. The first call's
+reservation writes the answer's reservation: the most the stages the configured answer runs
+can cost, each on its model's row at its stage's cap (`stages.answer_reserve_micros`), or the
+call's bound when that is larger.
+Every call then draws its bound from what the answer reserved, in memory, and its settlement
+gives back what it did not cost, so later calls draw it again. The answer is admitted or
+refused whole at that first reservation, before any call is sent. A call whose bound passes
+what the answer has left writes one more ledger reservation for the shortfall, logged at
+warning, and is refused only when the ledger refuses that reservation. Once one of the
+answer's reservations is refused, every later call raises that refusal before it is sent.
+The parts the question read finds past those the body asked (`found_parts`) are reserved
+once, at the first call after the read (`stages.ANSWER_PATHS`). When the answer's events end, on success,
+failure and cancellation alike, the route closes the scope (`close`), which settles the
+reservations once, to what the calls cost. A call whose outcome is unknown, or whose answer the
+output-token limit cut, is charged its full draw. A reservation written after `close` is
+settled to nothing at once and its call is refused. An answer's settlement the store refuses
+is retried from a held task, with a backoff, for `SETTLE_RETRY_S` from its first attempt. The
+retries can end after the reservation's slot is counted out; a settlement made then charges
+its cost and releases nothing, so it stays correct. One the store refuses throughout is logged
+at error with what it could not record. Only a reservation whose process stops before it
+settles, or whose settlement the store refuses throughout, is counted out by its slot
+(`ledger.RESERVATION_SLOT_S`).
+
+The answer's first reservation adds the parts not yet counted to the caller's daily `answer`
+count in the same statement, so a count and its reservation are written together or not at
+all. Parts no reservation counted, in an answer that did not make a model call or parts the
+answer has past those its body asked, are counted before the answer delivers them
+(`count_to`).
+
+Every part counted is a reservation. When the answer ends, on every path, the route settles the
+count to the parts it delivered (`settle_parts`), which takes back every part counted past them
+from the day that counted it. So an answer that fails, is cut, or delivers nothing is charged
+only what it delivered.
 
 That first reservation is the request's admission. A sibling call that reserves while it is
-being written waits for its outcome before writing its reservation. A refusal raises the same
-`ProblemError` in every sibling, so none is sent, and an admission written lets every one go on to
-its reservation. A failed admission leaves the next reservation to admit the request.
+being written waits for its outcome before writing or drawing. A refusal raises the same
+`ProblemError` in every sibling, so none is sent, and an admission written lets every one go on
+to draw. In an answer, a failed admission is the answer's refusal, and every later call
+raises it. In a service scope, a failed admission leaves the next reservation to admit the
+request.
 
-A reservation runs in a worker thread that a cancellation does not stop. A call cancelled before
-it was sent waits for its reservation to finish and settles it to nothing. The parts it counted
-stay reserved until the answer settles them. A call sent whose outcome is unknown keeps its
-reservation.
+A ledger reservation runs in a worker thread that a cancellation does not stop. A call cancelled
+before it was sent adds what the thread reserved to what the answer has left, and draws nothing.
+A call sent whose outcome is unknown is charged its draw.
 
-`for_service` is the scope of comparison calls the service makes beside the answer: the same
-ledger, the first-party tier, and the scope's refusals.
+`for_service` is the scope of comparison calls the service makes beside the answer, such as
+a shadow binder's: the same ledger, the first-party tier, and the scope's refusals.
+Nothing closes such a scope, so each of its calls reserves its own bound in the spent total
+(`SpendLedger.reserve` with `spent`), and its settlement gives back what the call did not cost.
+A call whose outcome is unknown, which no client settles, stays charged its full reservation.
 
 The ledger is synchronous, so every reservation and settlement runs in a worker thread. The
 ledger's store borrows a pooled connection within `SPEND_BORROW_TIMEOUT_S`, so a wait for the
@@ -41,6 +71,7 @@ import contextlib
 import logging
 import math
 import threading
+import time
 from collections import Counter
 from collections.abc import Coroutine, Generator
 from contextlib import contextmanager
@@ -48,10 +79,11 @@ from dataclasses import dataclass
 from datetime import date
 
 from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, SpendHold
+from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
-from dfo_apis.v2.limits.ledger import Reservation, SpendLedger
+from dfo_apis.v2.limits.ledger import Reservation, Settled, SpendLedger
 from dfo_apis.v2.limits.prices import (
     SpendSettings,
     TokenPrice,
@@ -59,6 +91,7 @@ from dfo_apis.v2.limits.prices import (
     cost_micros,
     price_of,
 )
+from dfo_apis.v2.limits.stages import answer_reserve_micros
 from dfo_apis.v2.problems import ProblemError
 
 logger = logging.getLogger(__name__)
@@ -98,34 +131,62 @@ SERVICE_CALLER = V2Caller(tier=Tier.FIRST_PARTY, key="service:comparison")
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Held:
-    reservation: Reservation
+    """One call's draw, `amount_micros`, and for a service call the ledger reservation it
+    settles when the call does."""
+
+    amount_micros: int
+    reservation: Reservation | None = None
 
 
 class RequestSpend:
-    """One request's reservations, made for `caller` in `ledger`, and its `parts` not yet
+    """One request's model spend, reserved for `caller` in `ledger`, and its `parts` not yet
     counted in the caller's daily `answer` count. `pending_parts` are the parts the next
-    reservation counts, and `counted_parts` the parts counted so far, reserved until
-    `settle_parts`.
+    ledger reservation counts, and `counted_parts` the parts counted so far, reserved until
+    `settle_parts`. With `per_answer` the request reserves for the whole answer and settles in
+    `close` (module docstring), as route 4 does. Without it each call reserves its own bound in
+    the ledger and settles it when the call settles, as service calls do (`for_service`).
 
-    `reserved_micros` is what the request has reserved, `spent_micros` what its settled calls
-    cost, `open_micros` what it reserved and has not settled: calls in flight, and calls whose
-    outcome is unknown, which keep their reservation. `overshoot_micros` is what settled calls
-    cost past their reservations. `refusal` is the first refusal the ledger raised, kept so the
-    route answers it even where code between the route and the model call caught it.
-    `skipped_settles` counts the settlements and part releases the ledger skipped on a store
-    fault, every one of which keeps its full reservation until the UTC day row expires.
+    `reserved_micros` is what the request's calls drew, `spent_micros` what its settled calls
+    cost, `open_micros` what calls drew and have not settled: calls in flight, and calls whose
+    outcome is unknown, which are charged their draw. `overshoot_micros` is what settled calls
+    cost past their draws. `ledger_reservations` counts the request's ledger reservations.
+    `refusal` is the first refusal the ledger or the answer's
+    reservation raised, kept so the route answers it even where code between the route and the model call caught it.
+    `skipped_settles` counts the settlements and part releases the store refused at the first
+    attempt. A settlement is retried (module docstring); a part release is not, which leaves
+    its count in place.
     """
 
-    def __init__(self, *, ledger: SpendLedger, caller: V2Caller, parts: int = 0) -> None:
+    def __init__(
+        self,
+        *,
+        ledger: SpendLedger,
+        caller: V2Caller,
+        parts: int = 0,
+        per_answer: bool = False,
+    ) -> None:
         self._ledger = ledger
         self.caller = caller
         self.pending_parts = parts
+        self._answer = per_answer
+        self._asked_parts = parts
+        # The parts the question read found (`found_parts`), and the parts the answer's
+        # reservations cover so far.
+        self._found_parts = 0
+        self._reserved_parts = 0
         self.reserved_micros = 0
         self.spent_micros = 0
         self.open_micros = 0
         self.overshoot_micros = 0
+        self.ledger_reservations = 0
         self.refusal: ProblemError | None = None
         self.skipped_settles = 0
+        # The answer's ledger reservations, what calls may still draw from them, what settled
+        # calls were charged, and whether `close` has settled them.
+        self._reservations: list[Reservation] = []
+        self._free_micros = 0
+        self._charged_micros = 0
+        self._closed = False
         # The parts counted, by the UTC day that counted them.
         self._counted: Counter[date] = Counter()
         # The outcome of the reservation that admits the request: `None` until one is
@@ -139,17 +200,19 @@ class RequestSpend:
 
     def for_service(self) -> RequestSpend:
         """The scope of calls the service makes for itself beside this answer
-        (`SpendScope.for_service`): reserved in the first-party tier, counting no parts."""
+        (`SpendScope.for_service`): reserved in the first-party tier, call by call, counting
+        no parts."""
         return RequestSpend(ledger=self._ledger, caller=SERVICE_CALLER)
 
-    def output_cap(self, model: str) -> int | None:
+    def output_cap(self, model: str, *, output_tokens: int | None = None) -> int | None:
         """The output-token limit a capped call of `model` is sent with (`SpendScope.output_cap`):
-        its price row's, or `None` when the table has no row for it or the row bills no output."""
+        its stage's cap `output_tokens` within its price row's limit, or `None` when the table
+        has no row for it or the row bills no output."""
         try:
             price = price_of(model)
         except UnpricedModel:
             return None
-        return price.max_output_tokens if price.bills_output else None
+        return _output_limit(price, output_tokens) if price.bills_output else None
 
     async def reserve(
         self,
@@ -159,25 +222,38 @@ class RequestSpend:
         outputs: int = 1,
         calls: int = 1,
         capped: bool,
+        output_tokens: int | None = None,
     ) -> SpendHold:
-        """Reserve the most the calls can cost (`SpendScope.reserve`), adding the parts not yet
-        counted to the caller's daily `answer` count in the same statement. A reservation made
-        while the request's admission is being written waits for its outcome (module
-        docstring).
+        """Draw the most the calls can cost, at the stage cap `output_tokens` within the row's
+        limit, from the answer's reservation
+        (`SpendScope.reserve`), writing that reservation first when the answer has none, and a
+        reservation for the shortfall when the answer has too little left (module docstring).
+        The first ledger reservation adds the parts not yet counted to the caller's daily
+        `answer` count in the same statement. A reservation made while the request's admission
+        is being written waits for its outcome.
 
         Raises:
-            ProblemError: `model_unavailable` when the price table has no row for `model`, or
-                its row bills output per token and the client does not send a cap.
+            ProblemError: `model_unavailable` when the price table has no row for `model`, its
+                row bills output per token and the client does not send a cap, or the answer has
+                closed.
             SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused this
                 reservation, or the admission it waited for.
-            CancelledError: the call was cancelled. A reservation the ledger made is settled
-                to nothing.
+            CancelledError: the call was cancelled. A ledger reservation the thread wrote is
+                left to the answer, or, for a service call, settled to nothing.
+
+        An answer whose spend was refused once (`refusal`) ends `model_unavailable`, so each
+        later call of it raises that refusal at once, with no draw, ledger write or request.
         """
+        if self._answer and self.refusal is not None:
+            raise self.refusal
         try:
             price = price_of(model)
             if price.bills_output and not capped:
                 raise UnboundedCall(model)
-            amount = _reserve_micros(price, input_tokens=input_tokens, outputs=outputs, calls=calls)
+            limit = _output_limit(price, output_tokens)
+            amount = _reserve_micros(
+                price, input_tokens=input_tokens, outputs=outputs, calls=calls, limit=limit
+            )
         except (UnpricedModel, UnboundedCall) as unpriced:
             logger.error("refused a model call: %s", unpriced)
             raise self._refused(
@@ -185,15 +261,91 @@ class RequestSpend:
                     "model_unavailable", detail="model spend could not be priced; retry later"
                 )
             ) from unpriced
+        if self._closed:
+            raise _ended()
         admitting = await self._admission_turn()
-        parts, self.pending_parts = self.pending_parts, 0
-        writing = asyncio.ensure_future(
-            asyncio.to_thread(self._ledger.reserve, self.caller, amount, parts=parts)
+        if not self._answer:
+            reservation = await self._write(amount, admitting=admitting)
+            return self._draw(limit, model, amount, calls=calls, reservation=reservation)
+        if not self._reservations:
+            self._reserved_parts = max(self._asked_parts, self._found_parts)
+            whole = max(
+                amount, answer_reserve_micros(search_settings(), parts=self._reserved_parts)
+            )
+            self._free_micros += (await self._write(whole, admitting=admitting)).amount_micros
+        elif self._found_parts > self._reserved_parts:
+            await self._reserve_found_parts()
+        # Siblings may draw while a top-up is written, so each write covers what is short then.
+        while amount > self._free_micros:
+            short = amount - self._free_micros
+            logger.warning(
+                "a %s call passed what its answer reserved; reserving the shortfall",
+                model,
+                extra={
+                    "spend_reserved_micros": amount,
+                    "spend_left_micros": self._free_micros,
+                    "spend_topup_micros": short,
+                    "model": model,
+                },
+            )
+            self._free_micros += (await self._write(short, admitting=False)).amount_micros
+        if self._closed:
+            # `close` ran while this call waited for its admission.
+            raise _ended()
+        return self._draw(limit, model, amount, calls=calls)
+
+    def found_parts(self, parts: int) -> None:
+        """Note the parts the question read found. The answer's next reservation covers those
+        past the parts it was admitted for, once (`_reserve_found_parts`)."""
+        self._found_parts = max(self._found_parts, parts)
+
+    async def _reserve_found_parts(self) -> None:
+        """Reserve the primary route for the parts the read found past those the answer's
+        reservations cover, in one ledger reservation, logged at warning."""
+        covered, self._reserved_parts = self._reserved_parts, self._found_parts
+        settings = search_settings()
+        short = answer_reserve_micros(settings, parts=self._found_parts) - answer_reserve_micros(
+            settings, parts=covered
         )
+        logger.warning(
+            "the question read found %d parts where its answer reserved for %d; reserving them",
+            self._found_parts,
+            covered,
+            extra={"spend_topup_micros": short, "spend_found_parts": self._found_parts},
+        )
+        self._free_micros += (await self._write(short, admitting=False)).amount_micros
+
+    def _draw(
+        self,
+        limit: int,
+        model: str,
+        amount: int,
+        *,
+        calls: int,
+        reservation: Reservation | None = None,
+    ) -> SpendHold:
+        if reservation is None:
+            self._free_micros -= amount
+        self.reserved_micros += amount
+        self.open_micros += amount
+        return SpendHold(
+            model=model,
+            max_output_tokens=limit,
+            per_call_micros=math.ceil(amount / calls) if calls else amount,
+            reservation=_Held(amount_micros=amount, reservation=reservation),
+        )
+
+    async def _write(self, amount: int, *, admitting: bool) -> Reservation:
+        """Write a ledger reservation of `amount`, counting the pending parts with it.
+
+        Raises:
+            SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused it.
+            CancelledError: the call was cancelled while the reservation was written.
+        """
+        parts, self.pending_parts = self.pending_parts, 0
         try:
-            reservation = await asyncio.shield(writing)
+            reservation = await self._ledger_reserve(amount, parts, admitting=admitting)
         except asyncio.CancelledError:
-            await _finish(self._release_unsent(writing, parts, admitting=admitting))
             raise
         except Exception as failed:
             self.pending_parts += parts
@@ -204,15 +356,52 @@ class RequestSpend:
             raise
         if admitting:
             self._admitted()
-        self._counted[reservation.day] += parts
-        self.reserved_micros += amount
-        self.open_micros += amount
-        return SpendHold(
-            model=model,
-            max_output_tokens=price.max_output_tokens,
-            per_call_micros=math.ceil(amount / calls) if calls else amount,
-            reservation=_Held(reservation=reservation),
+        self._note_reserved(reservation, parts)
+        if self._answer and self._closed:
+            await _finish(self._settle_in_ledger(reservation, 0))
+            raise _ended()
+        return reservation
+
+    async def _ledger_reserve(self, amount: int, parts: int, *, admitting: bool) -> Reservation:
+        writing = asyncio.ensure_future(
+            asyncio.to_thread(
+                self._ledger.reserve, self.caller, amount, parts=parts, spent=not self._answer
+            )
         )
+        try:
+            return await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            await _finish(self._keep_unsent(writing, parts, admitting=admitting))
+            raise
+
+    def _note_reserved(self, reservation: Reservation, parts: int) -> None:
+        self._counted[reservation.day] += parts
+        self.ledger_reservations += 1
+        if self._answer and not self._closed:
+            self._reservations.append(reservation)
+
+    async def _keep_unsent(
+        self, writing: asyncio.Future[Reservation], parts: int, *, admitting: bool
+    ) -> None:
+        """Keep the reservation `writing` makes once it is written, for a call cancelled before
+        it was sent: the answer's calls may draw it and `close` settles it. A service call's,
+        and one written after the answer closed, is settled to nothing. Parts a failed write
+        did not count wait for the next, and parts it counted are reserved. A written
+        admission admits the request."""
+        try:
+            reservation = await writing
+        except Exception as failed:
+            self.pending_parts += parts
+            if admitting:
+                self._admission_failed(failed)
+            return
+        if admitting:
+            self._admitted()
+        self._note_reserved(reservation, parts)
+        if self._answer and not self._closed:
+            self._free_micros += reservation.amount_micros
+            return
+        await self._settle_in_ledger(reservation, 0)
 
     async def _admission_turn(self) -> bool:
         """Whether this reservation admits the request. A reservation made while another is
@@ -247,24 +436,6 @@ class RequestSpend:
             admission.set_exception(failure)
             admission.exception()  # Retrieved, so an admission no sibling awaited logs nothing.
 
-    async def _release_unsent(
-        self, writing: asyncio.Future[Reservation], parts: int, *, admitting: bool
-    ) -> None:
-        """Settle the reservation `writing` makes to nothing once it is written, for a call
-        cancelled before it was sent. Parts a failed write did not count wait for the next, and
-        parts it counted are reserved. A written admission admits the request."""
-        try:
-            reservation = await writing
-        except Exception as failed:
-            self.pending_parts += parts
-            if admitting:
-                self._admission_failed(failed)
-            return
-        if admitting:
-            self._admitted()
-        self._counted[reservation.day] += parts
-        self._note_settled(await asyncio.to_thread(self._ledger.settle, reservation, 0))
-
     def _refused(self, refused: ProblemError) -> ProblemError:
         if self.refusal is None:
             self.refusal = refused
@@ -279,12 +450,13 @@ class RequestSpend:
         calls: int,
         unmeasured: int = 0,
     ) -> None:
-        """Correct `hold` to what the calls cost (`SpendScope.settle`). A cost past the
-        reservation is a broken bound: it is logged as an overshoot, and the ledger charges
-        the reservation (`SpendLedger.settle`)."""
+        """Correct `hold` to what the calls cost (`SpendScope.settle`), charging at most its
+        draw and giving the rest back to the answer. A cost past the draw is a broken bound: it
+        is logged as an overshoot. A service call settles its ledger reservation here; an
+        answer's calls are settled in the ledger by `close`."""
         held = hold.reservation
         assert isinstance(held, _Held)
-        reserved = held.reservation.amount_micros
+        drawn = held.amount_micros
         actual = (
             cost_micros(
                 price_of(hold.model),
@@ -294,23 +466,77 @@ class RequestSpend:
             )
             + unmeasured * hold.per_call_micros
         )
-        if actual > reserved:
-            self.overshoot_micros += actual - reserved
+        if actual > drawn:
+            self.overshoot_micros += actual - drawn
             logger.error(
                 "a %s call settled past its reservation",
                 hold.model,
                 extra={
-                    "spend_overshoot_micros": actual - reserved,
-                    "spend_reserved_micros": reserved,
+                    "spend_overshoot_micros": actual - drawn,
+                    "spend_reserved_micros": drawn,
                     "model": hold.model,
                 },
             )
-        self.open_micros -= reserved
+        self.open_micros -= drawn
         self.spent_micros += actual
-        self._note_settled(await asyncio.to_thread(self._ledger.settle, held.reservation, actual))
+        if held.reservation is not None:
+            await self._settle_in_ledger(held.reservation, actual)
+            return
+        charged = min(actual, drawn)
+        self._charged_micros += charged
+        if not self._closed:
+            self._free_micros += drawn - charged
+
+    async def close(self) -> None:
+        """Settle the answer's ledger reservations once, to what its calls were charged: each
+        settled call at most its draw, and each call not settled its whole draw. Later
+        reservations are refused. Runs to its end even when the caller is cancelled."""
+        if self._closed:
+            return
+        self._closed = True
+        await _finish(self._settle_reservations())
+
+    async def _settle_reservations(self) -> None:
+        charged = self._charged_micros + self.open_micros
+        for reservation in self._reservations:
+            share = min(charged, reservation.amount_micros)
+            charged -= share
+            await self._settle_in_ledger(reservation, share)
+        self._reservations = []
+        self._free_micros = 0
+
+    async def _settle_in_ledger(self, reservation: Reservation, actual_micros: int) -> None:
+        """Settle `reservation` to `actual_micros`. An answer's settlement the store refused,
+        or whose commit may have landed, is retried from a held task (`_retry_settlement`). A
+        service call's refund the store did not confirm is not retried, so the call stays
+        charged in full (`ledger` module docstring)."""
+        outcome = await asyncio.to_thread(self._ledger.settle, reservation, actual_micros)
+        if outcome not in (Settled.REFUSED, Settled.AMBIGUOUS, Settled.BROKEN):
+            return
+        self.skipped_settles += 1
+        if outcome is Settled.BROKEN:
+            return
+        if reservation.spent:
+            logger.warning(
+                "a service refund the store did not confirm is not retried, so the call stays "
+                "charged in full",
+                extra={
+                    "spend_unrefunded_micros": reservation.amount_micros
+                    - min(actual_micros, reservation.amount_micros),
+                    "spend_outcome": outcome.value,
+                },
+            )
+            return
+        if outcome is Settled.AMBIGUOUS:
+            _note_ambiguous(reservation, actual_micros)
+        _hold(
+            _retry_settlement(
+                self._ledger, reservation, actual_micros, maybe_written=outcome is Settled.AMBIGUOUS
+            )
+        )
 
     def _note_settled(self, written: bool | None) -> None:
-        """Count a settlement or release the ledger skipped (`written` False)."""
+        """Count a part release the ledger skipped (`written` False)."""
         if written is False:
             self.skipped_settles += 1
 
@@ -381,26 +607,102 @@ class UnboundedCall(LookupError):
         super().__init__(f"model {model!r} bills output per token and the call sends no cap")
 
 
-def _reserve_micros(price: TokenPrice, *, input_tokens: int, outputs: int, calls: int) -> int:
-    """The most the calls can cost: `input_tokens` over them all and the row's output-token
-    limit `outputs` times."""
-    return cost_micros(
-        price,
-        input_tokens=input_tokens,
-        output_tokens=outputs * price.max_output_tokens,
-        calls=calls,
+def _output_limit(price: TokenPrice, output_tokens: int | None) -> int:
+    """The output tokens a call is sent with: the stage cap `output_tokens` within the row's
+    limit, or the row's limit when the stage sets none."""
+    if output_tokens is None:
+        return price.max_output_tokens
+    return min(output_tokens, price.max_output_tokens)
+
+
+def _reserve_micros(
+    price: TokenPrice, *, input_tokens: int, outputs: int, calls: int, limit: int
+) -> int:
+    """The most the calls can cost: `input_tokens` over them all and `limit` output tokens
+    `outputs` times."""
+    return cost_micros(price, input_tokens=input_tokens, output_tokens=outputs * limit, calls=calls)
+
+
+def _ended() -> ProblemError:
+    logger.error("a model call reserved after its answer closed its spend")
+    return ProblemError("model_unavailable", detail="the answer has ended")
+
+
+SETTLE_RETRY_S = 60.0
+"""How long an answer's settlement the store refused is retried, from its first attempt at
+the answer's close. The close comes up to about 92 s after the reservation, so the retries can
+end past the slot's guaranteed 120 s; a settlement after the slot is counted out charges its
+cost and releases nothing (`ledger.RESERVATION_SLOT_S`)."""
+SETTLE_RETRY_FIRST_S = 1.0
+"""The wait before the first retry. Each retry waits twice the one before."""
+
+
+async def _retry_settlement(
+    ledger: SpendLedger, reservation: Reservation, actual_micros: int, *, maybe_written: bool
+) -> None:
+    """Retry settling an answer's `reservation` to `actual_micros` until the store writes it or
+    `SETTLE_RETRY_S` has passed, then log at error what the ledger could not record. Once an
+    attempt may have committed (`maybe_written`), every retry adds the cost and releases
+    nothing, so the reservation is never released twice, and the retries stop at the second
+    attempt that may have committed."""
+    started = time.monotonic()
+    wait = SETTLE_RETRY_FIRST_S
+    while time.monotonic() - started + wait <= SETTLE_RETRY_S:
+        await asyncio.sleep(wait)
+        outcome = await asyncio.to_thread(
+            ledger.settle, reservation, actual_micros, release=not maybe_written
+        )
+        if outcome is Settled.AMBIGUOUS:
+            _note_ambiguous(reservation, actual_micros)
+            if maybe_written:
+                return
+            maybe_written = True
+        elif outcome is not Settled.REFUSED:
+            return
+        wait *= 2
+    charged = min(actual_micros, reservation.amount_micros)
+    logger.error(
+        "the store refused a settlement for %.0f s, so the ledger does not record it",
+        SETTLE_RETRY_S,
+        extra={
+            "spend_unrecorded_micros": charged,
+            "spend_reserved_micros": reservation.amount_micros,
+            "spend_day": reservation.day.isoformat(),
+            "spend_hour": reservation.hour,
+            "spend_maybe_recorded": maybe_written,
+        },
+    )
+
+
+def _note_ambiguous(reservation: Reservation, actual_micros: int) -> None:
+    """Log an answer's settlement whose commit failed while it was sent: its cost may be
+    recorded twice, and its reservation stays in its slot until the slot is counted out."""
+    charged = min(actual_micros, reservation.amount_micros)
+    logger.warning(
+        "a settlement's commit failed while it was sent, so it may have been written",
+        extra={
+            "spend_ambiguous_micros": charged,
+            "spend_retried": True,
+            "spend_reserved_micros": reservation.amount_micros,
+        },
     )
 
 
 _RELEASING: set[asyncio.Future[None]] = set()
-"""Releases of cancelled calls in flight, held so none is collected before it settles."""
+"""Releases of cancelled calls and settlement retries in flight, held so none is collected
+before it ends."""
+
+
+def _hold(work: Coroutine[None, None, None]) -> asyncio.Future[None]:
+    task = asyncio.ensure_future(work)
+    _RELEASING.add(task)
+    task.add_done_callback(_RELEASING.discard)
+    return task
 
 
 async def _finish(release: Coroutine[None, None, None]) -> None:
     """Run `release` to its end, even when the caller is cancelled again while it waits."""
-    task = asyncio.ensure_future(release)
-    _RELEASING.add(task)
-    task.add_done_callback(_RELEASING.discard)
+    task = _hold(release)
     with contextlib.suppress(asyncio.CancelledError):
         await asyncio.shield(task)
 
@@ -417,6 +719,8 @@ def spending(scope: RequestSpend) -> Generator[RequestSpend]:
 
 __all__ = [
     "SERVICE_CALLER",
+    "SETTLE_RETRY_FIRST_S",
+    "SETTLE_RETRY_S",
     "SPEND_BORROW_TIMEOUT_S",
     "RequestSpend",
     "UnboundedCall",

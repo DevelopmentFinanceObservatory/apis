@@ -14,6 +14,7 @@ from dfo_apis.search.runtime.clients.llm import (
     for_stage,
 )
 from dfo_apis.search.runtime.clients.llm_clients import (
+    STAGE_OUTPUT_TOKENS,
     STAGE_THINKING_LEVELS,
     temperature_for_model,
     thinking_config_for_model,
@@ -187,18 +188,12 @@ class TestLLMSeedConfigVsKwarg:
 
 
 class TestForStageIdentity:
-    """`for_stage` preserves identity when a stage has no level or its input is not an `LLM`."""
+    """`for_stage` returns an input that is not an `LLM` unchanged."""
 
-    @pytest.mark.parametrize("stage", STAGE_THINKING_LEVELS)
+    @pytest.mark.parametrize("stage", STAGE_OUTPUT_TOKENS)
     def test_fake_llm_returned_unchanged(self, stage):
         fake = FakeLLM()
         assert for_stage(fake, stage) is fake
-
-    def test_unknown_stage_returned_unchanged(self):
-        # A stage absent from STAGE_THINKING_LEVELS behaves the same as a
-        # stage mapped to None: .get() returns None either way.
-        llm = LLM()
-        assert for_stage(llm, "some-future-stage") is llm
 
 
 class TestForStageClone:
@@ -222,11 +217,13 @@ class TestForStageClone:
         monkeypatch.setitem(STAGE_THINKING_LEVELS, "bind", "minimal")
         llm = LLM(thinking_level="high")
 
-        assert for_stage(llm, "bind") is llm
+        clone = for_stage(llm, "bind")
+        assert (clone._thinking_level, clone._output_tokens) == ("high", 16_384)  # ty: ignore[unresolved-attribute]
 
 
 class TestForStageWiring:
-    """The fallback reading and bind calls receive the thinking levels configured for them."""
+    """The fallback reading and bind calls receive the thinking levels and output caps of their
+    stages."""
 
     def test_reading_and_bind_calls_see_configured_thinking_levels(self, search_settings):
         # Force the instance's own thinking_level to None regardless of ambient
@@ -234,15 +231,16 @@ class TestForStageWiring:
         search_settings(llm_thinking_level=None)
 
         class _RecordingLLM(LLM):
-            """Records (schema_name, thinking_level) per call, delegating to a ReadingLLM."""
+            """Records (schema_name, thinking_level, output_tokens) per call, delegating to a
+            ReadingLLM."""
 
             def __init__(self) -> None:
                 super().__init__()
                 self._fake = ReadingLLM(target(measures=["total population"], entities=["India"]))
-                self.calls: list[tuple[str, str | None]] = []
+                self.calls: list[tuple[str, str | None, int | None]] = []
 
             async def generate_structured(self, *, prompt, system, schema):
-                self.calls.append((schema.__name__, self._thinking_level))
+                self.calls.append((schema.__name__, self._thinking_level, self._output_tokens))
                 return await self._fake.generate_structured(
                     prompt=prompt, system=system, schema=schema
                 )
@@ -250,8 +248,8 @@ class TestForStageWiring:
         recorder = _RecordingLLM()
         offline_resolve(make_request("total population India"), llm=recorder)
         assert recorder.calls == [
-            ("Target", None),
-            ("_UniversalBindOutput", "minimal"),
+            ("Target", None, 8_192),
+            ("_UniversalBindOutput", "minimal", 16_384),
         ]
 
 
