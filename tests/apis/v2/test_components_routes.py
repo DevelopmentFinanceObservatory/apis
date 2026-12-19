@@ -693,7 +693,7 @@ def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
         files=SimpleNamespace(open=lambda *_: nullcontext(parquet)),
     )
     version = SimpleNamespace(files={"parquet": 1})
-    payload = component_render.version_payload(runtime, version, kind="key_number", state={})
+    payload = component_render.stored_payload(runtime, version, kind="key_number", state={})
     assert payload == {"rows": [latest]}
 
 

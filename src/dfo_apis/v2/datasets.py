@@ -101,15 +101,12 @@ from typing import Annotated, Any, BinaryIO, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from dfo_frame_grammar import Frame
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
-from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, enriched_chunks
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
@@ -124,7 +121,6 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
 from dfo_apis.v2.builds import (
-    CAPACITY_RETRY_AFTER_SECONDS,
     Served,
     end_inline,
     quarantined,
@@ -135,6 +131,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
+from dfo_apis.v2.frame_rows import page_enrichment, page_rows
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,
@@ -173,7 +170,6 @@ from dfo_apis.v2.versions import (
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -914,55 +910,6 @@ def page_table(source: BinaryIO, *, offset: int, page_size: int) -> tuple[pa.Tab
     return parquet.read_row_groups(groups).slice(offset - first_row, page_size), metadata.num_rows
 
 
-def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]]:
-    """The JSON rows of `table`, a page of the canonical Parquet, with the CSV's columns and
-    cells, as the CSV's writer enriches them (`files.enriched_chunks`): each id bare, a unit as
-    its text, then each role's label, code, code system and party columns. A cell the CSV leaves
-    empty is null, and a text cell is the value before the CSV's spreadsheet escape
-    (`sanitize_csv_cell`), so a label the CSV writes as `'-` is `-` here. The ids, values and
-    units are the version's. The label, code and party columns come from `enrichment`, which
-    route 11 reads from the graph when it serves the page (`_page_enrichment`), so they can
-    differ from the stored CSV's, read at the build. A version kept by `migrate-pins` has empty
-    enrichment columns in its stored CSV and labels in its JSON rows."""
-    frame = Frame(columns=tuple(table.column_names), table=table)
-    return [
-        {
-            column: None if cell == "" else cell
-            for column, cell in zip(chunk.columns, row, strict=True)
-        }
-        for chunk in enriched_chunks(iter([frame]), enrichment)
-        for row in chunk.rows
-    ]
-
-
-def _page_enrichment(
-    runtime: DatasetsRuntime, table: pa.Table, *, deadline: float
-) -> CsvEnrichment:
-    """The enrichment of one page, read from the graph when route 11 serves the page: the
-    fields of the nodes the page names (`facts.frame_refs`, `facts.read_entity_fields`), so the
-    read grows with the page and not the version, and the bound release's code index. The
-    page's label, code and party columns come from it, and its ids, values and units are the
-    version's. The read stops at `deadline`, an absolute `time.monotonic()` value.
-
-    Raises:
-        ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
-            read fails.
-    """
-    deps = runtime.definition_deps()
-    frame = Frame(columns=tuple(table.column_names), table=table)
-    try:
-        fields = read_entity_fields(
-            deps.enrichment, frame_refs(lambda: iter([frame])), deadline=deadline
-        )
-    except GraphReadError:
-        raise ProblemError(
-            "service_unavailable",
-            detail="The labels of these rows could not be read.",
-            retry_after=CAPACITY_RETRY_AFTER_SECONDS,
-        ) from None
-    return CsvEnrichment(fields=fields, code_index=deps.code_index)
-
-
 def _json_rows(
     runtime: DatasetsRuntime,
     request: Request,
@@ -1005,7 +952,7 @@ def _json_rows(
             with runtime.request_scope():
                 with runtime.files.open(tier, object_name) as source:
                     table, total = page_table(source, offset=offset, page_size=page_size)
-                enrichment = _page_enrichment(runtime, table, deadline=deadline)
+                enrichment = page_enrichment(runtime, table, deadline=deadline)
                 rows = page_rows(table, enrichment) if table.num_rows else []
     except ObjectMissing:
         raise _expired(version, what="rows") from None

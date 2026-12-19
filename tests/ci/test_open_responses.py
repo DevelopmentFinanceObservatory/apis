@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 _V2 = Path(__file__).resolve().parents[2] / "contract" / "v2"
 _spec = importlib.util.spec_from_file_location("strict", _V2 / "strict.py")
@@ -83,3 +85,62 @@ def test_the_strict_document_closes_responses_and_their_open_strings() -> None:
     assert schemas["Answer"]["properties"]["status"]["enum"][0] == "definite"
     assert "anyOf" not in schemas["NodeKind"]
     assert "additionalProperties" not in schemas["VersionFactsBase"]
+
+
+_EXTENDED = """
+paths:
+  /drawing:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Drawing"}
+components:
+  schemas:
+    Component:
+      type: object
+      properties:
+        payload:
+          type: object
+          properties:
+            rows: {type: array}
+        source:
+          type: object
+          properties:
+            dataset: {type: string}
+    Drawing:
+      allOf: [{$ref: "#/components/schemas/Component"}]
+      properties:
+        payload:
+          type: object
+          properties:
+            rows: {type: array}
+            chart: {type: object}
+        source: {required: [dataset]}
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "valid"),
+    [
+        ({"payload": {"rows": [], "chart": {}}}, True),
+        ({"payload": {"rows": [], "other": {}}}, False),
+        ({"source": {"dataset": "ds_a"}}, True),
+        ({"source": {"dataset": "ds_a", "other": 1}}, False),
+        ({"other": 1}, False),
+    ],
+    ids=["added-member", "unknown-member", "refined", "refined-unknown", "unknown-top"],
+)
+def test_an_extension_that_adds_to_a_base_member_closes_it_with_its_own(
+    body: dict[str, Any], valid: bool
+) -> None:
+    """A member the extension declares again with members of its own, as a drawing's
+    `payload` adds `chart`, is left open in the base and closed by the extension; one it
+    only refines stays closed in the base."""
+    document = json.loads(strict.render(_EXTENDED))
+    registry = Registry().with_resource("urn:contract", Resource.opaque(document))
+    validator = Draft202012Validator(
+        {"$ref": "urn:contract#/components/schemas/Drawing"}, registry=registry
+    )
+    assert validator.is_valid(body) is valid

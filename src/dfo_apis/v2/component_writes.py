@@ -50,7 +50,7 @@ from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
 from dfo_apis.v2.checks import _check_origin, json_body
-from dfo_apis.v2.component_render import LegacyFrames, version_payload
+from dfo_apis.v2.component_render import LegacyFrames, stored_payload
 from dfo_apis.v2.components import (
     _get,
     _missing,
@@ -206,7 +206,7 @@ def _source(
     body["source"] = {"dataset": dataset} | ({"version": fixed} if fixed is not None else {})
     if (
         body["kind"] in {"line", "bar", "table", "key_number"}
-        and not version_payload(runtime, version, kind=body["kind"], state=body)["rows"]
+        and not stored_payload(runtime, version, kind=body["kind"], state=body)["rows"]
     ):
         raise ProblemError(
             "binding_invalid", detail="The component selection draws no values.", pointer="/select"
@@ -307,7 +307,7 @@ def _candidate(
         ):
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            if not version_payload(
+            if not stored_payload(
                 runtime,
                 version,
                 kind=kind,

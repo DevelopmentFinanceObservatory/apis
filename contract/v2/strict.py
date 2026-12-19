@@ -9,6 +9,8 @@ new member or value unchanged. The strict form closes them again:
   count as known;
 - a schema that another schema extends through `allOf`, and a condition (`if`, `then`, `else`,
   `not`, `contains`), stay as written, since closing them would refuse what the extension adds;
+  the extended schema's properties are closed, except each one an extension declares again
+  with members of its own, which the extension closes with what it adds;
 - an open string, `anyOf: [<closed form>, {type: string}]`, becomes its closed form.
 
     python contract/v2/strict.py          # write
@@ -81,15 +83,31 @@ def response_only(document: dict[str, Any]) -> set[str]:
     return _closure(schemas, responses) - _closure(schemas, requests)
 
 
-def _extended(schemas: dict[str, Any]) -> set[str]:
-    """The component schemas another schema names as an `allOf` member."""
-    found: set[str] = set()
+def _members(schema: object) -> set[str]:
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    return set(properties) if isinstance(properties, dict) else set()
+
+
+def _extended(schemas: dict[str, Any]) -> dict[str, set[str]]:
+    """The component schemas another schema names as an `allOf` member, each with the
+    properties an extension declares again with members of its own, such as a `payload`
+    that adds a `chart`."""
+    found: dict[str, set[str]] = {}
 
     def walk(value: object) -> None:
         if isinstance(value, dict):
-            for item in value.get("allOf", []) if isinstance(value.get("allOf"), list) else []:
+            members = value.get("allOf") if isinstance(value.get("allOf"), list) else []
+            properties = value.get("properties")
+            redeclared = properties if isinstance(properties, dict) else {}
+            for item in members:
                 if isinstance(item, dict) and isinstance(item.get("$ref"), str):
-                    found.update(_names({item["$ref"]}))
+                    for name in _names({item["$ref"]}):
+                        base = schemas[name].get("properties") or {}
+                        found.setdefault(name, set()).update(
+                            member
+                            for member, schema in redeclared.items()
+                            if member in base and _members(schema) - _members(base[member])
+                        )
             for item in value.values():
                 walk(item)
         elif isinstance(value, list):
@@ -148,12 +166,14 @@ def render(source: str) -> str:
     strict = copy.deepcopy(document)
     schemas = strict["components"]["schemas"]
     extended = _extended(schemas)
-    for name in sorted(response_only(document) - extended):
+    for name in sorted(response_only(document) - extended.keys()):
         schemas[name] = _close(schemas[name])
-    for name in sorted(response_only(document) & extended):
+    for name in sorted(response_only(document) & extended.keys()):
         schema = schemas[name]
         schemas[name] = {
-            key: {n: _close(v) for n, v in value.items()} if key == "properties" else value
+            key: {n: v if n in extended[name] else _close(v) for n, v in value.items()}
+            if key == "properties"
+            else value
             for key, value in schema.items()
         }
     return json.dumps(strict, indent=1, ensure_ascii=False) + "\n"

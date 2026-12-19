@@ -12183,8 +12183,7 @@
          "$ref": "#/components/schemas/FrameRow"
         }
        }
-      },
-      "additionalProperties": false
+      }
      },
      "cite_as": {
       "type": "string",

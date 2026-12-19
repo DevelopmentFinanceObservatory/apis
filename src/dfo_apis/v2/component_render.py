@@ -32,6 +32,7 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
+from dfo_apis.v2.frame_rows import served_rows, stored_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -106,7 +107,32 @@ def version_payload(
     revision: ComponentRevision | None = None,
     stored_selection: bool = False,
 ) -> dict[str, Any]:
-    """Validate writes and render reads with the same bounded selector as live refresh."""
+    """Validate writes and render reads with the same bounded selector as live refresh. The
+    selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
+    serves are route 11's JSON rows of them (`frame_rows.served_rows`), read once the frame
+    reader is free."""
+    payload = stored_payload(
+        runtime,
+        version,
+        kind=kind,
+        state=state,
+        revision=revision,
+        stored_selection=stored_selection,
+    )
+    return {**payload, "rows": served_rows(runtime, payload["rows"])}
+
+
+def stored_payload(
+    runtime: DatasetsRuntime,
+    version: Version,
+    *,
+    kind: str,
+    state: Mapping[str, Any],
+    revision: ComponentRevision | None = None,
+    stored_selection: bool = False,
+) -> dict[str, Any]:
+    """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
+    included (`frame_rows.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -126,7 +152,7 @@ def version_payload(
                 enrichment=runtime.enrichment if revision is not None else None,
                 stored_selection=revision is not None or stored_selection,
             )
-            result: dict[str, Any] = {"rows": chart.rows}
+            result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
             if revision is not None:
                 result["chart"] = chart.at_revision(
                     component_id=revision.id, revision=revision.revision

@@ -1,6 +1,6 @@
 """Route 11's JSON page reads only the Parquet row groups that hold its rows
 (`dfo_apis.v2.datasets.page_table`) and states them with the CSV's columns and cells
-(`page_rows`), within the instance's page reads (`PageReads`), and the page token and
+(`frame_rows.page_rows`), as a component's rows are (`frame_rows.served_rows`), within the instance's page reads (`PageReads`), and the page token and
 `Prefer: wait=` readers refuse malformed values as `request_invalid`."""
 
 from __future__ import annotations
@@ -19,7 +19,9 @@ from starlette.requests import Request
 
 from dfo_apis.datasets.serving.builds import files
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, CsvEnrichment
-from dfo_apis.v2.datasets import _page_enrichment, page_rows, page_table
+from dfo_apis.presentation.components.selection import read_rows
+from dfo_apis.v2.datasets import page_table
+from dfo_apis.v2.frame_rows import page_enrichment, page_rows, served_rows
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
@@ -153,6 +155,44 @@ def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare(
     assert "dcid:" not in written
 
 
+def test_a_components_rows_are_the_json_page_rows_of_the_same_parquet() -> None:
+    """A component selects its rows from the Parquet as stored, with each unit a struct, and
+    serves them in the row shape route 11's JSON pages serve."""
+    table = pa.table(
+        {
+            "stat_var": ["dcid:SV_A", "dcid:SV_B"],
+            "financingRecipient": ["country/KEN", "country/KEN"],
+            "time_period": ["2023", "2024"],
+            "unit": pa.concat_arrays(
+                [unit_cell_array("USDollar", 1), unit_cell_array("USDollar", 1)]
+            ),
+            "value": [1.5, 2.5],
+            "status": pa.array([None, None], pa.string()),
+        }
+    )
+    sink = io.BytesIO()
+    pq.write_table(table, sink)
+    sink.seek(0)
+    selected = read_rows(sink, kind="table", select={})
+    fields = {"country/KEN": {"label": "Kenya", "iso3": "KEN"}}
+
+    class _Lookup:
+        def lookup(self, refs, *, deadline=None):
+            return {ref: fields.get(ref, {}) for ref in refs}
+
+    deps = SimpleNamespace(enrichment=_Lookup(), code_index=None)
+    runtime = SimpleNamespace(
+        definition_deps=lambda: deps,
+        settings=SimpleNamespace(definition_timeout_seconds=30),
+    )
+
+    served = served_rows(runtime, selected)  # ty: ignore[invalid-argument-type]
+
+    assert isinstance(selected[0]["unit"], dict)
+    assert served == page_rows(table, CsvEnrichment(fields=fields, code_index=None))
+    assert (served[0]["unit"], served[0]["financingRecipient_label"]) == ("USDollar", "Kenya")
+
+
 def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:
     asked: list[float | None] = []
 
@@ -169,7 +209,7 @@ def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:
     passed = time.monotonic() - 1
 
     with pytest.raises(ProblemError) as raised:
-        _page_enrichment(runtime, table, deadline=passed)  # ty: ignore[invalid-argument-type]
+        page_enrichment(runtime, table, deadline=passed)  # ty: ignore[invalid-argument-type]
 
     assert asked == [passed]
     assert (raised.value.code, raised.value.retry_after) == ("service_unavailable", 3)
