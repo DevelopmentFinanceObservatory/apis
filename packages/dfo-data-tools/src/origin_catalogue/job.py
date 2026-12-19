@@ -18,9 +18,9 @@ A run:
    another run has an unexpired one.
 4. reads DFO's provenances and variables from Spanner through BigQuery.
 5. builds the DFO and base rows of the provenance table: DFO rows from
-   Spanner, base rows from `<-source` on every registered base source
-   through our mixer (keeping `typeOf: Provenance`, minus DFO's and each
-   entry's exclusions), each row's licence, and each row's source-index
+   Spanner, base rows from `<-source` on every registered base source and
+   `->source` on every `Provenance` through our mixer (keeping
+   `typeOf: Provenance`, minus DFO's and each entry's exclusions), each row's licence, and each row's source-index
    entry's card facts and documentation facts (`origin_catalogue.card_facts`).
 6. copies the base variable, withheld variable and topic tables and the
    base arc table forward from the published build when (format version,
@@ -206,6 +206,7 @@ from origin_catalogue.graph import (
     UN_OBSERVATION_GET_URL_BUDGET_BYTES,
     duplicate_lone_node_reads_from_env,
 )
+from origin_catalogue.node_reads import iter_node_arcs
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from origin_catalogue.registry import (
     BaseSource,
@@ -290,9 +291,12 @@ base tables carries the absent subjects too and builds no base tables, so
 this reserve does not bound it."""
 
 _MAX_SOURCE_SUBJECTS: Final[int] = 5000
-"""The most nodes a registered source's `<-source` read may return. A
-source past it refuses the build, since a truncated list would silently
-drop provenances."""
+"""The most nodes a registered source's `<-source` read, or the listing of
+every `Provenance`, may return. A longer list fails the build, since a
+truncated one would silently drop provenances."""
+
+_SOURCE_NODES_PER_REQUEST: Final[int] = 500
+"""Nodes one read of provenance sources names, as many as the arc stage's `->typeOf` read."""
 
 _UN_PROBE_VARIABLE: Final[str] = "undata/who/MORT_U5_RATE"
 """The UN variable the blocked-place probe reads. The UN front door refuses a
@@ -334,8 +338,8 @@ of datacommonsorg/website pins for its prod environment."""
 
 class CatalogueBuildError(Exception):
     """An input the catalogue cannot represent: an empty `IngestionHistory`
-    to key the build on, an observation with no provenance, or a source whose
-    `<-source` list is truncated."""
+    to key the build on, an observation with no provenance, or a truncated
+    list of a source's `<-source` subjects or of every `Provenance`."""
 
 
 class CataloguePointerReadError(Exception):
@@ -415,6 +419,8 @@ class CatalogueGraph(Protocol):
         deadline: float | None = None,
     ) -> SubjectPage: ...
 
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
+
     def node_arcs_many(
         self,
         dcids: Sequence[str],
@@ -426,15 +432,13 @@ class CatalogueGraph(Protocol):
 
 
 class UnGraph(CatalogueGraph, Protocol):
-    """The UN deployment's reads: the provenance stage's node reads, the
+    """The UN deployment's reads: the provenance stage's node reads, whose
     `/v2/node` POST the UN tables are enumerated with, and the observation
     GET the blocked-place probe sends, which `dc_graph.GraphClient` built
     with an observation GET budget provides. `clear` forgets the blocked
     places, so the probe can name them again."""
 
     def clear(self) -> None: ...
-
-    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
     def observation_facets_batch(
         self,
@@ -922,6 +926,39 @@ def _citation_facts(
     return licensed, dataset_facts, source_documentation
 
 
+def _source_subjects(registry: Registry, graph: CatalogueGraph) -> dict[str, tuple[str, ...]]:
+    """The nodes whose `source` is each registered base source, read from both
+    ends of the arc: the source's `<-source` subjects, then every `Provenance`
+    whose `->source` names it. The mixer can answer an arc from one end and
+    leave it out at the other, so either end is enough. A truncated list
+    raises `CatalogueBuildError`."""
+
+    def listed(dcid: str, prop: str) -> tuple[str, ...]:
+        page = graph.node_subjects(dcid, property=prop, max_results=_MAX_SOURCE_SUBJECTS)
+        if page.truncated:
+            raise CatalogueBuildError(
+                f"{dcid!r} has more than {_MAX_SOURCE_SUBJECTS} `<-{prop}` subjects"
+            )
+        return page.dcids
+
+    # Keyed by dcid in place of a set, which keeps the mixer's order.
+    subjects = {
+        entry.source: dict.fromkeys(listed(entry.source, "source")) for entry in registry.base
+    }
+    # Every provenance listed has a type, so one answered with no arcs is read again
+    # alone, and one with no source answers with its type and costs no second read.
+    for provenance, arcs in iter_node_arcs(
+        graph,
+        listed(PROVENANCE_TYPE, "typeOf"),
+        arc="->[source,typeOf]",
+        per_request=_SOURCE_NODES_PER_REQUEST,
+    ):
+        for target in arcs.get("source", {}).get("nodes", []):
+            if target.get("dcid") in subjects:
+                subjects[target["dcid"]][provenance] = None
+    return {source: tuple(found) for source, found in subjects.items()}
+
+
 def build_provenance_table(
     *,
     registry: Registry,
@@ -931,8 +968,8 @@ def build_provenance_table(
     """Builds every admitted DFO and base provenance's row.
 
     Base rows: the `typeOf: Provenance` nodes whose `source` is a registered
-    base source, minus DFO's provenances and the entry's exclusions, labelled
-    with the registry's source label. DFO rows: each Spanner provenance with
+    base source (`_source_subjects`), minus DFO's provenances and the entry's
+    exclusions, labelled with the registry's source label. DFO rows: each Spanner provenance with
     its URL and source. A row's `dataset` is its first parent typed Dataset
     (`isPartOf`), its name the Dataset's name (`_title`), and its licence
     what its arcs state (`licence_of`). `dataset_facts` and
@@ -940,16 +977,7 @@ def build_provenance_table(
     documentation facts (`_entry_facts`).
     """
     refusals: list[Refusal] = []
-    subjects: dict[str, tuple[str, ...]] = {}
-    for entry in registry.base:
-        page = graph.node_subjects(
-            entry.source, property="source", max_results=_MAX_SOURCE_SUBJECTS
-        )
-        if page.truncated:
-            raise CatalogueBuildError(
-                f"{entry.source!r} has more than {_MAX_SOURCE_SUBJECTS} `<-source` subjects"
-            )
-        subjects[entry.source] = page.dcids
+    subjects = _source_subjects(registry, graph)
     to_read = sorted({dcid for dcids in subjects.values() for dcid in dcids} | dfo_provenances)
     arcs = without_unresolved(graph.node_arcs_many(to_read, properties=_PROVENANCE_PROPERTIES))
     parents = _read_parents(graph, arcs)

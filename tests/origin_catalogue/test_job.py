@@ -42,7 +42,11 @@ from origin_catalogue.successors import Successors
 from origin_catalogue.un_mirror import UnMirror
 from origin_catalogue.walk_table import SELECTED_UNLISTED
 from tests.artifact_publication.support import FakeBigQuery, history_row, import_key_responses
-from tests.origin_catalogue.fake_catalogue import provenance_row, spread_provenance_places
+from tests.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    source_arcs,
+    spread_provenance_places,
+)
 from tests.origin_catalogue.support import held_wire_arcs
 from tests.origin_catalogue.un_fake import (
     MORT,
@@ -122,8 +126,9 @@ class FakeGraph:
     from `arcs` reads as a missing node. An observation read naming a place
     in `refused` finds it blocked, as the UN front door's refusal does; one
     naming a place in `refused_once` finds it blocked the first time only.
+    A source read naming several nodes answers one in `empty_when_shared` empty.
     A read whose method is in `failing` raises `GraphReadError`. `calls`
-    records every read but the `/v2/node` POSTs, which `un` answers and
+    records every read but the other `/v2/node` POSTs, which `un` answers and
     records."""
 
     def __init__(
@@ -140,6 +145,7 @@ class FakeGraph:
         self.un = un or FakeUn()
         self.refused_once: frozenset[str] = frozenset()
         self.failing: frozenset[str] = frozenset()
+        self.empty_when_shared: frozenset[str] = frozenset()
         self.named: set[str] = set()
         self.blocked: frozenset[str] = frozenset()
         self.calls: list[tuple[str, tuple[str, ...]]] = []
@@ -156,12 +162,19 @@ class FakeGraph:
 
     def post(self, path, payload, *, deadline=None):
         self._fail("post")
+        if payload["property"] == "->[source,typeOf]":
+            nodes = payload["nodes"]
+            self.calls.append(("sources", tuple(nodes)))
+            emptied = self.empty_when_shared if len(nodes) > 1 else frozenset()
+            return source_arcs({n: a for n, a in self.arcs.items() if n not in emptied}, nodes)
         return self.un.post(path, payload, deadline=deadline)
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
         self.calls.append(("node_subjects", (dcid,)))
         if property == "source":
             found = self.subjects.get(dcid, ())
+        elif property == "typeOf":
+            found = tuple(n for n, arcs in self.arcs.items() if dcid in arcs.get("typeOf", ()))
         else:
             # The walk's reverse read: every node of `un` naming `dcid` and each filter.
             assert property == "measuredProperty"
@@ -1681,6 +1694,36 @@ def test_a_new_base_provenance_rebuilds_the_base_tables(tmp_path, capsys):
     assert builder.calls[1]["provenances"] == [OECD_MAIN, "dc/base/WorldBank_New", WDI]
 
 
+def test_a_provenance_either_end_of_the_source_arc_names_is_admitted(tmp_path, capsys):
+    """`<-source` of the OECD lists a provenance with no variables and leaves
+    out the one that holds them, whose own `->source` names the OECD and
+    which a read naming several nodes answers empty. The World Bank's
+    exclusion and DFO's own provenance cover nodes found the same way."""
+    served = "dc/base/OECD_Served"
+    graph = mixer()
+    graph.subjects[WORLD_BANK] = (WDI,)
+    graph.arcs[WB_IDS]["source"] = (WORLD_BANK,)
+    graph.arcs[served] = _provenance("https://stats.oecd.org/served", source=OECD)
+    graph.empty_when_shared = frozenset({served})
+    graph.arcs["dc/base/Unregistered"] = _provenance("https://example.org", source="dc/s/Other")
+    tables = base_tables(
+        base_variables={POPULATION: BaseVariable(provenances=(WDI, served), places=0b11)}
+    )
+    builder = FakeBuilder(tables)
+
+    run(tmp_path, graph=graph, builder=builder)
+
+    assert events(capsys)[0]["event"] == "origin_catalogue_job_published"
+    assert builder.calls[0]["provenances"] == [OECD_MAIN, served, WDI]
+    # WDI names no source and answers with its type, so only `served` is read again.
+    listed, alone = [dcids for method, dcids in graph.calls if method == "sources"]
+    assert {served, WDI} <= set(listed)
+    assert alone == (served,)
+    rows = load_catalogue(tmp_path.as_uri()).tables.provenances
+    assert rows[served].source.ref == OECD
+    assert rows[IDS].data_commons == DFO
+
+
 def test_a_new_dfo_provenance_rebuilds_the_base_tables(tmp_path, capsys):
     builder = FakeBuilder()
     run(tmp_path, builder=builder)
@@ -2407,10 +2450,11 @@ def test_read_dfo_holdings_aggregates_outside_the_external_query():
         assert "DISTINCT" not in inner.split('")')[0]
 
 
-def test_a_truncated_source_listing_fails_the_build(monkeypatch):
-    monkeypatch.setattr(catalogue_job, "_MAX_SOURCE_SUBJECTS", 3)
+@pytest.mark.parametrize(("limit", "listed"), [(3, "WorldBank"), (4, "'Provenance'")])
+def test_a_truncated_source_or_provenance_listing_fails_the_build(monkeypatch, limit, listed):
+    monkeypatch.setattr(catalogue_job, "_MAX_SOURCE_SUBJECTS", limit)
 
-    with pytest.raises(catalogue_job.CatalogueBuildError, match="WorldBank"):
+    with pytest.raises(catalogue_job.CatalogueBuildError, match=listed):
         catalogue_job.build_provenance_table(
             registry=parse_registry(REGISTRY.encode()),
             dfo_provenances=frozenset({CRS, IDS}),
