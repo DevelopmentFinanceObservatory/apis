@@ -55,6 +55,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import ComponentClient
+from tests.apis.v2.test_component_write_routes_live import SavedFrames
 from tests.apis.v2.test_versions_live import _rig
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.assembler.pipeline import test_export_component as exports
@@ -1046,7 +1047,7 @@ def _component_client(store, presentation, tmp_path):
             datasets=_rig(store, tmp_path).runtime,
             component_store=presentation,
             component_writes=True,
-            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+            legacy_frames=SavedFrames(),
         )
     )
 

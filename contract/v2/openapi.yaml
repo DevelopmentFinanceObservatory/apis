@@ -1775,7 +1775,8 @@ components:
     Location:
       schema: { type: string }
     VaryAccept:
-      schema: { type: string, const: Accept }
+      description: The request headers the response varies on, a comma-separated list that names Accept. The list can name others, such as Origin where the deployment's CORS layer adds it.
+      schema: { type: string, pattern: "(^|,) *Accept *(,|$)" }
     DfoTraceId:
       description: The trace id of the request, the same as a problem's trace_id. Every origin response has it.
       schema: { type: string }

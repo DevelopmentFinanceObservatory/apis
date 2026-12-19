@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -10,7 +9,6 @@ from threading import Lock
 from time import monotonic
 from typing import cast
 
-import pyarrow.parquet as pq
 from pyarrow import ArrowInvalid
 
 from dfo_apis.datasets.serving.builds import component_retention, keeping
@@ -29,7 +27,6 @@ from dfo_apis.presentation.components.selection import (
     FallbackReason,
     SelectionRejected,
     bounded_rows,
-    parquet_rows,
     read_rows,
 )
 from dfo_apis.presentation.components.write import Edit, EditConflict, write_component
@@ -54,9 +51,8 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
-    export_component_data,
+    component_shown_rows,
 )
-from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
@@ -335,14 +331,11 @@ class LiveComponentPass:
                 )
             frames = self._legacy_frames.frame_store
         try:
-            export = export_component_data(
+            shown = component_shown_rows(
                 component_id=cast(str, state["legacy_component_id"]),
                 revision=cast(int, state["legacy_revision"]),
-                format="parquet",
-                bundle=False,
                 revision_store=MappedRevisionStore(store=store),
                 frame_store=frames,
-                site_url=PublicSiteSettings().public_site_url,
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),
                 release_registry=BakedReleaseRegistry(),
             )
@@ -356,7 +349,7 @@ class LiveComponentPass:
             raise SelectionRejected("limit_exceeded", exc.detail) from exc
         except (AssemblerRefusal, DraftNotFound, ComponentHoldsNoData) as exc:
             raise SelectionRejected("version_incompatible", str(exc)) from exc
-        bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(export.data))))
+        bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
 
     def close(self) -> None:
         """Release worker resources, even when only native components ran."""

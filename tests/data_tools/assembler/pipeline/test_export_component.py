@@ -29,6 +29,7 @@ from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
     ComponentPredatesRowIdentities,
+    component_shown_rows,
     export_component_data,
 )
 from dfo_data_tools.assembler.pipeline.write import write_component
@@ -404,6 +405,22 @@ def test_parquet_export_carries_the_same_rows(frame_store, revision_store, relea
     assert table.column("time_period").to_pylist() == [2020, 2022, 2020, 2021, 2022]
     assert table.schema.field("time_period").type == "int64"
     assert table.schema.field("value").type == "double"
+
+    shown = component_shown_rows(
+        component_id=created.component_id,
+        revision=created.revision,
+        revision_store=revision_store,
+        frame_store=frame_store,
+    )
+    frame = _frame()
+    assert shown.columns == tuple(frame.frame["columns"])
+    assert all(row in frame.frame["rows"] for row in shown.rows)
+    period = shown.columns.index("time_period")
+    assert [row[period] for row in shown.rows] == ["2020", "2022", "2020", "2021", "2022"]
+    exported_rows = table.select(list(shown.columns)).to_pylist()
+    assert [row["value"] for row in exported_rows] == [
+        row[shown.columns.index("value")] for row in shown.rows
+    ]
 
 
 def test_bundle_validates_and_documents_its_sources_columns_and_codes(

@@ -46,6 +46,29 @@ pytestmark = [
 ]
 _PATH = "/v2/components"
 
+# One row a saved v1 card shows, in the Parquet's row form `component_render.LegacyFrames.rows`
+# returns (`frame_rows.stored_rows`): the variable's `dcid:` id, the period, the value and the
+# unit's canonical struct.
+SAVED_FRAME_ROW = {
+    "stat_var": "dcid:Amount_ODA",
+    "time_period": "2024",
+    "value": 1.0,
+    "unit": {"ref": "USD", "request": None, "composed": None},
+}
+
+
+class SavedFrames:
+    """Stands in for `component_render.LegacyFrames`: each read answers `SAVED_FRAME_ROW`, and
+    `reads` records the saved card revision and the frame content version it asked for."""
+
+    def __init__(self) -> None:
+        self.reads: list[tuple[int | None, str]] = []
+
+    def rows(self, component, frame) -> list[dict[str, object]]:
+        revision = component.editing_state.get("legacy_revision")
+        self.reads.append((revision, frame.content_version))
+        return [dict(SAVED_FRAME_ROW)]
+
 
 def _writer_client(store, presentation, tmp_path, *, writes=True):
     rig = _rig(store, tmp_path)
@@ -1093,7 +1116,7 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
             datasets=runtime,
             component_store=presentation,
             component_writes=True,
-            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"value": 1}]),
+            legacy_frames=SavedFrames(),
         )
     )
     path = f"{_PATH}/{card}"
@@ -1879,7 +1902,7 @@ def test_fixing_a_mapped_live_slot_on_its_own_drawing_keeps_the_legacy_drawing(
             datasets=_rig(store, tmp_path).runtime,
             component_store=presentation,
             component_writes=True,
-            legacy_frames=SimpleNamespace(rows=lambda *_: [{"value": 1}]),
+            legacy_frames=SavedFrames(),
         )
     )
     path = f"{_PATH}/{slot}"

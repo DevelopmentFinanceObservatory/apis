@@ -4434,9 +4434,10 @@
     }
    },
    "VaryAccept": {
+    "description": "The request headers the response varies on, a comma-separated list that names Accept. The list can name others, such as Origin where the deployment's CORS layer adds it.",
     "schema": {
      "type": "string",
-     "const": "Accept"
+     "pattern": "(^|,) *Accept *(,|$)"
     }
    },
    "DfoTraceId": {

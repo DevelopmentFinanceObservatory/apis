@@ -99,6 +99,7 @@ from dfo_data_tools.assembler.core.ports import (
     FrameStore,
     ReleaseRegistry,
     ResolvedFrame,
+    RevisionRecord,
     RevisionStore,
 )
 from dfo_data_tools.assembler.intents.bind import role_columns
@@ -161,6 +162,8 @@ __all__ = [
     "ComponentHoldsNoData",
     "ComponentPredatesRowIdentities",
     "ExportFormat",
+    "ShownRows",
+    "component_shown_rows",
     "export_component_data",
     "export_path",
 ]
@@ -261,78 +264,20 @@ def export_component_data(
     `ComponentPredatesRowIdentities` for a table stored without row ids, `FrameUnavailable` from the
     frame load, and `ComponentExportMismatch` when the rows and the card disagree. A record
     the store returns without `created_at` is a store defect and raises `RuntimeError`."""
-    record = read_stored_revision(
-        component_id=component_id, revision=revision, revision_store=revision_store
+    card = _shown_card(
+        component_id=component_id,
+        revision=revision,
+        revision_store=revision_store,
+        frame_store=frame_store,
+        target_frame=target_frame,
+        release_registry=release_registry,
     )
-    created_at = record.created_at
-    if created_at is None:
-        raise RuntimeError(
-            f"the revision store returned revision {revision} of {component_id} without "
-            "its created_at"
-        )
-    component = cast("Mapping[str, object]", record.resolved_payload["component"])
-    member = cast(str, component["type"])
-    if member not in _DATA_MEMBER_TYPES:
-        raise ComponentHoldsNoData(
-            component_id=component_id,
-            revision=revision,
-            detail=f"a {member} shows no data values, so it has no rows to download",
-        )
-    resolved_frame: ResolvedFrame | None = None
-    if target_frame is not None:
-        if release_registry is None:
-            raise TypeError("export_component_data needs release_registry with target_frame")
-        rendering = render_on_frame(
-            record=record,
-            target_frame=target_frame,
-            frame_store=frame_store,
-            release_registry=release_registry,
-        )
-        component = rendering.minted.component
-        series_coordinates = rendering.series_coordinates
-        frame_ref = target_frame
-        resolved_frame = rendering.resolved_frame
-    elif not record.series_coordinates:
-        raise ComponentHoldsNoData(
-            component_id=component_id,
-            revision=revision,
-            detail=(
-                f"revision {revision} of {component_id} was stored without its series "
-                "coordinates, so its rows cannot be traced; revise the component to export it"
-            ),
-        )
-    else:
-        series_coordinates = record.series_coordinates
-        frame_ref = FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"]))
-
-    if member == "table":
-        rows = cast("Sequence[Mapping[str, object]]", component["rows"])
-        if rows and all(row.get("series_id") is None for row in rows):
-            raise ComponentPredatesRowIdentities(
-                component_id=component_id,
-                revision=revision,
-                detail=(
-                    f"revision {revision} of {component_id} predates table row identities, so "
-                    "its rows cannot be traced; recreate the card to export it"
-                ),
-            )
-
-    def mismatch(detail: str) -> ComponentExportMismatch:
-        return ComponentExportMismatch(component_id=component_id, revision=revision, detail=detail)
-
-    shown = _shown_points(
-        component=component,
-        member=member,
-        series_coordinates=series_coordinates,
-        mismatch=mismatch,
-    )
-    if resolved_frame is None:
-        resolved_frame = frame_store.load(frame_ref=frame_ref)
-    keyed = _keyed_frame(resolved_frame)
-    shown = _bind_units(shown, keyed=keyed, mismatch=mismatch)
+    record, created_at, component = card.record, card.created_at, card.component
+    resolved_frame = card.resolved_frame
+    frame_ref, keyed, shown = card.frame_ref, card.keyed, card.shown
     table, provenance_refs, generated = _export_table(
         resolved_frame=resolved_frame,
-        rows=_shown_rows(keyed=keyed, shown=shown, mismatch=mismatch),
+        rows=_shown_rows(keyed=keyed, shown=shown, mismatch=card.mismatch),
     )
 
     title = _card_title(component, component_id=component_id)
@@ -456,6 +401,149 @@ def export_component_data(
         data=archive.getvalue(),
         media_type="application/zip",
         file_name=zip_file_name(slug=slug, prepared=prepared, format=format, tag=tag),
+    )
+
+
+@dataclass(frozen=True)
+class ShownRows:
+    """The frame rows a data card shows: `columns`, the frame's columns, and `rows`, one frame
+    row per value the card shows, in the card's order, each in the frame document's form
+    (`ResolvedFrame.frame`)."""
+
+    columns: tuple[str, ...]
+    rows: tuple[Sequence[object], ...]
+
+
+def component_shown_rows(
+    *,
+    component_id: str,
+    revision: int,
+    revision_store: RevisionStore,
+    frame_store: FrameStore,
+    target_frame: FrameRef | None = None,
+    release_registry: ReleaseRegistry | None = None,
+) -> ShownRows:
+    """The frame rows behind revision `revision` of `component_id`, the rows
+    `export_component_data` writes before it adds the card's `series` label and the label
+    columns. `target_frame` and `release_registry` and every refusal are
+    `export_component_data`'s."""
+    card = _shown_card(
+        component_id=component_id,
+        revision=revision,
+        revision_store=revision_store,
+        frame_store=frame_store,
+        target_frame=target_frame,
+        release_registry=release_registry,
+    )
+    rows = _shown_rows(keyed=card.keyed, shown=card.shown, mismatch=card.mismatch)
+    return ShownRows(
+        columns=tuple(cast("Sequence[str]", card.resolved_frame.frame["columns"])),
+        rows=tuple(row for _, row in rows),
+    )
+
+
+@dataclass(frozen=True)
+class _ShownCard:
+    """A data card's stored revision, its card (the one rendered on a target frame, if any),
+    the frame it draws, and the points it shows on it."""
+
+    record: RevisionRecord
+    created_at: datetime
+    component: Mapping[str, object]
+    frame_ref: FrameRef
+    resolved_frame: ResolvedFrame
+    keyed: _KeyedFrame
+    shown: tuple[_ShownPoint, ...]
+    mismatch: Callable[[str], ComponentExportMismatch]
+
+
+def _shown_card(
+    *,
+    component_id: str,
+    revision: int,
+    revision_store: RevisionStore,
+    frame_store: FrameStore,
+    target_frame: FrameRef | None,
+    release_registry: ReleaseRegistry | None,
+) -> _ShownCard:
+    record = read_stored_revision(
+        component_id=component_id, revision=revision, revision_store=revision_store
+    )
+    created_at = record.created_at
+    if created_at is None:
+        raise RuntimeError(
+            f"the revision store returned revision {revision} of {component_id} without "
+            "its created_at"
+        )
+    component = cast("Mapping[str, object]", record.resolved_payload["component"])
+    member = cast(str, component["type"])
+    if member not in _DATA_MEMBER_TYPES:
+        raise ComponentHoldsNoData(
+            component_id=component_id,
+            revision=revision,
+            detail=f"a {member} shows no data values, so it has no rows to download",
+        )
+    resolved_frame: ResolvedFrame | None = None
+    if target_frame is not None:
+        if release_registry is None:
+            raise TypeError("export_component_data needs release_registry with target_frame")
+        rendering = render_on_frame(
+            record=record,
+            target_frame=target_frame,
+            frame_store=frame_store,
+            release_registry=release_registry,
+        )
+        component = rendering.minted.component
+        series_coordinates = rendering.series_coordinates
+        frame_ref = target_frame
+        resolved_frame = rendering.resolved_frame
+    elif not record.series_coordinates:
+        raise ComponentHoldsNoData(
+            component_id=component_id,
+            revision=revision,
+            detail=(
+                f"revision {revision} of {component_id} was stored without its series "
+                "coordinates, so its rows cannot be traced; revise the component to export it"
+            ),
+        )
+    else:
+        series_coordinates = record.series_coordinates
+        frame_ref = FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"]))
+
+    if member == "table":
+        rows = cast("Sequence[Mapping[str, object]]", component["rows"])
+        if rows and all(row.get("series_id") is None for row in rows):
+            raise ComponentPredatesRowIdentities(
+                component_id=component_id,
+                revision=revision,
+                detail=(
+                    f"revision {revision} of {component_id} predates table row identities, so "
+                    "its rows cannot be traced; recreate the card to export it"
+                ),
+            )
+
+    def mismatch(detail: str) -> ComponentExportMismatch:
+        return ComponentExportMismatch(component_id=component_id, revision=revision, detail=detail)
+
+    shown = _shown_points(
+        component=component,
+        member=member,
+        series_coordinates=series_coordinates,
+        mismatch=mismatch,
+    )
+    if resolved_frame is None:
+        resolved_frame = frame_store.load(frame_ref=frame_ref)
+    keyed = _keyed_frame(resolved_frame)
+    shown = _bind_units(shown, keyed=keyed, mismatch=mismatch)
+    return _ShownCard(
+        record=record,
+        created_at=created_at,
+        component=component,
+        frame_ref=frame_ref,
+        resolved_frame=resolved_frame,
+        keyed=keyed,
+        shown=shown,
+        mismatch=mismatch,
     )
 
 

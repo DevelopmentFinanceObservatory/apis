@@ -144,3 +144,13 @@ def test_an_extension_that_adds_to_a_base_member_closes_it_with_its_own(
         {"$ref": "urn:contract#/components/schemas/Drawing"}, registry=registry
     )
     assert validator.is_valid(body) is valid
+
+
+@pytest.mark.parametrize(
+    ("vary", "valid"),
+    [("Accept", True), ("Accept, Origin", True), ("Origin, Accept", True), ("Origin", False)],
+)
+def test_a_vary_header_names_accept_among_others(vary: str, valid: bool) -> None:
+    """A deployment's CORS layer adds `Origin` to the `Vary` a citation link sends."""
+    schema = DOCUMENT["components"]["headers"]["VaryAccept"]["schema"]
+    assert Draft202012Validator(schema).is_valid(vary) is valid

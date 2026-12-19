@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import io
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
-
-import pyarrow.parquet as pq
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -17,7 +14,6 @@ from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW
 from dfo_apis.presentation.components.selection import (
     SelectionRejected,
     bounded_rows,
-    parquet_rows,
     read_rows,
 )
 from dfo_apis.presentation.components.selection import encoded as encoded
@@ -61,7 +57,7 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
-    export_component_data,
+    component_shown_rows,
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -200,6 +196,9 @@ class LegacyFrames:
     site: PublicSiteSettings
 
     def rows(self, component: ComponentRevision, frame: FrameRef) -> list[dict[str, Any]]:
+        """The frame rows the saved card revision shows on `frame` (`component_shown_rows`),
+        in the card's order and in the Parquet's row form (`frame_rows.stored_rows`), which
+        `attach_drawing` serves as route 11's rows (`frame_rows.served_rows`)."""
         from dfo_apis.presentation.store.revisions import MappedRevisionStore
 
         component_id = component.editing_state["legacy_component_id"]
@@ -215,14 +214,11 @@ class LegacyFrames:
                 if recorded != {"spec_id": frame.spec_id, "content_version": frame.content_version}
                 else None
             )
-            exported = export_component_data(
+            shown = component_shown_rows(
                 component_id=component_id,
                 revision=revision,
-                format="parquet",
-                bundle=False,
                 revision_store=revisions,
                 frame_store=self.store,
-                site_url=self.site.public_site_url,
                 target_frame=target,
                 release_registry=BakedReleaseRegistry(),
             )
@@ -259,7 +255,9 @@ class LegacyFrames:
                 "version_expired", detail="The exact rows of this saved card are unavailable."
             ) from None
         try:
-            return bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(exported.data))))
+            return stored_rows(
+                bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
+            )
         except SelectionRejected as exc:
             raise _selection_problem(exc) from None
         except MemoryError:
@@ -375,7 +373,8 @@ def attach_drawing(
                     "service_unavailable", detail="Saved legacy frames are unavailable."
                 )
             with _frame_reader(runtime):
-                body["payload"] = {"rows": legacy.rows(component, frame)}
+                rows = legacy.rows(component, frame)
+            body["payload"] = {"rows": served_rows(runtime, rows)}
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(

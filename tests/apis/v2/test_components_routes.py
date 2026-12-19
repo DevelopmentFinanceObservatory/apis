@@ -29,6 +29,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import encode_page_token
+from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
@@ -180,6 +181,12 @@ def _client(
         principals=principals,
         page_reads=PageReads(),
         request_scope=request_scope,
+        settings=SimpleNamespace(definition_timeout_seconds=30),
+        # A component's rows read their labels from the graph, which knows no node here.
+        definition_deps=lambda: SimpleNamespace(
+            enrichment=SimpleNamespace(lookup=lambda refs, **_: dict.fromkeys(refs, {})),
+            code_index=None,
+        ),
         admission=Admission(
             caller_of=lambda request: v2_caller(request, principals=principals, caller=settings),
             address_of=lambda request: address_caller(request, settings),
@@ -451,21 +458,22 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
 
     store, legacy = mapped_component
     catalogue = object()
-    parquet = pa.BufferOutputStream()
-    expected = [{"stat_var": "Amount_ODA", "time_period": "2024", "value": 2}]
-    pq.write_table(pa.Table.from_pylist(expected), parquet)
-    data = parquet.getvalue().to_pybytes()
 
-    def export(**kwargs):
+    def shown(**kwargs):
         assert current_catalogue() is catalogue
         assert kwargs["component_id"] == OLD and kwargs["revision"] == 2
-        return SimpleNamespace(data=data)
+        return ShownRows(
+            columns=("stat_var", "time_period", "value", "unit"),
+            rows=(("dcid:Amount_ODA", "2024", 2.0, "USD"),),
+        )
 
-    monkeypatch.setattr(component_render, "export_component_data", export)
+    monkeypatch.setattr(component_render, "component_shown_rows", shown)
     client = _client(store, request_scope=lambda: bound_catalogue(catalogue), legacy_frames=legacy)
     response = client.get(f"/v2/components/{NOTE}")
     assert response.status_code == 200, response.text
-    assert response.json()["payload"]["rows"] == expected
+    assert response.json()["payload"]["rows"] == [
+        {"stat_var": "Amount_ODA", "time_period": "2024", "value": 2.0, "unit": "USD"}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -514,7 +522,7 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
     if failure.startswith("presentation_"):
         monkeypatch.setattr(LivePresentationStore, "read_revision", refuse)
     else:
-        monkeypatch.setattr(component_render, "export_component_data", refuse)
+        monkeypatch.setattr(component_render, "component_shown_rows", refuse)
     response = _client(store, legacy_frames=legacy, raise_server_exceptions=False).get(
         f"/v2/components/{NOTE}"
     )
