@@ -647,6 +647,73 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
+def _blocked_lock_waits() -> int:
+    return _sql("SELECT count(*) FROM pg_locks WHERE NOT granted")[0][0]
+
+
+def test_a_refused_head_move_and_the_daily_delete_take_the_version_rows_first(
+    store, jobs, monkeypatch
+):
+    """`refuse_withdrawn` moves the head to a withdrawn version that is not the head while
+    the daily delete (`v2_versions.delete_definition`) runs on the same dataset. The delete
+    starts once the refusal holds the dataset row and waits on a row lock. Both lock the
+    version rows before the dataset row, so neither deadlocks: the refusal commits, and the
+    delete then finds the job and keeps the dataset."""
+    dataset = register_definition(build_deps(store))
+    read_at = datetime.now(UTC)
+    withdrawn = "cv_" + "c" * 32
+    for version_id, at in ((withdrawn, read_at), ("cv_" + "a" * 32, read_at + timedelta(1))):
+        built = _built(dataset, read_at=at, version_id=version_id)
+        outcome = publish_registered(store, job=_claimed(jobs, dataset), built=built, serving=None)
+        assert isinstance(outcome, Published)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=withdrawn, withdrawn_by="ops", reason="takedown")
+    job = _claimed(jobs, dataset)
+    deleted: list[object] = []
+
+    def delete() -> None:
+        try:
+            with store.transaction() as tx:
+                deleted.append(v2.delete_definition(tx, dataset, unused_for="0 seconds"))
+        except Exception as exc:
+            deleted.append(exc)
+
+    deleting = threading.Thread(target=delete)
+    observe_head = v2.observe_head
+
+    def delete_waiting_first(tx, *, dataset_id: str, **kwargs: Any) -> bool:
+        tx.execute(
+            "SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s FOR NO KEY UPDATE",
+            (dataset_id,),
+        )
+        waits = _blocked_lock_waits()
+        deleting.start()
+        for _ in range(200):
+            if _blocked_lock_waits() > waits:
+                break
+            threading.Event().wait(0.05)
+        else:
+            raise AssertionError("the delete never waited on a lock")
+        return observe_head(tx, dataset_id=dataset_id, **kwargs)
+
+    monkeypatch.setattr(publication.v2_versions, "observe_head", delete_waiting_first)
+    later = read_at + timedelta(days=2)
+
+    outcome = publication.refuse_withdrawn(
+        store,
+        job=job,
+        dataset_id=dataset,
+        version_id=withdrawn,
+        observation=v2.Observation(activation=_ACTIVATION, read_at=later, release_read_at=later),
+        sources=(),
+    )
+    deleting.join(timeout=30)
+
+    assert isinstance(outcome, Refused)
+    assert deleted == [None]
+    assert _dataset(store, dataset).latest_version == withdrawn
+
+
 def test_a_version_whose_files_were_registered_long_ago_expires_before_the_bucket_deletes_them(
     store, jobs
 ):
