@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import logging
 from collections.abc import Collection, Mapping
 from functools import cache
 from pathlib import Path
@@ -27,7 +28,11 @@ from dfo_apis.stores.specs.v2 import (
     import_v1_slots,
     project_v1,
     select_family,
+    unpublished_sources,
 )
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+
+logger = logging.getLogger(__name__)
 
 
 class IdentitySettings(BaseSettings):
@@ -139,6 +144,24 @@ def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return query
 
 
+@cache
+def _log_unpublished_source(ref: str, five_tuple: str) -> None:
+    """Log a source a read took data from that no family of its five-tuple publishes, once a
+    process for each pair. `ref` is a graph provenance, never a caller's text."""
+    logger.warning(
+        "source %s serves %s and no dataset family publishes it there",
+        ref,
+        five_tuple,
+        extra={
+            JSON_FIELDS_ATTR: {
+                "event": "identity_source_unpublished",
+                "source": ref,
+                "five_tuple": five_tuple,
+            }
+        },
+    )
+
+
 def import_search_query(
     document: Mapping[str, Any],
     *,
@@ -149,14 +172,18 @@ def import_search_query(
 
     The family is the one that has the variables the query reads (`select_family`):
     `sources` names the datasets the read took them from, where the caller knows them, and
-    a family must publish every one. `near_family` names the datasets of the base or sibling
-    family the query derives from, and a family publishing any of them is preferred.
+    a family must publish every one. A source no family of the five-tuple publishes is
+    logged (`_log_unpublished_source`) before the read is refused. `near_family` names the
+    datasets of the base or sibling family the query derives from, and a family publishing
+    any of them is preferred.
     Every property of that family the query omits is written `absent`, and any it leaves
     unbound stays unbound."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
     families = rules.mint_families(query, sources=sources, near_family=near_family)
     if families:
+        for ref in sorted(unpublished_sources(families, sources)):
+            _log_unpublished_source(ref, families[0].five_tuple)
         family = select_family(
             query,
             families,

@@ -94,6 +94,7 @@ from dfo_apis.search.scope.sources import (
     source_label,
 )
 from dfo_apis.search.scope.state import ScopeIntake
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -1670,7 +1671,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
     `phase_<name>` (`phase_timing.book_unbooked_time`). A refusal of the whole request
     (`_REQUEST_REFUSALS`) a phase raises once the bindings are final, on an elected answer
     leaving terms unmet, gives way to the part's `qualifier_not_bound` refusal
-    (`refuse_unread_answer`). Stated-word coverage is judged once
+    (`refuse_unread_answer`). An answer no dataset family holds (`FamilyUnplaced`) is no_data
+    `facet_not_available`. Stated-word coverage is judged once
     (`phase_election.judge_coverage`): when materialisation has read the answer, or
     before a refusal returned once the bindings are final is first judged. Each candidate
     offered beside or in place of it is judged on its read at assembly
@@ -1698,6 +1700,10 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                     if not refusal_terms(state, state.shape_draft, state.bindings):
                         raise
                     result = await refuse_unread_answer(state)
+                except FamilyUnplaced as exc:
+                    # The data stands at the place, and no one dataset id can name it.
+                    logger.warning("answer placed in no dataset family: %s", exc)
+                    result = state.no_data("facet_not_available", llm_usage=state.var_usage)
                 # A refusal once the bindings are final that judged no answer is judged
                 # on the elected answer, so each requirement is named or departs
                 # (`settle_unjudged_refusal`).

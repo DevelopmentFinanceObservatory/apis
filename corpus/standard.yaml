@@ -24,6 +24,18 @@
         role: observationAbout
       operations: []
 
+- id: std-population-poland-dac1
+  query: 'parsed: population, Poland'
+  door: parsed
+  parsed: [{variable_text: population, entities: [{text: Poland}]}]
+  why: OECD DAC1 observes Count_Person for donors beside Google's sources, so a donor's population is DAC1's, under one stable dataset id.
+  tags: {theme: demography, entity: country, direction: subject, operation: none, door: parsed}
+  expect:
+    definite:
+      measure: {family: base.population}
+      provenance: {origin: dfo, dataset: provenance/OECDDAC1}
+      entities: [{dcid: country/POL, role: observationAbout}]
+
 - id: std-03
   query: birth rate Ethiopia
   why: Birth rate for Ethiopia reads as the crude birth rate or the total fertility rate, so both as candidates or the crude birth rate alone answer.
