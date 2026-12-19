@@ -61,7 +61,8 @@ reservation. The total row keeps the day to the ceiling.
 A refused reservation answers `503 model_unavailable` (`SpendExhausted`). When the spent
 total alone leaves room for it, open reservations refused it, and they settle within seconds:
 cause `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent: cause
-`spend_share_spent` with `Retry-After` until the window ends.
+`spend_share_spent` with `Retry-After` until the window ends. Of several rows that refuse a
+reservation, one whose spent total alone refuses it is reported, with its own window.
 
 A daily count over the tier's limit (`x-limits` in the contract) refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
@@ -758,7 +759,12 @@ class SpendLedger:
                 )
             first = refused[0]
             if first.metered_class == SPEND_CLASS:
-                raise _Refused(first, _read_row(tx, first, slot=slot))
+                # Counts sort first, so every refused row is a spend row. A row whose spent
+                # total alone refuses the reservation is reported before one that open
+                # reservations refused, since a retry clears only the second.
+                read = [(add, _read_row(tx, add, slot=slot)) for add in refused]
+                spent = [pair for pair in read if not _in_flight(*pair)]
+                raise _Refused(*(spent or read)[0])
             # A guest's subject and address share a limit. Report the tighter
             # window even when neither row admitted the request.
             counts = (
@@ -785,10 +791,7 @@ class SpendLedger:
             if add.caller_key != TOTAL_KEY or share is None:
                 share = Share.ANONYMOUS if add.caller_key == Share.ANONYMOUS.key else Share.OTHER
             return SpendExhausted(
-                share=share,
-                hourly=hourly,
-                window=window,
-                in_flight=spent + add.reserve_micros + add.spend_micros <= limit,
+                share=share, hourly=hourly, window=window, in_flight=_in_flight(add, used)
             )
         window = Window(
             limit=add.count_limit or 0,
@@ -805,6 +808,13 @@ class _StoreFailed(Exception):
     def __init__(self, *, committing: bool = False) -> None:
         super().__init__()
         self.committing = committing
+
+
+def _in_flight(add: _Add, used: Mapping[str, object] | None) -> bool:
+    """Whether the spend row's spent total in `used` alone leaves room for `add`, so open
+    reservations refused it."""
+    spent = _bigint(used or {}, "spend_micros")
+    return spent + add.reserve_micros + add.spend_micros <= (add.spend_limit_micros or 0)
 
 
 def _in_refusal_order(adds: Sequence[_Add]) -> list[_Add]:
