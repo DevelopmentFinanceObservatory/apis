@@ -65,12 +65,13 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     UnAgencyCounts,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.successors import Successors
-from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnMirror
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnMirror, UnMirrorFault
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
+    source_arcs,
     spread_provenance_places,
 )
 from tests.data_tools.indexes.origin_catalogue.support import held_wire_arcs
@@ -191,12 +192,17 @@ class FakeGraph:
 
     def post(self, path, payload, *, deadline=None):
         self._fail("post")
+        if payload["property"] == "->[source]":
+            self.calls.append(("sources", tuple(payload["nodes"])))
+            return source_arcs(self.arcs, payload["nodes"])
         return self.un.post(path, payload, deadline=deadline)
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
         self.calls.append(("node_subjects", (dcid,)))
         if property == "source":
             found = self.subjects.get(dcid, ())
+        elif property == "typeOf":
+            found = tuple(n for n, arcs in self.arcs.items() if dcid in arcs.get("typeOf", ()))
         else:
             # The walk's reverse read: every node of `un` naming `dcid` and each filter.
             assert property == "measuredProperty"
@@ -1753,6 +1759,33 @@ def test_a_new_base_provenance_rebuilds_the_base_tables(tmp_path, capsys):
     assert builder.calls[1]["provenances"] == [OECD_MAIN, "dc/base/WorldBank_New", WDI]
 
 
+def test_a_provenance_either_end_of_the_source_arc_names_is_admitted(tmp_path, capsys):
+    """`<-source` of the OECD lists a provenance with no variables and leaves
+    out the one that holds them, whose own `->source` names the OECD. The
+    World Bank's exclusion covers a provenance found the same way."""
+    served = "dc/base/OECD_Served"
+    graph = mixer()
+    graph.subjects[WORLD_BANK] = (WDI, IDS)
+    graph.arcs[WB_IDS]["source"] = (WORLD_BANK,)
+    graph.arcs[served] = _provenance("https://stats.oecd.org/served", source=OECD)
+    graph.arcs["dc/base/Unregistered"] = _provenance("https://example.org", source="dc/s/Other")
+    tables = base_tables(
+        base_variables={POPULATION: BaseVariable(provenances=(WDI, served), places=0b11)}
+    )
+    builder = FakeBuilder(tables)
+
+    run(tmp_path, graph=graph, builder=builder)
+
+    assert events(capsys)[0]["event"] == "origin_catalogue_job_published"
+    assert builder.calls[0]["provenances"] == [OECD_MAIN, served, WDI]
+    # One read names every provenance, and one more those it answered with no source.
+    listed, unanswered = [dcids for method, dcids in graph.calls if method == "sources"]
+    assert {served, WDI} <= set(listed)
+    assert set(unanswered) == {WDI, OECD_MAIN}
+    rows = load_catalogue(tmp_path.as_uri()).tables.provenances
+    assert rows[served].source.ref == OECD
+
+
 def test_a_new_dfo_provenance_rebuilds_the_base_tables(tmp_path, capsys):
     builder = FakeBuilder()
     run(tmp_path, builder=builder)
@@ -2120,6 +2153,10 @@ def test_the_lease_is_released_when_the_build_fails(tmp_path):
 
     assert not (root(tmp_path) / LEASE_FILE).exists()
 
+    # A failed build is no refusal, so the next run builds at once.
+    run(tmp_path)
+    assert len(builds(tmp_path)) == 1
+
 
 # --- Refusals ----------------------------------------------------------------
 
@@ -2382,6 +2419,117 @@ def test_a_heartbeat_with_nothing_published_names_no_build(tmp_path, capsys):
     }
 
 
+def _no_oecd_variables() -> FakeBuilder:
+    return FakeBuilder(
+        base_tables(base_variables={POPULATION: BaseVariable(provenances=(WDI,), places=1)})
+    )
+
+
+def test_a_refused_identity_is_not_built_again_until_the_retry_interval_passes(tmp_path, capsys):
+    """The skipped run fails as the refused one did, with no graph or UN read,
+    and still reports the stale identity and the heartbeat."""
+    clock = Clock()
+    refused = _refused(tmp_path, capsys, builder=_no_oecd_variables(), clock=clock)
+
+    clock.offset = 901.0
+    graph, un_graph, builder = mixer(), un_deployment(), FakeBuilder()
+    with pytest.raises(job_identity.CatalogueRefusedError) as raised:
+        run(tmp_path, graph=graph, un_graph=un_graph, builder=builder, clock=clock)
+
+    assert [(r.kind, r.subject) for r in raised.value.refusals] == refused
+    assert graph.calls == un_graph.calls == builder.calls == []
+    stale, skipped, heartbeat = logged(capsys)
+    assert (stale["event"], stale["reason"]) == (
+        "origin_catalogue_publish_stale",
+        "identity_unpublished",
+    )
+    assert (skipped["event"], skipped["reason"]) == (
+        "origin_catalogue_job_skipped",
+        "identity_refused",
+    )
+    assert heartbeat["event"] == _HEARTBEAT
+    _assert_unpublished(tmp_path)
+
+    clock.offset = job_identity.REFUSAL_RETRY_SECONDS + 60
+    run(tmp_path, clock=clock)
+    assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+
+
+def _failing_reads(un_graph: FakeGraph) -> None:
+    un_graph.failing = frozenset({"node_arcs_many"})
+
+
+@pytest.mark.parametrize(
+    ("hazard", "registry"),
+    [
+        (_failing_reads, REGISTRY.replace('segment = "who"', 'segment = "who2"')),
+        (_truncating, _excluding("undata/who/SERIES-GONE")),
+    ],
+    ids=["read_failed", "enumeration_incomplete"],
+)
+def test_a_refusal_a_un_fault_can_cause_is_recorded_only_beside_another(
+    tmp_path, capsys, hazard, registry
+):
+    run(tmp_path)
+    capsys.readouterr()
+    record = root(tmp_path) / job_identity.REFUSAL_FILE
+    un_graph, bq = un_deployment(), FakeBigQuery(bq_responses(execution="wf-4"))
+    hazard(un_graph)
+
+    _refused(tmp_path, capsys, bq=bq, un_graph=un_graph, registry=registry)
+    assert not record.exists()
+
+    # A source without variables refuses the next build whatever the UN answers.
+    week = Clock()
+    week.offset = _WEEK
+    kinds = _refused(
+        tmp_path,
+        capsys,
+        bq=bq,
+        un_graph=un_graph,
+        registry=registry,
+        builder=_no_oecd_variables(),
+        clock=week,
+    )
+    assert ("base_source_without_variables", OECD) in kinds
+    assert record.exists()
+
+
+def test_a_registry_refusal_beside_an_incomplete_enumeration_is_not_recorded(
+    tmp_path, capsys, monkeypatch
+):
+    """One agency's incomplete answer can be why another's series is missing."""
+    built = types.SimpleNamespace(
+        mirror=None,
+        faults=(
+            UnMirrorFault(kind="un_excluded_series_missing", subject=MORT, detail=""),
+            UnMirrorFault(kind="un_variable_count_mismatch", subject=WHO_GROUP, detail=""),
+        ),
+    )
+    monkeypatch.setattr(job_stages, "build_un_mirror", lambda *args, **kwargs: built)
+
+    assert len(_refused(tmp_path, capsys)) == 2
+
+    assert not (root(tmp_path) / job_identity.REFUSAL_FILE).exists()
+
+
+def test_a_new_identity_builds_past_a_recorded_refusal(tmp_path, capsys):
+    _refused(tmp_path, capsys, builder=_no_oecd_variables())
+
+    run(tmp_path, bq=FakeBigQuery(bq_responses(execution="wf-2")))
+
+    assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+
+
+def test_a_malformed_refusal_record_lets_the_build_run(tmp_path, capsys):
+    _refused(tmp_path, capsys, builder=_no_oecd_variables())
+    (root(tmp_path) / job_identity.REFUSAL_FILE).write_text("{")
+
+    run(tmp_path)
+
+    assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
+
+
 def test_a_refused_run_logs_no_heartbeat(tmp_path, capsys):
     tables = base_tables(base_variables={POPULATION: BaseVariable(provenances=(WDI,), places=1)})
 
@@ -2491,10 +2639,11 @@ def test_read_dfo_holdings_aggregates_outside_the_external_query():
         assert "DISTINCT" not in inner.split('")')[0]
 
 
-def test_a_truncated_source_listing_fails_the_build(monkeypatch):
-    monkeypatch.setattr(catalogue_job, "MAX_SOURCE_SUBJECTS", 3)
+@pytest.mark.parametrize(("limit", "listed"), [(3, "WorldBank"), (4, "'Provenance'")])
+def test_a_truncated_source_or_provenance_listing_fails_the_build(monkeypatch, limit, listed):
+    monkeypatch.setattr(catalogue_job, "MAX_SOURCE_SUBJECTS", limit)
 
-    with pytest.raises(job_identity.CatalogueBuildError, match="WorldBank"):
+    with pytest.raises(job_identity.CatalogueBuildError, match=listed):
         catalogue_job.build_provenance_table(
             registry=parse_registry(REGISTRY.encode()),
             dfo_provenances=frozenset({CRS, IDS}),

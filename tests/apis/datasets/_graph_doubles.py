@@ -11,6 +11,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPoli
 from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import source_arcs
 from tests.data_tools.materialise.conftest import as_read
 from tests.fixtures.provenance import arc_targets
 
@@ -191,6 +192,10 @@ class FakeMintGraphReader:
         )
         truncated = len(matches) > max_results
         return _FakeSubjectPage(dcids=tuple(matches[:max_results]), truncated=truncated)
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
+        assert (path, payload["property"]) == ("/v2/node", "->[source]")
+        return source_arcs(self._arcs, payload["nodes"])
 
     def node_arcs_many(
         self,

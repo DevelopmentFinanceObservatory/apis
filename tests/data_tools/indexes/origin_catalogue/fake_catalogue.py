@@ -474,6 +474,21 @@ def provenance_row(
     )
 
 
+def source_arcs(
+    arcs: Mapping[str, Mapping[str, tuple[str, ...]]], nodes: Iterable[str]
+) -> dict[str, dict[str, dict]]:
+    """The `/v2/node` answer to a `->[source]` read of `nodes`, `{}` for a node with none."""
+    sources = {node: arcs.get(node, {}).get("source", ()) for node in nodes}
+    return {
+        "data": {
+            node: {"arcs": {"source": {"nodes": [{"dcid": dcid} for dcid in found]}}}
+            if found
+            else {}
+            for node, found in sources.items()
+        }
+    }
+
+
 def listing(names: Mapping[str, str]) -> FakeCatalogue:
     """A `FakeCatalogue` listing each provenance in `names` under its name, with the origin its
     id gives (`_origin_of`), as a production catalogue lists every provenance it admits, so
@@ -528,6 +543,7 @@ __all__ = [
     "listing",
     "provenance_row",
     "restrictive_catalogue",
+    "source_arcs",
     "spread_provenance_places",
     "un_mirror",
     "un_variable",
