@@ -309,20 +309,19 @@ def test_a_row_renewed_between_the_confirms_two_reads_is_renewed_once(store):
     assert expires_at == renewed[0]
 
 
-def test_a_confirm_and_a_write_of_the_same_rows_take_their_locks_in_one_order(store):
-    """A confirm whose lower id is a broken row the registry revives and whose higher id is due
-    for renewal locks both in id order before it writes either. A writer of both rows that
-    starts once the confirm holds its locks waits on the lower id, and both commit. Locking the
-    renewal alone and writing the revived row after it deadlocks against that writer."""
+@pytest.mark.parametrize("lower", ["broken", "missing"])
+def test_a_confirm_and_a_write_of_the_same_rows_take_their_locks_in_one_order(store, lower):
+    """A confirm whose lower id the registry revives, over a broken row or where no row is
+    stored, and whose higher id is due for renewal, locks both ids before it writes either. A
+    writer of both rows that starts once the confirm holds its locks waits on the lower id, and
+    both commit. Locking the renewal alone and writing the revived row after it deadlocks
+    against that writer, on the row or on the writer's insert of the missing one."""
     revived, due = _FIRST, _SECOND
+    stored = {due: DefinitionRow(identity_version=2, definition=_DEFINITION)}
+    if lower == "broken":
+        stored[revived] = DefinitionRow(identity_version=2, definition={"identity_version": 2})
     with store.transaction() as tx:
-        write_definition_rows(
-            tx,
-            {
-                revived: DefinitionRow(identity_version=2, definition={"identity_version": 2}),
-                due: DefinitionRow(identity_version=2, definition=_DEFINITION),
-            },
-        )
+        write_definition_rows(tx, stored)
         _age(tx, due, "2 days")
         tx.execute(
             "INSERT INTO datasets.spec_registry "
@@ -362,7 +361,8 @@ def test_a_confirm_and_a_write_of_the_same_rows_take_their_locks_in_one_order(st
             cursor = watcher.cursor()
             for _ in range(100):
                 cursor.execute(
-                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE wait_event_type = 'Lock' AND datname = current_database()"
                 )
                 if cursor.fetchall()[0][0]:
                     break
