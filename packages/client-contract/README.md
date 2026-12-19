@@ -302,7 +302,10 @@ Match each parameter against its full URL segment using `x-segment-patterns` in 
 Enable a group after its recovery routes are available on the same website origin. Substitute captured values with URL encoding for the target path or query parameter.
 
 A redirect row returns `308` for `GET` or `HEAD` with an empty query. It names
-the equivalent `GET` in `next`. A request with any query on that path, or a
+the equivalent `GET` in `next`. The two redirect rows are the issued dataset
+links: `GET /api/datasets/{dataset}` redirects to `GET /v2/datasets/{dataset}`,
+and `GET /api/datasets/{dataset}/{version}` to
+`GET /v2/datasets/{dataset}/versions/{version}`. A request with any query on that path, or a
 matching request on any other tombstone row, receives `410 route_removed` with
 `action: stop`, the row's detail, and any recovery requests. Request selectors,
 including grouping, file type and bundle contents, are part of the issued result.
