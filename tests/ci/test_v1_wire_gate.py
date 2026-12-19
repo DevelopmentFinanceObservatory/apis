@@ -172,6 +172,34 @@ def test_the_base_meets_its_recorded_status(status: int | None, expect: list, fa
     assert bool(gate.check_base(dump_answering(status), corpus)) is fails
 
 
+@pytest.mark.parametrize(
+    ("status", "pointer", "fails"),
+    [
+        (200, "/probe/a/0/status", False),
+        (404, "/probe/a/0/status", False),
+        (410, "/probe/a/0/status", True),
+        (200, "/probe/b/0/status", True),
+        (200, "/probe/a/1/status", True),
+    ],
+    ids=["landed", "not-landed", "neither-status", "other-request", "other-answer"],
+)
+def test_the_base_may_answer_the_status_a_strict_entry_changed(
+    status: int, pointer: str, fails: bool
+) -> None:
+    corpus = {"probe": [{"id": "a", "expect": [404]}], "replay": {}}
+    strict = [{"pointer": pointer, "base": 404, "head": 200, "why": "w"}]
+    assert bool(gate.check_base(dump_answering(status), corpus, strict)) is fails
+
+
+def test_a_landed_status_in_a_replay_leg_names_its_leg() -> None:
+    row = dump_answering(200)["probe"][0]
+    dump = {"probe": [], "replay": {"search": [row]}}
+    corpus = {"probe": [], "replay": {"search": [{"id": "a", "expect": [404]}]}}
+    entry = {"pointer": "/replay/search/a/0/status", "base": 404, "head": 200, "why": "w"}
+    assert gate.check_base(dump, corpus, [entry]) == []
+    assert gate.check_base(dump, corpus, [entry | {"pointer": "/probe/a/0/status"}])
+
+
 def recorded(url: str, response: bytes = b"{}", body: bytes = b"") -> transport.Exchanges:
     exchanges = transport.Exchanges(mode="record")
     request = httpx.Request(
@@ -937,7 +965,7 @@ def test_a_settings_model_only_the_head_has_fails_unless_named() -> None:
     ]
 
 
-def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
+def test_a_push_compares_with_dev_and_a_push_to_dev_with_its_old_tip(
     tmp_path: Path,
 ) -> None:
     import yaml
@@ -984,16 +1012,24 @@ def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
             env={**env, "GITHUB_OUTPUT": str(output), "HOME": str(tmp_path)},
             capture_output=True,
             text=True,
-            check=True,
         )
         return output.read_text(encoding="utf-8").strip(), done.stdout
 
+    # The branch is ahead of dev, as v2 is: its own old tip is never the base.
+    for before in (old_tip, rewritten):
+        sha, printed = base_for(before)
+        assert sha == f"sha={dev}"
+        assert "identical trees" not in printed
+
+    # dev holds the pushed commit.
+    git("push", "-q", "origin", "HEAD:refs/heads/landed", cwd=head)
+    git("checkout", "-q", "--detach", cwd=origin)
+    git("branch", "-f", "dev", "landed", cwd=origin)
     sha, printed = base_for(old_tip)
     assert sha == f"sha={old_tip}"
     assert "identical trees" in printed
-    sha, printed = base_for(rewritten)
-    assert sha == f"sha={dev}"
-    assert "identical trees" not in printed
+    assert base_for(rewritten)[0] == ""
+    git("branch", "-f", "dev", dev, cwd=origin)
 
     listed = origin / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     listed.parent.mkdir(parents=True)

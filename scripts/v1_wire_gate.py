@@ -506,15 +506,23 @@ def report_input_changes(
             )
 
 
-def check_base(dump: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[str]:
-    """Each base answer meets its recorded status, and none is a 5xx or an exception."""
+def check_base(
+    dump: Mapping[str, Any],
+    corpus: Mapping[str, Any],
+    strict: Iterable[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Each base answer meets its recorded status, and none is a 5xx or an exception. A
+    status a `strict` entry changes from the recorded one meets it too: that entry has
+    landed (`judge`), so the base answers as the head did when the entry was written."""
     failures = []
+    changed = {entry["pointer"]: [entry["base"], entry["head"]] for entry in strict}
     expected = {("probe", row["id"]): row for row in corpus["probe"]}
     expected |= {(leg, row["id"]): row for leg, rows in corpus["replay"].items() for row in rows}
     answered = [("probe", row) for row in dump["probe"]] + [
         (leg, row) for leg, rows in dump["replay"].items() for row in rows
     ]
     for leg, row in answered:
+        section = "/probe" if leg == "probe" else f"/replay/{leg}"
         want = expected[leg, row["id"]].get("expect")
         got = [answer.get("status") for answer in row["answers"]]
         for answer in row["answers"]:
@@ -524,7 +532,11 @@ def check_base(dump: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[str]:
                 failures.append(f"base {leg}/{row['id']} answered {answer['status']}")
         if want is None:
             failures.append(f"corpus {leg}/{row['id']} has no recorded expect status")
-        elif got != want:
+        elif len(got) != len(want) or any(
+            status != recorded
+            and changed.get(f"{section}/{row['id']}/{n}/status") != [recorded, status]
+            for n, (status, recorded) in enumerate(zip(got, want, strict=True))
+        ):
             failures.append(f"base {leg}/{row['id']} answered {got}, recorded {want}")
     return failures
 
@@ -759,7 +771,7 @@ def main(argv: list[str] | None = None) -> int:
         for label, dump in dumps.items()
         for leg, error in dump.get("leg_errors", {}).items()
     ]
-    failures += check_base(dumps["base"], corpus)
+    failures += check_base(dumps["base"], corpus, allowed["strict"])
     failures += coverage_failures(dumps["base"], read_json(DATA / "uncovered.json")["operations"])
     failures += ratchet_failures(base_tree, args.ratchet_list)
     if models := new_settings_models(dumps["base"], dumps["head"]):
