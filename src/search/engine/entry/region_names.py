@@ -1,6 +1,6 @@
 """Names of the world's regions in the languages people search in (`REGIONS`).
 
-resolvekit's geo modules store most regions in English only. Each line of `_TABLE` is a region:
+resolvekit's geo modules store most regions in English only. Each line of `_REGION_TABLE` is a region:
 its English name as the parser should read it and its other English names, then its names in
 German, Spanish, French, Portuguese and Swahili, then the forms that only point to it: the
 adjectives, the people and the German genitive. The names start from Unicode CLDR's territory
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-_TABLE = """
+_REGION_TABLE = """
 Africa | Afrika, África, Afrique | African, Africans, Afrikas, afrikanische, afrikanischen, afrikanischer, afrikanisches, africano, africana, africanos, africanas, africain, africaine, africains, africaines
 West Africa: Western Africa | Westafrika, África occidental, África del Oeste, oeste de África, Afrique occidentale, Afrique de l'Ouest, ouest de l'Afrique, África Ocidental, África do Oeste, oeste da África, Afrika Magharibi, Afrika ya Magharibi, Magharibi mwa Afrika | West African, Western African, Westafrikanische, Westafrikanischen, Westafrikanischer, Westafrikanisches, Westafrikas
 East Africa: Eastern Africa | Ostafrika, África oriental, África del Este, este de África, Afrique orientale, Afrique de l'Est, est de l'Afrique, África Oriental, África do Leste, leste da África, Afrika Mashariki, Afrika ya Mashariki, Mashariki mwa Afrika | East African, Eastern African, Ostafrikanische, Ostafrikanischen, Ostafrikanischer, Ostafrikanisches, Ostafrikas
@@ -63,7 +63,7 @@ def _split(names: str) -> tuple[str, ...]:
 
 def _regions() -> tuple[Region, ...]:
     out = []
-    for line in _TABLE.strip().splitlines():
+    for line in _REGION_TABLE.strip().splitlines():
         in_english, other, forms = f"{line}||".split("|")[:3]
         name, _, english = in_english.partition(":")
         out.append(Region(name.strip(), _split(english), _split(other), _split(forms)))
