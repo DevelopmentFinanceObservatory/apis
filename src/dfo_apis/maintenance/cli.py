@@ -228,11 +228,12 @@ is a `WARNING` when one covered a pair.
 An `--accept` not of the form `DATASET_ID@VERSION_ID=REASON` exits 2 as argparse does. It reads
 the settings `backfill-cited-frames` reads.
 
-`admin repair-definition-rows` runs by hand, once per environment, with identity version 2 on
+`admin repair-definition-rows` runs by hand, with identity version 2 on
 (`dfo_apis.maintenance.definition_repair`). It deletes each identity version 2 definition row
 whose definition route 8 would not read as defining its dataset, and writes one
-`datasets_definition_rows_repaired` line with the rows checked and deleted. A second run
-deletes nothing.
+`datasets_definition_rows_repaired` line with the rows checked and deleted. The routes already
+read such a row as absent and the next answer naming the dataset writes it again, so the run
+only removes them sooner. A second run deletes nothing.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has

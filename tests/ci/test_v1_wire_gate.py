@@ -172,6 +172,44 @@ def test_the_base_meets_its_recorded_status(status: int | None, expect: list, fa
     assert bool(gate.check_base(dump_answering(status), corpus)) is fails
 
 
+@pytest.mark.parametrize(
+    ("status", "pointer", "entry_base", "fails"),
+    [
+        (200, "/probe/a/0/status", 404, False),
+        (404, "/probe/a/0/status", 404, False),
+        (410, "/probe/a/0/status", 404, True),
+        (200, "/probe/b/0/status", 404, True),
+        (200, "/probe/a/1/status", 404, True),
+        (200, "/probe/a/0/status", 410, True),
+        (404, "/probe/a/0/status", 410, False),
+    ],
+    ids=[
+        "landed",
+        "not-landed",
+        "neither-status",
+        "other-request",
+        "other-answer",
+        "entry-base-not-recorded",
+        "entry-base-not-recorded-base-meets-expect",
+    ],
+)
+def test_the_base_may_answer_the_status_a_strict_entry_changed(
+    status: int, pointer: str, entry_base: int, fails: bool
+) -> None:
+    corpus = {"probe": [{"id": "a", "expect": [404]}], "replay": {}}
+    strict = [{"pointer": pointer, "base": entry_base, "head": 200, "why": "w"}]
+    assert bool(gate.check_base(dump_answering(status), corpus, strict)) is fails
+
+
+def test_a_landed_status_in_a_replay_leg_names_its_leg() -> None:
+    row = dump_answering(200)["probe"][0]
+    dump = {"probe": [], "replay": {"search": [row]}}
+    corpus = {"probe": [], "replay": {"search": [{"id": "a", "expect": [404]}]}}
+    entry = {"pointer": "/replay/search/a/0/status", "base": 404, "head": 200, "why": "w"}
+    assert gate.check_base(dump, corpus, [entry]) == []
+    assert gate.check_base(dump, corpus, [entry | {"pointer": "/probe/a/0/status"}])
+
+
 def recorded(url: str, response: bytes = b"{}", body: bytes = b"") -> transport.Exchanges:
     exchanges = transport.Exchanges(mode="record")
     request = httpx.Request(
@@ -423,10 +461,32 @@ def test_leaves_compare_on_json_kind_and_value(left: object, right: object) -> N
 STRICT = {"pointer": "/probe/a/0/body/value", "base": 1, "head": 2, "why": "w"}
 
 
-def test_a_strict_entry_whose_head_value_the_base_holds_has_landed() -> None:
-    failures, notes = gate.judge(leaf_dump(2), leaf_dump(2), masks=[], allowed={"strict": [STRICT]})
+@pytest.mark.parametrize(
+    ("entry", "dump", "step"),
+    [
+        (STRICT, leaf_dump(2), "Remove this entry."),
+        (
+            {"pointer": "/probe/a/0/status", "base": 404, "head": 200, "why": "w"},
+            {"probe": {"a": [{"status": 200}]}},
+            "Remove this entry and set answer 0 of the expect of corpus row probe/a to 200.",
+        ),
+        (
+            {"pointer": "/replay/search/a/1/status", "base": 404, "head": 200, "why": "w"},
+            {"replay": {"search": {"a": [{"status": 200}, {"status": 200}]}}},
+            "Remove this entry and set answer 1 of the expect of corpus row search/a to 200.",
+        ),
+    ],
+    ids=["value", "probe-status", "replay-status"],
+)
+def test_a_strict_entry_whose_head_value_the_base_holds_has_landed(
+    entry: dict, dump: dict, step: str
+) -> None:
+    failures, notes = gate.judge(dump, dump, masks=[], allowed={"strict": [entry]})
     assert failures == []
-    assert any(note.startswith("::warning") and "Remove this entry" in note for note in notes)
+    assert [note for note in notes if note.startswith("::warning")] == [
+        f"::warning title=v1 wire gate landed entry::strict entry {entry['pointer']} "
+        f"has landed: the base holds its head value. {step}"
+    ]
 
 
 def test_a_strict_entry_matching_nothing_while_the_base_holds_its_base_value_is_stale() -> None:
@@ -594,16 +654,24 @@ def test_a_probe_that_exits_non_zero_is_a_gate_error(tmp_path: Path) -> None:
         gate.run_probe(tmp_path, {}, tmp_path, "dump")
 
 
-def test_a_miss_the_app_swallows_still_fails_the_leg(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [(b"unrecorded", "unrecorded |"), (b"x" * 3000, "x" * 400 + " (2600 characters cut) |")],
+    ids=["short", "long"],
+)
+def test_a_miss_the_app_swallows_still_fails_the_leg(
+    tmp_path: Path, body: bytes, shown: str
+) -> None:
     path = transport.recording_path(tmp_path, "leg")
     transport.save(recorded(NODE_URL, b"{}"), path, commits=["c0ffee"], day="2026-12-18")
     # The miss surfaces on leaving the recording, after the app absorbed the read failure.
     with (
-        pytest.raises(transport.ExchangeMiss, match="replay missed"),
+        pytest.raises(transport.ExchangeMiss, match="replay missed") as missed,
         transport.leg_recording(tmp_path, "leg", recording=False),
         contextlib.suppress(httpx.TransportError),
     ):
-        httpx.post(NODE_URL, content=b"unrecorded")
+        httpx.post(NODE_URL, content=body)
+    assert f"replay missed POST {NODE_URL} {shown}" in str(missed.value)
 
 
 SUBCLASSES = {"Thing": ["A", "B"], "A": ["A1", "A2"], "B": ["B1"], "A1": [], "A2": [], "B1": []}
@@ -918,6 +986,35 @@ def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_pa
     ]
 
 
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (None, "does not exist"),
+        ("", "is not JSON"),
+        ("{not json", "is not JSON"),
+        ("{}", "holds no operations object"),
+        ('{"operations": []}', "holds no operations object"),
+    ],
+    ids=["missing", "empty", "invalid", "no-operations", "operations-list"],
+)
+def test_a_bad_ratchet_list_fails_before_the_legs_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str | None, reason: str
+) -> None:
+    listed = tmp_path / "target-uncovered.json"
+    if content is not None:
+        listed.write_text(content, encoding="utf-8")
+    with patch.object(gate, "run_probe", side_effect=AssertionError("a leg ran")):
+        exit_code = gate.main([str(tmp_path), str(tmp_path), f"--ratchet-list={listed}"])
+    assert exit_code == 1
+    assert capsys.readouterr().out == f"FAIL --ratchet-list {listed} {reason}\n"
+
+
+def test_a_ratchet_list_with_operations_is_accepted(tmp_path: Path) -> None:
+    listed = tmp_path / "target-uncovered.json"
+    listed.write_text('{"operations": {}}', encoding="utf-8")
+    assert gate.ratchet_list_error(listed) is None
+
+
 def test_a_settings_model_only_the_head_has_fails_unless_named() -> None:
     def dump(models: dict) -> dict:
         return {"static": {"settings": models}}
@@ -937,7 +1034,7 @@ def test_a_settings_model_only_the_head_has_fails_unless_named() -> None:
     ]
 
 
-def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
+def test_a_push_compares_with_dev_and_a_push_to_dev_with_its_old_tip(
     tmp_path: Path,
 ) -> None:
     import yaml
@@ -974,26 +1071,44 @@ def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
     old_tip = git("rev-parse", "HEAD", cwd=head)
     git("commit", "-q", "--allow-empty", "-m", "same tree", cwd=head)
 
-    def base_for(before: str) -> tuple[str, str]:
+    def base_for(before: str, event: str = "push") -> tuple[str, str]:
         output = tmp_path / "output"
         output.write_text("", encoding="utf-8")
-        env = {"PATH": os.environ["PATH"], "EVENT": "push", "BEFORE": before}
+        env = {"PATH": os.environ["PATH"], "EVENT": event, "BEFORE": before}
         done = subprocess.run(
             ["bash", "-c", script],
             cwd=head,
             env={**env, "GITHUB_OUTPUT": str(output), "HOME": str(tmp_path)},
             capture_output=True,
             text=True,
-            check=True,
         )
         return output.read_text(encoding="utf-8").strip(), done.stdout
 
+    # The branch is ahead of dev, as v2 is: its own old tip is never the base.
+    for before in (old_tip, rewritten):
+        sha, printed = base_for(before)
+        assert sha == f"sha={dev}"
+        assert "identical trees" not in printed
+
+    # dev holds the pushed commit.
+    git("push", "-q", "origin", "HEAD:refs/heads/landed", cwd=head)
+    git("checkout", "-q", "--detach", cwd=origin)
+    git("branch", "-f", "dev", "landed", cwd=origin)
     sha, printed = base_for(old_tip)
     assert sha == f"sha={old_tip}"
     assert "identical trees" in printed
-    sha, printed = base_for(rewritten)
-    assert sha == f"sha={dev}"
-    assert "identical trees" not in printed
+    head_sha = git("rev-parse", "HEAD", cwd=head)
+    no_base = f"::error title=v1 wire gate::no base to compare {head_sha} with: dev holds it"
+    for before, event, why in [
+        (rewritten, "push", f"its old tip {rewritten} is no ancestor of it, as after a force push"),
+        ("0" * 40, "push", "the push created the branch, so it has no old tip"),
+        ("", "push", "the push created the branch, so it has no old tip"),
+        ("1" * 40, "push", f"its old tip {'1' * 40} is not in the clone"),
+        (old_tip, "pull_request", "only a push has an old tip to compare with"),
+    ]:
+        sha, printed = base_for(before, event)
+        assert (sha, printed.strip()) == ("", f"{no_base}, and {why}")
+    git("branch", "-f", "dev", dev, cwd=origin)
 
     listed = origin / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     listed.parent.mkdir(parents=True)

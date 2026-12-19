@@ -156,6 +156,7 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
+    StoredBytesMismatch,
 )
 from dfo_apis.stores.specs.identity import row_identity
 from dfo_apis.stores.specs.registry import (
@@ -588,8 +589,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     its bytes (`identity.row_identity`), as route 6 reads it (`known._row_definition`), so an
     alias row added since it was written leaves it promotable. A row of another identity
     version, a version 2 row while identity version 2 is off, and a version 2 row the grammar
-    does not read promote nothing. A version 2 row whose bytes do not hash to `dataset_id`
-    raises `StoredBytesMismatch`, which the routes answer `500 internal_error`. Every registry write and the dataset row insert when absent,
+    does not read promote nothing, and so does a version 2 row whose bytes do not hash to
+    `dataset_id`, logged at error with the id, since the next answer naming the dataset writes
+    its row again. Every registry write and the dataset row insert when absent,
     so two concurrent promotions both succeed and write one row apiece.
 
     Raises:
@@ -614,6 +616,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         return None
     try:
         canonical = row_identity(dataset_id, row.definition).identity_bytes
+    except StoredBytesMismatch:
+        logger.error("definition row of %s does not hash to it and is not promoted", dataset_id)
+        return None
     except IdentityError as exc:
         logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
         return None

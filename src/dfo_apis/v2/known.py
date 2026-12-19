@@ -49,6 +49,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import definition_rows, pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.specs.errors import StoredBytesMismatch
 from dfo_apis.stores.specs.identity import recompute_identity, row_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import mint_version, registry_projection
@@ -188,15 +189,15 @@ def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
 def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None:
     """The definition row of `dataset_id` as the registry would store it, or `None` when no
     row is stored, a `spec1` row does not hash to `dataset_id`, a version 2 row is one the
-    grammar does not read, or it states identity version 2 while version 2 is off.
+    grammar does not read or whose bytes do not hash to `dataset_id`, or it states identity
+    version 2 while version 2 is off.
 
     An identity version 2 row holds the canonical public definition and is read by its RFC
     8785 bytes (`identity.row_identity`), with no alias table, taxonomy or graph read. Promotion
     (`builds.promote_definition`) and the repair job (`definition_repair._defines`) read it the
-    same way, so the three agree on every row.
-
-    Raises:
-        StoredBytesMismatch: a version 2 row's bytes do not hash to `dataset_id`.
+    same way, so the three agree on every row. A row is a memo the next answer naming the
+    dataset writes again (`naming.Named.put`), so a row whose bytes hash to another id is read
+    as no row, logged at error with the id, and none of its bytes are served.
     """
     row = definition_rows.read_definition_row(tx, dataset_id)
     if row is None:
@@ -207,7 +208,13 @@ def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None
             recomputed = recompute_identity(row.definition)
         elif row.identity_version == 2 and mint_version() == 2:
             version = "2"
-            recomputed = row_identity(dataset_id, row.definition)
+            try:
+                recomputed = row_identity(dataset_id, row.definition)
+            except StoredBytesMismatch:
+                logger.error(
+                    "definition row of %s does not hash to it and is not served", dataset_id
+                )
+                return None
         else:
             return None
         identity = registry_projection(json.loads(recomputed.identity_bytes), version)

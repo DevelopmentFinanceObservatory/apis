@@ -537,7 +537,9 @@ def verify_compatible(
     every recorded file and every row, and this image replaces it. The reasons about a recorded
     file it lacks (`history_ambiguous`, `migration_unapproved`, `precondition_rows`) and the
     `V2_STATE` counts are warnings; the files of `other` and the files about to apply still
-    refuse. `rollback` is the default, so a caller that names no direction gets every refusal.
+    refuse, and so does a recorded file this image does not hold (`migration_absent`) or holds
+    at another digest, since `up` refuses both. `rollback` is the default, so a caller that
+    names no direction gets every refusal.
 
     Raises the driver's error when the store cannot be read."""
     forward = direction == "forward"
@@ -567,6 +569,10 @@ def verify_compatible(
         for name in lacked:
             digest = recorded[name] if name in recorded else own[name]
             warn = forward and name in recorded
+            if warn and name not in own:
+                # `up` refuses a recorded file this image does not hold.
+                refusals.append(Refusal("migration_absent", name))
+                continue
             if warn and name in own and own[name] != digest:
                 # `up` refuses a recorded file whose bytes this image changed.
                 refusals.append(Refusal("migration_digest_differs", name))

@@ -20,7 +20,8 @@ The gate fails when:
 - the environment file names a v2 setting, or the trees' shared fixture files differ;
 - the negative control in `v1_wire_gate_data/control/` shows no difference;
 - either tree fails to import or dump, the corpus is empty, or a leg has no request;
-- a base answer is a 5xx, an exception, or misses its recorded `expect` status;
+- a base answer is a 5xx, an exception, or misses its recorded `expect` status, unless
+  a landed `strict` entry changes that status to the one the base answers;
 - a value differs at a JSON pointer that `masks.json` does not list under `exact`, that
   no `value_only` pattern covers with the member on both sides, and that no entry of
   `differences.json` names with both values, or a `strict` entry matches nothing.
@@ -249,7 +250,7 @@ def judge(
         if n in landed:
             notes.append(
                 f"::warning title=v1 wire gate landed entry::strict entry {entry['pointer']} "
-                "has landed: the base holds its head value. Remove this entry."
+                f"has landed: the base holds its head value. {landed_step(entry)}"
             )
         elif kind == "pending":
             if n not in matched:
@@ -389,6 +390,19 @@ def allowances_of(data: Path) -> dict[str, str]:
     return found
 
 
+def ratchet_list_error(path: Path) -> str | None:
+    """Why `path` cannot serve as the target branch's `uncovered.json`, or `None`."""
+    if not path.is_file():
+        return f"--ratchet-list {path} does not exist"
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return f"--ratchet-list {path} is not JSON"
+    if not isinstance(listed, dict) or not isinstance(listed.get("operations"), dict):
+        return f"--ratchet-list {path} holds no operations object"
+    return None
+
+
 def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[str]:
     """Each operation the head's `uncovered.json` lists that the base tree's does not: the
     list only shrinks. When the base tree has no list, as a pull request into a branch
@@ -396,7 +410,7 @@ def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[s
     sets the ratchet; with neither there is none."""
     listed = base_tree / "scripts" / "v1_wire_gate_data" / "uncovered.json"
     if not listed.exists():
-        if target_list is None or not target_list.exists():
+        if target_list is None:
             return []
         listed = target_list
     before = set(read_json(listed)["operations"])
@@ -506,15 +520,40 @@ def report_input_changes(
             )
 
 
-def check_base(dump: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[str]:
-    """Each base answer meets its recorded status, and none is a 5xx or an exception."""
+LANDED_STATUS = re.compile(r"/(?:probe|replay/(?P<leg>[^/]+))/(?P<id>[^/]+)/(?P<n>\d+)/status")
+
+
+def landed_step(entry: Mapping[str, Any]) -> str:
+    """What to change once strict `entry` has landed. An entry on an answer's status also
+    needs its corpus row's `expect` set to the head status, since `check_base` holds the
+    base to `expect` once the entry is gone."""
+    found = LANDED_STATUS.fullmatch(entry["pointer"])
+    if found is None:
+        return "Remove this entry."
+    row = f"{found['leg'] or 'probe'}/{found['id']}"
+    return (
+        f"Remove this entry and set answer {found['n']} of the expect of corpus row {row} "
+        f"to {entry['head']}."
+    )
+
+
+def check_base(
+    dump: Mapping[str, Any],
+    corpus: Mapping[str, Any],
+    strict: Iterable[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Each base answer meets its recorded status, and none is a 5xx or an exception. A
+    status a `strict` entry changes from the recorded one meets it too: that entry has
+    landed (`judge`), so the base answers as the head did when the entry was written."""
     failures = []
+    changed = {entry["pointer"]: [entry["base"], entry["head"]] for entry in strict}
     expected = {("probe", row["id"]): row for row in corpus["probe"]}
     expected |= {(leg, row["id"]): row for leg, rows in corpus["replay"].items() for row in rows}
     answered = [("probe", row) for row in dump["probe"]] + [
         (leg, row) for leg, rows in dump["replay"].items() for row in rows
     ]
     for leg, row in answered:
+        section = "/probe" if leg == "probe" else f"/replay/{leg}"
         want = expected[leg, row["id"]].get("expect")
         got = [answer.get("status") for answer in row["answers"]]
         for answer in row["answers"]:
@@ -524,7 +563,11 @@ def check_base(dump: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[str]:
                 failures.append(f"base {leg}/{row['id']} answered {answer['status']}")
         if want is None:
             failures.append(f"corpus {leg}/{row['id']} has no recorded expect status")
-        elif got != want:
+        elif len(got) != len(want) or any(
+            status != recorded
+            and changed.get(f"{section}/{row['id']}/{n}/status") != [recorded, status]
+            for n, (status, recorded) in enumerate(zip(got, want, strict=True))
+        ):
             failures.append(f"base {leg}/{row['id']} answered {got}, recorded {want}")
     return failures
 
@@ -707,6 +750,9 @@ def main(argv: list[str] | None = None) -> int:
         help="the target branch's uncovered.json, for a base tree that has none",
     )
     args = parser.parse_args(argv)
+    if args.ratchet_list is not None and (error := ratchet_list_error(args.ratchet_list)):
+        print(f"FAIL {error}")
+        return 1
     base_tree, head_tree = args.base.resolve(), args.head.resolve()
 
     env = read_env(DATA / "env") | {"V1_WIRE_GATE_BASE_COMMIT": commit_of(base_tree)}
@@ -759,7 +805,7 @@ def main(argv: list[str] | None = None) -> int:
         for label, dump in dumps.items()
         for leg, error in dump.get("leg_errors", {}).items()
     ]
-    failures += check_base(dumps["base"], corpus)
+    failures += check_base(dumps["base"], corpus, allowed["strict"])
     failures += coverage_failures(dumps["base"], read_json(DATA / "uncovered.json")["operations"])
     failures += ratchet_failures(base_tree, args.ratchet_list)
     if models := new_settings_models(dumps["base"], dumps["head"]):

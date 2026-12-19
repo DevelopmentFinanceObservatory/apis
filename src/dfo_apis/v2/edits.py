@@ -118,8 +118,8 @@ class NamedIdentityMismatch(Exception):
     """An answer names a dataset by an id its stated identity does not hash to. Ids and wire
     bytes are both the canonical public definition (`runtime.engine_bytes`), so this marks a
     fault in the answer, and the request fails. Route 4 checks each named identity before it
-    keeps the document as the id's definition row (`answer.projection._named`), so the fault
-    writes no row."""
+    keeps the document as the id's definition row (`naming.Named.put`), so the fault writes no
+    row."""
 
     def __init__(self, *, dataset_id: str, hashed: str) -> None:
         super().__init__(f"the answer identity named {dataset_id!r} hashes to {hashed!r}")
@@ -127,7 +127,7 @@ class NamedIdentityMismatch(Exception):
         self.hashed = hashed
 
 
-def _named_public(document: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
+def named_public(document: Mapping[str, Any], dataset_id: str) -> dict[str, Any]:
     """The public definition of the version 2 document `document` that an answer names by
     `dataset_id`, read by its RFC 8785 bytes with no rule read.
 
@@ -170,7 +170,7 @@ def public_base(
     """
     if document.get("identity_version") == 2:
         if dataset_id is not None:
-            return _named_public(document, dataset_id)
+            return named_public(document, dataset_id)
         return json.loads(runtime.registry_bytes(dict(document)))
     projection = identity.build_projection(dict(document))
     spec_id = identity.spec_id_from_value(projection)

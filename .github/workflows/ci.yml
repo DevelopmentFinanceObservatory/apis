@@ -735,10 +735,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # A pull request compares with its merge base with dev. A push compares with the
-      # branch tip before the push, so a push run never compares a tree with itself; a
-      # push that creates the branch, or a force push whose old tip is not an ancestor
-      # of the new one, falls back to the merge base.
+      # v1 is what dev serves, so a pull request and a push to v2 compare with the merge
+      # base with dev. On dev that merge base is the pushed commit itself, so a push to
+      # dev compares with dev's tip before the push. A push to dev whose old tip is no
+      # ancestor of the new one has no base and fails.
       - name: Compute the base commit
         id: base
         working-directory: head
@@ -750,14 +750,25 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
           [[ "$(git rev-parse --is-shallow-repository)" == false ]]
-          if [[ "$EVENT" == push && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] \
-            && git cat-file -e "$BEFORE^{commit}" \
-            && git merge-base --is-ancestor "$BEFORE" HEAD; then
-            base="$BEFORE"
-          else
-            base="$(git merge-base origin/dev HEAD)"
+          head="$(git rev-parse HEAD)"
+          base="$(git merge-base origin/dev HEAD)"
+          if [[ "$base" == "$head" ]]; then
+            if [[ "$EVENT" != push ]]; then
+              why="only a push has an old tip to compare with"
+            elif [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]]; then
+              why="the push created the branch, so it has no old tip"
+            elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              why="its old tip $BEFORE is not in the clone"
+            elif ! git merge-base --is-ancestor "$BEFORE" HEAD; then
+              why="its old tip $BEFORE is no ancestor of it, as after a force push"
+            else
+              base="$BEFORE"
+            fi
           fi
-          [[ "$base" != "$(git rev-parse HEAD)" ]]
+          if [[ "$base" == "$head" ]]; then
+            echo "::error title=v1 wire gate::no base to compare $head with: dev holds it, and $why"
+            exit 1
+          fi
           echo "v1 wire gate base: $base"
           if [[ "$(git rev-parse "$base^{tree}")" == "$(git rev-parse "HEAD^{tree}")" ]]; then
             echo "::notice title=v1 wire gate::base $base and head have identical trees"

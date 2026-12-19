@@ -8,8 +8,8 @@ before it resumes, or crashes there, raising `Crash`. A step taken while one of 
 transactions is open is not parkable, since another operation could wait on its locks.
 
 `RecordedTransaction` records the row and advisory locks each transaction takes, by its SQL,
-so a schedule can check the lock order of section 2 of the retention design: slot lock,
-version write locks, version rows, dataset row, `hold` rows.
+so a schedule can check the lock order (`_RANKS`): slot lock, retention lock, version write
+locks, version rows, then dataset and `hold` rows, each `hold` row under its version row.
 """
 
 from __future__ import annotations
@@ -45,30 +45,56 @@ class Step:
     parkable: bool
 
 
-# Lock ranks in the order every transaction must take them.
-_RANKS = {"slot": 0, "retention": 1, "write": 2, "version": 3, "dataset": 4, "hold": 5}
+# Lock ranks in the order every transaction takes them. Dataset and `hold` rows share a rank,
+# so either may come first: a release ends its `hold` rows and then starts the expiry that
+# writes the dataset row (`keeping.release`, `share_holds.release_share_slots`), and takedown
+# and the definition delete lock the dataset row and then the `hold` rows. The two orders
+# cannot deadlock, because every transaction takes a version row before its dataset row and
+# locks a `hold` row only while it holds that row's version row, so two transactions after
+# the same `hold` row meet first on its version row. `TransactionRecord.out_of_order` checks
+# both rules.
+_RANKS = {"slot": 0, "retention": 1, "write": 2, "version": 3, "dataset": 4, "hold": 4}
 _ADVISORY = re.compile(r"pg_advisory_xact_lock(_shared)?\s*\(", re.IGNORECASE)
 _ROW_LOCK = re.compile(r"FOR\s+(NO\s+KEY\s+UPDATE|UPDATE|SHARE|KEY\s+SHARE)", re.IGNORECASE)
+_TABLES = {"v2_version": "version", "v2_dataset": "dataset", "hold": "hold"}
+# An `UPDATE` or `DELETE` of one of the three tables locks each row it changes, and a select
+# with a `FOR` clause locks rows of the table its first `FROM` names. An `INSERT` of a `hold`
+# row waits for a concurrent insert of the same live key, so it counts as a `hold` lock, which
+# the rule requires under its version's lock. An `INSERT` of a version or dataset row counts as
+# no lock: its new row is unseen by other transactions until it commits, and `ON CONFLICT DO
+# NOTHING` locks no existing row.
+_WRITTEN = re.compile(
+    r"\b(?:UPDATE\s+datasets\.(v2_version|v2_dataset|hold)|DELETE\s+FROM\s+datasets\."
+    r"(v2_version|v2_dataset|hold)|INSERT\s+INTO\s+datasets\.(hold))\b",
+    re.IGNORECASE,
+)
+_SELECTED = re.compile(r"\bFROM\s+datasets\.(\w+)", re.IGNORECASE)
 
 
-def _lock_of(sql: str, params: Sequence[object]) -> str | None:
-    """The lock rank a statement takes, or `None`."""
+@dataclass(frozen=True)
+class _Lock:
+    rank: str
+    # Taken by a write with no `FOR` clause.
+    written: bool = False
+
+
+def _lock_of(sql: str, params: Sequence[object]) -> _Lock | None:
+    """The lock a statement takes, or `None`. A statement with a `FOR` clause and a write
+    counts once, for the explicit lock. One that skips locked rows never waits, so it counts
+    as none."""
     if _ADVISORY.search(sql):
         if any(isinstance(p, str) and p.startswith("slot:") for p in params):
-            return "slot"
-        return "retention" if "_shared" in sql.lower() or "retention" in sql.lower() else "write"
-    if not _ROW_LOCK.search(sql):
+            return _Lock("slot")
+        lowered = sql.lower()
+        return _Lock("retention" if "_shared" in lowered or "retention" in lowered else "write")
+    if "skip locked" in sql.lower():
         return None
-    lowered = sql.lower()
-    if "skip locked" in lowered:
-        return None
-    for table, rank in (
-        ("datasets.v2_version", "version"),
-        ("datasets.v2_dataset", "dataset"),
-        ("datasets.hold", "hold"),
-    ):
-        if f"from {table}" in lowered:
-            return rank
+    selected = _SELECTED.search(sql) if _ROW_LOCK.search(sql) else None
+    if selected is not None and (table := _TABLES.get(selected.group(1).lower())) is not None:
+        return _Lock(table)
+    if written := _WRITTEN.search(sql):
+        table = next(group for group in written.groups() if group is not None)
+        return _Lock(_TABLES[table.lower()], written=True)
     return None
 
 
@@ -80,10 +106,15 @@ class TransactionRecord:
     io: list[str] = field(default_factory=list)
 
     def out_of_order(self) -> str | None:
+        """The first lock taken against `_RANKS`, or a `hold` row locked with no version row
+        before it, or `None`. The record holds no row ids, so a version row of another version
+        counts."""
         ranks = [_RANKS[lock] for lock in self.locks]
         for before, after, name in zip(ranks, ranks[1:], self.locks[1:], strict=False):
             if after < before:
                 return f"{name} after {' > '.join(self.locks)}"
+        if "hold" in self.locks and "version" not in self.locks[: self.locks.index("hold")]:
+            return f"hold with no version lock before it in {' > '.join(self.locks)}"
         return None
 
 
@@ -96,9 +127,17 @@ class RecordedTransaction:
 
     def _note(self, sql: str, params: Sequence[object]) -> None:
         lock = _lock_of(sql, params)
+        if lock is None:
+            return
         # The retention lock is one key: taking it again in the same transaction never waits.
-        if lock is not None and not (lock == "retention" and lock in self.record.locks):
-            self.record.locks.append(lock)
+        if lock.rank == "retention" and lock.rank in self.record.locks:
+            return
+        # A write to a table the transaction already locked is taken to write rows it locked,
+        # since each writer locks a row before it writes it, so it takes no new lock. The
+        # record holds no row ids, so a write to another row of that table goes unseen.
+        if lock.written and lock.rank in self.record.locks:
+            return
+        self.record.locks.append(lock.rank)
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
         self._note(sql, params)

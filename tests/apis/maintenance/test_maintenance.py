@@ -467,16 +467,25 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
-    # The v2 retention runs on the same store; its SQL is covered against Postgres
-    # (`test_expiry_live`).
+    # The v2 retention and the memo and daily count cleanups run on the same store; their SQL
+    # is covered against Postgres (`test_expiry_live`, `test_answer_memo_live`,
+    # `test_ledger_live`). The component write cleanup runs only with Presentation's database
+    # configured, which this job environment leaves out.
     retained: list[object] = []
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: retained.append(store))
+    cleaned: list[object] = []
+    monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
+    monkeypatch.setattr(upkeep, "delete_expired_memos", lambda store: cleaned.append(store) or 0)
+    monkeypatch.setattr(
+        upkeep, "delete_aged_daily_counts", lambda *, store: cleaned.append(store) or 0
+    )
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
         fake.close()
 
     assert retained == [fake]
+    assert cleaned == [fake, fake]
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [

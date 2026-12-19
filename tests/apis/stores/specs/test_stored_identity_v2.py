@@ -93,8 +93,8 @@ def test_a_registry_row_whose_bytes_do_not_hash_to_its_id_is_refused(use_rules, 
     )
 
 
-def test_a_definition_row_whose_bytes_do_not_hash_to_its_id_is_refused_and_repaired(
-    use_rules, monkeypatch
+def test_a_definition_row_whose_bytes_do_not_hash_to_its_id_reads_as_no_row_and_is_repaired(
+    use_rules, monkeypatch, caplog
 ):
     use_rules({})
     canonical = runtime.canonicalize(_vector_naming("country/SEN"), rules=runtime.enabled_rules())
@@ -102,9 +102,71 @@ def test_a_definition_row_whose_bytes_do_not_hash_to_its_id_is_refused_and_repai
     row = DefinitionRow(identity_version=2, definition=json.loads(canonical))
     monkeypatch.setattr(known.definition_rows, "read_definition_row", lambda tx, _: row)
 
-    with pytest.raises(StoredBytesMismatch):
-        known._row_definition(cast(Transaction, None), other_id)
+    with caplog.at_level("ERROR"):
+        assert known._row_definition(cast(Transaction, None), other_id) is None
+    assert any(
+        record.levelname == "ERROR" and other_id in record.getMessage() for record in caplog.records
+    )
     assert definition_repair._defines(other_id, row.definition) is False
+
+
+def _reordered(public: dict) -> dict:
+    """`public` with its recipients in reverse order, a document the rules canonicalise to
+    the id of `public` while its own bytes hash to another."""
+    recipients = public["roles"]["recipient"]
+    return {**public, "roles": {**public["roles"], "recipient": recipients[::-1]}}
+
+
+@pytest.mark.parametrize("form", ["posted-order", "engine-shaped"])
+def test_a_source_identity_keeps_the_row_its_id_hashes(use_rules, form):
+    use_rules({})
+    public = json.loads(
+        runtime.canonicalize(
+            {
+                **_vector_naming("country/SEN"),
+                "roles": {"recipient": ["country/KEN", "country/SEN"]},
+            },
+            rules=runtime.enabled_rules(),
+        )
+    )
+    stated = _reordered(public) if form == "posted-order" else engine_definition(public)
+    assert stated != public
+    named = Named()
+    token = projection._NAMED.set(named)
+
+    try:
+        dataset_id = projection._source_dataset(stated)["dataset"]["id"]
+    finally:
+        projection._NAMED.reset(token)
+
+    row = named.rows_of({"dataset": {"id": dataset_id}})[dataset_id]
+    assert row.definition == public
+    assert row_identity(dataset_id, row.definition).spec_id == dataset_id
+
+
+def test_named_put_keeps_a_version_2_row_only_in_the_form_its_id_hashes(use_rules):
+    use_rules({})
+    public = json.loads(
+        runtime.canonicalize(
+            {
+                **_vector_naming("country/SEN"),
+                "roles": {"recipient": ["country/KEN", "country/SEN"]},
+            },
+            rules=runtime.enabled_rules(),
+        )
+    )
+    dataset_id = identity.mint_spec_id(identity.canonicalize(public))
+    named = Named()
+
+    with pytest.raises(NamedIdentityMismatch):
+        named.put(dataset_id, _reordered(public))
+    with pytest.raises(UnnamedDataset):
+        named.rows_of({"dataset": {"id": dataset_id}})
+    named.put(dataset_id, engine_definition(public))
+
+    row = named.rows_of({"dataset": {"id": dataset_id}})[dataset_id]
+    assert row.definition == public
+    assert row_identity(dataset_id, row.definition).spec_id == dataset_id
 
 
 @pytest.mark.parametrize(

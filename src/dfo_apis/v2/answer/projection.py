@@ -1831,14 +1831,18 @@ def _switch(
 
 def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
     """The `dataset` member naming the id that `identity`, a source row's identity document,
-    mints. The id and document go into the projection's map so route 4 stores its row. A
-    document the identity rules refuse is unavailable with the rules' category."""
+    mints. The id and the definition it hashes, the registry form of `identity`, go into the
+    projection's map so route 4 stores its row. A document the identity rules refuse is
+    unavailable with the rules' category."""
     try:
         recomputed = recompute_identity(identity)
     except IdentityError as refused:
         return {"available": False, "reason": refused.category}
     if (named := _NAMED.get()) is not None:
-        named.put(recomputed.spec_id, identity)
+        hashed = identity
+        if identity.get("identity_version") == 2:
+            hashed = json.loads(recomputed.identity_bytes)
+        named.put(recomputed.spec_id, hashed)
     return {"dataset": dataset_ref(recomputed.spec_id)}
 
 

@@ -73,6 +73,14 @@ on:
       - src/dfo_apis/maintenance/cited_frames.py
       - src/dfo_apis/maintenance/cited_gate.py
       - tests/apis/presentation/shares/test_slot_pass_live.py
+      - tests/apis/retention/**
+      - tests/apis/maintenance/test_definition_repair_live.py
+      - tests/apis/maintenance/test_cited_gate_baseline_live.py
+      - tests/apis/maintenance/test_cited_gate_rows_unproven_live.py
+      - tests/apis/maintenance/test_pin_migration_shortfall_live.py
+      - tests/apis/presentation/shares/test_named_v2_frame_live.py
+      - tests/apis/v2/test_guest_snapshot_transfer_live.py
+      - tests/apis/v2/test_inline_handoff_live.py
       - src/dfo_apis/presentation/shares/**
       - tests/apis/v2/test_derived_build_live.py
       - .github/workflows/migrations.yml
@@ -160,6 +168,14 @@ on:
       - src/dfo_apis/maintenance/cited_frames.py
       - src/dfo_apis/maintenance/cited_gate.py
       - tests/apis/presentation/shares/test_slot_pass_live.py
+      - tests/apis/retention/**
+      - tests/apis/maintenance/test_definition_repair_live.py
+      - tests/apis/maintenance/test_cited_gate_baseline_live.py
+      - tests/apis/maintenance/test_cited_gate_rows_unproven_live.py
+      - tests/apis/maintenance/test_pin_migration_shortfall_live.py
+      - tests/apis/presentation/shares/test_named_v2_frame_live.py
+      - tests/apis/v2/test_guest_snapshot_transfer_live.py
+      - tests/apis/v2/test_inline_handoff_live.py
       - src/dfo_apis/presentation/shares/**
       - tests/apis/v2/test_derived_build_live.py
       - .github/workflows/migrations.yml
@@ -455,24 +471,182 @@ jobs:
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
           DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/stores/database/test_verify_compatible_live.py tests/apis/stores/specs/test_held_digests_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/maintenance/test_cited_frames_live.py tests/apis/maintenance/test_cited_gate_live.py tests/apis/presentation/shares/test_slot_pass_live.py tests/apis/v2/test_derived_build_live.py tests/apis/v2/limits/test_ledger_live.py
+        run: |
+          set -o pipefail
+          : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
+          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
+          uv run pytest -q -rs \
+            tests/apis/stores/database/test_answer_memo_live.py \
+            tests/apis/stores/database/test_definition_rows_live.py \
+            tests/apis/search/test_durable_memo_live.py \
+            tests/apis/stores/database/test_live.py \
+            tests/apis/stores/database/test_warning_formats_live.py \
+            tests/apis/maintenance/test_warning_backfill_live.py \
+            tests/apis/datasets/test_normalise_recipes_live.py \
+            tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
+            tests/apis/stores/database/test_v2_versions_live.py \
+            tests/apis/stores/database/test_verify_compatible_live.py \
+            tests/apis/stores/specs/test_held_digests_live.py \
+            tests/apis/datasets/serving/operations/test_jobs_live.py \
+            tests/apis/datasets/serving/builds/test_build_live.py \
+            tests/apis/datasets/serving/builds/test_build_crash_live.py \
+            tests/apis/datasets/serving/builds/test_keeping_live.py \
+            tests/apis/v2/test_versions_live.py \
+            tests/apis/datasets/serving/builds/test_takedown_live.py \
+            tests/apis/v2/test_takedown_route_live.py \
+            tests/apis/v2/test_dataset_route_live.py \
+            tests/apis/v2/test_definition_route_live.py \
+            tests/apis/maintenance/test_load_id_map_live.py \
+            tests/apis/datasets/serving/builds/test_later_files_live.py \
+            tests/apis/datasets/serving/builds/test_expiry_live.py \
+            tests/apis/maintenance/test_pin_migration_live.py \
+            tests/apis/maintenance/test_cited_frames_live.py \
+            tests/apis/maintenance/test_cited_gate_live.py \
+            tests/apis/presentation/shares/test_slot_pass_live.py \
+            tests/apis/v2/test_derived_build_live.py \
+            tests/apis/v2/limits/test_ledger_live.py \
+            tests/apis/maintenance/test_definition_repair_live.py \
+            tests/apis/maintenance/test_cited_gate_baseline_live.py \
+            tests/apis/maintenance/test_cited_gate_rows_unproven_live.py \
+            tests/apis/maintenance/test_pin_migration_shortfall_live.py \
+            tests/apis/presentation/shares/test_named_v2_frame_live.py \
+            tests/apis/stores/database/test_write_grants_live.py \
+            tests/apis/v2/limits/test_answer_reservation.py \
+            tests/apis/v2/test_inline_handoff_live.py | tee dataset-store.log
+          if grep -E "SKIPPED.*DSN" dataset-store.log; then
+            echo "live tests skipped for a missing DSN"
+            exit 1
+          fi
 
       - name: Run the live component and v2 suites against both stores
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
           DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
           PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
-        run: >-
-          uv run pytest -q
-          tests/apis/app/test_v2_without_v1_doors.py
-          tests/apis/datasets/test_component_retention_live.py
-          tests/apis/maintenance/test_component_takedown_live.py
-          tests/apis/presentation/components/test_accounts_live.py
-          tests/apis/presentation/components/test_component_pass_live.py
-          tests/apis/presentation/components/test_component_write_crash_live.py
-          tests/apis/presentation/store/test_v2_component_map.py
-          tests/apis/stores/database/test_v2_schema_live.py
-          tests/apis/v2/test_component_write_routes_live.py
+        run: |
+          set -o pipefail
+          : "${DFO_DATASET_STORE_LIVE_DSN:?this step needs DFO_DATASET_STORE_LIVE_DSN}"
+          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?this step needs DFO_PRESENTATION_STORE_LIVE_DSN}"
+          uv run pytest -q -rs \
+            tests/apis/app/test_v2_without_v1_doors.py \
+            tests/apis/datasets/test_component_retention_live.py \
+            tests/apis/maintenance/test_component_takedown_live.py \
+            tests/apis/presentation/components/test_accounts_live.py \
+            tests/apis/presentation/components/test_component_pass_live.py \
+            tests/apis/presentation/components/test_component_write_crash_live.py \
+            tests/apis/presentation/store/test_v2_component_map.py \
+            tests/apis/stores/database/test_v2_schema_live.py \
+            tests/apis/v2/test_component_write_routes_live.py \
+            tests/apis/v2/test_guest_snapshot_transfer_live.py | tee component.log
+          if grep -E "SKIPPED.*DSN" component.log; then
+            echo "live tests skipped for a missing DSN"
+            exit 1
+          fi
+
+
+  retention-schedules:
+    # Runs the retention schedules in tests/apis/retention, which run operations over live
+    # stores and check each transaction's lock order (tests/apis/retention/stepping.py),
+    # beside the migrations job on a Postgres of its own. Each file skips without its DSN,
+    # so the job stops on an unset DSN and fails on any test skipped for one.
+    if: >-
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The multi-arch index digest of postgres:18. Dependabot updates
+        # `uses:` lines only, so refresh this by hand from
+        # `docker buildx imagetools inspect postgres:18`.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: dataset_store_migrator
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U dataset_store_migrator"
+          --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      DATASET_STORE_HOST: localhost
+      DATASET_STORE_PORT: "5432"
+      DATASET_STORE_DATABASE: datasets
+      DATASET_STORE_MIGRATOR_DB_USER: dataset_store_migrator
+      DATASET_STORE_MIGRATOR_DB_PASSWORD: ci-throwaway
+      DATASET_STORE_RUNTIME_DB_USER: runtime-placeholder@ci.dev
+      DATASET_STORE_WORKER_DB_USER: worker-placeholder@ci.dev
+      PGPASSWORD: ci-throwaway
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval
+
+      # The service container has no `datasets` database, runtime/worker
+      # role or `reference_gate_reader` role (Terraform provisions all four
+      # in the real environment) -- create them here first. The placeholder
+      # role names are email-shaped so they exercise the same
+      # quoted-identifier path as migration 0001's {{RUNTIME_DB_USER}} and
+      # 0012's {{WORKER_DB_USER}}. No membership grant here -- migration 0012
+      # makes the worker role a member of the runtime role when `migrate up`
+      # runs. Migration 0054 grants `reference_gate_reader` its reads.
+      - name: Create the datasets database and placeholder runtime/worker roles
+        run: |
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE DATABASE datasets;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"runtime-placeholder@ci.dev\" LOGIN;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"worker-placeholder@ci.dev\" LOGIN;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE reference_gate_reader NOLOGIN;"
+
+      - name: Apply migrations forward
+        run: uv run python -m dfo_apis.stores.database.migrate up
+
+      - name: Create and migrate Presentation's database
+        env:
+          PRESENTATION_STORE_HOST: localhost
+          PRESENTATION_STORE_PORT: "5432"
+          PRESENTATION_STORE_DATABASE: presentation
+          PRESENTATION_STORE_MIGRATOR_DB_USER: dataset_store_migrator
+          PRESENTATION_STORE_MIGRATOR_DB_PASSWORD: ci-throwaway
+          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
+        run: |
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE DATABASE presentation;"
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE \"presentation-runtime-placeholder@ci.dev\" LOGIN;"
+          uv run python -m dfo_apis.presentation.store.migrate up
+
+      - name: Run the live retention schedules against both stores
+        env:
+          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
+          DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
+          PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
+        run: |
+          set -o pipefail
+          : "${DFO_DATASET_STORE_LIVE_DSN:?the retention schedules need DFO_DATASET_STORE_LIVE_DSN}"
+          : "${DFO_PRESENTATION_STORE_LIVE_DSN:?the slot schedules need DFO_PRESENTATION_STORE_LIVE_DSN}"
+          uv run pytest -q -rs -n auto \
+            tests/apis/retention/test_generated_schedules.py \
+            tests/apis/retention/test_slot_schedules.py \
+            tests/apis/retention/test_named_schedules.py \
+            tests/apis/retention/test_gate_soundness.py \
+            tests/apis/retention/test_lock_order.py | tee retention.log
+          if grep -E "SKIPPED.*DSN" retention.log; then
+            echo "retention tests skipped for a missing DSN"
+            exit 1
+          fi
 
   rollback-rehearsal:
     # Rehearses the first deploy of the head over a previous image and its rollback

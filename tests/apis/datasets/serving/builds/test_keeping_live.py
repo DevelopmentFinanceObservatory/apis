@@ -14,7 +14,9 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -50,8 +52,10 @@ from dfo_apis.maintenance import references
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
+from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
@@ -94,6 +98,7 @@ from tests.apis.datasets.serving.builds._support import (
     register_definition,
 )
 from tests.apis.presentation.frames.test_frame_store import FakeReferenceWriter
+from tests.apis.retention.stepping import RecordedTransaction, TransactionRecord
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -588,6 +593,61 @@ def test_a_withdrawal_during_the_copy_leaves_the_keep_unrecorded(
     assert keeping.recover_keeps(store, copies, older_than=timedelta(0)) == (
         keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
     )
+
+
+class _RecordingStore:
+    """`store`, recording the locks each of its transactions takes."""
+
+    def __init__(self, store: LiveDatasetStore) -> None:
+        self._store = store
+        self.records: list[TransactionRecord] = []
+
+    @contextmanager
+    def transaction(self, **kwargs: object) -> Iterator[RecordedTransaction]:
+        record = TransactionRecord()
+        self.records.append(record)
+        with self._store.transaction(**kwargs) as tx:
+            yield RecordedTransaction(tx, record)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._store, name)
+
+
+@pytest.mark.parametrize("found_at", ["register", "copy"])
+def test_a_keep_that_meets_a_withdrawal_ends_its_holds_under_the_version_lock(
+    found_at: str, store, working, copies, monkeypatch
+):
+    """The keep's copy finds the withdrawal in its write registration, or as a name a tombstone
+    took, and ends the version's unkept `hold` rows in a transaction that locks the version row
+    first, so no transaction of the keep locks a `hold` row out of order."""
+    _publish(store, working)
+    if found_at == "register":
+        register = write_grants.register
+
+        def withdrawn_first(tx: Transaction, *args: object, **kwargs: object) -> object:
+            # A store runs one transaction per thread, and this one is open.
+            withdrawing = threading.Thread(target=_withdraw, args=(store,))
+            withdrawing.start()
+            withdrawing.join()
+            return register(tx, *args, **kwargs)
+
+        monkeypatch.setattr(write_grants, "register", withdrawn_first)
+    else:
+
+        def name_taken(object_name: str, **_copy: object) -> bool:
+            _withdraw(store)
+            raise ObjectNameTaken(bucket="pinned", object_name=object_name)
+
+        monkeypatch.setattr(copies, "copy", name_taken)
+    recording = _RecordingStore(store)
+
+    with pytest.raises(keeping.VersionWithdrawn):
+        keeping.keep(recording, copies, version_id=_VERSION, holder=_HOLDER)
+
+    assert _read(store)[1] == []
+    assert [record.out_of_order() for record in recording.records] == [None] * len(
+        recording.records
+    ), [record.locks for record in recording.records]
 
 
 def test_recover_copies_nothing_of_a_withdrawn_version_and_a_release_starts_no_expiry(
