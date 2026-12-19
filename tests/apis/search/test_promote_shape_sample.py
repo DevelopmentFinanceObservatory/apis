@@ -317,7 +317,8 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     caplog: pytest.LogCaptureFixture,
 ):
     """An unbound gender slot on Person/count, which the index does not carry, is confirmed
-    by the family sample under the request deadline, and its options are the family's."""
+    by the family sample under the request deadline, and its options are the family's. The log
+    line leaves out `count`, a property the index does not know."""
     caplog.set_level(logging.INFO, logger=promote_shape.__name__)
     gender = unbound_slot("how", "gender", "gender")
     inp = ResubmitIdentityPayload(
@@ -343,10 +344,21 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
 
     assert region.status == "definite"
     assert reader.sample_reads == [("count", deadline)]
-    assert _sample_log(caplog) == [{"family_lead": "count", "unconfirmed_axes": ["gender"]}]
+    assert _sample_log(caplog) == [{"family_lead": "unindexed", "unconfirmed_axes": 1}]
     (gender_options,) = (
         so
         for so in region.specs[0].resolved.slot_options
         if so.key.property is not None and so.key.property.ref == "gender"
     )
     assert {option.value.ref.ref for option in gender_options.options} == {"Male", "Female"}
+
+
+@pytest.mark.parametrize(
+    ("measured_property", "logged"),
+    [("amount", "amount"), ("callerTypedThisText", "unindexed")],
+    ids=["indexed", "unknown"],
+)
+def test_the_family_sample_logs_only_a_property_the_index_knows(
+    measured_property: str, logged: str
+):
+    assert promote_shape._logged_property(measured_property) == logged

@@ -25,6 +25,7 @@ from dfo_apis.stores.specs.v2 import (
     Taxonomy,
     canonical_projection,
     canonicalize,
+    check_posted_slots,
     import_v1_slots,
     project_v1,
     select_family,
@@ -244,6 +245,17 @@ def engine_bytes(document: Mapping[str, Any]) -> bytes:
     projection = canonical_projection(document, rules=rules)
     _check_roles(projection)
     return canonicalize(public_definition(projection), rules=rules)
+
+
+def check_posted_identity(document: Mapping[str, Any]) -> None:
+    """Refuse an engine-shaped version 2 identity a caller posts unless it is well formed and
+    each slot it states, bound or unbound, is its family's.
+
+    Raises:
+        IdentityError: as `engine_bytes` raises, and for a slot outside the family.
+    """
+    engine_bytes(document)
+    check_posted_slots(document, rules=enabled_rules())
 
 
 def registry_bytes(document: dict) -> bytes:

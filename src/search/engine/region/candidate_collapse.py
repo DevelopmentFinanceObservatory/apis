@@ -221,6 +221,13 @@ def _unit_omitted_warning(grounded: _GroundedCandidates, spec_id: str) -> Warnin
     )
 
 
+def _stand_in_warning(state: ResolveState, stand_in: Spec) -> Warning:
+    """The warning that `stand_in` alone answers for the elected shape, which has no data."""
+    return _elected_sibling_warning(
+        no_data=[state.shape_draft.label], elected=[stand_in.resolved.shape.label]
+    )
+
+
 def _handle_sparse_survivors(
     state: ResolveState,
     unique_specs: list[Spec],
@@ -272,6 +279,10 @@ def _handle_sparse_survivors(
         spec for spec in unique_specs if grounded[spec.spec_id].candidate.basis == "breakdown"
     ]
     if breakdowns:
+        if len(breakdowns) == 1 and grounded.left_out:
+            # Another reading had data and fell in no dataset family, so this one is not the
+            # only breakdown with data, as a lone one otherwise is.
+            state.warnings.append(_stand_in_warning(state, breakdowns[0]))
         return breakdowns
     # Rule 1 installs only re-election's siblings as stand-ins (`_offered`). A registry twin
     # the diversion did not serve and a nominated rider stand in for nothing.
@@ -282,10 +293,7 @@ def _handle_sparse_survivors(
         # One stand-in answers in the elected shape's place, as re-election installs one.
         # Definite assembly judges every requirement on its shape and bindings
         # (`_assemble_definite`).
-        stand_in = _elected_sibling_warning(
-            no_data=[state.shape_draft.label], elected=[stand_ins[0].resolved.shape.label]
-        )
-        state.warnings.append(stand_in)
+        state.warnings.append(_stand_in_warning(state, stand_ins[0]))
         return stand_ins
     if stand_ins:
         return stand_ins

@@ -58,13 +58,19 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
 )
 from dfo_apis.search.models.terms.statvar import (
+    DateRange,
     StatVar,
 )
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.render.observations import provenance_refs
 from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan
-from dfo_apis.search.retrieval.plans.coverage import answer_coverage, answer_headline
+from dfo_apis.search.retrieval.plans.coverage import (
+    answer_coverage,
+    answer_headline,
+    citable_source_ids,
+)
 from dfo_apis.search.retrieval.plans.held_back import merged_held_back
-from dfo_apis.search.retrieval.plans.read_plan import opted_in
+from dfo_apis.search.retrieval.plans.read_plan import opted_in, served_dates
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -77,6 +83,7 @@ from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
+from search.engine.region.facets import answer_facets, cited_facets
 from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
 from search.engine.region.option_coverage import (
     count_slot_options,
@@ -86,9 +93,11 @@ from search.engine.region.option_coverage import (
 from search.engine.region.un_system import member_labels
 from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.spec_build import (
+    AnswerIdentity,
     RoleAxisFactInput,
     answer_identity,
     build_spec,
+    elected_sources,
     entity_from_resolved,
     spec_named_groups,
 )
@@ -600,6 +609,53 @@ def _merge_resolved_facets(
     return result
 
 
+def _source_labels(sources: Sequence[ProvenanceRef]) -> dict[str, str]:
+    return {source.ref: source.label for source in sources}
+
+
+def _citing_plan(
+    answer: AnswerIdentity, plan: ReadPlan, read: Sequence[ProvenanceRef]
+) -> AnswerIdentity:
+    """`answer` citing the sources the merged read plan `plan` serves. The plan elects once over
+    every member's groups, so it may serve fewer than `read`, the sources the members elected
+    apart. The identity stays the one minted over `read`, whose dataset family publishes every
+    member's source."""
+    served = provenance_refs(citable_source_ids(cited_facets(plan)), _source_labels(read))
+    return dataclasses.replace(answer, resolved_sources=elected_sources(served, answer.identity))
+
+
+def _with_plan_provenance(
+    facets: Mapping[str, ResolvedFacet], plan: ReadPlan, labels: Mapping[str, str]
+) -> dict[str, ResolvedFacet]:
+    """`facets` with the provenance axis the merged read plan `plan` serves, as a resolve of
+    the merged identity states it (`facets.answer_facets`)."""
+    served = answer_facets(
+        plan,
+        labels,
+        bound_axes={},
+        request_basis=None,
+        unit_request=None,
+        currency_of=lambda _ref: None,
+    ).get("provenance")
+    kept = {axis: facet for axis, facet in facets.items() if axis != "provenance"}
+    return kept if served is None else {**kept, "provenance": served}
+
+
+def _dated_by_plan(stat_vars: Sequence[StatVar], plan: ReadPlan) -> list[StatVar]:
+    """`stat_vars` with the first and last dates the merged read plan `plan` serves for each."""
+    served = served_dates(plan)
+    return [
+        sv.model_copy(
+            update={
+                "data_date_range": DateRange(start=span[0], end=span[1])
+                if (span := served.get(sv.ref.ref)) is not None
+                else None
+            }
+        )
+        for sv in stat_vars
+    ]
+
+
 def _merged_prices(
     facets: Sequence[ResolvedFacet], *, every_member: bool
 ) -> tuple[list[PricesKind] | None, list[PricesKind] | None]:
@@ -636,7 +692,8 @@ def _union_entities(group: list[RegionResult]) -> list[Entity]:
 
 def _union_sources(group: list[RegionResult]) -> list[ProvenanceRef]:
     """Union the members' cited sources by dcid in group order. Each member cites the
-    sources its read plan serves, and the merged answer serves every member's."""
+    sources its read plan serves. A merge that rebuilds its read plan cites that plan's
+    (`_merge_group`)."""
     sources: dict[str, ProvenanceRef] = {}
     for r in group:
         for source in r.spec.resolved.trace.resolved_sources:
@@ -1937,6 +1994,10 @@ def _merge_group(
     facets = _merge_resolved_facets(group, bound_facet_axes)
     resolved_sources = _union_sources(group)
     plan = counted.plan if counted is not None else None
+    if plan is not None:
+        all_stat_vars = _dated_by_plan(all_stat_vars, plan)
+        if "provenance" not in bound_facet_axes:
+            facets = _with_plan_provenance(facets, plan, _source_labels(resolved_sources))
     # A member's group survives on a role the merge leaves unchanged.
     named_groups = [named for region in group for named in spec_named_groups(region.spec)]
     answer = answer_identity(
@@ -1954,6 +2015,8 @@ def _merge_group(
         pin_scope=None,
         named_groups=named_groups,
     )
+    if plan is not None:
+        answer = _citing_plan(answer, plan, resolved_sources)
     composite = (
         _merged_composite(answer.identity, base_spec, reads=preview_reads)
         if _binds_composite(base_spec)

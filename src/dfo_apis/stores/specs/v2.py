@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Set
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Annotated, Any, Self, cast
@@ -602,9 +602,7 @@ def canonical_projection(
         family = next((candidate for candidate in families if candidate.id == family_id), None)
         if family is None:
             raise _invalid(f"Unknown family {family_id!r} for this shape")
-        if outside := {slot["property"] for slot in slots} - family.properties:
-            # A posted identity's property names are the caller's text, and logs hold this message.
-            raise _invalid(f"Slot properties outside family {family.id!r}: {len(outside)}")
+        _refuse_outside({slot["property"] for slot in slots}, family)
         projection["family"] = family.id
         if fixed := family.fixed_bindings(projection):
             slots = [
@@ -623,6 +621,24 @@ def canonical_projection(
     if projection.get("open_roles"):
         projection["party_totals"] = totals
     return projection
+
+
+def _refuse_outside(properties: Set[str], family: Family) -> None:
+    if outside := properties - family.properties:
+        # A posted identity's property names are the caller's text, and logs hold this message.
+        raise _invalid(f"Slot properties outside family {family.id!r}: {len(outside)}")
+
+
+def check_posted_slots(definition: Mapping[str, Any], *, rules: IdentityRules) -> None:
+    """Refuse a slot the posted `definition` states outside its family, an unbound one
+    included. `canonical_projection`, which must accept `definition` first, leaves unbound
+    slots out, since an omitted family property is unbound."""
+    family_id = definition.get("family")
+    if family_id is None:
+        return
+    family = next(family for family in rules.working.families if family.id == family_id)
+    stated = {normalize("NFC", slot["property"]) for slot in definition["slots"]}
+    _refuse_outside({rules.aliases.get(prop, prop) for prop in stated}, family)
 
 
 def _role_dcid(value: str) -> str:

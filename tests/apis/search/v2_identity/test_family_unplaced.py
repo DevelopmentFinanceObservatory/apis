@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import FamilyUnplaced, Taxonomy
-from search.engine.region import candidate_grounding
+from search.engine.region import candidate_collapse, candidate_grounding
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_candidate_provenance as two_candidates
 from tests.apis.search import test_dataset_resubmit as resubmit
@@ -156,6 +156,9 @@ _SOUND = _population(family=_FAMILY)
 _OUTSIDE = _population(
     family=_FAMILY, slots=[{"property": _TYPED, "binding": {"state": "value", "ref": _TYPED}}]
 )
+_OUTSIDE_UNBOUND = _population(
+    family=_FAMILY, slots=[{"property": _TYPED, "binding": {"state": "unbound"}}]
+)
 _ORIGIN = {
     "entity_groups": {},
     "asked": {"measure": [], "window": "all"},
@@ -166,6 +169,7 @@ _ORIGIN = {
     ("entries", "pointer"),
     [
         ([_entry(_OUTSIDE)], "/input/entries/0/identity"),
+        ([_entry(_OUTSIDE_UNBOUND)], "/input/entries/0/identity"),
         ([_entry(_SOUND), _entry(_OUTSIDE)], "/input/entries/1/identity"),
         (
             [
@@ -184,7 +188,7 @@ _ORIGIN = {
             "/input/entries/0/origin/identity",
         ),
     ],
-    ids=["entry", "second-entry", "candidate", "origin"],
+    ids=["entry", "unbound-slot", "second-entry", "candidate", "origin"],
 )
 def test_a_posted_slot_outside_its_family_refuses_without_the_callers_text(
     entries, pointer, caplog
@@ -237,8 +241,18 @@ def test_a_merge_leaves_its_parts_apart():
 
 
 def test_an_unplaced_alternate_leaves_the_elected_reading_standing():
-    with _unplaced(_ALTERNATE):
+    ground = candidate_collapse.ground_candidates
+    kept = []
+    with (
+        _unplaced(_ALTERNATE),
+        patch.object(
+            candidate_collapse,
+            "ground_candidates",
+            side_effect=lambda *args: kept.append(ground(*args)) or kept[-1],
+        ),
+    ):
         part = _two_candidates()
+    assert [grounded.left_out for grounded in kept] == [True]
     assert part.status == "definite"
     assert part.spec.definition.identity.shape.population_type == "FinancialFlow"
 
