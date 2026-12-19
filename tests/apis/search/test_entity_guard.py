@@ -1,6 +1,6 @@
-"""Pins the parser entity guard (`entry.entity_guard`): a country the query does not name is
-caught, its names in any language and its code pass, and anything but a country passes. Before
-the parser, a country's name in another language becomes its English one."""
+"""Pins the parser entity guard (`entry.entity_guard`): a country or region the query does not
+name is caught, its names in any language and its code pass, and anything else passes. Before
+the parser, a country's or region's name in another language becomes its English one."""
 
 from __future__ import annotations
 
@@ -44,6 +44,21 @@ def _target(*texts: str) -> Target:
         ("Democratic Republic of the Congo", "ODA to the DRC", True),
         ("World Bank", "¿Cuánto prestó el Banco Mundial a Kenia en 2020?", True),
         ("Sub-Saharan Africa", "aid to sub-Saharan Africa", True),
+        ("Western Europe", "uksefu wa ajira Angola", False),
+        ("Africa", "Landwirtschaftshilfe Ostafrika", False),
+        ("Africa", "deni la nchi za Afrika Magharibi", False),
+        ("West Africa", "deni la nchi za Afrika Magharibi", True),
+        ("Southeast Asia", "desempleo en el sudeste asiático", True),
+        ("East Africa", "East African debt", True),
+        ("Southern Africa", "deni la Afrika Kusini", False),
+        ("Africa", "Schulden afrikanischer Länder", True),
+        ("Latin America", "deuda de los países latinoamericanos", True),
+        ("North Africa", "deuda del norte de África", True),
+        ("Sub-Saharan Africa", "poverty in sub-Saharan countries", True),
+        ("Central Africa", "Auslandsverschuldung Zentralafrika", True),
+        ("Central African Republic", "debt of Central Africa", True),
+        ("United States", "aid to Latin America", False),
+        ("ASEAN", "GDP of Ghana", True),
         ("United States", "U.S. ODA to Ghana 2020", True),
         ("South Africa", "GDP of South Africa and Namibia", True),
         ("Cameroon", "health aid to Cameroon, West Africa", True),
@@ -92,6 +107,21 @@ def _target(*texts: str) -> Target:
         "short-name-in-capitals",
         "organisation",
         "region",
+        "region-the-query-lacks",
+        "continent-inside-a-compound",
+        "continent-inside-a-region",
+        "region-in-swahili",
+        "region-in-spanish",
+        "region-adjective",
+        "region-inside-a-country",
+        "region-adjective-in-german",
+        "region-adjective-in-spanish",
+        "region-by-direction",
+        "region-short-form",
+        "region-shared-with-a-country",
+        "country-shared-with-a-region",
+        "country-alias-inside-a-region",
+        "group",
         "dotted-initials",
         "countries-a-region-name-lists",
         "country-beside-a-region",
@@ -167,6 +197,15 @@ def test_unsupported_entities_points_into_every_list():
         ("Congo, DRC", None),
         ("pêche dans l'océan Indien", None),  # codespell:ignore
         ("desempleo en las Islas Vírgenes de los Estados Unidos", None),
+        ("deni la nchi za Afrika Magharibi", "deni la nchi za West Africa"),
+        ("dette de l'Afrique de l'Est", "dette de l'East Africa"),
+        ("aid to European and West African countries", None),
+        ("deni la Afrika Kusini", None),
+        ("deni la Jamhuri ya Afrika ya Kati", None),
+        ("deni la Afrika ya Kusini", None),
+        ("Schulden in der Zentralafrikanischen Republik", None),
+        ("msaada wa Umoja wa Ulaya kwa Kenya", None),
+        ("deni la nchi za Jumuiya ya Afrika Mashariki", None),
     ],
     ids=[
         "two-names-and-punctuation",
@@ -185,6 +224,15 @@ def test_unsupported_entities_points_into_every_list():
         "drc-beside-congo",
         "ocean",
         "country-inside-a-territory",
+        "region",
+        "region-after-an-article",
+        "english-region-names",
+        "region-inside-a-country",
+        "region-inside-a-republic",
+        "region-inside-a-longer-country",
+        "region-adjective-inside-a-country",
+        "region-inside-a-union",
+        "region-inside-a-community",
     ],
 )
 def test_the_parser_reads_country_names_in_english(query, read_as):
@@ -200,10 +248,21 @@ def test_the_parser_reads_country_names_in_english(query, read_as):
         ((), "find NY.GSR.NFCY.KN", False),
         ((), "GDP in Kenyan shillings", False),
         ((), "global GDP", False),
+        ((), "debt of West Africa", True),
+        ((), "African Development Bank loans", False),
     ],
-    ids=["abbreviation", "name", "another-place-read", "indicator-code", "currency", "no-country"],
+    ids=[
+        "abbreviation",
+        "name",
+        "another-place-read",
+        "indicator-code",
+        "currency",
+        "no-country",
+        "region",
+        "region-adjective",
+    ],
 )
-def test_a_reading_without_a_place_drops_the_country_the_query_names(places, query, dropped):
+def test_a_reading_without_a_place_drops_the_place_the_query_names(places, query, dropped):
     assert drops_every_place(_target(*places), query) is dropped
 
 

@@ -109,7 +109,7 @@ that query.
 The eval gate reads the committed reader bank, `corpus/readers.jsonl`, one
 line per reading: the parser reply to each eligible raw_text query, and the
 Gemini fallback's sample for each query whose reply the app would not use (a
-422, a target the contract refuses, a reading that names a country the query
+422, a target the contract refuses, a reading that names a country or region the query
 does not, or a reading the parsed door refuses).
 Fill its misses for a year from a parser service, and from Gemini for those
 fallbacks, then commit the file:
