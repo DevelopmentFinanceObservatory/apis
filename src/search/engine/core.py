@@ -47,11 +47,6 @@ from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
 from dfo_apis.search.models.terms.vocab import (
     NoDataReason,
 )
-from dfo_apis.search.reading.model_reads.studio_router import (
-    RouteRecord,
-    asks_for_routing,
-    routing_for,
-)
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
@@ -60,12 +55,7 @@ from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
 )
-from dfo_apis.search.runtime.clients.llm_clients import (
-    Agreement,
-    SupportsLLM,
-    agreement_verdict,
-    sum_usage,
-)
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.durable_memo import active_request, request_day
 from dfo_apis.search.runtime.response_cache import ResponseCache
@@ -109,6 +99,8 @@ from search.engine.definition_rows import DefinitionWriter, definitions_first
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.describe import DescribeInput, DescribeRequest
 from search.engine.entry.params import EntryParams
+from search.engine.entry.parser_read import ReaderNote, expected_reader
+from search.engine.entry.studio_routing import RouteRecord, asks_for_routing, routes
 from search.engine.envelope import (
     _terminal_events,
     make_diagnostics,
@@ -124,7 +116,6 @@ from search.engine.events import (
     RouteEvent,
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.parser_replay import ReplayRecord
 from search.engine.region.index_reads import scheduling_index_reads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.resolve_trace import (
@@ -165,24 +156,18 @@ class ResolveRecord:
     the pipeline produced, None when it ended before them. `error_code` is how a request that
     did not run to its end ended (`resolve_line`), None for one that did. `delivered` says
     the SSE route's last frame has left, so nothing after it can end the request.
-    `extraction_agreed` says whether the samples of a raw_text request's exclusion read and
-    of its extraction each agreed on its reading (`CacheScope.note_extraction`), None when the
-    request extracted nothing, ended before it published its answer, ran with neither the
-    response cache nor an extraction store, or had a second sample unjudged: cut by the
-    settle bound (`SEARCH_LLM_SECOND_SAMPLE_SETTLE_S`) or failed. `second_sample_usage`
-    is what the second samples of its exclusion read and extraction cost
-    (`CacheScope.second_sample_usage`), which the response does not wait for and the log
-    line's `llm_usage` adds. `pre_ms` is the time from the platform middleware receiving the
+    `pre_ms` is the time from the platform middleware receiving the
     request to the route body having passed its input checks, and `refresh_ms` is the part of
     it spent in the generation refresh. Both stay None when the route does not set them.
-    `parser_replay` is a dev parser replay's record (`search.engine.parser_replay`), None
-    for every other request. `studio_route` records a routed request's decision
-    (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
+    `studio_route` records a routed request's decision
+    (`studio_routing.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
     `stages` lists every stage a route marks after the pipeline (`mark`), in order, with the
     milliseconds from `started`, the record's creation. `metrics_noted` says the request's
     metrics already have the line's fields (`note_metrics`).
+    `reader` is a raw_text request's reader and the reason the fallback read it
+    (`parser_read.ReaderNote`), None for every other input kind.
     """
 
     cache: str = "inactive"
@@ -194,11 +179,9 @@ class ResolveRecord:
     delivered: bool = False
     pre_ms: int | None = None
     refresh_ms: int | None = None
-    extraction_agreed: bool | None = None
-    second_sample_usage: dict | None = None
-    parser_replay: ReplayRecord | None = None
     studio_route: RouteRecord | None = None
     graph_reads: ReadTally | None = None
+    reader: ReaderNote | None = None
     started: float = field(default_factory=time.monotonic)
     stages: list[tuple[str, int]] = field(default_factory=list)
     metrics_noted: bool = False
@@ -253,18 +236,13 @@ async def resolve_line(
         may_wait = isinstance(exc, Exception)
         raise
     finally:
-        if record.parser_replay is not None:
-            # A replay sends production queries, so it exports no trace, and its log line
-            # names it by the opaque replay id alone.
-            trace, pending = TraceOutcome.skipped, None
-        else:
-            trace, pending = queue_resolve_trace(
-                trace_id=trace_id,
-                inp=request.input,
-                response=record.response,
-                error_code=record.error_code,
-                surface=identity.surface.value,
-            )
+        trace, pending = queue_resolve_trace(
+            trace_id=trace_id,
+            inp=request.input,
+            response=record.response,
+            error_code=record.error_code,
+            surface=identity.surface.value,
+        )
         task = asyncio.current_task()
         try:
             if pending is not None and may_wait and task is not None and not task.cancelling():
@@ -323,37 +301,35 @@ def _log_resolve(
 
     The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
     posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport (`sse` or
-    `buffered`), the response cache outcome, whether the extraction samples agreed
-    (`ResolveRecord.extraction_agreed`), the part memo's hits and misses, the envelope's
+    `buffered`), the response cache outcome, the part memo's hits and misses, the envelope's
     `timing_ms` total and `by_step`, and each part's `by_step`.
 
     `graph_requests` counts the graph requests the pipeline sent, retries included, and
     `graph_request_ms` sums each one's milliseconds from sending to its response headers.
     `graph_by_phase` splits both by the leg phase that sent the request
     (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
-    `unphased` for reads outside a leg's phases, such as extraction's. Request time is
+    `unphased` for reads outside a leg's phases. Request time is
     summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
 
     `studio_route` is null on every request but a raw_text one routed to Studio
-    (`studio_router.routing_for`), which logs its decision, the route's probability and
-    Jev's probability, the first parse's kind, and how the router's Jev call stood when the parse
-    returned with its failure kind and wall time (`studio_router.RouteRecord.log_fields`).
+    (`studio_routing.routes`), which logs its decision, the reading's kind, and whether a
+    fresh reading or a layer-1 hit served the route (`studio_routing.RouteRecord.log_fields`).
     A raw_text request that set `studio_routing` while the router is off logs `decision`
-    ``none`` and `jev` ``off``.
+    ``none`` and `served` ``off``.
 
-    `parser_replay` is null on every request but a dev parser replay, which logs its
-    `ReplayRecord.log_fields` there. Replays use the stored `ReplayRecord.extraction_agreed`
-    verdict, bypass the response cache and leave `query_hmac` null.
+    `reader` names the reader of a raw_text query (`parser:<model>` or
+    `fallback:<model>@<prompt digest>`, `entry.parser_read`), the one its layer-1 key names
+    on a layer-1 hit, and `fallback_reason` why the fallback read it (a parser failure kind,
+    `no_url` or `refused`), both null on other input kinds and before the read.
 
     `outcome` is the response's `status` for a resolution and its `kind` otherwise.
     `part_statuses` lists each part's status in order, `no_data_reasons` each no_data part's
     `reason` and `unsupported_codes` each unsupported part's `code`. `llm_usage` is
-    `diagnostics.llm_usage` plus the second samples' cost (`ResolveRecord.second_sample_usage`),
-    so it leaves out tokens spent by cut or aborted legs.
+    `diagnostics.llm_usage`, so it leaves out tokens spent by cut or aborted legs.
 
     `error_code` says how a request that did not run to its end ended (`resolve_line`): the
     problem code the route served, or `cancelled`. `timeout` covers the hard cap and any
-    `TimeoutError` that fails the request, such as a soft deadline an extraction or a
+    `TimeoutError` that fails the request, such as a soft deadline the query's read or a
     `dataset_resubmit` parsed entry crossed. `timed_out` is true for a `timeout`, else the
     `done` event's flag, null before `done`. `degraded_leg` is the `done` event's flag, null
     before `done`. A leg cut at the soft deadline is backfilled as `no_data`/`timed_out`. A leg
@@ -365,7 +341,7 @@ def _log_resolve(
 
     `query_hmac` is the HMAC-SHA-256 hex of `normalise_query(query).casefold()` for a raw_text
     query, the text the response cache keys on with case folded, under `SEARCH_QUERY_HMAC_KEY`.
-    It is null for other input kinds, on a parser replay and when the key is unset. It counts
+    It is null for other input kinds and when the key is unset. It counts
     repeats within a deployment: digests do not compare across deployments, guessing a query
     offline needs the key, and rotating the key breaks repeat counts across the rotation. The
     line has no query text.
@@ -423,11 +399,6 @@ def _log_resolve(
                 "skip_cache": options is not None and options.skip_cache,
                 "transport": transport,
                 "cache": record.cache,
-                "extraction_agreed": (
-                    record.parser_replay.extraction_agreed
-                    if record.parser_replay is not None
-                    else record.extraction_agreed
-                ),
                 "memo_hits": record.memo_hits,
                 "memo_misses": record.memo_misses,
                 "pre_ms": record.pre_ms,
@@ -463,21 +434,18 @@ def _log_resolve(
                 "unsupported_codes": [
                     part.unsupported.code for part in parts if isinstance(part, UnsupportedPart)
                 ],
-                "llm_usage": (
-                    sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
-                    if response is not None
-                    else None
-                ),
-                "parser_replay": (
-                    record.parser_replay.log_fields() if record.parser_replay is not None else None
-                ),
+                "llm_usage": response.diagnostics.llm_usage if response is not None else None,
                 "studio_route": (
                     record.studio_route.log_fields() if record.studio_route is not None else None
+                ),
+                "reader": record.reader.reader if record.reader is not None else None,
+                "fallback_reason": (
+                    record.reader.fallback_reason if record.reader is not None else None
                 ),
                 "error_code": record.error_code,
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
-                "query_hmac": _query_hmac(inp) if record.parser_replay is None else None,
+                "query_hmac": _query_hmac(inp),
                 "stages": [{"stage": stage, "ms": ms} for stage, ms in record.stages],
                 "trace": trace,
             }
@@ -512,10 +480,8 @@ def note_metrics(request: ResolveRequest, record: ResolveRecord) -> None:
         answered=response is not None and done is not None,
         timed_out=_timed_out(record),
         degraded=done.degraded_leg if done is not None else None,
-        query_hmac=_query_hmac(request.input) if record.parser_replay is None else None,
-        model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
-        if response is not None
-        else None,
+        query_hmac=_query_hmac(request.input),
+        model_usage=response.diagnostics.llm_usage if response is not None else None,
     )
 
 
@@ -577,7 +543,6 @@ async def resolve_events(
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
     llm: SupportsLLM | None = None,
-    extract_llm: SupportsLLM | None = None,
     sdmx: EngineSdmxClient | None = None,
     stream_slot_options: bool = False,
     materialise_graph: GraphReader | None = None,
@@ -639,11 +604,6 @@ async def resolve_events(
 
     ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
     routes to (``binder_choice.configured_binder``). The cache key reads it.
-
-    ``extract_llm`` is a parser replay's extraction client (``parser_replay``), which both
-    raw-text parses call in place of ``llm`` (``EntryParams.extract_llm``). Before ``done``,
-    a replay waits for its served extraction's agreement until ``finalise_grace_s`` before
-    the hard deadline and records the verdict in ``record.parser_replay``.
     """
     if budget is None:
         budget = request_budget(kind=request.input.kind)
@@ -696,12 +656,10 @@ async def resolve_events(
                     resolver=_resolver,
                     admission=_admission,
                     llm=_llm,
-                    extract_llm=extract_llm,
                     sdmx=_sdmx,
                     binder=binder,
                     start_ms=start_ms,
                     deadline=budget.soft,
-                    hard_deadline=budget.hard,
                     day=budget.day,
                     stream_slot_options=stream_slot_options,
                     materialise_graph=materialise_graph,
@@ -834,12 +792,10 @@ async def _resolve_pipeline_events(
     resolver: EntityResolver,
     admission: Admission,
     llm: SupportsLLM,
-    extract_llm: SupportsLLM | None = None,
     sdmx: EngineSdmxClient,
     binder: Binder | None,
     start_ms: int,
     deadline: float,
-    hard_deadline: float,
     day: date,
     stream_slot_options: bool = False,
     materialise_graph: GraphReader | None = None,
@@ -926,8 +882,8 @@ async def _resolve_pipeline_events(
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
     # joins the cache key, so routed and unrouted answers never serve each other.
-    studio_routing = None if isinstance(inp, DescribeInput) else routing_for(inp)
-    if studio_routing is not None:
+    studio_routing = not isinstance(inp, DescribeInput) and routes(inp)
+    if studio_routing:
         record.studio_route = RouteRecord()
     elif not isinstance(inp, DescribeInput) and asks_for_routing(inp):
         record.studio_route = RouteRecord.router_off()
@@ -944,7 +900,6 @@ async def _resolve_pipeline_events(
         skills_index=skills_index,
         coverage=coverage_snapshot,
         binder=binder,
-        extract_llm=extract_llm,
         studio_routing=studio_routing,
     )
 
@@ -989,13 +944,6 @@ async def _resolve_pipeline_events(
     # The cache key includes the resolved candidate cap and PAC setting. A transport that
     # streams trailing events stores the events from `response` to `done`, since the
     # response event lacks the trailing ones.
-    if (
-        extract_llm is not None
-        and response_cache is not None
-        and response_cache.durable is not None
-    ):
-        # A parser override is outside the serving client's pinned scope.
-        response_cache = None
     scope = CacheScope(
         response_cache,
         injected_binder=injected_binder,
@@ -1017,7 +965,7 @@ async def _resolve_pipeline_events(
         skills_index_incomplete=(
             include_skills and skills_index is not None and skills_index.may_omit_published_skills
         ),
-        studio_routing=studio_routing.key_document() if studio_routing is not None else None,
+        studio_routing=studio_routing,
         # Only a durable memo reads the check, which may await a mixer poll.
         mixer_verified=(
             response_cache is not None
@@ -1053,11 +1001,15 @@ async def _resolve_pipeline_events(
     clock_token = membership_day.set(scope.durable.clock_day if scope.durable else None)
     try:
         if isinstance(inp, RawTextInput):
-            # Key the first lookup by raw query string. A hit skips extraction and binding.
+            # Key the first lookup by raw query string and the reader expected to read it. A
+            # hit skips the read and binding.
+            reader, fallback_reason = expected_reader()
+            record.reader = ReaderNote()
             lookup_t0 = now_ms()
-            cached = await scope.lookup_raw(inp.query)
+            cached = await scope.lookup_raw(inp.query, reader=reader)
             lookup_ms = now_ms() - lookup_t0
             if cached is not None:
+                record.reader.reader, record.reader.fallback_reason = reader, fallback_reason
                 if record.studio_route is not None:
                     record.studio_route.note_cached(cached.route, shared=scope.served_unstored)
                 async with aclosing(
@@ -1096,6 +1048,7 @@ async def _resolve_pipeline_events(
                 place_options_pool=place_options_pool,
                 scope=scope,
                 route_record=record.studio_route,
+                reader_note=record.reader,
             )
         else:
             # A parsed request looks up layer 2 by its input (`parsed_key`) before any work.
@@ -1120,10 +1073,6 @@ async def _resolve_pipeline_events(
             async for ev in events:
                 ev = _with_index_drift_warning(ev, warn=warn_index_drift)
                 await scope.observe(ev)
-                if isinstance(ev, DoneEvent) and record.parser_replay is not None:
-                    await _settle_replay_agreement(
-                        scope, record.parser_replay, hard_deadline=hard_deadline
-                    )
                 if isinstance(ev, ResponseEvent) and scope.active and lookup_ms is not None:
                     ev = ResponseEvent(
                         response=with_step_timing(ev.response, "cache_lookup", lookup_ms)
@@ -1134,31 +1083,7 @@ async def _resolve_pipeline_events(
         request_day.reset(day_token)
         active_request.reset(token)
         record.cache = scope.outcome
-        record.extraction_agreed = scope.extraction_agreed
-        if record.parser_replay is not None:
-            record.parser_replay.fallback_reasons = list(fallbacks.reasons)
-        try:
-            await scope.release()
-        finally:
-            record.second_sample_usage = scope.second_sample_usage()
-
-
-async def _settle_replay_agreement(
-    scope: CacheScope, replay: ReplayRecord, *, hard_deadline: float
-) -> None:
-    """Record the served extraction's agreement in `replay`, waiting for its second sample
-    until `finalise_grace_s` before `hard_deadline` at most, so the `done` frame still lands
-    before the hard cap ends the stream. A sample still running then reads as None. The wait
-    leaves the sample running, so `scope.release` still cancels one that has not ended. The
-    sample's bound, `llm_second_sample_settle_s` after the first was read, usually ends
-    it first."""
-    agreement = scope.extraction_agreement
-    if agreement is None:
-        return
-    if isinstance(agreement, Agreement):
-        wait_until = hard_deadline - config.settings().finalise_grace_s
-        await asyncio.wait([agreement.task], timeout=max(0.0, wait_until - time.monotonic()))
-    replay.extraction_agreed = agreement_verdict(agreement)
+        await scope.release()
 
 
 async def resolve_async(
@@ -1168,7 +1093,6 @@ async def resolve_async(
     resolver: EntityResolver | None = None,
     admission: Admission | None = None,
     llm: SupportsLLM | None = None,
-    extract_llm: SupportsLLM | None = None,
     sdmx: EngineSdmxClient | None = None,
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
@@ -1192,7 +1116,7 @@ async def resolve_async(
     diagnostics so buffered callers can detect a partial result. Client
     injection and lifetimes match ``resolve_events``. The buffered path emits
     no trailing SSE events, so ``place_options_pool`` launches no tasks.
-    ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
+    ``budget``, ``record`` and ``binder`` reach ``resolve_events``.
     ``definition_rows`` stores the definition rows of the ids each event names before the
     event is read (``definition_rows.definitions_first``), so before the response returns.
     ``on_interpretation`` is called once with the run's interpretation, sent before the
@@ -1211,7 +1135,6 @@ async def resolve_async(
         resolver=resolver,
         admission=admission,
         llm=llm,
-        extract_llm=extract_llm,
         sdmx=sdmx,
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,

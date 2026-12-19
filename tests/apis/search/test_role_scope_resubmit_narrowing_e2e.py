@@ -18,8 +18,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -36,7 +35,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -129,8 +127,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

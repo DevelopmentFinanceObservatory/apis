@@ -59,9 +59,10 @@ _JEV = TokenPrice(
 # # US$0.30 input and US$2.50 output per million tokens, thinking tokens billed as output. The
 # # Decisions API is US$0.10 input, output not billed.
 PRICES: dict[str, TokenPrice] = {
-    # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
-    # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
-    # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's limit;
+    # `SearchSettings.engine_model` and `SearchSettings.parser_fallback_model`. The bank's
+    # largest finished answers in candidate tokens, by stage: bind 2,044, stated_words 112. The
+    # largest fallback reading of the 533 in `tests/fixtures/llm_responses.json` is 753
+    # characters of JSON. One more bind answer looped to 65,519 tokens, the model's limit;
     # the cap cuts such an answer, which fails as `LLMInfraError`. The cap of 16,384 is eight
     # times the largest finished answer, leaving room for thinking tokens, which the bank does
     # not record.

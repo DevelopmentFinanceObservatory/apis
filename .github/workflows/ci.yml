@@ -621,6 +621,7 @@ jobs:
             dfo-apis:ci \
             python /stub/gemini_stub.py 8090
 
+          # SEARCH_BINDER=gemini: CI holds no TypeSafe key, and the stub answers Gemini.
           docker run -d --name dfo-apis-ci --network dfo-apis-ci \
             --read-only --tmpfs /tmp \
             -v "$release_dir:/graph-release:ro" \
@@ -630,6 +631,7 @@ jobs:
             -e DFO_V2_MOUNT_GRAPH=1 \
             -e GRAPH_DCP_BASE_URL=http://dcp.invalid \
             -e GEMINI_API_KEY=ci-not-a-real-key \
+            -e SEARCH_BINDER=gemini \
             -e GOOGLE_GEMINI_BASE_URL=http://gemini-stub:8090 \
             -e SEARCH_GRAPH_BASE=https://graph.invalid \
             -e GRAPH_RELEASE_URI=file:///graph-release \

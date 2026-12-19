@@ -11,14 +11,13 @@ import asyncio
 import pytest
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.config import settings
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -104,8 +103,6 @@ class _RecordingBindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
         return elected_reply(0, also_plausible=None), None

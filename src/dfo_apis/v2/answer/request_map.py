@@ -8,7 +8,13 @@ stored definition, which route 4 serves itself (`BaseRequest`).
 
 `ask_body` is the inverse: a v1 re-ask, the one-part `ParsedInput` of a `NoDataOption` or
 a raw-text query, becomes the body of `POST /v2/search/resolve` that asks the same
-question. A re-ask the v2 part cannot state raises `NotAskable`, so no pin is dropped.
+question. A reader's structured dates and unit are stated in the part's words where those
+read the same (`_time_words`, `_text_and_unit`). A re-ask the v2 part cannot state raises
+`NotAskable`, so no pin is dropped.
+
+A part's `text` maps to `variable_text` as sent, so a re-ask body maps back to the
+`ParsedPart` it came from. The engine's query (`query_text`) writes each member phrase the
+text does not already write, so no phrase is stated in it twice.
 
 `skip_cache` maps through as given. Route 4 refuses it from a caller that is not first
 party (`403 forbidden`) before the mapper runs.
@@ -22,7 +28,9 @@ from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PARTS,
+    PARSED_MAX_RAW_QUERY_CHARS,
     Operation,
+    ParsedDate,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -31,7 +39,9 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
+from dfo_apis.search.reading.words.posted_unit import measure_text, unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.v2.answer.part_ask import NotAskable, unwritten_phrases
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 
 MAX_QUESTION_CHARS = 2000
@@ -48,12 +58,22 @@ PART_FIELDS: Mapping[str, str] = {
     "sources": "sources: text to text, ref to node, polarity exclude to exclude true",
     "source_text": "sources: folded by ParsedPart into one included mention with text",
     "provenance": "sources: folded by ParsedPart into one included mention with node",
-    "source_code": "code",
+    "source_code": "code: a pinned code answers as pinned and reads no quantity",
     "operations": "steps: verb, phrase, over as given, target_year to period",
     "open_roles": "open_roles: provider to origin, recipient to destination (_AXIS_OF_ROLE)",
     "separate": "separate",
+    "dates": "time, in words (_time_words), from the engine only",
+    "unit": "unit, in words, and text for the words that join the measure, from the engine only",
+    "quantity": (
+        "quantity: form, base and scale as given; a base the part's words do not ground "
+        "answers with query_qualifier_dropped"
+    ),
+    "qualifiers": "qualifiers",
+    "breakdowns": "breakdowns",
+    "purpose_codes": "purpose_codes",
 }
-"""Every `ParsedPart` field and the v2 part member that carries it. Each maps both ways."""
+"""Every `ParsedPart` field and the v2 part member that carries it. Each maps both ways
+but those marked as from the engine only, which a v2 part states in its other members."""
 
 ENTITY_FIELDS: Mapping[str, str] = {
     "text": "text",
@@ -65,16 +85,24 @@ ENTITY_FIELDS: Mapping[str, str] = {
         "creditor and lender to creditor, debtor and borrower to debtor, none to place or "
         "no role; an unrecognised word has no v2 role and raises NotAskable"
     ),
+    "excluded": "exclude",
 }
 """Every `ParsedEntity` field and the v2 entity row member that carries it."""
 
 INPUT_FIELDS: Mapping[str, str] = {
-    "raw_query": "set from the part texts joined (question_text); echo only",
+    "raw_query": (
+        "set from the parts as a question writes them (query_text), which the engine reads "
+        "its exclusions, sources and entity coverage from; at most 2000 characters, refused "
+        "at /parts"
+    ),
     "user_message": "context.user_message",
     "carried_entries": (
         "context.carried_entries, each entry as v1's scope Entry; an entry that omits its "
         "origin is stated as switched on the choice its body member names (`_carried`)"
     ),
+    "target_kind": "no member: a parts body and every re-ask ask for data (resolution)",
+    "analysis": "no member: a parts body asks for no Studio route",
+    "entities": "no member: a parts body names its places on its parts",
 }
 """The `ParsedInput` fields outside the parts, and the v2 member that carries each."""
 
@@ -104,10 +132,6 @@ class RequestInvalid(ValueError):
     def __init__(self, detail: str, *, pointer: str) -> None:
         super().__init__(detail)
         self.pointer = pointer
-
-
-class NotAskable(ValueError):
-    """A v1 re-ask that a route 4 body cannot state without dropping a pin."""
 
 
 def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
@@ -145,11 +169,15 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
         context["carried_entries"] = [
             _carried(entry, index=i) for i, entry in enumerate(context["carried_entries"])
         ]
-    data = {
-        "parts": [_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)],
-        "raw_query": question_text(parts),
-        **context,
-    }
+    parsed_parts = [_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)]
+    query = query_text(parts)
+    if len(query) > PARSED_MAX_RAW_QUERY_CHARS:
+        raise RequestInvalid(
+            f"the parts' texts and member phrases hold at most {PARSED_MAX_RAW_QUERY_CHARS} "
+            f"characters in total; these hold {len(query)}",
+            pointer="/parts",
+        )
+    data = {"parts": parsed_parts, "raw_query": query, **context}
     parsed = _validated(ParsedInput, data, pointer="/context")
     return ResolveRequest(input=parsed, response_options=options)
 
@@ -167,6 +195,19 @@ def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
 def question_text(parts: Sequence[Mapping[str, Any]]) -> str:
     """The question a `parts` body asks, as the answer states it, the part texts joined."""
     return PART_TEXT_SEPARATOR.join(part["text"] for part in parts)
+
+
+def query_text(parts: Sequence[Mapping[str, Any]]) -> str:
+    """The query the engine reads beside a `parts` body: each part's `text` followed by the
+    member phrases it does not already write (`part_ask.unwritten_phrases`), and the parts
+    joined. The engine finds a left-out phrase or place in the query (`parsed_exclusions`),
+    so a query without them would lose it, and a qualifier after its measure keeps a label
+    the two write together ("official development assistance excluding debt relief")
+    whole. A part with none of these members writes its text alone, as `question_text`
+    does."""
+    return PART_TEXT_SEPARATOR.join(
+        " ".join([part["text"], *unwritten_phrases(part)]) for part in parts
+    )
 
 
 def ask_body(request: ParsedInput | RawTextInput) -> dict[str, Any]:
@@ -208,6 +249,7 @@ _BODY_MEMBER: Mapping[str | int, str | None] = {
     "dcid": "node",
     "ref": "node",
     "role_text": "role",
+    "excluded": "exclude",
     "query": None,
 }
 """The body member each engine field a refusal locates is stated by (`PART_FIELDS`,
@@ -216,7 +258,8 @@ pointer already names, a question's `query`."""
 
 
 def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
-    """The `ParsedPart` a v2 part states (`PART_FIELDS`)."""
+    """The `ParsedPart` a v2 part states (`PART_FIELDS`), each member as sent, so a refusal
+    points at the member the caller wrote."""
     data: dict[str, Any] = {"variable_text": part["text"]}
     if part.get("separate"):
         data["separate"] = True
@@ -234,6 +277,9 @@ def _parsed_part(part: Mapping[str, Any], *, pointer: str) -> ParsedPart:
         data["source_code"] = code
     if (steps := part.get("steps")) is not None:
         data["operations"] = [_operation(step) for step in steps]
+    for member in ("quantity", "qualifiers", "breakdowns", "purpose_codes"):
+        if (value := part.get(member)) is not None:
+            data[member] = value
     return _validated(ParsedPart, data, pointer=pointer)
 
 
@@ -245,8 +291,10 @@ def _parsed_entity(row: Mapping[str, Any]) -> dict[str, Any]:
         entity["name"] = name
     if (role_text := _ROLE_TEXT.get(row.get("role", "place"))) is not None:
         entity["role_text"] = role_text
-    if row.get("members"):
-        entity["members"] = True
+    if (members := row.get("members")) is not None:
+        entity["members"] = members
+    if row.get("exclude"):
+        entity["excluded"] = True
     return entity
 
 
@@ -269,25 +317,81 @@ def _operation(step: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _v2_part(part: ParsedPart) -> dict[str, Any]:
-    """The v2 part that states `part` (`PART_FIELDS`), the inverse of `_parsed_part`."""
-    body: dict[str, Any] = {"text": part.variable_text}
+    """The v2 part that states `part` (`PART_FIELDS`), the inverse of `_parsed_part`.
+
+    Raises:
+        NotAskable: `part` states something no v2 member states.
+    """
+    measure, unit = _text_and_unit(part)
+    body: dict[str, Any] = {"text": measure}
     if part.separate:
         body["separate"] = True
     if part.open_roles:
-        body["open_roles"] = [_v2_open_role(word) for word in part.open_roles]
+        body["open_roles"] = list(dict.fromkeys(_v2_open_role(word) for word in part.open_roles))
     if part.entities:
         body["entities"] = [_v2_entity(entity) for entity in part.entities]
-    if part.time_text is not None:
-        body["time"] = part.time_text
-    if part.unit_text is not None:
-        body["unit"] = part.unit_text
+    if (time := _time_words(part.dates) if part.dates else part.time_text) is not None:
+        body["time"] = time
+    if unit is not None:
+        body["unit"] = unit
     if part.sources:
         body["sources"] = [_v2_source(mention) for mention in part.sources]
     if part.source_code is not None:
         body["code"] = part.source_code
     if part.operations:
         body["steps"] = [_v2_step(operation) for operation in part.operations]
+    if part.quantity is not None:
+        body["quantity"] = part.quantity.model_dump(mode="json", exclude_none=True)
+    for member in ("qualifiers", "breakdowns", "purpose_codes"):
+        if values := getattr(part, member):
+            body[member] = list(values)
     return body
+
+
+def _time_words(dates: Sequence[ParsedDate]) -> str:
+    """The time words that read as `dates` (`time_bind.parse_time_text`).
+
+    Several dates read as one window from the earliest start to the latest end
+    (`dates.dates_to_request`), so closed ones are stated as that window.
+
+    Raises:
+        NotAskable: the time words cannot state `dates`, such as a range with no start.
+    """
+    if len(dates) == 1:
+        (date,) = dates
+        match date.kind:
+            case "latest":
+                return "latest"
+            case "recent":
+                return f"last {date.years} years"
+            case "range" if date.start is not None and date.end is None:
+                return f"since {date.start}"
+    starts = [date.start for date in dates if date.start is not None]
+    ends = [
+        end
+        for date in dates
+        if (end := date.start if date.kind == "point" else date.end) is not None
+    ]
+    if not len(starts) == len(ends) == len(dates):
+        raise NotAskable("the time words state no such span of years")
+    first, last = min(starts), max(ends)
+    return str(first) if first == last else f"{first} to {last}"
+
+
+def _text_and_unit(part: ParsedPart) -> tuple[str, str | None]:
+    """The measure words and the unit words of `part`. A unit the engine posts in members is
+    stated in the unit grammar, and a member that names a measure family ("PPP") joins the
+    measure's words, as the parsed door reads it (`posted_unit.unit_text`).
+
+    Raises:
+        NotAskable: the unit names a member the unit grammar does not hold.
+    """
+    if part.unit is None:
+        return part.variable_text, part.unit_text
+    reading = unit_text(part.unit)
+    if reading.dropped:
+        raise NotAskable(f"the unit words cannot state {', '.join(reading.dropped)}")
+    return measure_text(part.variable_text, reading.measure_words), reading.text
 
 
 def _v2_entity(entity: ParsedEntity) -> dict[str, Any]:
@@ -298,8 +402,10 @@ def _v2_entity(entity: ParsedEntity) -> dict[str, Any]:
         row["name"] = entity.name
     if entity.role_text is not None:
         row["role"] = _v2_role(entity.role_text)
-    if entity.members:
-        row["members"] = True
+    if entity.members is not None:
+        row["members"] = entity.members
+    if entity.excluded:
+        row["exclude"] = True
     return row
 
 
@@ -356,6 +462,7 @@ __all__ = [
     "NotAskable",
     "RequestInvalid",
     "ask_body",
+    "query_text",
     "question_text",
     "to_resolve_request",
 ]

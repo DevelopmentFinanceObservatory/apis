@@ -6,7 +6,6 @@ path refuses it."""
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -17,7 +16,6 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.materialise.facets.candidates import FACET_AXES
-from promptlab.graphcache import GraphCache
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.retrieval.clients import (
@@ -32,6 +30,7 @@ from tests.fixtures import FakeGraph, FakeLLM, PinnedDatetime, make_resolver
 from tests.fixtures.record import _RecordingGraph
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -244,16 +243,13 @@ def _stat_vars_and_axes() -> list[tuple[str, str]]:
     ]
 
 
-def test_a_graph_declaring_no_default_returns_no_policy_and_one_declaring_returns_it(
-    tmp_path: Path,
-) -> None:
-    """Promptlab's graph cache, the recording proxy and every fake built without policies
+def test_a_graph_declaring_no_default_returns_no_policy_and_one_declaring_returns_it() -> None:
+    """The recording proxy and every fake built without policies
     return no policy; the same wrappers over a graph given a
     policy, and the fakes given one, return it. The live clients read the graph's
     `defaultMeasurementMethod` arc (`tests/data_tools/indexes/origin_catalogue/serving/test_graph.py`,
     `tests/data_tools/datacommons/graph/test_client_default_facet_policy.py`)."""
     silent = [
-        GraphCache(FakeGraph(), path=tmp_path / "silent.sqlite"),
         _RecordingGraph(FakeGraph(), nodes={}, obs={}, detect={}, resolve={}),
         FakeGraph(),
         FakeGraph(raise_on_call=True),
@@ -266,11 +262,6 @@ def test_a_graph_declaring_no_default_returns_no_policy_and_one_declaring_return
 
     declaring = [
         (_declaring_graph(), "measurementMethod", _ARC_POLICY),
-        (
-            GraphCache(_declaring_graph(), path=tmp_path / "declaring.sqlite"),
-            "measurementMethod",
-            _ARC_POLICY,
-        ),
         (
             _RecordingGraph(_declaring_graph(), nodes={}, obs={}, detect={}, resolve={}),
             "measurementMethod",

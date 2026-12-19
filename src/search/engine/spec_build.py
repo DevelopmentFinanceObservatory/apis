@@ -132,7 +132,7 @@ from dfo_apis.search.models.terms.vocab import (
     Confidence,
     QuantityForm,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.download import (
     answer_years,
     download_facts,

@@ -146,6 +146,7 @@ from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
 from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.observations.party_totals import leaving_party_totals_out
+from search.engine.region.unread_base import warning_unread_bases
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +232,7 @@ async def answer_events(
     else:
         question = body["question"] if "question" in body else question_text(body["parts"])
         context = projection_context(release=release, as_of=as_of, question=question)
-        read = _EarlyInterpretation(context, question=question)
+        read = _EarlyInterpretation(question=question)
         run = asyncio.ensure_future(
             _engine_answer(
                 request,
@@ -309,8 +310,7 @@ class _EarlyInterpretation:
     answer's parts state it. It also has the route of the Studio offer that preceded it, projected as
     the answer projects it. `interpretation` resolves on the first reading."""
 
-    def __init__(self, context: ProjectionContext, *, question: str) -> None:
-        self._context = context
+    def __init__(self, *, question: str) -> None:
         self._question = question
         self.interpretation: asyncio.Future[dict[str, Any]] = (
             asyncio.get_running_loop().create_future()
@@ -323,11 +323,9 @@ class _EarlyInterpretation:
             "parts": _interpretation_parts(reading.part_texts, self._question)
         }
         if offer is not None:
-            route = project_route(
-                {"mode": offer.mode, "probability": offer.probability}, self._context
+            interpretation["route"] = project_route(
+                {"mode": offer.mode, "probability": offer.probability}
             )
-            if route is not None:
-                interpretation["route"] = route
         self.interpretation.set_result(interpretation)
 
 
@@ -408,6 +406,15 @@ async def stored_rows(
         named.wrote(rows)
 
 
+def _unread_base_switch(request: ResolveRequest) -> contextlib.AbstractContextManager[None]:
+    """Warn on an unread posted base for a parts body only
+    (`unread_base.warning_unread_bases`). A question body's base comes from the engine's own
+    reading of the words, which the caller never posted."""
+    if isinstance(request.input, ParsedInput):
+        return warning_unread_bases()
+    return contextlib.nullcontext()
+
+
 async def _engine_answer(
     request: ResolveRequest,
     *,
@@ -435,7 +442,8 @@ async def _engine_answer(
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
     (`party_totals.leaving_party_totals_out`). The run counts the other values of a bound
-    slot (`bound_options.counting_bound_options`).
+    slot (`bound_options.counting_bound_options`). On a parts body, a part's posted base
+    that no base is read from warns that it was not applied (`_unread_base_switch`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -446,7 +454,12 @@ async def _engine_answer(
             ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
         )
 
-    with spending(spend), leaving_party_totals_out(), counting_bound_options():
+    with (
+        spending(spend),
+        leaving_party_totals_out(),
+        counting_bound_options(),
+        _unread_base_switch(request),
+    ):
         async with _within(budget):
             response = await resolve_async(
                 request, budget=budget, record=record, on_interpretation=on_interpretation, **bound

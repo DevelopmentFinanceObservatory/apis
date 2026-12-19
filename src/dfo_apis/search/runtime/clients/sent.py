@@ -10,25 +10,19 @@ httpcore `trace` extension. httpcore and httpcore2 call the extension alike.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, MutableMapping
+from collections.abc import MutableMapping
 from typing import Any
-
-type Trace = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
 class SentRequests:
-    """The count of requests traced here whose headers began to send. `then`, when given,
-    receives every trace event after it is counted."""
+    """The count of requests traced here whose headers began to send."""
 
-    def __init__(self, *, then: Trace | None = None) -> None:
+    def __init__(self) -> None:
         self.count = 0
-        self._then = then
 
-    async def trace(self, event: str, info: dict[str, Any]) -> None:
+    async def trace(self, event: str, _info: dict[str, Any]) -> None:
         if event.endswith("send_request_headers.started"):
             self.count += 1
-        if self._then is not None:
-            await self._then(event, info)
 
     def attach(self, extensions: MutableMapping[str, Any]) -> bool:
         """Trace the request whose `extensions` these are into this count, and say whether
@@ -39,4 +33,4 @@ class SentRequests:
         return True
 
 
-__all__ = ["SentRequests", "Trace"]
+__all__ = ["SentRequests"]

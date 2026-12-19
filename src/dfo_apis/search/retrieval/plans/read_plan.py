@@ -50,7 +50,7 @@ from dfo_apis.search.models.spec.observations import ServedLatest
 from dfo_apis.search.models.terms.grammar import TimeWindow, in_window
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
 from dfo_apis.search.models.terms.scope_window import role_read_years
-from dfo_apis.search.reading.model_reads.extracted import read_window
+from dfo_apis.search.reading.words.dates import read_window
 from dfo_apis.search.render.observations import PreviewMode, preview_mode
 from dfo_apis.search.retrieval.plans.elected_dataset import (
     elected_datasets,
@@ -98,7 +98,7 @@ from dfo_data_tools.materialise.facets.national_currency import NationalCurrency
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
-    from dfo_apis.search.reading.model_reads.extracted import DateRequest
+    from dfo_apis.search.reading.words.dates import DateRequest
     from dfo_apis.search.retrieval.plans.facet_policy import DeclaredPolicies
     from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
 
@@ -145,7 +145,7 @@ def plan_years(
 
 def confirming_years(date_request: DateRequest | None) -> PlanYears:
     """The years a read confirming an answer's members reads for `date_request`: `plan_years`
-    over `extracted.read_window`, which for a trailing span has every span its answer can
+    over `dates.read_window`, which for a trailing span has every span its answer can
     settle on. Raise `NoYearsToRead` when the range has no year."""
     window = read_window(date_request)
     if window is None:
@@ -193,7 +193,7 @@ def role_years(date_request: DateRequest | None, horizon: YearHorizon) -> RoleYe
     mint admits a window by. Raise `NoYearsToRead` when the range has no year, and
     `dfo_apis.search.models.terms.scope_window.WindowTooLong` when it exceeds `scope_max_window_years`,
     which for a trailing span counts the years it asks for. A trailing span reads every
-    span its answer can settle on (`extracted.read_window`)."""
+    span its answer can settle on (`dates.read_window`)."""
     window = read_window(date_request)
     if date_request is None or window is None:
         return RoleYears(years=plan_years(date_request), listed=None)
@@ -779,7 +779,7 @@ def newest_served_year(plan: ReadPlan) -> int | None:
 
 def misses_judged_years(plan: ReadPlan, date_request: DateRequest | None) -> bool:
     """Whether `plan` has no data in the years `date_request` judges by
-    (`extracted.DateRequest.judged`), so the answer is one for the window: it serves nothing
+    (`dates.DateRequest.judged`), so the answer is one for the window: it serves nothing
     (`serves_nothing`), or for a span counted back from now every point it serves lies
     before the judged years, though inside the wider years it read to confirm its members."""
     if serves_nothing(plan):

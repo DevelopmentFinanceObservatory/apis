@@ -15,7 +15,6 @@ import pytest
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.binding.test_candidates_member_count_ordering import (
     EXTRA_SV1,
@@ -31,7 +30,6 @@ from tests.apis.search.binding.test_candidates_member_count_ordering import (
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
     E2E_SV_DCID,
@@ -103,8 +101,6 @@ class ElectShape0AlsoPlausibleShape1LLM:
     """
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,
@@ -124,8 +120,6 @@ class _ExplicitBindNoAdmissionLLM:
     """Draft the same values directly, without qualifier admission."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,

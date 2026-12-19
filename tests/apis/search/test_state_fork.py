@@ -17,7 +17,6 @@ from tests.apis.search.support._binders import ReplyBinder
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
 from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
     _coverage,
-    _read_recorded_exclusions,
 )
 
 pytestmark = pytest.mark.usefixtures(
@@ -27,7 +26,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
     "_coverage",
-    "_read_recorded_exclusions",
 )
 
 

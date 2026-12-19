@@ -15,9 +15,7 @@ from dfo_apis.v2.answer.projection import ProjectionContext
 from tests.apis.v2.support import STRICT_CONTRACT
 
 RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
-CONTEXT = ProjectionContext(
-    release=RELEASE, as_of=date(2026, 12, 14), route_auto=0.6, route_offer=0.3
-)
+CONTEXT = ProjectionContext(release=RELEASE, as_of=date(2026, 12, 14))
 
 
 def _validator(schema: str) -> jsonschema.Draft202012Validator:

@@ -517,49 +517,6 @@ def test_concurrent_gemini_requests_stay_within_the_cap(
     assert holding_listener.max_open == 2
 
 
-@pytest.mark.usefixtures(
-    "_held_families_read_off_the_loop",
-    "_label_reads_inline",
-    "_pin_extract_date",
-    "_related_reads_inline",
-    "_reset_trace_id",
-    "live_client_env",
-    "loopback_transport",
-)
-def test_the_memo_keeps_a_calls_model_time_without_its_wait_for_a_connection(
-    search_settings, holding_listener: _HoldingListener
-):
-    """With a pool cap of 1, a memoised call waits 1 s for the first call's connection, then
-    the model answers it 0.1 s after it is sent. The memo keeps the model's time, which a
-    repeat served from the memo reports (`Sampled.memo_live_s`), and leaves out the wait
-    for the connection. The upper bound leaves 0.6 s for a loaded machine's scheduling and
-    still fails if any of the 1 s wait is counted."""
-    search_settings(llm_max_concurrency=1)
-    llm = _memo_llm()
-
-    async def scenario() -> float | None:
-        first = asyncio.create_task(
-            generate_structured_async(llm, prompt="a", system="s", schema=_Value)
-        )
-        await _until(lambda: len(holding_listener.arrivals) == 1)
-        waiting = asyncio.create_task(
-            generate_structured_async(llm, prompt="b", system="s", schema=_Value)
-        )
-        await asyncio.sleep(1.0)
-        holding_listener.release()
-        await _until(lambda: len(holding_listener.arrivals) == 2)
-        await asyncio.sleep(0.1)
-        holding_listener.release()
-        await asyncio.gather(first, waiting)
-        repeat = await generate_structured_async(llm, prompt="b", system="s", schema=_Value)
-        return repeat.memo_live_s
-
-    live_s = asyncio.run(scenario())
-
-    assert live_s is not None
-    assert 0.1 <= live_s < 0.7
-
-
 @pytest.fixture
 def redirect_listener() -> Iterator[tuple[int, list[str]]]:
     """Answers a POST to `/a` with a 307 to `/b`, and any other POST with a model reply. The
@@ -605,15 +562,15 @@ def test_a_redirected_post_is_one_sent_request(redirect_listener: tuple[int, lis
     port, paths = redirect_listener
 
     async def scenario() -> tuple[int, int]:
-        timing = llm_clients.CallTiming()
-        token = llm_clients.CALL_TIMING.set(timing)
+        call = llm_clients.SentCall()
+        token = llm_clients.SENT_CALL.set(call)
         client = llm_clients.http_client(max_connections=1)
         try:
             response = await client.post(f"http://127.0.0.1:{port}/a", content=b"{}")
         finally:
-            llm_clients.CALL_TIMING.reset(token)
+            llm_clients.SENT_CALL.reset(token)
             await client.aclose()
-        return response.status_code, timing.sent.count
+        return response.status_code, call.sent.count
 
     assert asyncio.run(scenario()) == (307, 1)
     assert paths == ["/a"]

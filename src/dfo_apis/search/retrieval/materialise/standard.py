@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.model_reads.extracted import DateRequest
+    from dfo_apis.search.reading.words.dates import DateRequest
     from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
     from dfo_apis.search.retrieval.materialise.results import (
         FamilyTotalAbsent,
@@ -187,7 +187,7 @@ class _Probe(NamedTuple):
     # Members with data at their places only in other years.
     outside_years: list[ConfirmedMember]
     # The confirmed members with a point in the years the request judges by
-    # (`extracted.DateRequest.judged`), all of them unless the request trails.
+    # (`dates.DateRequest.judged`), all of them unless the request trails.
     judged: frozenset[str]
     # Whether every member was read, so `confirmed` counts every member with a point.
     read_all: bool

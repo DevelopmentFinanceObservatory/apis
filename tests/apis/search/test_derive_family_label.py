@@ -12,7 +12,6 @@ import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
@@ -23,7 +22,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -354,8 +352,6 @@ class _BindSexLLM:
         self._sexes = sexes
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         sex = SlotBindingDraft(
             axis="how",
             property_dcid="undataSex",

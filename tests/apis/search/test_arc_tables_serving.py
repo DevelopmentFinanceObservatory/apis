@@ -54,7 +54,6 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -135,7 +134,6 @@ from tests.apis.search.support._builders import subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._presence import raw_presence
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -1294,8 +1292,6 @@ def test_a_binding_a_held_member_realises_is_kept(bind_catalogue) -> None:
 
     class _BindLLM:
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(0, bindings=bindings), None
 
     result = asyncio.run(

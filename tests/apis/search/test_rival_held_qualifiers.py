@@ -17,12 +17,10 @@ import pytest
 
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_recall_reading_families import (
     ADAPTATION,
@@ -56,15 +54,12 @@ _PRIMARY_EDUCATION = code("CRSPurposeCode11220", "crsPurpose", "primary educatio
 
 
 class Reply:
-    """Answers the bind call electing menu shape `chosen`, and the quantity call with no
-    quantity."""
+    """Answers the bind call electing menu shape `chosen`."""
 
     def __init__(self, chosen: int) -> None:
         self._chosen = chosen
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(self._chosen), None
 

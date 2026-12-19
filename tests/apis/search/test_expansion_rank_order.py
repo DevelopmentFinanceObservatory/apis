@@ -33,7 +33,7 @@ from search.engine.region.state import ResolveState
 from tests.apis.search.support._builders import place_sets
 from tests.apis.search.support._discover_fixtures import std_sv_arcs
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -263,7 +263,7 @@ def _state(
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,
@@ -1030,7 +1030,7 @@ def _run_prune_over(shapes_found: list[ShapeDraft], *, variable: str) -> list[Sh
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,

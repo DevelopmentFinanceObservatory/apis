@@ -1,0 +1,415 @@
+{
+  "$defs": {
+    "TargetDate": {
+      "additionalProperties": false,
+      "description": "A time the query names.",
+      "properties": {
+        "kind": {
+          "description": "point: one year. range: a span of years, which may be open at one end, as in 'since 2015'. latest: the most recent value. recent: a span counted back from the current year, as in 'the last decade' or 'sur cinq ans'. A well-known event gives its year ('since the financial crisis' starts in 2008, 'after the Arab Spring' in 2011), and a leader's term its years. 'During' or 'in' an event gives its span: a range for one that ran over several years ('during the Iraq war' is 2003 to 2011), a point for a one-year event. A vague anchor ('since the reforms') gives no date.",
+          "enum": [
+            "point",
+            "range",
+            "latest",
+            "recent"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "pattern": "^(19|20)\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The first year of a range, or the year of a point, as four digits. Null for an open start, latest and recent. Abbreviated years are written out: '2003-07' and '2016/17' are ranges 2003 to 2007 and 2016 to 2017, 'FY19' is 2019, 'the eighties' is 1980 to 1989. A range written backwards ('from 2019 to 2009') is put in order, start before end.",
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "pattern": "^(19|20)\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The last year of a range, or the year of a point, as four digits. Null for an open end, latest and recent.",
+          "title": "End"
+        },
+        "years": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For recent, the number of years: 10 for 'the last decade'. Null otherwise.",
+          "title": "Years"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "TargetDate",
+      "type": "object"
+    },
+    "TargetEntity": {
+      "additionalProperties": false,
+      "description": "A place, region, group or organisation the query names.",
+      "properties": {
+        "text": {
+          "description": "The place as the query writes it, with spelling fixed and no renaming: an acronym stays an acronym and a former name stays as written. A demonym becomes its place ('Italian aid' gives 'Italy'), and a non-English name its English name ('Timor Oriental' becomes 'East Timor', 'Afrique de l'Est' becomes 'East Africa'). A region stays a region. A place named only inside an event anchor ('since the Gulf war in Kuwait') is not an entity. A country group or aggregate is a place under its usual name ('world' is 'World', 'the G7 average' is 'G7'); a donor agency keeps its own name ('JICA'). A group named with a noun for its members keeps that noun as written ('EU member states', 'DAC countries', 'African countries'), and a bare group name stays bare ('EU', 'Africa'). An organisation's acronym or name in another language becomes the English one ('FMI' is 'IMF', 'Banco Mundial' is 'World Bank'). A person and a class of people ('voters') are never entities.",
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "origin",
+                "destination"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when the measure is a flow of money or a debt between two sides. origin gives, lends or is repaid; destination receives, borrows or owes. A word that sets the side wins ('to', 'from', 'by' for a giver); otherwise the place takes its usual side: a donor country or multilateral body gives, any other place receives; a donor named with its aid ('Dutch ODA', also as a share of GNI) is origin. A country's debt, debt ratio or debt service makes it destination, also when 'paid by' it. A multilateral body a donor contributes to is destination; one that disburses or channels money is origin. Null for trade and for measures that are not flows ('population of Chad', 'exports to Peru').",
+          "title": "Role"
+        },
+        "excluded": {
+          "default": false,
+          "description": "True when the query leaves the place out, as Nigeria in 'aid to Africa except Nigeria' or 'not counting Nigeria'.",
+          "title": "Excluded",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "TargetEntity",
+      "type": "object"
+    },
+    "TargetPart": {
+      "additionalProperties": false,
+      "description": "One measure the query asks for.",
+      "properties": {
+        "measure": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The measure in the query's words, in plain English, starting lower case unless with a name, keeping words such as 'per capita', '%' or 'real' ('GDP per capita') and what the money is for. Set quantity and unit as well when the query signals them. A part split as a money-flow share (M26) names only its numerator; its base is the sibling part's measure. Leave out places, dates, sources, currency, the bodies giving, receiving or channelling the money, wrappers such as 'data on' or a trailing 'statistics', direction words after a flow ('aid given' is 'aid'), thresholds, and PPP, which is a currency. A measure the query implies with a verb becomes a noun ('how much does Peru spend on roads' is 'road spending'). Expand informal shorthand with one clear meaning ('gov' is 'government', 'hh' is 'household', '&' is 'and') and keep standard acronyms (GDP, GNI, ODA, FDI, IMF), in English ('AOD' is 'ODA'). Keep the query's own noun and hyphenation ('defence spend' stays 'defence spend'). A '/' before a divisor is a rate; between alternatives it is 'or'; between two separate indicators it makes two parts.",
+          "title": "Measure"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 2,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A publisher's indicator code the query writes, such as DT.TDS.DEGG.CD, copied exactly as written. Null when the query writes none. Never infer a code, explain one or turn one into a measure. A part with a code needs a measure only when the query also names it in words ('debt service DT.TDS.DEGG.CD'); the measure then holds those words without the code.",
+          "title": "Code"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetUnit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The currency and prices the query asks this measure in. Null when the query names neither."
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TargetQuantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The form the measure asks for, when its words name one. Null for a plain amount or count ('debt', 'aid', 'how many'), and for 'X rate' ('poverty rate') unless the query names what it is per or relative to."
+        },
+        "sources": {
+          "description": "The sources the query names for this measure's data. Empty when it names none.",
+          "items": {
+            "$ref": "#/$defs/TargetSource"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "qualifiers": {
+          "description": "Phrases that act on this measure without changing which measure it is: rankings ('top 5 donors', 'le plus'), 'total', changes ('drop', 'did it fall'), forecasts, thresholds ('above 2% of GNI'), inclusion or exclusion filters with any negation ('excluding loans', 'not including grants'), and the schemes, facilities and methods a figure is read under ('Atlas method'). Copy each verbatim in the query's language, lower case at the start, with a list under one leading word as one phrase. Leave out places, dates, units, sources, breakdowns, frequency ('annual'), requests to compare places or follow a series over time, 'average', question marks, and chat ('thanks', 'quick question').",
+          "items": {
+            "type": "string"
+          },
+          "title": "Qualifiers",
+          "type": "array"
+        },
+        "purpose": {
+          "description": "The OECD CRS purpose codes the query writes as numbers, copied as written: three digits for a sector ('151'), five for a purpose ('15110'). A three- or five-digit number is one when the query asks about aid or development finance (aid, ODA, grants, loans, disbursements, commitments, CRS) or calls it a purpose, sector or CRS code. Never a year, an amount ('500 million'), a count or rank ('top 100 recipients'), a threshold ('over 500'), a number named as another code ('type of finance 110', 'channel 41000'), or a number in a query not about aid. The number, the words naming it ('purpose code', 'sector') and its name ('15110 public sector policy') stay out of the measure and the qualifiers. Empty when the query writes none.",
+          "items": {
+            "pattern": "^\\d{3}(\\d{2})?$",
+            "type": "string"
+          },
+          "title": "Purpose",
+          "type": "array"
+        },
+        "members": {
+          "description": "The axes on which the answer gives one value per member. Empty when the part asks for one figure: a total, sum or average over a set ('total ODA from DAC donors', 'average GDP of African countries'), or one place's own series, even under a superlative ('Kenya's highest debt since 2000'). A bare group name lists nothing ('Africa's GDP', 'aid to the EU', 'DAC'). Otherwise set the axis of a set the query names by its members, with a plural member noun or plural group acronym ('GDP of African countries', 'DAC donors', 'LDCs', 'low income countries'), or asks to rank, filter, count or list ('which', 'each', 'by'). origin: each giver, lender or creditor ('top 5 donors to Liberia', 'which donors fund health in Malawi', 'how many donors', 'by donor'). destination: each receiver, borrower or debtor ('top recipients of US aid', 'which countries received the most aid', 'aid to LDCs'). place: each country of a group or region on a measure that is not a flow ('rank the G20 by investment share', 'GDP of African countries'). Countries on a flow take the side their verb names, else the side no place of the part fills. A split by sector, age or another dimension that is not a place is a breakdown.",
+          "items": {
+            "enum": [
+              "origin",
+              "destination",
+              "place"
+            ],
+            "type": "string"
+          },
+          "title": "Members",
+          "type": "array"
+        },
+        "breakdowns": {
+          "description": "The dimensions the query splits this measure by, lower case, in the query's order and without 'by': 'by age group' gives 'age group', 'by sex and wealth quintile' gives 'sex' and 'wealth quintile'. 'by donor' and 'by country' go to members. Empty when it names none.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Breakdowns",
+          "type": "array"
+        },
+        "entities": {
+          "description": "This measure's own places, only when the query pairs places with measures differently ('aid to Kenya and GDP of Uganda'). They replace the top-level entities for this part, so when every part has its own, a place shared by all of them goes on each part ('Japan to Laos in 2010 and to Nepal in 2015' gives Japan origin on both parts) and none sits at the top. Never repeat a top-level entity.",
+          "items": {
+            "$ref": "#/$defs/TargetEntity"
+          },
+          "title": "Entities",
+          "type": "array"
+        },
+        "dates": {
+          "description": "This measure's own dates, only when the query pairs dates with measures differently: each place with its own year is its own part with the same measure ('Germany in 2015 and Japan in 2020'). Never repeat a top-level date.",
+          "items": {
+            "$ref": "#/$defs/TargetDate"
+          },
+          "title": "Dates",
+          "type": "array"
+        }
+      },
+      "title": "TargetPart",
+      "type": "object"
+    },
+    "TargetQuantity": {
+      "additionalProperties": false,
+      "description": "The form a measure takes when it is not a plain amount or count.",
+      "properties": {
+        "form": {
+          "description": "per_person: per capita or per person. per_head_base: per a number of people or events ('per 1,000 live births'). per_area: per square km or density. rate: a ratio of one quantity to another, as in 'debt to GDP' or 'relative to GNI'. share: a part of a whole, as in '% of GDP', 'proportion of ODA', 'as a fraction of GDP' or 'contribution to GDP', also when only a filter names it ('countries where tax revenue is under 8% of GDP').",
+          "enum": [
+            "per_person",
+            "per_head_base",
+            "per_area",
+            "rate",
+            "share"
+          ],
+          "title": "Form",
+          "type": "string"
+        },
+        "base": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For rate and share, the English name of the quantity divided by, with its adjectives and without place or possessive: 'GDP' in 'debt to GDP', 'overall budget' in 'share of ODA in France's overall budget'. Null when the query names none.",
+          "title": "Base"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "minimum": 2,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For per_head_base, the count it is per: 1000 for 'per 1,000'. Null if unstated.",
+          "title": "Scale"
+        }
+      },
+      "required": [
+        "form"
+      ],
+      "title": "TargetQuantity",
+      "type": "object"
+    },
+    "TargetSource": {
+      "additionalProperties": false,
+      "description": "A source the query names as where the data comes from.",
+      "properties": {
+        "name": {
+          "description": "One name per source the query names as where the data comes from ('CRS data', 'according to the WHO'), including a raw dataset id ('WB.WDI' is 'WDI'): a dataset's standard abbreviation without its publisher ('CRS' for 'OECD Creditor Reporting System' or 'SNPC', 'IDS', 'WEO'), else its usual English name, also when the query writes it in another language. An organisation, donor agency or donor group giving the money is an origin entity instead ('DAC donors', 'KfW'). A country group is a place, and a scheme, facility or method a qualifier, never a source.",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "exclude": {
+          "default": false,
+          "description": "True when the query asks to leave this source out, as in 'excluding the CRS'.",
+          "title": "Exclude",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "TargetSource",
+      "type": "object"
+    },
+    "TargetUnit": {
+      "additionalProperties": false,
+      "description": "The currency and prices the query asks a measure in.",
+      "properties": {
+        "currency": {
+          "anyOf": [
+            {
+              "pattern": "^([A-Z]{3}|local)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The currency as an ISO 4217 code: 'EUR' for 'euros', 'USD' for 'US dollars'. A currency named without its country takes the code of the country the query names ('birr' for Ethiopia is 'ETB'). 'PPP' for purchasing power parity and international dollars. 'local' for each place's own currency, as in 'local currency' or 'national currency'. When a comparison names one currency word for two countries, each country is its own part with its own code. Null when the query names none.",
+          "title": "Currency"
+        },
+        "prices": {
+          "anyOf": [
+            {
+              "enum": [
+                "current",
+                "constant"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "current for nominal prices, constant for real prices ('in real terms', 'inflation-adjusted'). Null when the query names neither.",
+          "title": "Prices"
+        },
+        "base_year": {
+          "anyOf": [
+            {
+              "maximum": 2100,
+              "minimum": 1900,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The base year of constant prices, as in '2015 US dollars' or 'constant 2020 prices'. Null when the query names none, as in 'real dollars'; never the year of the data.",
+          "title": "Base Year"
+        }
+      },
+      "title": "TargetUnit",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "What a statistical search query asks for.",
+  "properties": {
+    "kind": {
+      "description": "resolution: asks for data on at least one measure or topic. catalogue: asks what data exists ('What data do you have on Chad?'), also on a topic ('what data do you have on health in Kenya', with a part for health). requires_analysis: asks for advice or an argument and names no data. out_of_scope: asks for no statistic about a place, population, economy or flow of money, or a statistic outside development, economics, finance and social data (football scores, pet counts); asks for a poem, story or other creative text, or only for help; or rests on a prejudiced premise about a group of people, even when a measure could be read into it. A data question phrased as a question ('who lends the most to Asia') is resolution.",
+      "enum": [
+        "resolution",
+        "catalogue",
+        "out_of_scope",
+        "requires_analysis"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "parts": {
+      "description": "One part per measure or topic the query asks for, also when it compares two measures ('arms sales versus aid'), and per pairing of a measure with its own places or dates. A catalogue answer has one part per topic it names, or none. Empty for out_of_scope and requires_analysis.",
+      "items": {
+        "$ref": "#/$defs/TargetPart"
+      },
+      "title": "Parts",
+      "type": "array"
+    },
+    "entities": {
+      "description": "Each place, region or group the query names, including income groups, regions and aggregates ('Nordic countries', 'world'), and each organisation giving the money. Each side of a comparison is its own entity: 'rich or poor countries' is two, never merged. 'Global', 'worldwide' and 'world' as scope words ('global GDP') name World. List them in the order the query names them, a bloc's excluded members after the bloc. An ISO3 code in any case names its country ('ken' is Kenya). Only places the query names. They apply to every part without its own.",
+      "items": {
+        "$ref": "#/$defs/TargetEntity"
+      },
+      "title": "Entities",
+      "type": "array"
+    },
+    "dates": {
+      "description": "Each time the query names, past or future. Empty when it names none. Do not infer one. They apply to every part without its own.",
+      "items": {
+        "$ref": "#/$defs/TargetDate"
+      },
+      "title": "Dates",
+      "type": "array"
+    },
+    "analysis": {
+      "default": "none",
+      "description": "none: the data answers the query. helpful: the query asks for data and compares ('versus', 'than', 'compared to'), ranks ('top donors to Liberia', 'which country ... most'), asks for a change between periods or a cut, asks whether a value changed ('did it shrink'), asks which countries pass a threshold, or asks for a trend ('trends', 'over time', 'how has X changed'); a bare date range ('since 2015') is none. needed: the query asks why, what effect, what to do, or whether something is sustainable or has worked ('has budget support to Rwanda improved service delivery', 'is Egypt's debt sustainable'); asks what will happen ('will the coalition hold', 'growth outlook for China', 'predict', 'likely to'); or asks for an argument or an opinion ('write an essay', 'make the case', 'do you think', 'advise'). A published forecast is data: 'GDP forecast 2027' and 'IMF projections' are none, with the forecast word as a qualifier. Always none for out_of_scope and needed for requires_analysis.",
+      "enum": [
+        "none",
+        "helpful",
+        "needed"
+      ],
+      "title": "Analysis",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "title": "Target",
+  "type": "object"
+}

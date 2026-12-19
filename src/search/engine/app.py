@@ -64,7 +64,6 @@ from dfo_apis.search.models.doors.options_door import (
     OptionsResponse,
 )
 from dfo_apis.search.models.doors.request import (
-    RawTextInput,
     ResolveRequest,
 )
 from dfo_apis.search.models.doors.response import (
@@ -109,7 +108,6 @@ from dfo_apis.search.runtime.errors import (
     classify_refusal,
     served_problem,
 )
-from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_apis.v2.problems import problem_response
@@ -171,7 +169,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from dfo_data_tools.platform.telemetry.cloud_logging import log_event, suppress_replay_logs
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web import refusal
@@ -219,6 +217,7 @@ from search.engine.deps import (
     refresh_generation,
     search_deps,
 )
+from search.engine.entry import entity_guard
 from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -236,12 +235,6 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import compute_options
-from search.engine.parser_replay import (
-    PARSER_ARM_HEADER,
-    ReplayRecord,
-    parser_replay,
-    replay_extraction_llm,
-)
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit_request import options_definition_plan, plan_scoped_reads
 from search.engine.resolve_trace import drain_resolve_traces
@@ -464,10 +457,7 @@ async def _event_source(
                 queue.put_nowait(_Frame(frame, last=True))
 
     async def produce() -> None:
-        # A replay's pipeline and the classification of its terminal error log nothing,
-        # since either can quote the query (`ReplayLogFilter`).
-        with suppress_replay_logs(enabled=record.parser_replay is not None):
-            await enqueue_frames()
+        await enqueue_frames()
 
     async def heartbeat() -> None:
         while True:
@@ -631,15 +621,6 @@ class _AdmittedResolveStream(StreamingResponse):
 
 
 async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> Response:
-    replay = parser_replay(request)
-    replay_record: ReplayRecord | None = None
-    if replay is not None:
-        if not isinstance(body.input, RawTextInput):
-            raise EngineInputError("Parser replay accepts raw_text searches only.", status=422)
-        if not _accepts_sse(request):
-            raise EngineInputError("Parser replay requires an SSE request.", status=422)
-        replay_record = ReplayRecord(replay, query=body.input.query)
-
     # Share the unimplemented-door set with capabilities so liveness and refusals agree.
     if body.input.kind in SEARCH_UNIMPLEMENTED_DOORS:
         raise EngineInputError(
@@ -674,7 +655,7 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
         release = bound_release_or_none()
         metrics.fields["release_id"] = release.release_id if release else None
     early = _accepts_sse(request) and settings().stream_accepted
-    record = ResolveRecord(parser_replay=replay_record)
+    record = ResolveRecord()
 
     async def refresh() -> None:
         record.refresh_ms = await refresh_generation(deps)
@@ -682,13 +663,7 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
     if not early:
         await refresh()
 
-    # A replay compares live calls, and a skip_cache request measures a first-time run, so
-    # neither reads or writes the LLM memo, the extraction store, a cached response or the
-    # part memo. A replay's arm's client parses the query.
-    uncached = replay_record is not None or skip_cache
-    bound = pipeline_deps(deps, uncached=uncached)
-    if replay_record is not None:
-        bound["extract_llm"] = replay_extraction_llm(replay_record)
+    bound = pipeline_deps(deps, uncached=skip_cache)
 
     # The soft deadline and the hard cap share this start.
     budget = request_budget(kind=body.input.kind)
@@ -720,8 +695,6 @@ async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> 
             "X-Accel-Buffering": "no",
             "Connection": "keep-alive",
         }
-        if replay is not None:
-            headers[PARSER_ARM_HEADER] = replay.arm
 
         # Constructing the async generator binds this request's clients. No work
         # starts until the producer advances it after the optional first frame.
@@ -785,6 +758,9 @@ async def role_options(
     The one plan reaches both the cache key and the compute, so a definition that leaves
     party totals out never shares options with one that keeps them.
 
+    The caller refreshes the generation stamp first, which keys the memos read here:
+    `list_options` before its clock starts, and route 7 in `SearchDepsCell.bound`.
+
     Raises:
         EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
             the identity core's refusals at `/identity` first, and
@@ -810,8 +786,6 @@ async def _role_options(
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:
         raise EngineInfraError("materialise graph client not initialised")
-    # Refresh before the generation-keyed memo lookup.
-    await deps.generation.refresh_if_stale()
     # Share one coverage snapshot and one origin catalogue (the request's bound build, which
     # compute_options reads too) between response computation and the cache key.
     coverage_snapshot = get_coverage_service().snapshot()
@@ -891,6 +865,9 @@ async def list_options(
     skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
     """
+    # The generation stamp keys the memos `role_options` reads. `timing_ms.total` leaves the
+    # wait for it out.
+    await deps.generation.refresh_if_stale()
     start_ms = now_ms()
     computed = await role_options(body, deps)
     # Rebuild diagnostics per request so trace ID and timing describe this call.
@@ -1206,6 +1183,8 @@ async def _open_search_deps(
         await asyncio.to_thread(_warm_sources, served)
     owned.callback(release.before_serve(_warm_sources))
 
+    # The parser entity guard's country names, read once; startup fails when they cannot be.
+    await asyncio.to_thread(entity_guard.country_names)
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
         # The resolver's entity pack has the served release's records, and follows each swap
@@ -1432,18 +1411,13 @@ async def _open_search_deps(
         except LLMInfraError:
             logger.critical("LLM warm-up failed; check GEMINI_API_KEY", exc_info=True)
             raise
-        # A zero memo limit disables the memo, and `SEARCH_EXTRACT_STORE=off` the extraction
-        # store.
-        llm = LLM(
-            memo=build_memo(),
-            extraction_store=build_extraction_store(settings().extract_store),
-        )
+        # A zero memo limit disables the memo.
+        llm = LLM(memo=build_memo())
         logger.info(
-            "LLM memo built (max_bytes=%d max_entry_bytes=%d ttl_s=%.0f), extraction store %s",
+            "LLM memo built (max_bytes=%d max_entry_bytes=%d ttl_s=%.0f)",
             settings().llm_memo_max_bytes,
             settings().llm_memo_max_entry_bytes,
             settings().llm_memo_ttl_s,
-            settings().extract_store,
         )
 
     if conversion_loading is not None:
@@ -1769,6 +1743,12 @@ def search_surface(
                     release=release,
                     conversion_catalogue=conversions if owns_conversion else None,
                 )
+                if not settings().parser_service_url:
+                    logger.warning(
+                        "SEARCH_PARSER_SERVICE_URL is unset; the Gemini fallback (%s) reads "
+                        "every raw_text query",
+                        settings().parser_fallback_model,
+                    )
                 if warm_before_ready and deps.skills_index is not None:
                     await _warm_skills(deps.skills_index, deadline=warm_deadline)
                 SEARCH_DEPS_SLOT.set(app, deps)

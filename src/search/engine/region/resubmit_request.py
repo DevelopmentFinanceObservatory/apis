@@ -69,7 +69,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetBasis,
     ValueKind,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, SubjectsCoverage
 from dfo_apis.search.retrieval.units.unit_refs import expressible as _unit_request_expressible
 from dfo_apis.search.retrieval.units.unit_refs import satisfies as _unit_request_satisfies

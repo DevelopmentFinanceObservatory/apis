@@ -227,6 +227,8 @@ Path(sys.argv[1]).write_text(json.dumps(document), encoding="utf-8")
 # document. Check these switches against the target before promotion.
 _CAPTURE_ENV = {
     "SEARCH_GRAPH_BASE": "https://graph.offline.invalid",
+    # The default binder, Jev, refuses to start without a TypeSafe key.
+    "SEARCH_BINDER": "gemini",
     "DFO_PUBLIC_SITE_URL": "https://site.example",
     "DFO_DATASETS_SURFACE": "1",
     "DFO_GRAPH_SURFACE": "1",

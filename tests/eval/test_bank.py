@@ -10,20 +10,12 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_apis.search.reading.model_reads.extract import (
-    EXTRACT_VERSION,
-    Extraction,
-    _extraction_system,
-)
-from dfo_apis.search.reading.model_reads.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
-    QuantityOutput,
-)
+from dfo_apis.search.binding.stated_words_read import STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput
 from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from search.eval.bank_cli import JOINED_READS, fixed_day, offline, staged_inputs
-from search.eval.bank_model import BankModel, model_key, stage_versions
+from search.eval.bank_model import BankModel, stage_versions
 
 
 def test_prompt_and_schema_versions_match_reviewed_stages() -> None:
@@ -31,36 +23,23 @@ def test_prompt_and_schema_versions_match_reviewed_stages() -> None:
     assert stage_versions() == json.loads(lock.read_text()), (
         "Re-record the bank after changing a stage"
     )
-    assert stage_versions()["extract"] == EXTRACT_VERSION
-
-
-def test_year_normalisation_preserves_the_query_and_seed() -> None:
-    def key(year: int, prompt: str = "2025", seed: int = 1) -> str:
-        return model_key(
-            system=_extraction_system(year),
-            prompt=prompt,
-            schema=Extraction,
-            sampling={"seed": seed},
-        )
-
-    assert key(2025) == key(2027)
-    assert key(2025) != key(2025, "2027")
-    assert key(2025) != key(2025, seed=2)
 
 
 def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
-    def read(bank: Bank) -> tuple[QuantityOutput, dict | None]:
+    def read(bank: Bank) -> tuple[StatedWordsOutput, dict | None]:
         # The test calls the model client directly, so it is the entry that states the scope.
         with spend.unmetered():
             return asyncio.run(
                 BankModel(bank).generate_structured(
-                    system=_QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
+                    system=STATED_WORDS_SYSTEM_PROMPT, prompt="amount", schema=StatedWordsOutput
                 )
             )
 
     path = tmp_path / "reads.gz"
     recording = Bank(path, recording=True)
-    with patch.object(LLM, "_fetch_text", return_value=("{}", {"input_tokens": 4})) as fetch:
+    with patch.object(
+        LLM, "_fetch_text", return_value=('{"words":[]}', {"input_tokens": 4})
+    ) as fetch:
         sample = read(recording)
         recording.save()
         assert read(Bank(path, recording=False)) == sample

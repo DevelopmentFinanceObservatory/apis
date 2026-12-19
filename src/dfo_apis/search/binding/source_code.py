@@ -21,16 +21,14 @@ unit the part states that names another currency refuses `source_code_not_held` 
 later, from the part's pipeline (`ResolveState.no_data`). Each `source_code_not_held` names
 its cause (`NotHeldCause`).
 
-On the raw-text door the extraction names no code, and `scan_source_codes` finds one in the
-query's words: a code in the index or a dotted publisher-code token (`_SERIES_CODE`)
-absent from the index. The latter refuses `source_code_not_held` with cause
-`unknown`, naming the code.
+On the raw-text door the reading posts each part's code (`parser_contract`) as a parsed
+client would.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -58,19 +56,6 @@ type NotHeldCause = Literal["unknown", "excluded", "not_served", "unanswerable",
 request's catalogue admits, or the graph confirms, none of its StatVars (`not_served`); its
 StatVars cannot answer the part as asked (`unanswerable`); or the part states a unit other
 than the one the code names (`unit`)."""
-
-# A token runs between whitespace, brackets, quotes and the separators prose puts between
-# words. `.`, `_` and `-` stay inside it because publisher codes can include them.
-_TOKEN = re.compile("[^\\s()\\[\\]{}<>\"'\u2018\u2019\u201c\u201d,;:!?]+")
-# The characters that make a token read as a code whatever its case.
-_CODE_MARKS = re.compile(r"[._\d]")
-# A dotted World Bank code, indexed (DT.TDS.DEGG.CD) or absent
-# (NY.GDP.MKTP.KD): a two-letter topic, then two or more segments of two to five capitals or
-# digits. The pattern catches unknown dotted codes. A stored code, dotted or not (WEO's
-# NGDPD), is found by lookup. No query of the eval corpus or the sentence panel has a token
-# of this shape that is not a code; OECD agency ids (OECD.DCD.FSD), web hosts (www.oecd.org)
-# and numbered targets (3.3.1) fall outside it.
-_SERIES_CODE = re.compile(r"[A-Z]{2}(?:\.[A-Z0-9]{2,5}){2,}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,41 +240,3 @@ def without_code_words(variable: str, code: str) -> str:
 def names_only_code(variable: str, code: str) -> bool:
     """Whether `variable` has no word but those writing `code`, or none at all."""
     return not _less_code_words(variable, code)
-
-
-def _bare(token: str) -> str:
-    """`token` without the full stops prose ends a sentence with."""
-    return token.rstrip(".")
-
-
-def _reads_as_code(token: str, held: str) -> bool:
-    """Whether `token` writes the stored code `held`: in any case when it has `.`, `_` or a
-    digit, else only in capitals, so "lp" and "Lp" in running text name no code LP."""
-    return token == held or (token.upper() == held and _CODE_MARKS.search(token) is not None)
-
-
-def scan_source_codes(query: str, *, measures: Sequence[str], index: CodeIndex) -> list[str | None]:
-    """The publisher code `query` writes for each of `measures`, parallel to them, `None` for a
-    measure it writes none for.
-
-    A query token identifies an indexed code when `_reads_as_code` matches it. Also
-    recognise the shape of a dotted code (`_SERIES_CODE`, in any case) so `compile_part_code`
-    can refuse an unknown one. The code qualifies the measure whose words
-    have the token, else the only measure, else no measure. A measure keeps the first code the
-    query writes for it."""
-    codes: list[str | None] = [None] * len(measures)
-    measure_tokens = [{_bare(t).upper() for t in _TOKEN.findall(m)} for m in measures]
-    for match in _TOKEN.finditer(query):
-        token = _bare(match.group())
-        code = token.upper()
-        if not token or not _reads_as_code(token, code):
-            continue
-        if not index.source_code_members(code) and not _SERIES_CODE.fullmatch(code):
-            continue
-        targets = [i for i, tokens in enumerate(measure_tokens) if code in tokens]
-        if not targets and len(measures) == 1:
-            targets = [0]
-        for position in targets:
-            if codes[position] is None:
-                codes[position] = code
-    return codes

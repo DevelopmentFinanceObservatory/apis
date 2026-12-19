@@ -15,7 +15,7 @@ import pytest
 from pydantic import BaseModel
 
 from dfo_apis.search.runtime.clients.llm import LLM, generate_structured_async
-from dfo_apis.search.runtime.clients.llm_clients import CALL_TIMING, LLMMemo
+from dfo_apis.search.runtime.clients.llm_clients import SENT_CALL, LLMMemo
 from dfo_apis.search.runtime.clients.spend import (
     UNMETERED,
     NoSpendScope,
@@ -147,8 +147,8 @@ class _Gemini:
 
 async def _headers_sent() -> None:
     """Report a request's headers sent, as httpcore's trace does through the transport."""
-    if (timing := CALL_TIMING.get()) is not None:
-        await timing.sent.trace("http11.send_request_headers.started", {})
+    if (call := SENT_CALL.get()) is not None:
+        await call.sent.trace("http11.send_request_headers.started", {})
 
 
 def _llm(monkeypatch: pytest.MonkeyPatch, gemini: _Gemini) -> LLM:

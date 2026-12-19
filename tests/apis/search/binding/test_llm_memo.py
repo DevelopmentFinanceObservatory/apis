@@ -18,13 +18,13 @@ from pydantic import BaseModel, create_model
 
 import dfo_apis.search.runtime.clients.llm as llm_module
 from dfo_apis.search.binding.bind import _UniversalBindOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.runtime.clients import llm_clients
 from dfo_apis.search.runtime.clients.llm import (
     LLM,
     for_stage,
     generate_structured_async,
-    reseeded,
+    wire_config,
 )
 from dfo_apis.search.runtime.clients.llm_clients import (
     LLMMemo,
@@ -32,6 +32,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     memo_key,
     recording_llm_usage,
 )
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest, active_request
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from tests.fixtures import FakeLLM
@@ -46,10 +47,9 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# How many bytes the memo holds for one `_DummySchema(value=1)` answer, its text and the
-# live latency beside it (`_memo_value`), so the byte-budget tests below can state an exact
-# ceiling.
-_ANSWER_BYTES = len(llm_clients.memo_value('{"value":1}', live_s=0.0))
+# How many bytes the memo holds for one `_DummySchema(value=1)` answer, its text, so the
+# byte-budget tests below can state an exact ceiling.
+_ANSWER_BYTES = len(b'{"value":1}')
 
 
 class _DummySchema(BaseModel):
@@ -487,6 +487,22 @@ def test_the_key_is_built_from_the_config_the_call_sends(monkeypatch):
     assert sent.seed == 1234
 
 
+def test_a_schema_forbidding_extra_fields_goes_as_a_json_schema(monkeypatch):
+    """Gemini's `response_schema` refuses `additionalProperties`, so the call sends a schema
+    that forbids extra fields, as the parser contract's `Target` does, as
+    `response_json_schema`; any other schema still goes as `response_schema`."""
+    llm, _client = _llm(monkeypatch, _response(), memo=_memo())
+
+    strict = wire_config(llm._resolve_config(system="s", schema=Target))
+    plain = wire_config(llm._resolve_config(system="s", schema=_DummySchema))
+
+    assert (strict.response_schema, strict.response_json_schema) == (
+        None,
+        Target.model_json_schema(),
+    )
+    assert (plain.response_schema, plain.response_json_schema) == (_DummySchema, None)
+
+
 # ---------------------------------------------------------------------------
 # TTL and byte budget
 # ---------------------------------------------------------------------------
@@ -509,9 +525,7 @@ def test_entries_over_the_byte_budget_evict_least_recently_used(monkeypatch):
 
     # The budget in bytes, not the answer count: the memo's own store is what
     # this test sizes, so a rule that counted entries would fail here.
-    assert len(llm_clients.memo_value(_DummySchema(value=1).model_dump_json(), live_s=0.0)) == (
-        _ANSWER_BYTES
-    )
+    assert len(_DummySchema(value=1).model_dump_json().encode()) == _ANSWER_BYTES
 
     llm, client = _llm(monkeypatch, _response(), memo=memo)
 
@@ -1024,17 +1038,17 @@ def test_a_refused_answer_reaches_leader_follower_and_hit_as_a_refusal(monkeypat
 
 
 def test_round_trip_holds_through_a_memo_hit(monkeypatch):
-    """A realistic extraction fetched once and then served from the memo
+    """A recorded stated-words read fetched once and then served from the memo
     compares equal to the first."""
-    instance = Extraction.model_validate(_fixture("Extraction"))
+    instance = StatedWordsOutput.model_validate(_fixture("StatedWordsOutput"))
     llm, client = _llm(
         monkeypatch,
         _FakeResponse(text=instance.model_dump_json(), usage_metadata=_FakeUsageMeta()),
         memo=_memo(),
     )
 
-    first, _ = asyncio.run(_call(llm, schema=Extraction))
-    second, usage = asyncio.run(_call(llm, schema=Extraction))
+    first, _ = asyncio.run(_call(llm, schema=StatedWordsOutput))
+    second, usage = asyncio.run(_call(llm, schema=StatedWordsOutput))
 
     assert len(client.models.calls) == 1
     assert second == instance
@@ -1072,28 +1086,6 @@ def test_for_stage_clone_keys_apart_from_its_parent(monkeypatch):
 
     assert len(client.models.calls) == 2
     # Parent and clone are separate memo entries, so neither evicted the other.
-    assert memo.stats().entries == 2
-
-
-@pytest.mark.parametrize(("seed", "next_seed"), [(1, 2), (None, 1)], ids=["seeded", "unseeded"])
-def test_a_reseeded_clone_shares_the_memo_and_is_never_coalesced_with_its_parent(
-    monkeypatch, search_settings, seed, next_seed
-):
-    """Concurrent identical calls from a client and its reseeded clone both reach the model,
-    each under its own seed, and each answer is then a memo hit for its own seed."""
-    search_settings(llm_seed=None)
-    memo = _memo()
-    llm, client = _llm(monkeypatch, _response(), memo=memo, seed=seed)
-    clone = reseeded(llm)
-
-    async def both():
-        return await asyncio.gather(_call(llm), _call(clone))
-
-    asyncio.run(both())
-    asyncio.run(both())
-
-    assert len(client.models.calls) == 2
-    assert {call[2].seed for call in client.models.calls} == {seed, next_seed}
     assert memo.stats().entries == 2
 
 

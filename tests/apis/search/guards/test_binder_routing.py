@@ -47,11 +47,17 @@ def test_only_core_routes_a_request_to_its_binder():
 
 
 class _CountingBinder(GeminiBinder):
+    """Counts its binds in a list its shallow copies share."""
+
     def __init__(self) -> None:
-        self.binds = 0
+        self.bound: list[object] = []
+
+    @property
+    def binds(self) -> int:
+        return len(self.bound)
 
     async def bind(self, request, *, llm):
-        self.binds += 1
+        self.bound.append(request)
         return await super().bind(request, llm=llm)
 
 
@@ -86,9 +92,10 @@ def test_a_parsed_request_routes_on_its_parts_whatever_raw_query_it_echoes():
     assert core._routing_text(parsed("life expectancy", None)) not in routed
 
 
-def test_the_default_binder_keys_as_before_the_routing():
-    """Under the default settings the request routes to the Gemini binder, whose name and
+def test_the_gemini_binder_keys_as_before_the_routing(search_settings):
+    """Under `binder="gemini"` the request routes to the Gemini binder, whose name and
     model are the ones the response cache key held before the routing."""
+    search_settings(binder="gemini")
     binder = binder_choice.configured_binder("fertility rate in Kenya")
 
     assert (binder.name, binder.model, binder.reads_query_text) == (
@@ -96,6 +103,19 @@ def test_the_default_binder_keys_as_before_the_routing():
         config.settings().engine_model,
         False,
     )
+
+
+def test_the_default_binder_is_jev_and_refuses_to_start_without_a_key(monkeypatch):
+    """With no SEARCH_BINDER the app binds on Jev, as dfo-dev and dfo-prod do, and without
+    TYPESAFE_API_KEY it refuses to start."""
+    monkeypatch.delenv("SEARCH_BINDER", raising=False)
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    defaults = config.SearchSettings()
+    assert defaults.binder == "jev"
+    monkeypatch.setattr(config, "SETTINGS", defaults)
+
+    with pytest.raises(RuntimeError, match="TYPESAFE_API_KEY"):
+        app.search_surface()
 
 
 @pytest.mark.parametrize("binder", ["jev", "shadow"])

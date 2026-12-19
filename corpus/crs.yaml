@@ -634,6 +634,7 @@
 
 - id: dq-crs-055
   query: how fast has Canadian aid to Haiti grown
+  studio_routing: true
   why: '''How fast has it grown'' asks for a growth operation over the year axis; DAC2a answers in net disbursements, the OECD''s convention for a recipient total.'
   reuse: panel/crs-047
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: growth, breakdown: none, door: raw_text, phrasing: casual}

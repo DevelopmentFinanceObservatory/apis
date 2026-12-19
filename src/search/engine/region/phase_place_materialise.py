@@ -819,7 +819,7 @@ async def _plan_alternates(state: ResolveState) -> _AdmissionPlan:
 def _open_axes(state: ResolveState) -> OpenAxes:
     """The axes the part leaves open for the elected shape (`status_rule.open_axes`). The
     frame names a stat type when a measure word states one, a form when a reader or the
-    quantity read's model read one or that model read a denominator, and a price basis when the words
+    part's posted quantity states one or names a denominator, and a price basis when the words
     match a measurement qualifier or leave a price-basis phrase unread."""
     frame = state.frame
     measure = frame.measure if frame is not None else None

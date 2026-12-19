@@ -4,9 +4,10 @@ Every key hashes RFC 8785 canonical JSON with SHA-256. The layers' shared scope
 includes request options, the engine fingerprint, day, graph generation,
 coverage stamp, and conversion catalogue revision; token changes invalidate
 both layers.
-Layer 1 adds the normalised query. Layer 2 adds the effective extraction
-and raw-text signals, or a parsed request's input with the scope each part states in
-place of the user's message and included entries (`parsed_key`). The part memo keys a
+Layer 1 adds the normalised query and the reader expected to read it. Layer 2 adds a
+client's parsed request's input with the scope each part states in place of the user's
+message and included entries (`parsed_key`), and for a raw_text query a reader read, the
+interpreted request with the reader (`interpreted_key`). The part memo keys a
 resubmitted identity on its whole payload, the engine options and the same stamps.
 The `l1_`, `l2_` and `m_` prefixes separate keys.
 Entry encoding and storability checks also live here.
@@ -14,21 +15,20 @@ Entry encoding and storability checks also live here.
 
 from __future__ import annotations
 
+import dataclasses
+import enum
 import hashlib
+import json
 from collections.abc import Mapping, Sequence
-from collections.abc import Set as AbstractSet
-from dataclasses import asdict
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import rfc8785
 from pydantic import BaseModel
 
 from dfo_apis.search.models.doors.request import (
-    Operation,
     ParsedInput,
     ResolveOptions,
     ResubmitIdentityPayload,
-    SourceMention,
 )
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
@@ -55,13 +55,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
     UNIT_CONVERSION_UNAVAILABLE,
 )
-from dfo_apis.search.reading.matches.qualifier_match import (
-    CodedQualifier,
-    QualifierMatch,
-    recall_text,
-)
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
@@ -93,7 +87,7 @@ _UNSTORABLE_WARNING_CODES = frozenset(
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
+    from search.engine.entry.interpreted import InterpretedRequest
 
 
 def _resolved_options(options: ResolveOptions | None, *, max_candidates: int) -> dict[str, object]:
@@ -136,9 +130,11 @@ def scope_document(
     un_system_enabled: bool,
     definition_rows: bool,
     bundle: bool = False,
-    studio_routing: Mapping[str, object] | None = None,
+    studio_routing: bool = False,
     party_totals_left_out: bool = False,
     counts_bound_options: bool = False,
+    row_identities: bool = False,
+    unread_base_warned: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -165,15 +161,20 @@ def scope_document(
     captured once and invalidates both layers when it changes. `bundle` marks a request
     that streams trailing events: its entry is the event bundle (`to_bundle`), which a
     buffered request's entry is not. Without trailing events both transports answer the
-    same response and share one entry. `studio_routing` is the routing a routed request runs
-    under (`studio_router.StudioRouting.key_document`), None for any other request, so a
-    routed answer is never served to a request that did not ask for routing, nor to one
-    routed under other thresholds or questions. `party_totals_left_out` is whether the
-    request's fresh answers leave party totals out of their previews
+    same response and share one entry. `studio_routing` is whether the request routes to
+    Studio (`studio_routing.routes`), so a routed answer is never served to a request that
+    did not ask for routing. `party_totals_left_out` is whether the request's fresh answers
+    leave party totals out of their previews
     (`observations.party_totals.leaves_party_totals_out`), as route 4's do.
     `counts_bound_options` is whether its answers count the other values of a bound slot
-    (`bound_options.counts_bound_options`), as routes 4 and 7 do. Each member appears only
-    when it is true, so a version 1 request keys as it did without it.
+    (`bound_options.counts_bound_options`), as routes 4 and 7 do. Each of these two members
+    appears only when it is true, so a version 1 request keys as it did without it.
+    `row_identities` is whether the entry stores its source rows' identities (`to_entry`),
+    so an entry stored without them never serves a process whose `/v2` routes read them. The
+    member appears only when it is true. `unread_base_warned` is whether the request warns
+    of a posted base it reads no base from (`unread_base.warns_unread_bases`), as route 4's
+    do, so a warned answer never serves a version 1 request. The member appears only when it
+    is true.
     """
     document = {
         "schema_version": schema_version,
@@ -194,12 +195,16 @@ def scope_document(
         "origin_catalogue": origin_catalogue,
         "un_system_enabled": un_system_enabled,
         "bundle": bundle,
-        "studio_routing": dict(studio_routing) if studio_routing is not None else None,
+        "studio_routing": studio_routing,
     } | ({"definition_rows": True} if definition_rows else {})
     if party_totals_left_out:
         document["party_totals_left_out"] = True
     if counts_bound_options:
         document["counts_bound_options"] = True
+    if row_identities:
+        document["row_identities"] = True
+    if unread_base_warned:
+        document["unread_base_warned"] = True
     return document
 
 
@@ -208,318 +213,12 @@ def _digest(prefix: str, document: dict) -> str:
     return f"{prefix}_{hashlib.sha256(canonical).hexdigest()}"
 
 
-class KeyedExclusion(NamedTuple):
-    """A stretch of the query the layer-2 key states (`layer2_key`): `stretch`, `parts`, the
-    positions in the request's variables of the parts it qualifies, and `quoted`, whether the
-    response can quote its words: one a part judges or discloses, and one leaving out an
-    organisation by its bare name, whose warning quotes it ("excluding the World Bank").
-    Any other stretch leaves out sources alone, which the source scope applies, and the
-    response shows its sources and not its words ("excluding data from the CRS")."""
-
-    stretch: LeftOut
-    parts: tuple[int, ...]
-    quoted: bool
-
-
-def _exclusions_document(
-    exclusions: Sequence[KeyedExclusion], *, parts: int
-) -> list[dict[str, list[dict[str, object]]]]:
-    """What the `exclusions` qualifying each of `parts` parts leave out, in part order: the
-    sources the unquoted stretches leave out, each by its references, its reading and the
-    parties it may name (`_excluded_source_document`), and each quoted stretch with the words
-    it judges, the words naming what it leaves out and its sources, each list sorted. Two
-    wordings that leave the same sources out of the same parts, with no words the response
-    quotes, key alike: "excluding data from the CRS" and "leaving out CRS data"; one source
-    read as an organisation by its bare name, as an organisation publishing the numbers and
-    as a table keys apart, since only the first warns."""
-
-    def ordered(documents: list[dict[str, object]]) -> list[dict[str, object]]:
-        unique = {rfc8785.dumps(document): document for document in documents}  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
-        return [unique[key] for key in sorted(unique)]
-
-    out: list[dict[str, list[dict[str, object]]]] = []
-    for part in range(parts):
-        held = [exclusion for exclusion in exclusions if part in exclusion.parts]
-        out.append(
-            {
-                "sources": ordered(
-                    [
-                        _excluded_source_document(source)
-                        for exclusion in held
-                        if not exclusion.quoted
-                        for source in exclusion.stretch.sources
-                    ]
-                ),
-                "quoted": ordered(
-                    [
-                        {
-                            "phrase": exclusion.stretch.phrase,
-                            "shown": exclusion.stretch.shown,
-                            "left_out": sorted(exclusion.stretch.things),
-                            "sources": ordered(
-                                [
-                                    _excluded_source_document(source)
-                                    for source in exclusion.stretch.sources
-                                ]
-                            ),
-                        }
-                        for exclusion in held
-                        if exclusion.quoted
-                    ]
-                ),
-            }
-        )
-    return out
-
-
-def _excluded_source_document(source: ExcludedSource) -> dict[str, object]:
-    """A source a stretch leaves out, as the response reads it: its references, its reading,
-    an organisation named by its bare name (`organisation`), an organisation publishing the
-    numbers (`publisher`) or a table (`source`), and the parties the entity pack stores for
-    it, which an organisation's warning may name."""
-    reading = (
-        ("publisher" if source.publisher else "organisation") if source.organisation else "source"
-    )
-    return {
-        "refs": sorted(source.refs),
-        "reading": reading,
-        "parties": sorted(source.parties),
-    }
-
-
-def layer1_key(*, query: str, scope: dict) -> str:
-    """Key on the normalised query string alone, on top of the shared scope."""
-    document = {"scope": scope, "query": normalise_query(query)}
+def layer1_key(*, query: str, reader: str, scope: dict) -> str:
+    """Key on the normalised query string and the `reader` that reads it
+    (`EntryParams.read_by`), on top of the shared scope, so a reading by one reader never
+    serves a request another reader would read."""
+    document = {"scope": scope, "query": normalise_query(query), "reader": reader}
     return _digest("l1", document)
-
-
-def _qualifier_match_sort_key(match: QualifierMatch) -> tuple[str, str, str, str]:
-    """Sort matches by their four string fields for stable cache keys."""
-    return (match.code_system, match.code_dcid, match.source, match.matched_text)
-
-
-def _coded_qualifier_sort_key(
-    qualifier: CodedQualifier,
-) -> tuple[str, tuple[tuple[str, str, str, str], ...]]:
-    """Sort by phrase and sorted match content, independent of extraction order."""
-    return (
-        qualifier.phrase,
-        tuple(_qualifier_match_sort_key(match) for match in qualifier.matches),
-    )
-
-
-def _variable_qualifiers_document(
-    variables: Sequence[str], variable_qualifiers: Sequence[tuple[CodedQualifier, ...]]
-) -> dict[str, dict[str, object]]:
-    """Build each variable's qualifier sidecar for the layer-2 key.
-
-    `recall_text` preserves extraction order because that order can change the
-    composed retrieval input. The qualifier list is sorted by content because
-    binding and warnings depend on its set, not extraction order. Variables
-    without qualifiers are omitted. Both input sequences are parallel.
-    """
-    return {
-        variable: {
-            "recall_text": recall_text(variable, qualifiers),
-            "qualifiers": [
-                {
-                    "phrase": qualifier.phrase,
-                    "matches": [
-                        asdict(match)
-                        for match in sorted(qualifier.matches, key=_qualifier_match_sort_key)
-                    ],
-                }
-                for qualifier in sorted(qualifiers, key=_coded_qualifier_sort_key)
-            ],
-        }
-        for variable, qualifiers in zip(variables, variable_qualifiers, strict=True)
-        if qualifiers
-    }
-
-
-def _per_variable_document(
-    variables: Sequence[str], items: Sequence[Sequence[Operation | SourceMention]]
-) -> dict[str, list[dict[str, object]]]:
-    """Build each variable's operations or source mentions for the layer-2 key, in query
-    order.
-
-    Order is kept because each part echoes them in that order. Variables without any are
-    omitted. Both input sequences are parallel.
-    """
-    return {
-        variable: [item.model_dump(mode="json") for item in variable_items]
-        for variable, variable_items in zip(variables, items, strict=True)
-        if variable_items
-    }
-
-
-def layer2_key(
-    *,
-    variables: Sequence[str],
-    entities: Sequence[ExtractedEntity],
-    dates: Sequence[ExtractedDate],
-    dropped_qualifiers: Sequence[str],
-    variable_qualifiers: Sequence[tuple[CodedQualifier, ...]],
-    operations: Sequence[tuple[Operation, ...]],
-    sources: Sequence[tuple[SourceMention, ...]],
-    role_contradictions: Sequence[Mapping[str, object]],
-    query_text_qualifier_matches: Sequence[Mapping[str, object]],
-    query_text_qualifier_ties: Sequence[Mapping[str, object]],
-    query_text_qualifier_readings: Sequence[Mapping[str, object]],
-    query_text_qualifier_occurrences: Sequence[Mapping[str, object]],
-    unsupported_qualifier_phrases: Sequence[str],
-    declared_default_trigger_words: Sequence[Mapping[str, str]],
-    declared_default_slots_named: Sequence[str],
-    scope: dict,
-    query_text_value_source: str | None = None,
-    sources_alone: Sequence[str] | None = None,
-    source_codes: Sequence[str | None] = (),
-    unit_texts: Sequence[str | None] = (),
-    separate: Sequence[bool] = (),
-    written_variable_phrases: Sequence[str | None] = (),
-    every_member_axes: Sequence[str | None] = (),
-    extraction_warnings: Sequence[Warning] = (),
-    measure_qualifiers: Sequence[tuple[str, ...]] = (),
-    open_axes: Sequence[frozenset[str]] = (),
-    stated_scopes: Sequence[Mapping[str, object] | None] = (),
-    exclusions: Sequence[KeyedExclusion] = (),
-    source_requests: AbstractSet[
-        tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]
-    ] = frozenset(),
-    unread_sources: Sequence[str] = (),
-) -> str:
-    """Key the effective extraction and raw-text signals over the shared scope.
-
-    Full entity objects preserve directional roles. `variable_qualifiers`
-    retains typed phrases absent from `variables`. Phrase text reaches warnings
-    and resolved qualifiers. Its `recall_text` stays in extraction order because
-    phrase containment can change the retrieval input, while qualifier records
-    are sorted because binding depends on their set. `operations` runs parallel to
-    `variables`. Each part echoes its operations and passes their phrases to binding. `sources` runs
-    parallel to `variables` too: the source mentions each part compiles, in query order, as
-    the part echoes them, so "aid to Kenya" and "aid to Kenya excluding the CRS" keep
-    separate entries. `source_codes` runs parallel to `variables` when given and has the
-    publisher code the query names for each (`source_code.scan_source_codes`). The key states
-    them and adds nothing when none is written. `unit_texts` runs parallel to `variables`
-    when given and has the unit text extraction peeled from each
-    (`ExtractionResult.unit_texts`), the part's unit request beside the request-wide
-    one `dropped_qualifiers` contains. The key states them and adds nothing when none is peeled.
-    `measure_qualifiers` runs parallel to `variables` when given and has the words that
-    narrow each variable's measure, which only its part reads. The key states the
-    variables that have some and adds nothing when none has. `open_axes` runs parallel to
-    `variables` when given and has the flow roles each part asks one value per member of
-    (`role_text.breakdown_axis`), read off phrases with the query's prepositions. The key
-    states the variables that have some and adds nothing when none has.
-    `separate` runs parallel to `variables` when given and marks each variable compared
-    with the others, which never folds (`same_shape.fold_key`). The key states the marked
-    positions and adds nothing when none is marked.
-    `stated_scopes` runs parallel to `variables` when given and has the scope entries and
-    total intent each part's words state (`stated_scope.intake_key_document`), None for a
-    part whose words state none, so "ODA to Kenya", "bilateral ODA to Kenya" and "net ODA
-    to Kenya" key apart whatever their extractions. The key states them and
-    adds nothing when no part states any.
-    `exclusions` are the stretches of the query blanked or disclosed (`KeyedExclusion`).
-    The blanked text does not contain them, and each moves the source scope, departures or
-    warnings of the parts it qualifies, so the key states, per part, what the stretches
-    qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
-    `source_requests` are the door read's source requests as they compile
-    (`exclusion_read.QueryReading.requested`): each phrase and `edition` with its items'
-    references, kinds and publisher flags. The publisher flag indicates whether an
-    organisation is contested or the source, and the phrase and `edition` identify which dropped
-    qualifiers a source applies and whether the text names sources alone, though the derived
-    mentions can match, so the key states them, and adds nothing when there is none.
-    `unread_sources` are the words of each source the text names that nothing read
-    (`source_scan.SourceScan.unread`), each of which departs as not applied; the key states
-    them only when there is one.
-
-    The raw-text signals cover role contradictions, query-text qualifier matches,
-    ties and two-reading spans, every place a row of any system names a query-text word
-    (`qualifier_match.qualifier_occurrences`, which decides each shape vocabulary's
-    reading), unsupported phrases, declared-default trigger words, the
-    slots with a declared default whose plain name the query names, the stretch of the query
-    that writes each variable (`written_phrase.written_phrase`), which the key states only
-    when one is given, the flow axis each dropped qualifier asks every member of (`role_text.every_member_axis`),
-    which the key states only when one does, and the warnings extraction adds to the answer
-    (`extraction_warnings`): a relative date the parser could not read, quoting its wording,
-    and the variable and qualifier caps, counting what the model named before them. The key
-    states those only when there is one.
-    `query_text_value_source` has the single-variable query whose words ground drafted
-    values. Their names can come from graph taxonomies known only after retrieval, so
-    the whole source participates in the key.
-
-    `sources_alone` applies, for a request of several parts whose text names sources and
-    nothing else (`source_scan.sources_alone`), the text's words for each part's tables
-    (`SourcesAlone.table_words`). Those words decide whether the request answers as a
-    catalogue question or a resolution, and another wording of the same extraction can give
-    other words, so the key states them, only when they are given.
-    """
-    document = {
-        "scope": scope,
-        "variables": list(variables),
-        "entities": [entity.model_dump(mode="json") for entity in entities],
-        "dates": [date.model_dump(mode="json") for date in dates],
-        "dropped_qualifiers": list(dropped_qualifiers),
-        "variable_qualifiers": _variable_qualifiers_document(variables, variable_qualifiers),
-        "operations": _per_variable_document(variables, operations),
-        "sources": _per_variable_document(variables, sources),
-        "role_contradictions": list(role_contradictions),
-        "query_text_qualifier_matches": list(query_text_qualifier_matches),
-        "query_text_qualifier_ties": list(query_text_qualifier_ties),
-        "query_text_qualifier_readings": list(query_text_qualifier_readings),
-        "query_text_qualifier_occurrences": list(query_text_qualifier_occurrences),
-        "unsupported_qualifier_phrases": list(unsupported_qualifier_phrases),
-        "declared_default_trigger_words": [dict(word) for word in declared_default_trigger_words],
-        "declared_default_slots_named": list(declared_default_slots_named),
-    }
-    if exclusions:
-        document["exclusions"] = _exclusions_document(exclusions, parts=len(variables))
-    if unread_sources:
-        document["unread_sources"] = list(unread_sources)
-    if source_requests:
-        document["source_requests"] = sorted(
-            (
-                [
-                    phrase,
-                    edition,
-                    [[sorted(refs), kind, publisher] for refs, kind, publisher in items],
-                ]
-                for phrase, edition, items in source_requests
-            ),
-            key=repr,
-        )
-    if query_text_value_source is not None:
-        document["query_text_value_source"] = " ".join(query_text_value_source.split())
-    if sources_alone is not None:
-        document["sources_alone"] = list(sources_alone)
-    if any(code is not None for code in source_codes):
-        document["source_codes"] = list(source_codes)
-    if any(text is not None for text in unit_texts):
-        document["unit_texts"] = list(unit_texts)
-    if any(measure_qualifiers):
-        document["measure_qualifiers"] = {
-            variable: list(phrases)
-            for variable, phrases in zip(variables, measure_qualifiers, strict=True)
-            if phrases
-        }
-    if any(open_axes):
-        document["open_axes"] = {
-            variable: sorted(axes)
-            for variable, axes in zip(variables, open_axes, strict=True)
-            if axes
-        }
-    if any(stated is not None for stated in stated_scopes):
-        document["stated_scopes"] = list(stated_scopes)
-    if separate_positions := [i for i, marked in enumerate(separate) if marked]:
-        document["separate"] = separate_positions
-    if any(phrase is not None for phrase in written_variable_phrases):
-        document["written_variable_phrases"] = list(written_variable_phrases)
-    if any(axis is not None for axis in every_member_axes):
-        document["every_member_axes"] = list(every_member_axes)
-    if extraction_warnings:
-        document["extraction_warnings"] = [
-            warning.model_dump(mode="json") for warning in extraction_warnings
-        ]
-    return _digest("l2", document)
 
 
 def parsed_key(
@@ -530,12 +229,11 @@ def parsed_key(
 ) -> str:
     """Key a parsed request's input over the shared scope, on layer 2.
 
-    The posted parts are the extraction a raw-text request derives, and every field of
-    them, and the raw query its echo includes, reaches the answer. The user's message and
-    the included entries reach it only through the scope entries each part is posted with,
-    so they enter as `stated_scopes`, parallel to the deduplicated parts
-    (`stated_scope.intake_key_document`, None for a part posted with none), as the raw-text
-    door keys them (`layer2_key`). Two messages that state no scope share an entry. A
+    Every field of the posted parts, and the raw query its echo includes, reaches the
+    answer. The user's message and the included entries reach it only through the scope
+    entries each part is posted with, so they enter as `stated_scopes`, parallel to the
+    deduplicated parts (`stated_scope.intake_key_document`, None for a part posted with
+    none). Two messages that state no scope share an entry. A
     stated entry includes its words' offsets in the message (`Entry.origin`), so messages
     worded apart key apart even where they state the same scope. The key states them and
     adds nothing when no part is posted any."""
@@ -546,6 +244,84 @@ def parsed_key(
     if any(stated is not None for stated in stated_scopes):
         document["stated_scopes"] = list(stated_scopes)
     return _digest("l2", document)
+
+
+def interpreted_key(
+    *,
+    request: InterpretedRequest,
+    scope: dict,
+    reader: str,
+    sources_alone: bool,
+    read_warnings: Sequence[Warning],
+) -> str:
+    """Key a request a reader read from a raw_text query on what its fan-out reads, on
+    layer 2: its `InterpretedRequest`, every part's every field but `pointer` (each
+    part's stated scope as `stated_scope.intake_key_document` states it), with the
+    `reader` and whether the query names sources alone (`parser_parts.parsed_sources_alone`),
+    which turns a request whose parts yield no measure into a catalogue answer, and the
+    `read_warnings` of what the reading's clamp left out (`parser_read.clamped`), which the
+    answer states: a reading clamped to six measures and a reading of those six read as one
+    request but warn apart. Two wordings
+    share an entry exactly when they read as the same request; the echo, the one place the
+    answer quotes the query whole, belongs to the hit (`response_cache_flow`). The request's
+    step `timing` is not read."""
+    document: dict[str, object] = {
+        "scope": scope,
+        "reader": reader,
+        "sources_alone": sources_alone,
+        "read_warnings": _plain(list(read_warnings)),
+        "request": {
+            "door": request.door,
+            "query_text": request.query_text,
+            "unclaimed": list(request.unclaimed),
+            "members_in_words": request.members_in_words,
+            "name_corrections": _plain(request.name_corrections),
+            "parts": [
+                {
+                    field.name: intake_key_document(part.scope_intake)
+                    if field.name == "scope_intake"
+                    else _plain(getattr(part, field.name))
+                    for field in dataclasses.fields(part)
+                    if field.name != "pointer"
+                }
+                for part in request.parts
+            ],
+        },
+    }
+    return _digest("l2", document)
+
+
+def _plain(value: object) -> object:
+    """`value` as JSON a key states: a model as its JSON dump, a dataclass as its fields,
+    a mapping with its keys as text, a set in a fixed order, a sequence as a list.
+
+    Raises:
+        TypeError: `value` is of a type a key cannot state, which a new field of the
+            interpreted request must be taught before it keys anything.
+    """
+    if value is None or isinstance(value, str | bool | int | float):
+        return value
+    if isinstance(value, enum.Enum):
+        return _plain(value.value)
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {
+            "__type__": type(value).__name__,
+            **{
+                field.name: _plain(getattr(value, field.name))
+                for field in dataclasses.fields(value)
+            },
+        }
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, set | frozenset):
+        return sorted(
+            (_plain(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True)
+        )
+    if isinstance(value, list | tuple):
+        return [_plain(item) for item in value]
+    raise TypeError(f"a cache key cannot state {type(value).__name__}")
 
 
 def part_memo_key(
@@ -620,15 +396,16 @@ def part_memo_key(
 # ---------------------------------------------------------------------------
 
 
-def to_entry(response: ResolveResponse) -> tuple[bytes, int]:
+def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its retained byte length.
 
-    The bytes include `kind`, so `from_entry` restores the same kind, and every source
-    row's `identity` (`ROW_IDENTITY_CONTEXT`), so a restored row posts the identity it
-    minted. The store keeps these bytes. A parsed-dict size estimate would undercount
+    The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
+    they also include every source row's `identity` (`ROW_IDENTITY_CONTEXT`), which the `/v2`
+    projection of a restored row reads. The store keeps these bytes. A parsed-dict size estimate would undercount
     memory by 2.65 to 2.75 times on recorded responses.
     """
-    encoded = response.model_dump_json(context=ROW_IDENTITY_CONTEXT).encode("utf-8")
+    context = ROW_IDENTITY_CONTEXT if row_identities else None
+    encoded = response.model_dump_json(context=context).encode("utf-8")
     return encoded, len(encoded)
 
 
@@ -698,12 +475,12 @@ class _Bundle(BaseModel):
     done: _StoredDone
 
 
-def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
+def to_bundle(events: Sequence[Event], *, row_identities: bool = False) -> tuple[bytes, int]:
     """Encode a finished SSE stream from its `response` event to its `done` event.
 
     The bytes use the SSE surface (`serialize_sse`'s context and null rule), so a restored
-    event serialises to the frame the first run sent, and keep every source row's
-    `identity` (`ROW_IDENTITY`), which that frame omits.
+    event serialises to the frame the first run sent. With `row_identities` they keep every
+    source row's `identity` (`ROW_IDENTITY`), which that frame omits.
     """
     *streamed, done = events
     assert isinstance(done, DoneEvent)
@@ -711,7 +488,9 @@ def to_bundle(events: Sequence[Event]) -> tuple[bytes, int]:
         events=streamed,
         done=_StoredDone(warnings=done.warnings, late_departures=done.late_departures),
     )
-    context = {"surface": "sse", ROW_IDENTITY: True}
+    context: dict[str, object] = {"surface": "sse"}
+    if row_identities:
+        context[ROW_IDENTITY] = True
     encoded = bundle.model_dump_json(exclude_none=True, context=context).encode()
     return encoded, len(encoded)
 

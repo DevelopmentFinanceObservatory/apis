@@ -78,7 +78,7 @@ def test_every_configured_model_has_a_price_and_an_unknown_one_refuses():
 
 
 def test_every_model_named_in_search_code_has_a_price():
-    """A model id written as a literal, such as the Studio router's Jev model, is priced too."""
+    """A model id written as a literal, such as a setting's default, is priced too."""
     import re
     from pathlib import Path
 
@@ -88,7 +88,7 @@ def test_every_model_named_in_search_code_has_a_price():
     named = {
         match
         for path in root.rglob("*.py")
-        for match in re.findall(r'model="((?:jev|gemini)-[^"]+)"', path.read_text(encoding="utf-8"))
+        for match in re.findall(r'= ?"((?:jev|gemini)-[^"]+)"', path.read_text(encoding="utf-8"))
     }
     assert named, "the scan found no model literals"
     assert sorted(named - set(PRICES)) == []

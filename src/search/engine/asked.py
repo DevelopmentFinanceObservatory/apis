@@ -117,8 +117,6 @@ logger = logging.getLogger(__name__)
 
 # The warning codes about how the question was read (`PartAsked.warnings`).
 READING_WARNING_CODES: frozenset[str] = frozenset(get_args(ReadingWarningCode.__value__))
-# Those a part states itself. The exclusions it records state its query_qualifier_dropped.
-_PART_READING_CODES = READING_WARNING_CODES - {"query_qualifier_dropped"}
 # Slot provenances that say the request's words bound the slot's value.
 _NAMED_PROVENANCES = frozenset({"text_recognized", "declared_grouping"})
 
@@ -275,7 +273,8 @@ def part_asked(
     (`RegionResult.asked_exclusions`), then each ``idle`` mention, one that removed nothing
     (`RegionResult.idle_exclusions`), under `spec`'s measure_id (`measure_id`), at most
     `MAX_ASKED_EXCLUSIONS`, and the warnings about how the question was read among
-    ``warnings``, the part's (`PartAsked.warnings`, `reading_warnings`), and among
+    ``warnings``, the part's less those the exclusions record states again
+    (`PartAsked.warnings`, `reading_warnings`), and among
     ``stated``, the response's that the part leaves unapplied, under the same measure_id; a
     posted part includes its origin's or its echo's.
 
@@ -341,13 +340,24 @@ def part_asked(
             ),
         ][:MAX_ASKED_EXCLUSIONS]
     )
-    read = (
-        origin.asked.warnings
-        if origin is not None
-        else reading_warnings(
-            spec, [warning for warning in warnings if warning not in noted_stated], stated=stated
+    if origin is None:
+        # The exclusions record states its warnings again, so the reading warnings
+        # leave those out (`source_choice.asked_exclusion_warnings`).
+        restated = {
+            (warning.code, warning.message)
+            for warning in asked_exclusion_warnings(spec, exclusions, measure=measure_id(identity))
+        }
+        read = reading_warnings(
+            spec,
+            [
+                warning
+                for warning in warnings
+                if warning not in noted_stated and (warning.code, warning.message) not in restated
+            ],
+            stated=stated,
         )
-    )
+    else:
+        read = origin.asked.warnings
     if origin is not None:
         recorded = (
             None
@@ -803,8 +813,9 @@ def reading_warnings(
 ) -> list[AskedWarning]:
     """`spec`'s `asked` record of the warnings about how its question was read, under its
     measure_id, at most `MAX_ASKED_WARNINGS`: each of `warnings`, the part's, unscoped
-    or under `spec`'s spec_id, whose code a part states (`retrieval_score_weak`,
-    `slot_defaulted`), then each of `stated`, the response's warnings whose phrase this
+    or under `spec`'s spec_id, with a reading code (`retrieval_score_weak`,
+    `slot_defaulted`, or `query_qualifier_dropped` for a phrase the part leaves
+    unapplied), then each of `stated`, the response's warnings whose phrase this
     part leaves unapplied (`RegionResult.unapplied_qualifier_warnings`), on the response."""
     measure = measure_id(spec.definition.identity)
     own = [
@@ -815,7 +826,7 @@ def reading_warnings(
             measure=measure,
         )
         for warning in warnings
-        if warning.code in _PART_READING_CODES and warning.spec_id in (None, spec.spec_id)
+        if warning.code in READING_WARNING_CODES and warning.spec_id in (None, spec.spec_id)
     ]
     response = [
         AskedWarning(

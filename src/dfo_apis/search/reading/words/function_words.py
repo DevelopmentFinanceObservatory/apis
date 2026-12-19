@@ -1,7 +1,6 @@
 """The closed lists of words that name nothing a query restricts.
 
-Extraction reads them when it restores a variable's word order and when it judges a
-dropped qualifier, and the qualifier coverage rule (`phase_rank_bind._coverage_records`)
+The qualifier coverage rule (`phase_rank_bind._coverage_records`)
 reads `FUNCTION_WORDS`, `AMOUNT_WORDS`, `DATA_WORDS` and `FLOW_VERBS` as words no
 reader needs to cover, `RATIO_WORDS` on a shape that divides by a denominator,
 `COUNT_WORDS` on a shape that measures a count, and `PERSON_WORDS` on one that counts
@@ -28,13 +27,6 @@ JOINING_PREPOSITIONS = frozenset(
     }
 )  # fmt: skip
 
-# Prepositions that restrict what they attach ("aid excluding debt relief").
-RESTRICTING_PREPOSITIONS = frozenset(
-    {
-        "excluding", "including", "except", "without", "under", "about", "among", "through",
-        "towards", "toward", "via", "against", "during", "outside", "beyond",
-    }
-)  # fmt: skip
 
 # Joining words that do not restrict the query,
 # joining prepositions, pronouns, auxiliaries and the possessive "s".
@@ -118,8 +110,8 @@ INTERJECTION = re.compile(
 )
 
 # The words that negate or exclude what follows: an exclusion read starts each stretch it
-# leaves out at one (`exclusion_read._pieces`), a scope phrase's origin starts at the one
-# before it (`stated_scope._cue_start`), and a measure value's name after one in its stretch
+# leaves out at one (`exclusion_admission._pieces`), a scope phrase's origin starts at the one
+# before it (`stated_scope.negation_start`), and a measure value's name after one in its stretch
 # names nothing (`qualifier_match.measure_values_named`). An interjection (`INTERJECTION`)
 # is no cue.
 NEGATION_CUE = re.compile(

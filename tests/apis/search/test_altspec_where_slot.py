@@ -1,8 +1,8 @@
 """Test that candidate specs bind their place in the where slot.
 
 The Nigeria remittances golden (remittances-pct-gdp-nigeria), which offers two shares of
-GDP, checks alternate sentences, identity hashes, and StatVar slot values with offline
-fixtures.
+GDP, checks alternate sentences, identity hashes, and StatVar slot values offline. Its bind
+reply is the hand-built `REMITTANCES_CANDIDATES`, since the sampled one answers definite.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
 )
 from search.engine.spec_build import entity_from_resolved
+from tests.apis.search.support._binders import REMITTANCES_CANDIDATES, KeyedBindReplyLLM
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -44,7 +45,10 @@ def _where_slot(slots: list[Slot]) -> Slot | None:
 
 
 def _candidates() -> CandidatesPart:
-    result = offline_resolve(ResolveRequest(input=RawTextInput(query=_QUERY)))
+    result = offline_resolve(
+        ResolveRequest(input=RawTextInput(query=_QUERY)),
+        llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES),
+    )
     part = result.parts[0]
     assert isinstance(part, CandidatesPart), (
         f"expected candidates for {_QUERY!r}, got status={part.status!r}"
@@ -84,7 +88,7 @@ class TestAlternateSpecSentencesIncludePlace:
             input=RawTextInput(query=_QUERY),
             response_options=ResolveOptions(),
         )
-        part = offline_resolve(req).parts[0]
+        part = offline_resolve(req, llm=KeyedBindReplyLLM(REMITTANCES_CANDIDATES)).parts[0]
         assert isinstance(part, CandidatesPart)
         for spec in part.candidates.specs:
             assert spec.resolved.rendered_sentence is not None
