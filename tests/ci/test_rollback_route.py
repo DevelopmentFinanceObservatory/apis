@@ -605,6 +605,8 @@ def test_a_rollback_checks_both_stores_in_the_serving_image_against_the_targets_
     ]
     assert all("--async" in call for call in calls if call[:3] == ["run", "jobs", "execute"])
     assert f"against the migrations of {older}." in ran.stdout
+    assert "datasets approves (execution migrate-datasets-x).\n" in ran.stdout
+    assert "gcloud logging read" not in ran.stdout
 
 
 def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commits_manifest(
@@ -627,6 +629,15 @@ def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commi
         for store, (_, module) in _STORES.items()
     ]
     assert f"against the migrations of {older}." in ran.stdout
+    # Its warning lines live in the execution's log alone, so each approval names the query.
+    for store in _STORES:
+        execution = f"migrate-{store}-x"
+        assert (
+            f"{store} approves (execution {execution}). A forward check prints any warning lines"
+            " to its log only: gcloud logging read"
+            f' \'labels."run.googleapis.com/execution_name"="{execution}"\''
+            " --project=p --freshness=1d --format='value(jsonPayload,textPayload)'"
+        ) in ran.stdout.splitlines()
 
 
 @pytest.mark.parametrize(

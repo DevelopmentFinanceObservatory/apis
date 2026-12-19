@@ -337,13 +337,31 @@ def _unapproved_pending_file(store: LiveDatasetStore):
     return fault
 
 
-@pytest.mark.parametrize("fault", ["digest", "approval"])
+def _recorded_file_the_image_lacks(store: LiveDatasetStore):
+    """A file an earlier deploy applied and a later commit removed: `up` refuses it."""
+
+    def fault(_other: dict[str, str], _monkeypatch) -> tuple[str, str]:
+        with store.transaction() as tx:
+            tx.execute(
+                f"INSERT INTO {_BOOKKEEPING_TABLE} (version, content_sha256) "
+                f"VALUES ('1099_gone.sql', '{'0' * 64}')"
+            )
+        return "migration_absent", "1099_gone.sql"
+
+    return fault
+
+
+@pytest.mark.parametrize("fault", ["digest", "approval", "absent"])
 def test_a_forward_deploy_still_refuses_a_digest_or_approval_fault(store, fault, monkeypatch):
     _v2_job(store)
     other = read_manifest(
         _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
     )
-    make = _changed_digest if fault == "digest" else _unapproved_pending_file(store)
+    make = {
+        "digest": _changed_digest,
+        "approval": _unapproved_pending_file(store),
+        "absent": _recorded_file_the_image_lacks(store),
+    }[fault]
     expected = make(other, monkeypatch)
 
     refusals = verify_compatible(connect=connect_live, other=other, direction="forward")
@@ -388,12 +406,18 @@ def _head_without(directory: Path, *names: str) -> dict[str, str]:
     }
 
 
+def _from(first: str) -> list[str]:
+    """The head's Datasets files from `first` on: an older image lacks every file after the
+    first one it lacks."""
+    return [name for name in migrate.migration_manifest() if name >= first]
+
+
 def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
     """`1021_v2_live_components.sql` is the first file added after account labelling, so an
-    image that has 1003 and lacks 1021 hashes `account:` pins."""
+    image that has 1003 and lacks 1021, and every file after it, hashes `account:` pins."""
     with store.transaction() as tx:
         _account_pin(tx)
-    other = _head_without(migrate.MIGRATIONS_DIR, "1021_v2_live_components.sql")
+    other = _head_without(migrate.MIGRATIONS_DIR, *_from("1021"))
 
     refusals = verify_compatible(connect=connect_live, other=other)
 
@@ -422,12 +446,12 @@ def _tie_1021_with_1020(store: LiveDatasetStore) -> None:
     [
         (
             _unreleased_version,
-            [name for name in migrate.migration_manifest() if name >= "1007"],
+            _from("1007"),
             ("precondition_rows", "1007_v2_version_release_nullable.sql", 1),
         ),
         (
             _tie_1021_with_1020,
-            ["1021_v2_live_components.sql"],
+            _from("1021"),
             ("history_ambiguous", "1021_v2_live_components.sql", None),
         ),
     ],
