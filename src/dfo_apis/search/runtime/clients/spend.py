@@ -14,7 +14,7 @@ call's usage afterwards. A client states whether it sends an output-token cap wi
 (`capped`). A price row billed per output token admits only a client that does
 (`dfo_apis.v2.limits.prices`). `LLM._fetch_text` sends its call within the output-token limit
 the reservation priced. A call whose outcome or usage is unknown, because it failed after it
-was sent or its reply reported no usage, keeps its reservation. A call proven never sent
+was sent or its reply reported no usage, is charged its full reservation. A call proven never sent
 settles to nothing. A retry reserves when it is sent. Under `UNMETERED` the clients reserve nothing and send every call as
 configured.
 
@@ -58,17 +58,20 @@ class SpendScope(Protocol):
         outputs: int = 1,
         calls: int = 1,
         capped: bool,
+        output_tokens: int | None = None,
     ) -> SpendHold:
         """Reserve the most `calls` calls of `model` can cost: `input_tokens` of input over
-        them all, and the model's output-token limit `outputs` times. `capped` says the client
-        sends the reservation's output-token limit with the call. A refusal raises, and the
+        them all, and the output-token limit `outputs` times. The limit is `output_tokens`, the
+        call's stage cap, within the model's own limit, or the model's limit when it is `None`.
+        `capped` says the client sends the reservation's output-token limit with the call. A refusal raises, and the
         call is not sent. A reservation made while the request is being admitted waits for
         that outcome first."""
         ...
 
-    def output_cap(self, model: str) -> int | None:
-        """The output-token limit a capped call of `model` is sent with under this scope, or
-        `None` when it is sent with none. Single-flighted calls key on it, so a flight never
+    def output_cap(self, model: str, *, output_tokens: int | None = None) -> int | None:
+        """The output-token limit a capped call of `model` at the stage cap `output_tokens` is
+        sent with under this scope, as `reserve` prices it, or `None` when it is sent with
+        none. Single-flighted calls key on it, so a flight never
         serves a caller whose call would be sent with another configuration."""
         ...
 

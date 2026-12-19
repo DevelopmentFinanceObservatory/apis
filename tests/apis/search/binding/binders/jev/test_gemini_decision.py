@@ -289,7 +289,9 @@ class _SpendLedger:
         self.events = events
         self.refusal = refusal
 
-    def reserve(self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0) -> Reservation:
+    def reserve(
+        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, spent: bool = False
+    ) -> Reservation:
         if self.refusal is not None:
             raise self.refusal
         self.events.append(("reserve", max_cost_micros))
