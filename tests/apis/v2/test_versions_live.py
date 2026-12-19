@@ -55,7 +55,7 @@ from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, discover_migrations
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -1476,6 +1476,54 @@ def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twi
     )
     _sql(statement)
     assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
+
+
+def test_facts_the_image_before_facts_format_writes_after_1023_are_rewritten_by_a_later_file(
+    store, tmp_path
+):
+    """The image that predates `facts_format` keeps writing its shape while it serves beside
+    1023. The migrations after 1023 leave a row in the stored shape untouched, row version
+    included, and bring such a row to the stored shape, after which route 10 serves it."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    later = [
+        path
+        for path in discover_migrations(MIGRATIONS_DIR)
+        if path.name > "1023_v2_version_stored_facts.sql"
+    ]
+    row = "SELECT facts::text, xmin::text FROM datasets.v2_version WHERE id = %s"
+    stored = _sql(row, cv)
+    for path in later:
+        _sql(path.read_text())
+    assert _sql(row, cv) == stored
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
+        "'{dimensions}', "
+        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
+        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
+        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
+        "|| jsonb_build_object('files', facts -> 'files' || %s::jsonb) "
+        "WHERE id = %s",
+        '{"codes": {"bytes": 9, "sha256": "' + "c" * 64 + '"}}',
+        cv,
+    )
+    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
+    assert unraised.get(path).status_code == 500
+
+    for migration in later:
+        _sql(migration.read_text())
+
+    facts = rig.client.get(path).json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["dimensions"] == [
+        {"name": "financingRecipient", "count": 2},
+        {"name": "years", "count": 1},
+    ]
+    ((rewritten,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    assert not schema_errors("StoredVersionFacts", rewritten), schema_errors(
+        "StoredVersionFacts", rewritten
+    )
 
 
 def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):

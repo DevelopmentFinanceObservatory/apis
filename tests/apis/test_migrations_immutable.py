@@ -190,6 +190,7 @@ _DATASET_STORE = {
     "1021_v2_live_components.sql": "a04515486471845848b7ab1f9f8808e252539d82b3fa4579d546730517fc4f1a",
     "1022_daily_count_reserved.sql": "9583c90f417e67f2519b700d616378415e7605f5446d76451f49f672fc2dfe98",
     "1023_v2_version_stored_facts.sql": "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4",
+    "1024_v2_version_unmarked_facts.sql": "c65d939f834a72e68f30fafcd12f8da5566bfde383612154fbbfd0d5a4af03cf",
 }
 
 _PRESENTATION_STORE = {
@@ -246,6 +247,7 @@ _PRESENTATION_STORE = {
     "1003_component_withdrawal.sql": "9c7e602d41591aede572a86b0640c91ca99885bb1f378dba61c111c86e049cb8",
     "1004_component_mapping_cursor.sql": "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
     "1005_citation_kind.sql": "fcb8e2d9666742f3ec6f574941f44d787e79117bdc13ed2ba94a5bb449c52b39",
+    "1006_citation_kind_cite_flags.sql": "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a",
 }
 
 
