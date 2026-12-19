@@ -8,13 +8,15 @@
 --   `facts_format` marker can hold them, and this removes them.
 -- - `facts_format` 1. Facts stored before the marker, and facts `admin migrate-pins` kept
 --   before `pin_migration.pinned_facts` wrote it, have none, and this adds it.
+-- - `files` with `csv` and `parquet` only (`facts.STORED_FILE_FORMATS`). A derived build wrote
+--   its `codes` file there too, and this removes it; the row's `files` keeps it.
 --
 -- Each statement rewrites only rows it has not already rewritten, so a second run changes
 -- nothing. An earlier image serves a rewritten row as it serves one its own writers store, so it
 -- runs beside rewritten rows.
 -- The migration runs once: a row such an image writes after it keeps `label`, or lacks
--- `facts_format`, until a later migration repeats these statements, and until then route 10
--- refuses a row with no marker.
+-- `facts_format`, until a later migration repeats these statements, and until then routes 8
+-- and 10, which both render through `version_facts`, refuse a row with no marker with a 500.
 SET LOCAL lock_timeout = '5s';
 
 UPDATE datasets.v2_version
@@ -42,3 +44,7 @@ WHERE facts ? 'trace' OR facts ? 'inputs';
 UPDATE datasets.v2_version
 SET facts = facts || '{"facts_format": 1}'::jsonb
 WHERE NOT facts ? 'facts_format';
+
+UPDATE datasets.v2_version
+SET facts = facts #- '{files,codes}'
+WHERE jsonb_typeof(facts -> 'files') = 'object' AND facts -> 'files' ? 'codes';

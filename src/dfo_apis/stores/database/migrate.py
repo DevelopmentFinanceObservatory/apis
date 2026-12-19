@@ -289,10 +289,14 @@ _ROLLBACK_SAFE = {
         "1232d35c386bccb312fa1eb2a884395187ad1e22a7f7a178c0b600a93ff52dcf"
     ),
     # Rewrites stored facts: drops `label` beside `name` in `dimensions`, drops `trace` and
-    # `inputs`, and adds `facts_format` 1. The prior image serves `dimensions` as stored, takes
-    # `trace` and `inputs` from the row, and reads the marker it would otherwise default to 1.
-    (_BOOKKEEPING_TABLE, "1023_v2_version_dimension_names.sql"): RollbackApproval(
-        "42f49b94280505cc8d622f22fed173c05d14bbe5794b80baa045a41f8e30e083"
+    # `inputs`, adds `facts_format` 1, and drops `codes` from `files`. The prior image serves
+    # the stored facts as the body, except `files`, which it renders from the row, so the
+    # missing `codes` changes nothing it serves. Beside rewritten rows its routes 8 and 10
+    # serve every version with no `trace` and a derived one with no `inputs`. Its schema
+    # requires neither, so its responses stay valid, and nothing is lost: the row's `manifest`
+    # and `inputs` hold both, and this image renders them.
+    (_BOOKKEEPING_TABLE, "1023_v2_version_stored_facts.sql"): RollbackApproval(
+        "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(

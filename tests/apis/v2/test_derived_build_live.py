@@ -156,6 +156,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         base,
     )
     assert facts["inputs"] == {"aid": input_cv}
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["id"])
+    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
+        "StoredVersionFacts", stored
+    )
     assert facts["resolved_periods"]["period"] == str(input_facts["coverage"]["to"])
     assert facts["resolved_periods"]["rule"] == "half1"
     [(inputs, resolved)] = _sql(

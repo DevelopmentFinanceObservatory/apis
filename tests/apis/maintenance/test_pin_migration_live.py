@@ -298,6 +298,11 @@ def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path:
     assert served.status_code == 200, served.text
     facts = served.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    # The facts `pin_migration.pinned_facts` stores are the contract's stored shape.
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", kept)
+    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
+        "StoredVersionFacts", stored
+    )
     assert "release" not in facts
     # No codebook, so no bundle until a build completes the row.
     assert set(facts["files"]) == {"parquet", "csv", "xlsx"}

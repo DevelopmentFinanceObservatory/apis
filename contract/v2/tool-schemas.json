@@ -158,7 +158,7 @@
                 "code": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "A publisher series code. The part then reads that code's series."
+                  "description": "A publisher series code. The part then reads that code's series. A part whose text writes nothing beside the code, whose qualifiers all apply, and whose code's series admit one reading answers that series and reads no quantity. Any other part with a code reads its quantity as quantity states."
                 },
                 "steps": {
                   "type": "array",
@@ -246,7 +246,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 120,
-                      "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part whose text writes only a publisher series code answers that series and reads no quantity, and a part whose share_of step spans its whole measure takes its base from the step."
+                      "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part that answers its code's series and reads no quantity, as code states, and a part whose share_of step spans its whole measure takes its base from the step."
                     },
                     "scale": {
                       "type": "integer",

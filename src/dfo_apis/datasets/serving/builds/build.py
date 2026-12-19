@@ -463,7 +463,7 @@ def _build_version(
         span=figures.span,
         preview=preview,
         fields=fields,
-        files={file_format: files[file_format] for file_format in ("parquet", "csv")},
+        files=files,
         release=release.release_id,
         dependencies=dependencies,
         price_basis=native_price_basis(

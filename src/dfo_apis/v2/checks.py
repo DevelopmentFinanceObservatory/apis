@@ -101,7 +101,8 @@ def json_body(
     check_origin: bool = True,
     media_type: str = "application/json",
 ) -> Callable[[Request], Awaitable[object]]:
-    """A dependency that runs the request checks and returns the parsed JSON body.
+    """A dependency that runs the request checks and returns the parsed JSON body: the `Origin`
+    first, then the `Content-Type`, then the encoding, size and depth of the body.
 
     `media_type` is the `Content-Type` the route takes. `allowed_origins` is the first-party
     allow-list an `Origin` header must be on. `check_origin=False` skips the `Origin` check.
@@ -112,9 +113,9 @@ def json_body(
     max_depth = bounds["json_depth"]
 
     async def checked_json_body(request: Request) -> object:
-        _check_media_type(request, media_type)
         if check_origin:
             _check_origin(request, origins)
+        _check_media_type(request, media_type)
         encoding = request.headers.get("content-encoding", "identity").strip().lower()
         if encoding not in ("", "identity"):
             raise ProblemError("request_invalid", detail="Send the body uncompressed.")

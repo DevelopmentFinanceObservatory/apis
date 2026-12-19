@@ -728,11 +728,12 @@ def pinned_facts(
     files: Mapping[FileFormat, RecordedFile],
 ) -> dict[str, object]:
     """The facts of a version kept from the pinned `frame` of the v1 record `stored`, read
-    with no graph read, marked `facts_format` (`facts.FACTS_FORMAT`): `series` from the frame's statistics with each entry labelled by its
-    node ids and each continuation folded into the entry it continues, by the rule a build's
-    stored facts use (`facts.folded_series`), `coverage` with its span and count from the same statistics and its judgement
-    from the record's `incomplete_after`, and `citation`, `dimensions` and `warnings` from the
-    record's manifest."""
+    with no graph read, marked `facts_format` (`facts.FACTS_FORMAT`): `series` from the
+    frame's statistics with each entry labelled by its node ids and each continuation folded
+    into the entry it continues, by the rule a build's stored facts use
+    (`facts.folded_series`), `coverage` with its span and count from the same statistics and
+    its judgement from the record's `incomplete_after`, and `citation`, `dimensions` and
+    `warnings` from the record's manifest."""
     facts = stored.facts
     assert isinstance(facts, ManifestFacts)
     manifest = stored_manifest(stored)

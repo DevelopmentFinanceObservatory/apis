@@ -18,7 +18,7 @@
  "x-request-checks": {
   "description": "Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.",
   "content-type": "A POST to routes 4, 5, 8 or 16 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to route 19 sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.",
-  "origin": "A request to routes 4, 8, 16, 19 or 20 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. A caller outside a browser sends no Origin and is unaffected.",
+  "origin": "A request to routes 4, 8, 16, 19 or 20 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the Content-Type check. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
   "credentials": "A request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone. A repeated Authorization header answers 400 request_invalid.",
@@ -7686,7 +7686,7 @@
      "code": {
       "type": "string",
       "maxLength": 64,
-      "description": "A publisher series code. The part then reads that code's series."
+      "description": "A publisher series code. The part then reads that code's series. A part whose text writes nothing beside the code, whose qualifiers all apply, and whose code's series admit one reading answers that series and reads no quantity. Any other part with a code reads its quantity as quantity states."
      },
      "steps": {
       "type": "array",
@@ -7718,7 +7718,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 120,
-        "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part whose text writes only a publisher series code answers that series and reads no quantity, and a part whose share_of step spans its whole measure takes its base from the step."
+        "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it. Two parts read no posted base and carry no warning: a part that answers its code's series and reads no quantity, as code states, and a part whose share_of step spans its whole measure takes its base from the step."
        },
        "scale": {
         "type": "integer",
@@ -10121,26 +10121,60 @@
     }
    },
    "StoredVersionFacts": {
-    "description": "The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding files' state and ready_in, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. Every stored document carries facts_format 1 and holds no trace or inputs.",
+    "type": "object",
+    "additionalProperties": false,
+    "description": "The facts as the build stores them, which no route serves. Route 8 and route 10 render VersionFacts from them at read, adding id, dataset and built_at, files from the version's recorded files, retention and expires_at, cite_as, and trace and inputs from the version's recorded manifest and inputs. Every stored document carries facts_format 1 and holds none of the members added at read.",
     "required": [
      "rows_sha256",
-     "facts_format"
-    ],
-    "allOf": [
-     {
-      "$ref": "#/components/schemas/VersionFactsBase"
-     }
+     "facts_format",
+     "coverage",
+     "series",
+     "series_total",
+     "files"
     ],
     "properties": {
      "facts_format": {
       "const": 1
      },
+     "release": {
+      "$ref": "#/components/schemas/ReleaseId"
+     },
+     "sentence": {
+      "type": "string"
+     },
+     "rows_sha256": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/rows_sha256"
+     },
+     "coverage": {
+      "$ref": "#/components/schemas/Coverage"
+     },
+     "series": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/series"
+     },
+     "series_total": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/series_total"
+     },
+     "preview": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/preview"
+     },
+     "citation": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/citation"
+     },
      "files": {
       "$ref": "#/components/schemas/StoredFiles"
      },
-     "cite_as": false,
-     "trace": false,
-     "inputs": false
+     "dimensions": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/dimensions"
+     },
+     "warnings": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/warnings"
+     },
+     "party_totals_left_out": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/party_totals_left_out"
+     },
+     "resolved_periods": {
+      "$ref": "#/components/schemas/VersionFactsBase/properties/resolved_periods"
+     }
     }
    },
    "VersionFactsBase": {
@@ -10530,18 +10564,16 @@
    "StoredFiles": {
     "type": "object",
     "additionalProperties": false,
+    "required": [
+     "csv",
+     "parquet"
+    ],
     "properties": {
      "csv": {
       "$ref": "#/components/schemas/StoredFileDigest"
      },
      "parquet": {
       "$ref": "#/components/schemas/StoredFileDigest"
-     },
-     "xlsx": {
-      "$ref": "#/components/schemas/StoredFileLink"
-     },
-     "bundle": {
-      "$ref": "#/components/schemas/StoredFileLink"
      }
     }
    },
@@ -10549,29 +10581,15 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "href"
+     "bytes",
+     "sha256"
     ],
     "properties": {
-     "href": {
-      "type": "string"
-     },
      "bytes": {
       "type": "integer",
       "minimum": 0
      },
      "sha256": {
-      "type": "string"
-     }
-    }
-   },
-   "StoredFileLink": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-     "href"
-    ],
-    "properties": {
-     "href": {
       "type": "string"
      }
     }

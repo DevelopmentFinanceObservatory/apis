@@ -580,3 +580,24 @@ def test_a_first_party_operation_before_the_runtime_starts_answers_service_unava
     client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
     response = client.get(path, headers={"x-dfo-principal": "refresh"})
     assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/v2/search/resolve"),
+        ("POST", f"/v2/datasets/spec_{'0' * 32}/versions"),
+        ("POST", "/v2/components"),
+        ("PATCH", "/v2/components/cmp_x"),
+    ],
+    ids=["route-4", "route-8", "route-16", "route-19"],
+)
+def test_a_foreign_origin_is_refused_before_the_content_type(monkeypatch, method, path) -> None:
+    client = TestClient(_every_group(monkeypatch), raise_server_exceptions=False)
+    response = client.request(
+        method,
+        path,
+        content=b"{}",
+        headers={"Origin": "https://elsewhere.example", "Content-Type": "text/plain"},
+    )
+    assert (response.status_code, response.json()["code"]) == (403, "forbidden")

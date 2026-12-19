@@ -1414,23 +1414,35 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
 
 def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twice(store, tmp_path):
     """Facts in the shapes stored before today's writers, with v1's `label` beside `name` on
-    each dimension, `trace` and `inputs`, and no `facts_format`, fail route 10 loudly;
-    `1023_v2_version_dimension_names.sql` rewrites them to the stored shape, after which route
+    each dimension, `trace` and `inputs`, no `facts_format`, and a derived build's `codes` file
+    in `files`, fail route 10 loudly;
+    `1023_v2_version_stored_facts.sql` rewrites them to the stored shape, after which route
     10 is strict-valid, and a second run rewrites nothing."""
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    ((built,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    assert not schema_errors("StoredVersionFacts", built), schema_errors(
+        "StoredVersionFacts", built
+    )
     _sql(
         "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
         "'{dimensions}', "
         '\'[{"name": "financingRecipient", "label": "financingRecipient", '
         '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
-        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' WHERE id = %s',
+        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
+        "WHERE id = %s",
+        cv,
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{files,codes}', %s::jsonb) "
+        "WHERE id = %s",
+        '{"bytes": 9, "sha256": "' + "c" * 64 + '"}',
         cv,
     )
     path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
     unraised = TestClient(rig.client.app, raise_server_exceptions=False)
     assert unraised.get(path).status_code == 500
-    statement = (MIGRATIONS_DIR / "1023_v2_version_dimension_names.sql").read_text()
+    statement = (MIGRATIONS_DIR / "1023_v2_version_stored_facts.sql").read_text()
 
     _sql(statement)
 
@@ -1441,8 +1453,9 @@ def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twi
         {"name": "years", "count": 1},
     ]
     ((stored,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
-    assert stored["facts_format"] == 1
-    assert not {"trace", "inputs"} & set(stored)
+    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
+        "StoredVersionFacts", stored
+    )
     _sql(statement)
     assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
 

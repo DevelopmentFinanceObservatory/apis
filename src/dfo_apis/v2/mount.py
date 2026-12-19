@@ -21,7 +21,8 @@ composed app.
 
 The `/v2` app writes one `v2_request` line per request (`RequestLine`) and mirrors its phases
 in `Server-Timing`. The phases are those code on the request's path records on the shared
-collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers included. Every 401 it answers carries a `WWW-Authenticate` challenge,
+collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers included.
+Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.
 
 The datasets group declares route 5 (`definitions.definitions_router`) only while identity
@@ -263,8 +264,9 @@ def build_v2_app(
     `UnpricedModel` when the price table lacks the engine, Jev or decision model the Search
     settings name, since route 4 cannot reserve their spend. Its shutdown releases the
     process's spend ledger (`limits.spend.close_live_ledger`). Route 4 reads
-    `search_answers`, built from the environment when omitted (`search.search_router`). Route 4's `base` body and the options route read stored definitions
-    from the Datasets runtime, and route 4 writes its definition rows there unless
+    `search_answers`, built from the environment when omitted (`search.search_router`).
+    Route 4's `base` body and the options route read stored definitions from the Datasets
+    runtime, and route 4 writes its definition rows there unless
     `search_answers` names another store: `datasets`, or the live runtime built from
     `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
 
@@ -542,8 +544,9 @@ class RequestLine:
     inline build slots in use and the waits open, the duration, and each phase the request
     recorded (`telemetry.timings.phase`) in milliseconds: the pool's `db_pool_wait`,
     `db_connect` and `db_ping`, the job store's `pg_job`, the answer memo's `pg_memo`, the
-    version reads and writes' `pg_version` and the spend ledger's `ledger`. `Server-Timing` holds each phase recorded before the
-    response started and `app`, the time to the response's start.
+    version reads and writes' `pg_version` and the spend ledger's `ledger`. `Server-Timing`
+    holds each phase recorded before the response started and `app`, the time to the
+    response's start.
     """
 
     def __init__(

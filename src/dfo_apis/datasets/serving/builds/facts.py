@@ -4,7 +4,7 @@ Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes
 out the trace and a derived version's inputs: route 10 renders the trace at read
 (`trace_facts`) from the version row's manifest, window end and recorded sources, and the
 inputs from the row's `inputs`. Every stored document carries the marker and neither member
-(`1023_v2_version_dimension_names.sql` rewrote the documents stored before it).
+(`1023_v2_version_stored_facts.sql` rewrote the documents stored before it).
 
 The build hands over its materialisation, and `version_facts` describes it with the functions
 v1's describe stage (`serve.describe_version`) uses for a version not on record, with labels
@@ -656,11 +656,21 @@ def warning_facts(manifest: Manifest) -> list[dict[str, object]]:
     ]
 
 
+STORED_FILE_FORMATS: tuple[FileFormat, ...] = ("csv", "parquet")
+"""The files whose size and SHA-256 stored facts record. A build's other files, such as a
+derived version's codes file, are the row's alone."""
+
+
 def files_facts(files: Mapping[FileFormat, RecordedFile]) -> dict[str, object]:
-    """Each file's size and SHA-256, without a link: a route adds it at read time."""
+    """The size and SHA-256 of each of `files` in `STORED_FILE_FORMATS`, without a link: a
+    route renders `files` from the row at read time.
+
+    Raises:
+        KeyError: `files` lacks one of `STORED_FILE_FORMATS`.
+    """
     return {
-        file_format: {"bytes": file.bytes, "sha256": file.sha256}
-        for file_format, file in sorted(files.items())
+        file_format: {"bytes": files[file_format].bytes, "sha256": files[file_format].sha256}
+        for file_format in STORED_FILE_FORMATS
     }
 
 
