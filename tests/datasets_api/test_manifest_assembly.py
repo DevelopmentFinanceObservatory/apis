@@ -78,7 +78,7 @@ from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.origin_catalogue.fake_catalogue import restrictive_catalogue, source_arcs
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
@@ -630,11 +630,19 @@ label = "World Health Organization (WHO)"
 """
 
 
-def _catalogued_graph() -> FakeMintGraphReader:
+class _CatalogueGraphReader(FakeMintGraphReader):
+    """A mint graph that also answers the catalogue job's read of provenance sources."""
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
+        assert (path, payload["property"]) == ("/v2/node", "->[source,typeOf]")
+        return source_arcs(self._arcs, payload["nodes"])
+
+
+def _catalogued_graph() -> _CatalogueGraphReader:
     """A documented DFO provenance under its Dataset, a licensed base orphan, and a base
     Dataset with two children, each carrying the citation's licence and documentation
     arcs."""
-    return FakeMintGraphReader(
+    return _CatalogueGraphReader(
         arcs={
             _OECD: {"typeOf": ("Source",), "name": ("OECD",)},
             _WORLD_BANK: {"typeOf": ("Source",), "name": ("World Bank",)},
@@ -719,7 +727,7 @@ def _catalogued_graph() -> FakeMintGraphReader:
     )
 
 
-def _catalogue_built_from(graph: FakeMintGraphReader) -> CatalogueSnapshot:
+def _catalogue_built_from(graph: _CatalogueGraphReader) -> CatalogueSnapshot:
     """The catalogue the job's provenance stage builds from `graph`."""
     stage = build_provenance_table(
         registry=parse_registry(_CATALOGUED_REGISTRY.encode()),

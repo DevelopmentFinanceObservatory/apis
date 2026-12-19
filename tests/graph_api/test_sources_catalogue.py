@@ -18,6 +18,7 @@ from origin_catalogue.registry import parse_registry
 from tests.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
+    source_arcs,
     un_mirror,
 )
 
@@ -357,6 +358,10 @@ class _TripleGraph:
 
     def __init__(self, arcs: dict[str, dict[str, tuple[str, ...]]]) -> None:
         self.arcs = arcs
+
+    def post(self, path, payload, *, deadline=None):
+        assert (path, payload["property"]) == ("/v2/node", "->[source,typeOf]")
+        return source_arcs(self.arcs, payload["nodes"])
 
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
         return {
