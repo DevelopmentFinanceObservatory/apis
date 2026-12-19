@@ -559,6 +559,7 @@ def _finish(
             inputs=inputs,
         )
         if isinstance(grant, v2_versions.Withdrawal):
+            v2_versions.lock_version(tx, version.version_id)
             v2_versions.release_unkept_holds(tx, version.version_id)
     if isinstance(grant, v2_versions.Withdrawal):
         raise _withdrawn(version.version_id, grant)
@@ -579,6 +580,7 @@ def _finish(
         if withdrawal is None:
             raise KeepUnfinished(version.version_id) from exc
         with store.transaction(deadline=deadline) as tx:
+            v2_versions.lock_version(tx, version.version_id)
             v2_versions.release_unkept_holds(tx, version.version_id)
         raise _withdrawn(version.version_id, withdrawal) from exc
     except (SourceObjectMissing, CopyDiffers) as exc:
