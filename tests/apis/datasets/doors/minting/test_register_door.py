@@ -387,7 +387,7 @@ def test_registry_work_runs_on_the_surfaces_read_executor() -> None:
     recorded_thread_names: list[str] = []
 
     class _ThreadNameRecordingFakeDatasetStore(FakeDatasetStore):
-        def transaction(self):
+        def transaction(self, *, deadline: float | None = None):
             recorded_thread_names.append(threading.current_thread().name)
             return super().transaction()
 

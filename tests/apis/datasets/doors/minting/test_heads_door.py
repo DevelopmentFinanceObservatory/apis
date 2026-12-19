@@ -93,11 +93,11 @@ class _Rig:
         transaction = self.store.transaction
 
         @contextmanager
-        def counted() -> Iterator[Any]:
+        def counted(**kwargs: Any) -> Iterator[Any]:
             # As `LiveDatasetStore.transaction` counts on the call's timings.
             count("db_transactions")
             self.transactions += 1
-            with transaction() as tx:
+            with transaction(**kwargs) as tx:
                 yield tx
 
         monkeypatch.setattr(self.store, "transaction", counted)

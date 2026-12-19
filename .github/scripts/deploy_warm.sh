@@ -7,9 +7,14 @@
 # an instance with no request in flight, so a revision nobody calls stalls
 # those builds until the first readers arrive and pay for them. The probes:
 #
-#   /v2                                the v2 service document after cutover
-#   /api/skills                        the skills index's first build before
-#                                      cutover (up to 30 s, then 503)
+#   /v2                                the v2 service document, in place of
+#                                      /api/skills, when the revision mounts
+#                                      it (DFO_V2_MOUNT_SERVICE on, read as
+#                                      the app reads it); it must answer 200
+#                                      in every environment, and a probe that
+#                                      cannot authenticate is then an error
+#   /api/skills                        the skills index's first build (up to
+#                                      30 s, then 503), when it does not
 #   /api/graph/schema                  the schema document (up to 10 s, then
 #                                      503 `schema_building`)
 #   /api/graph/schema/terms/un_system  the UN terms body (up to 10 s, then
@@ -58,9 +63,6 @@
 #                `error` and the deploy stops before traffic moves. Optional,
 #                defaults to `false`, where those outcomes warn and the
 #                deploy goes on.
-#   V2_WARM_PROBE
-#                `true` replaces the Skills probe with the service document.
-#                Enable after the candidate serves the v2 service route.
 #   ROUTE_DEADLINE_SECONDS
 #                how long each route may take, retries included. Optional,
 #                defaults to 300.
@@ -106,24 +108,21 @@ route_seconds="${ROUTE_DEADLINE_SECONDS:-300}"
 iam_base="${IAM_CREDENTIALS_BASE:-https://iamcredentials.googleapis.com}"
 require_probe="${REQUIRE_PROBE:-false}"
 
-service_probe=/api/skills
-if [ "${V2_WARM_PROBE:-false}" = true ]; then
-  service_probe=/v2
-fi
-probes=(
-  "GET $service_probe"
-  "GET /api/graph/schema"
-  "GET /api/graph/schema/terms/un_system"
-  "POST /api/search/stated-scope"
-)
 un_terms=/api/graph/schema/terms/un_system
 stated_scope_body='{"texts": ["total aid to Kenya in 2022"]}'
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+mount_service=""
 finish() {
   local status="$1"
+  # With the mount on, /v2 must answer 200 everywhere, so a probe that could
+  # not read it fails in every environment.
+  if [ "$mount_service" = true ] && { [ "$status" = unavailable ] || [ "$status" = forbidden ]; }; then
+    echo "::error::Revision $REVISION mounts /v2, and the probe ended as $status without reading it."
+    status=error
+  fi
   if [ "$require_probe" = true ] && [ "$status" != warm ] && [ "$status" != error ]; then
     echo "::error::Revision $REVISION ended the probe as $status, and this environment requires every route to answer 200 before traffic moves."
     status=error
@@ -150,6 +149,34 @@ pause() {
     sleep "$wait_seconds"
   fi
 }
+
+# The revision's own environment decides whether it serves the v2 service
+# document, read as the app reads DFO_V2_MOUNT_SERVICE (revision_flag.py), so
+# a deploy with the mount off never reads `/v2`. What the script cannot
+# settle, such as a value from a secret, is an error, never off.
+mount_service=""
+if revision_json="$(gcloud run revisions describe "$REVISION" \
+  --region="$REGION" \
+  --project="$PROJECT_ID" \
+  --format=json 2>"$work/revision.err")"; then
+  mount_service="$(python3 "$(dirname "$0")/revision_flag.py" DFO_V2_MOUNT_SERVICE \
+    <<<"$revision_json" 2>"$work/revision.err")" || mount_service=""
+fi
+if [ -z "$mount_service" ]; then
+  echo "::error::Could not settle DFO_V2_MOUNT_SERVICE on revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
+  finish error
+fi
+service_probe=/api/skills
+if [ "$mount_service" = true ]; then
+  service_probe=/v2
+fi
+echo "DFO_V2_MOUNT_SERVICE is $mount_service on revision $REVISION, so the first probe reads $service_probe."
+probes=(
+  "GET $service_probe"
+  "GET /api/graph/schema"
+  "GET /api/graph/schema/terms/un_system"
+  "POST /api/search/stated-scope"
+)
 
 described="$(gcloud run services describe "$SERVICE" \
   --region="$REGION" \
@@ -182,6 +209,7 @@ if [ -z "$probe_url" ]; then
   finish error
 fi
 echo "Probing revision $REVISION at the URL of its '$PROBE_TAG' tag."
+
 
 access_token="$(gcloud auth print-access-token 2>"$work/token.err")" || access_token=""
 if [ -z "$access_token" ]; then
@@ -285,6 +313,11 @@ for probe in "${probes[@]}"; do
         if [ "$SECONDS" -ge "$end" ] && [ "$answered" = false ]; then
           echo "::error::$path never answered in $attempts attempt(s) and ${route_seconds} s, so revision $REVISION hangs; probing stops here."
           finish error
+        fi
+        if [ "$SECONDS" -ge "$end" ] && [ "$path" = /v2 ]; then
+          echo "::error::/v2 still answered $status after $attempts attempt(s) and ${route_seconds} s, and the service document must answer 200 before traffic moves."
+          outcome=error
+          break
         fi
         if [ "$SECONDS" -ge "$end" ]; then
           echo "::warning::$path still answered $status after $attempts attempt(s) and ${route_seconds} s; its build runs on for the next request."

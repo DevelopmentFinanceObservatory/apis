@@ -53,7 +53,8 @@ A limit-reached spend reads the claims inside its transaction, whose skipped ups
 day's row locked, so no refund can land between the failed spend and the verdict. A unit on a
 `held` or `copying` claim of that day may come back, whether its lease runs or not, and so may
 one charged that day to a live `hold` row on a version with no `kept_at` (a keep that has not
-finished, whose `hold` refunds its charge when it ends unkept). Either raises
+finished, whose `hold` refunds its charge when it ends unkept), read only while `DFO_V2_KEEPING`
+or `DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`). Either raises
 `AllowanceExhausted` with `held_for` set: `RUNNING_CLAIM_RETRY_SECONDS` while a claim's lease
 runs or such a `hold` is live, else `SWEEP_INTERVAL_SECONDS`. A stale claim keeps its unit until a retry takes it over or the sweep
 settles it. Spends and refunds lock rows in one order (`_in_lock_order`), and a claim's
@@ -83,6 +84,7 @@ from typing import Any, Protocol, cast
 from uuid import uuid4
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.v2_serving import v2_serving_enabled
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.allowance_units import LOCK_ORDER, refund_units
 from dfo_apis.stores.database.bounds import (
@@ -444,14 +446,15 @@ class LiveAllowanceLedger:
         """The shortest wait on a claim, or a live `hold` row of an unfinished keep, with a unit
         of `spend` for `now`'s UTC day, or `None` when none has one."""
         midnight = datetime.combine(utc_day(now), time(), UTC)
-        unkept = tx.fetch_one(
-            "SELECT 1 FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
-            "WHERE h.charge ->> CAST(%s AS text) = %s AND h.charged_at >= %s "
-            "AND h.charged_at < %s AND h.released_at IS NULL AND v.kept_at IS NULL LIMIT 1",
-            (spend.kind.value, spend.key, midnight, midnight + timedelta(days=1)),
-        )
-        if unkept is not None:
-            return RUNNING_CLAIM_RETRY_SECONDS
+        if v2_serving_enabled():
+            unkept = tx.fetch_one(
+                "SELECT 1 FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
+                "WHERE h.charge ->> CAST(%s AS text) = %s AND h.charged_at >= %s "
+                "AND h.charged_at < %s AND h.released_at IS NULL AND v.kept_at IS NULL LIMIT 1",
+                (spend.kind.value, spend.key, midnight, midnight + timedelta(days=1)),
+            )
+            if unkept is not None:
+                return RUNNING_CLAIM_RETRY_SECONDS
         rows = tx.fetch_all(
             "SELECT expires_at FROM datasets.copy_claim "
             "WHERE spends ->> CAST(%s AS text) = %s AND spent_at >= %s AND spent_at < %s "

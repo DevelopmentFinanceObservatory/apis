@@ -40,7 +40,7 @@ class Definitions:
         self._timeout: int | None = None
 
     @contextmanager
-    def transaction(self) -> Iterator[Definitions]:
+    def transaction(self, *, deadline: float | None = None) -> Iterator[Definitions]:
         yield self
 
     def fetch_all(self, sql: str, params: Sequence[object]) -> list[dict[str, Any]]:

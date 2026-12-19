@@ -119,6 +119,7 @@ from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import component_live, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -282,7 +283,7 @@ def _copy_pinned(store: DatasetStore, copies: NamedCopies, built: BuiltVersion) 
         ObjectNameTaken: A name is taken and neither the version nor an input is withdrawn.
     """
     inputs = sorted(set(built.inputs.values()))
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         grant = write_grants.register(
             tx,
             built.version_id,
@@ -308,7 +309,7 @@ def fenced_withdrawal(
     """The withdrawal of `version_id`, else of the first of `inputs` by id, read after a
     create-only write found its name taken (`ObjectNameTaken`): a withdrawal means a takedown's
     tombstone took it."""
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         own = v2_versions.get_withdrawal(tx, version_id)
         if own is not None:
             return own
@@ -333,7 +334,7 @@ def _publish(
         _PinnedCopyNeeded: The `cv_` has a kept row to complete or repair and `copied` is
             false, which rolls the transaction back.
     """
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.lock_retention(tx)
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
@@ -448,7 +449,7 @@ def refuse_withdrawn(
     before the build uploads its files. Withdrawal rows are kept for good, so the caller's
     earlier read of the row remains valid."""
     input_ids = sorted(set(inputs) - {version_id})
-    with store.transaction() as tx:
+    with store.transaction(deadline=bounded_deadline(None)) as tx:
         own = v2_versions.get_withdrawal(tx, version_id)
         withdrawal = own
         if withdrawal is None:

@@ -38,12 +38,13 @@ def _service(*, spec_traffic: list, status_traffic: list, template: str = "") ->
     }
 
 
-def _install(bin_dir: Path, service: dict, *, job_images: dict[str, str]):
+def _install(bin_dir: Path, service: dict, *, job_images: dict[str, str], fail_updates: tuple = ()):
     return cloud_run_fake.install(
         bin_dir,
         service=service,
         revisions={_SERVING: _SERVING_DIGEST, _STAGED: _STAGED_DIGEST},
         jobs=job_images,
+        fail_updates=fail_updates,
     )
 
 
@@ -102,6 +103,30 @@ def test_each_job_moves_to_the_serving_image_only_when_it_runs_another(
     assert _updates(state) == [
         f"run jobs update {job} --image={_SERVING_DIGEST} --quiet" for job in behind
     ]
+
+
+@pytest.mark.parametrize("fault", ["describe", "update"])
+def test_a_job_that_cannot_be_returned_leaves_no_later_job_behind(tmp_path: Path, fault: str):
+    """The first job cannot be read or updated; every later job still moves, and the script
+    fails at the end naming the first."""
+    serving = [{"percent": 100, "revisionName": _SERVING}]
+    service = _service(spec_traffic=serving, status_traffic=serving)
+    jobs = dict.fromkeys(_JOBS, "host/repo/dfo-apis@sha256:old")
+    if fault == "describe":
+        del jobs[_JOBS[0]]
+    state = _install(
+        tmp_path / "bin",
+        service,
+        job_images=jobs,
+        fail_updates=(_JOBS[0],) if fault == "update" else (),
+    )
+
+    ran = _run_reconcile(tmp_path / "bin")
+
+    assert ran.returncode == 1
+    after = cloud_run_fake.read(state)["jobs"]
+    assert {job: after.get(job) for job in _JOBS[1:]} == dict.fromkeys(_JOBS[1:], _SERVING_DIGEST)
+    assert ran.stdout.splitlines()[-1].endswith(f": {_JOBS[0]}.")
 
 
 def test_traffic_split_across_images_warns_and_leaves_the_job(tmp_path: Path):

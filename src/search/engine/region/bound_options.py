@@ -4,7 +4,9 @@ family: which values the family includes, and the members the mint resolves for 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from dfo_apis.search.families.series.member_facts import MemberFacts, walked_member_facts
 from dfo_apis.search.families.values.bound_values import RoleClassWalks
@@ -39,6 +41,28 @@ from search.engine.region.promote_state import _PromoteState
 type BoundOptions = dict[str, dict[str, dict[str, MemberFacts] | None]]
 """By bound property and option value, the members a pick of the value reads, or None for a
 value whose members are undecided."""
+
+_COUNTING: ContextVar[bool] = ContextVar("counting_bound_options", default=False)
+
+
+@contextmanager
+def counting_bound_options() -> Generator[None]:
+    """Mark the answers the block runs as answers that list and count the other values of a
+    bound slot of a graph-walked family: a resubmit reads them (`read_bound_options`) and a
+    first answer counts those the code index lists (`option_coverage._known_option_members`).
+    Routes 4 and 7 of `/v2` run their answers in this block. Outside it a bound slot of a
+    graph-walked family lists its bound value alone, uncounted."""
+    token = _COUNTING.set(True)
+    try:
+        yield
+    finally:
+        _COUNTING.reset(token)
+
+
+def counts_bound_options() -> bool:
+    """Whether the running request's answers count the other values of a bound slot
+    (`counting_bound_options`)."""
+    return _COUNTING.get()
 
 
 def read_bound_options(

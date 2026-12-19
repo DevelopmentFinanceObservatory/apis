@@ -79,6 +79,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_data_tools.indexes.code_index.model.types import level_axes
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -183,7 +184,7 @@ def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, by
     pointer = "/derive"
     inputs, steps = _checked_form(derive, pointer=pointer)
     tree = _Tree()
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         resolved = {
             name: _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
             for name, value in inputs.items()
@@ -209,7 +210,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     members = {key: value for key, value in definition.items() if key != "identity_version"}
     inputs, steps = _checked_form(members, pointer=pointer)
     tree = _Tree()
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         for name, value in inputs.items():
             _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
     try:
@@ -439,7 +440,7 @@ def _check_lines(
     Raises:
         ProblemError: as the module docstring's steps 5 and 6 list, at the posted member.
     """
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         lines = {
             name: tree.lines_of(tx, tree.target(tx, value))
             for name, value in document["inputs"].items()

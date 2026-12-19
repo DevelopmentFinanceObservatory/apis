@@ -9,7 +9,7 @@ transaction advisory lock keyed on the holder id, taken in a dataset store trans
 keeps open across its steps. A process that dies frees it with its connection.
 
 `DFO_V2_LIVE_SLOT_PASS` (`live_slot_pass_enabled`, default off, read on each call) turns the slot
-pass on, and counts as off unless `DFO_V2_KEEPING` is on (`keeping.keeping_enabled`). With it on,
+pass on, and counts as off unless `DFO_V2_KEEPING` is on (`v2_serving.keeping_enabled`). With it on,
 a slot over a v2 frame (`slot_pass_keeps`) serves its stored check, and the pass moves it. With it
 off, a pass job finishes without moving any slot, share writes place no `hold` row, and
 `datasets-maintenance reconcile-slot-holds` ends every slot's `hold` rows.
@@ -33,11 +33,11 @@ from typing import NamedTuple, cast
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.keeping import (
     VERSION_LIFETIME,
     Holder,
     is_v2_version,
-    keeping_enabled,
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -168,9 +168,12 @@ def holder_holds(tx: Transaction, holder_id: str) -> list[ShareHold]:
     return [_hold(row) for row in rows]
 
 
-def release_share_slots(store: DatasetStore, *, share_id: str, max_slots: int) -> None:
-    """Release every slot's `hold` row after the share's deletion has committed."""
-    with store.transaction() as tx:
+def release_share_slots(
+    store: DatasetStore, *, share_id: str, max_slots: int, deadline: float | None = None
+) -> None:
+    """Release every slot's `hold` row after the share's deletion has committed, the
+    connection borrow ending by `deadline` when one is given."""
+    with store.transaction(deadline=deadline) as tx:
         # Fence a pass or replace even if it has not yet written its slot's `hold` row.
         for slot in range(1, max_slots + 1):
             lock_slot(tx, slot_holder(share_id, slot).id)

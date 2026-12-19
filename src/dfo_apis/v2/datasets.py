@@ -134,6 +134,7 @@ from dfo_apis.v2.versions import (
     wire_time,
 )
 from dfo_apis.v2.work import blocking, page_handler, wait_slot
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
@@ -171,7 +172,7 @@ def _registered_dataset(runtime: DatasetsRuntime, dataset_id: str) -> None:
     Raises:
         DatasetMoved: the id map has `dataset_id`.
     """
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         registered_dataset(tx, dataset_id)
 
 
@@ -196,7 +197,7 @@ def _check_dataset_id(
     if version_id is not None and re.fullmatch(_VERSION_ID, version_id):
         return
     if version_id is None or re.fullmatch(_DERIVED_VERSION_ID, version_id):
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             if version_id is None:
                 check_moved(tx, dataset_id)
             elif (moved := moved_derived_version(tx, dataset_id)) is not None:
@@ -223,7 +224,7 @@ def _version_response(
     through `available_version` in the transaction that reads its facts, so a version
     withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         version = available_version(
             tx, dataset_id=version.dataset_id, version_id=version.version_id
         )
@@ -245,7 +246,7 @@ def _version_response(
 
 
 def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         return v2_versions.get_version(tx, version_id)
 
 
@@ -265,7 +266,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id)
         serving = serving_release(runtime)
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
         latest = body["latest_version"]
         tags = (latest["version"],) if latest is not None else ()
@@ -370,7 +371,7 @@ def datasets_router(
                 after = VersionCursor(datetime.fromisoformat(decoded["b"]), str(decoded["v"]))
             except (KeyError, TypeError, ValueError):
                 raise _token_invalid() from None
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             # A dataset known only by its definition row has no version row, so its page
             # is empty. A quarantined dataset lists the versions it has.
             with contextlib.suppress(DefinitionQuarantined):
@@ -438,7 +439,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
@@ -459,7 +460,7 @@ def datasets_router(
         runtime = cell.get()
         _check_dataset_id(runtime, dataset_id, version_id=version_id)
         _check_version_id(dataset_id, version_id)
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
             if format == "bundle":
                 _check_licences(tx, found)
@@ -599,7 +600,7 @@ def _unwritten(runtime: DatasetsRuntime, version: Version, file_format: FileForm
     answers its problem."""
     if file_format not in FILE_KINDS:
         return _file_pending(version, file_format, FILE_PENDING_RETRY_AFTER_SECONDS)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         newest = later_files(tx, version).get(file_format)
     if newest is not None and newest.status in ("queued", "running"):
         return _file_pending(version, file_format, ready_in(newest))

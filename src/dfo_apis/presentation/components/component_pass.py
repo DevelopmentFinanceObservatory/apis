@@ -57,6 +57,7 @@ from dfo_data_tools.assembler.pipeline.export_component import (
     export_component_data,
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
 _BATCH = 100
@@ -113,7 +114,7 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> None:
 def switch_component(*, deps: PassDeps, component_id: str, dataset_id: str, target: str) -> str:
     """Change one drawing if the target is still the head for the state it read."""
     for _ in range(_MAX_COMPARE_RETRIES):
-        with deps.presentation.transaction() as tx:
+        with deps.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             current = tx.fetch_one(
                 """
                 SELECT c.*, r.editing_state FROM presentation.v2_component c
@@ -131,7 +132,7 @@ def switch_component(*, deps: PassDeps, component_id: str, dataset_id: str, targ
             and cast(dict[str, object], current["fallback"]).get("wanted") == target
         ):
             return "fallback"
-        with deps.datasets.transaction() as tx:
+        with deps.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             dataset = v2_versions.get_dataset(tx, dataset_id)
             if dataset is None or dataset.latest_version != target:
                 return "superseded"
@@ -199,7 +200,7 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
     scan_after: int | None = None
     retry_error: Exception | None = None
     while True:
-        with deps.datasets.transaction() as tx:
+        with deps.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                 return False
             cursor = pass_cursor(tx, job.id)
@@ -254,7 +255,7 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
             if monotonic() >= deadline:
                 break
 
-        with deps.datasets.transaction() as tx:
+        with deps.datasets.transaction(deadline=bounded_deadline(None)) as tx:
             # After a fault, renew the lease while scanning later subscribers.
             # Their successful switches will exclude them from the retry.
             advanced = advance_pass(

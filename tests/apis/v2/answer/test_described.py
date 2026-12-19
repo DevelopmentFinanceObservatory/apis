@@ -39,7 +39,7 @@ def test_skip_cache_neither_reads_nor_writes_the_described_parts(
     async def describe(*_: Any, **__: Any) -> Any:
         return resolution
 
-    monkeypatch.setattr(described, "_stored_definition", lambda _store, _id: stored)
+    monkeypatch.setattr(described, "_stored_definition", lambda _store, _id, *, deadline: stored)
     monkeypatch.setattr(described, "served_content_key", lambda: "release")
     monkeypatch.setattr(described, "base_definition", lambda _stored: None)
     monkeypatch.setattr(described, "describe_entry", lambda _stored: SimpleNamespace(identity=None))

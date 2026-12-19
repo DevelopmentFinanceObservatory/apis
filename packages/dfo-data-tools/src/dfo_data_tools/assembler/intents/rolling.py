@@ -288,7 +288,7 @@ def resolve_rolling(
         stored_select=stored_select,
     )
     recorded_anchor = resolved_frame.anchor
-    if recorded_anchor is not None and recorded_anchor.left_out:
+    if recorded_anchor is not None and recorded_anchor.left_out is not None:
         anchor = recorded_anchor.period
         left_out = admitted_left_out(anchor=recorded_anchor, select=select)
     else:
@@ -641,7 +641,7 @@ def _admitted(*, anchor: RollingAnchor, select: Mapping[str, object]) -> tuple[L
     }
     return tuple(
         one
-        for one in anchor.left_out
+        for one in anchor.left_out or ()
         if all(
             one.coordinates[name] in values
             for name, values in named.items()

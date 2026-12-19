@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow.parquet as pq
 
@@ -27,6 +27,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     SavedDrawing,
 )
 from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, get_version
@@ -60,6 +61,10 @@ from dfo_data_tools.assembler.pipeline.export_component import (
     export_component_data,
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+
+if TYPE_CHECKING:
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 
 _ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
 
@@ -140,8 +145,27 @@ def version_payload(
 
 
 @dataclass(frozen=True, slots=True)
+class RequestBoundStore:
+    """`store`, each of whose transactions borrows within the bound request deadline
+    (`bounded_deadline`), or within the earlier `deadline` a caller names. The saved-card and
+    frame readers `LegacyFrames` reads through are shared with v1 and name no deadline, so the
+    `/v2` mount builds them over this store, and v1 keeps the plain one."""
+
+    store: DatasetStore
+
+    @property
+    def bounds(self) -> TransactionBounds:
+        """The bounds of `store`."""
+        return self.store.bounds
+
+    def transaction(self, *, deadline: float | None = None) -> AbstractContextManager[Transaction]:
+        return self.store.transaction(deadline=bounded_deadline(deadline))
+
+
+@dataclass(frozen=True, slots=True)
 class LegacyFrames:
-    """A compatibility reader that reproduces the saved card and exact frame."""
+    """A compatibility reader that reproduces the saved card and exact frame. The `/v2` mount
+    builds its readers and `presentation` over `RequestBoundStore`."""
 
     store: FrameStore
     presentation: DatasetStore
@@ -216,6 +240,25 @@ class LegacyFrames:
             ) from None
 
 
+def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, OriginGraphClient]:
+    """The `/v2` component routes' reader of saved legacy cards: a frame store over the datasets
+    pool (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`,
+    with the graph client the frame store reads. Success registers one datasets pool borrow,
+    which the caller releases with the graph client."""
+    from dfo_apis.presentation.config import PresentationSettings
+    from dfo_apis.presentation.reads.live import build_live_frame_store
+
+    live = build_live_frame_store(
+        settings=PresentationSettings.from_env(), allowances=None, wrap_store=RequestBoundStore
+    )
+    frames = LegacyFrames(
+        store=live.frame_store,
+        presentation=RequestBoundStore(presentation),
+        site=PublicSiteSettings.from_env(),
+    )
+    return frames, live.graph
+
+
 def _legacy_frame(component: ComponentRevision, saved: ReadPageItem | None) -> FrameRef | None:
     state = component.editing_state
     if "legacy_component_id" not in state:
@@ -272,7 +315,7 @@ def attach_drawing(
     )
     version: Version | None = None
     if frame is not None:
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             mapping = pinned_version_under(tx, frame.spec_id, frame.content_version)
             recorded = get_version(tx, frame.content_version)
             equivalent = mapping.new_version if mapping is not None else frame.content_version
@@ -307,7 +350,7 @@ def attach_drawing(
             with _frame_reader(runtime):
                 body["payload"] = {"rows": legacy.rows(component, frame)}
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(
                 tx, dataset_id=source["dataset"], version_id=version_id, recorded=frozen
             )
@@ -320,7 +363,9 @@ def attach_drawing(
                 from dfo_data_tools.assembler.core.frame_view import frame_continuation
 
                 preview.continuation = frame_continuation(
-                    manifest=chart_manifest(version, datasets=runtime.store)
+                    manifest=chart_manifest(
+                        version, datasets=runtime.store, deadline=bounded_deadline(None)
+                    )
                 )
     if frozen:
         body.pop("drawn_on", None)

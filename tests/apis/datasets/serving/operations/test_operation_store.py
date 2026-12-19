@@ -79,7 +79,9 @@ class _RecordingOperationDatasetStore:
         self._inner.close()
 
     @contextmanager
-    def transaction(self) -> Generator[_RecordingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_RecordingTransaction, None, None]:
         with self._inner.transaction() as tx:
             yield _RecordingTransaction(tx, self.executed)
 
@@ -621,7 +623,9 @@ class _InterleavingOperationDatasetStore:
         self._inner.close()
 
     @contextmanager
-    def transaction(self) -> Generator[_InterleavingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_InterleavingTransaction, None, None]:
         with self._inner.transaction() as tx:
             yield _InterleavingTransaction(tx, self)
 

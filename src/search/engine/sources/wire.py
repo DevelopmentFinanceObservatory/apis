@@ -643,7 +643,8 @@ def _sources(
     answered = _answered_spec_id(part, reading)
     rows = [_minted_row(row, part, answered, request=request) for row in minted]
     own = reading.entry
-    # A part with words and no entry is one whose entry failed, and its rows would post nothing.
+    # A part with no words, a described dataset, has no entry. A part whose entry failed
+    # lists its minted rows alone.
     described = own is None and not part.variable_text
     if isinstance(part, DefinitePart) and (described or isinstance(own, ResubmitIdentityEntry)):
         rows.extend(

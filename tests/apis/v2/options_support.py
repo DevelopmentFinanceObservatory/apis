@@ -172,7 +172,7 @@ class StoredDatasets:
         self.transactions = 0
 
     @contextmanager
-    def transaction(self) -> Iterator[_Transaction]:
+    def transaction(self, *, deadline: float | None = None) -> Iterator[_Transaction]:
         self.transactions += 1
         yield _Transaction(self)
 

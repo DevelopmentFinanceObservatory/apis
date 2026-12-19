@@ -1751,7 +1751,7 @@ class _Signer:
 class _NoV2Store:
     """A dataset store every transaction of which fails the test."""
 
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise AssertionError("the door read datasets.v2_version for a v1 version")
 
 
@@ -2060,7 +2060,7 @@ class _FailingStore:
     def __init__(self, error: Exception) -> None:
         self._error = error
 
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         raise self._error
 
 
@@ -2193,6 +2193,7 @@ def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_
     from tests.apis.presentation.store.conftest import FakePresentationStore
 
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    monkeypatch.setenv("DFO_V2_ANSWER_SHARES", "true")
     version = _built(store, working)
     frames = _frame_store(store, copies)
     surface = presentation_surface(

@@ -24,9 +24,13 @@ pins it. A pin or write that then fails gives the unit back (`dfo_apis.datasets.
 so a retry spends one unit in all. The reply includes the share's page, embed and per-slot data
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
 
-A create of `kind: search` may name `answer`, a v2 answer's `{query, parts: [{part_index,
-dataset, question, version}]}`, in place of `payload`. After the caller and write token, the door
-checks the answer and reads its datasets from the database (`search_parts.read_answer`): a
+With `DFO_V2_ANSWER_SHARES` on when the door is built (`answer_shares_enabled`), the create
+takes `CreateAnswerShareBody`, and a create of `kind: search` may name `answer`, a v2 answer's
+`{query, parts: [{part_index, dataset, question, version}]}`, in place of `payload`. With it off,
+the create takes `CreateShareBody`, which has no `answer`, so a body naming one refuses 400
+`request_invalid` as any unknown member does, reading nothing. After the caller and write
+token, the door checks the answer and reads its datasets from the database
+(`search_parts.read_answer`): a
 snapshot part without `version` refuses 409 `version_required`, and the rest of that module's
 refusals follow. Those spend no unit. It builds nothing and calls no model. It then spends the
 share unit. For a snapshot (`latest` false), it keeps the version every part names, under
@@ -66,9 +70,10 @@ whose first 204 was lost can retry it, and 404 `not_found` to any other caller.
 under the same URLs, with the share's token. Each slot keeps the frame it serves now (its last
 newest-data check, else its card's frame). The door pins those frames, then writes the
 share's next revision with them and the snapshot mode. A snapshot answers as it is, and a share
-replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live. A live share of
-a v2 answer refuses 409 `share_not_convertible`, since its parts name no version. A snapshot of
-the answer is a new create naming every part's version.
+replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live. On a door that
+stores answer shares, a live share of a v2 answer refuses 409 `share_not_convertible`, since its
+parts name no version. A snapshot of the answer is a new create naming every part's version. With
+the setting off, every live share converts, whatever its payload contains.
 
 The create, replace and snapshot conversion pin as the pin door does for a caller without the
 pin grant: each new pinned copy, a card's frame or a derived frame's root, spends one unit of the
@@ -251,7 +256,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import (
     AwareDatetime,
+    field_validator,
 )
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import (
     AllowanceExhausted,
@@ -275,6 +282,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinBudgetExhausted,
     PinUnitHeld,
 )
+from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds import keeping
@@ -322,6 +330,7 @@ from dfo_apis.presentation.shares.access import (
 )
 from dfo_apis.presentation.shares.models import (
     MAX_LIVE_SHARE_DATA_CARDS,
+    CreateAnswerShareBody,
     CreateShareBody,
     SearchAnswerBody,
     ShareCardBody,
@@ -481,6 +490,7 @@ from dfo_data_tools.assembler.pipeline.export_component import (
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.web.state import StateSlot
@@ -592,6 +602,9 @@ class SharesDeps:
     # Where a v2 answer's share reads its datasets' definitions and versions. `None` refuses
     # such a create with retryable 503 `service_unavailable`.
     dataset_store: DatasetStore | None = None
+    # Whether the door stores shares of a v2 answer (`answer_shares_enabled`), so a snapshot
+    # conversion of a live one refuses `share_not_convertible`.
+    answer_shares: bool = False
 
 
 logger = logging.getLogger(__name__)
@@ -601,6 +614,23 @@ SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
 )
 
 SharesDepsDep = Annotated[SharesDeps, Depends(SHARES_DEPS_SLOT)]
+
+
+class _AnswerShareSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+
+    v2_answer_shares: bool = False
+
+    @field_validator("v2_answer_shares", mode="before")
+    @classmethod
+    def _parse_flag(cls, value: object) -> object:
+        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
+
+
+def answer_shares_enabled() -> bool:
+    """Whether `DFO_V2_ANSWER_SHARES` is on, read on each call. Only `1` and `true` turn it on.
+    The shares door reads it once, when it is built."""
+    return _AnswerShareSettings().v2_answer_shares
 
 
 def _read_cards(
@@ -940,7 +970,7 @@ def _answer_share(
     if live:
         return create(None, payload)
     pins = deps.slot_pins
-    if pins is None or not keeping.keeping_enabled():
+    if pins is None or not v2_serving.keeping_enabled():
         raise FrameUnavailable(
             reason="unknown",
             detail="this deployment keeps no v2 version, so it stores no snapshot of a v2 answer",
@@ -1018,6 +1048,25 @@ async def create_share(
     request: Request,
     deps: SharesDepsDep,
 ) -> Response:
+    return await _create_share(body, None, request=request, deps=deps)
+
+
+async def create_answer_share(
+    body: Annotated[CreateAnswerShareBody, Body(openapi_examples=CREATE_SHARE_BODY)],
+    request: Request,
+    deps: SharesDepsDep,
+) -> Response:
+    return await _create_share(body, body.answer, request=request, deps=deps)
+
+
+async def _create_share(
+    body: CreateShareBody,
+    answer: SearchAnswerBody | None,
+    *,
+    request: Request,
+    deps: SharesDeps,
+) -> Response:
+    """Create the share `body` names, of the v2 answer `answer` when one is given."""
     caller = resolve_caller(request, deps.caller)
 
     def job() -> Response:
@@ -1062,7 +1111,6 @@ async def create_share(
                 share_id=share_id,
             )
 
-        answer = body.answer
         read: AnswerRead | None = None
         if answer is not None:
             if deps.dataset_store is None:
@@ -1261,7 +1309,7 @@ async def post_share_snapshot(
     def job() -> Response:
         current = deps.share_store.read_share(share_id=share_id)
         authorise_share_write(current, presented=write_token)
-        if current.mode == "live" and _answer_parts(current) is not None:
+        if deps.answer_shares and current.mode == "live" and _answer_parts(current) is not None:
             raise ShareNotConvertible(share_id)
         if current.mode == "live":
             caller = resolve_caller(request, deps.caller)
@@ -1742,6 +1790,7 @@ def build_shares_door(
     a frame store and no `dataset_store` refuses such a create.
     """
     _budget = budget if budget is not None else ShutdownBudget()
+    answer_shares = answer_shares_enabled()
     executor = build_class_executor(
         pool_size if pool_size is not None else PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
         "shares",
@@ -1840,6 +1889,7 @@ def build_shares_door(
                 dispatch_pass=dispatch_pass,
                 slot_pins=slot_pins,
                 dataset_store=effective_dataset_store,
+                answer_shares=answer_shares,
             )
             if now is not None:
                 deps.now = now
@@ -1860,7 +1910,8 @@ def build_shares_door(
     router = APIRouter()
     router.add_api_route(
         SHARES_PATH,
-        create_share,
+        create_answer_share if answer_shares else create_share,
+        name="create_share",
         methods=["POST"],
         status_code=201,
         response_model=SharedResponse,
@@ -1905,9 +1956,10 @@ def build_shares_door(
         response_model=ShareWriteResponse,
         description="Turn a live share into a snapshot under the same URLs. Each slot keeps "
         "the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. "
-        "A snapshot answers as it is. No route turns a snapshot live. A live share of a v2 "
-        "answer refuses share_not_convertible. Each new pinned copy "
-        "spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
+        "A snapshot answers as it is. No route turns a snapshot live. "
+        + ("A live share of a v2 answer refuses share_not_convertible. " if answer_shares else "")
+        + "Each new pinned copy spends one unit of the caller's daily pin allowance and of the "
+        "shared pin budgets.",
     )
     router.add_api_route(
         SHARE_IMPORT_PATH,

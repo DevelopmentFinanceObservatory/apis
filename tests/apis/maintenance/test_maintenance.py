@@ -541,7 +541,7 @@ class _V2TablesStore:
     """A store whose database has the v2 tables."""
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         class _Transaction:
             def fetch_one(self, sql: str, params: object = ()) -> dict:
                 return {"?column?": 1}
@@ -645,7 +645,7 @@ class _RecordingStore:
         self._count = count
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, deadline: float | None = None):
         statements: list[str] = []
         self.transactions.append(statements)
         yield _RecordingTransaction(statements, count=self._count)

@@ -10,9 +10,10 @@ Schema-qualify every dataset table as `datasets.<table>`.
 (`dfo_data_tools.platform.telemetry.timings.count`), so each request's timings line says how many
 transactions, and so how many pool borrows, that request made.
 
-Under a bound request deadline (`request_deadline`) a transaction waits for a pooled connection
-at most as long as the deadline leaves. One whose deadline has passed raises `PoolTimeoutError`
-without waiting, so no borrow keeps a request's worker thread past the request's cut.
+A transaction given a `deadline` waits for a pooled connection at most as long as the deadline
+leaves. One whose deadline has passed raises `PoolTimeoutError` without waiting, so no borrow
+keeps the caller's worker thread past its cut. A transaction given no deadline waits the
+configured borrow timeout, whatever request deadline is bound.
 """
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ from dfo_apis.stores.database.errors import (
     DatasetStoreError,
     PoolTimeoutError,
 )
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.timings import count
 
 
@@ -49,8 +49,11 @@ class Transaction(Protocol):
 
 
 class DatasetStore(Protocol):
-    def transaction(self) -> AbstractContextManager[Transaction]:
+    def transaction(self, *, deadline: float | None = None) -> AbstractContextManager[Transaction]:
         """Commit on clean exit. Roll back and re-raise on failure.
+
+        `deadline`, a `time.monotonic` instant, cuts the wait for a connection to the time it
+        leaves (module docstring).
 
         One transaction per store per thread. Nested calls raise
         `DatasetStoreError`. Other instances or threads may run concurrently.
@@ -129,13 +132,17 @@ class LiveDatasetStore:
 
     @contextmanager
     def transaction(
-        self, *, commit_guard: Callable[[], None] | None = None
+        self,
+        *,
+        commit_guard: Callable[[], None] | None = None,
+        deadline: float | None = None,
     ) -> Generator[Transaction, None, None]:
         """Synchronous operation. Async callers run it in a worker thread. The borrow waits
-        the configured timeout, cut to what a bound request deadline leaves (module docstring).
+        the configured timeout, cut to what `deadline`, a `time.monotonic` instant, leaves
+        (module docstring).
 
         Raises:
-            PoolTimeoutError: no connection freed up in time, or the bound deadline has passed.
+            PoolTimeoutError: no connection freed up in time, or `deadline` has passed.
         """
         if getattr(self._local, "in_transaction", False):
             # Fail before a nested borrow self-deadlocks into an opaque pool timeout.
@@ -147,11 +154,10 @@ class LiveDatasetStore:
                 "await -- async callers run them in worker threads"
             )
         borrow_timeout = self._borrow_timeout
-        deadline = bounded_deadline(None)
         if deadline is not None:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise PoolTimeoutError("the request deadline passed before the borrow")
+                raise PoolTimeoutError("the deadline passed before the borrow")
             borrow_timeout = min(borrow_timeout, left)
         self._local.in_transaction = True
         count("db_transactions")

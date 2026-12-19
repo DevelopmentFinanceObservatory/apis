@@ -975,7 +975,7 @@ class _Rows:
     def __init__(self) -> None:
         self.params: list[tuple[object, ...]] = []
 
-    def transaction(self) -> Any:
+    def transaction(self, *, deadline: float | None = None) -> Any:
         rows = self
 
         class _Tx:

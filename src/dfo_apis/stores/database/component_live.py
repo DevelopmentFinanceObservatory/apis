@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import cast
 
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 from dfo_apis.stores.database.store import Transaction
+from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,9 +20,25 @@ class Subscriber:
     pass_id: int
 
 
+class ComponentWriteSettings(BaseSettings):
+    """`DFO_V2_COMPONENT_WRITES`, read on each construction. Only `1` and `true` turn it on,
+    ignoring case and surrounding whitespace. The app mounts the `/v2` component write routes
+    with it, beside `DFO_V2_MOUNT_COMPONENTS`, and the stores schedule component passes with
+    it."""
+
+    model_config = SettingsConfigDict(env_prefix="DFO_")
+
+    v2_component_writes: bool = False
+
+    @field_validator("v2_component_writes", mode="before")
+    @classmethod
+    def _parse_flag(cls, value: object) -> object:
+        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
+
+
 def scheduling_enabled() -> bool:
-    """Enable new passes with durable component writes."""
-    return os.environ.get("DFO_V2_COMPONENT_WRITES", "").strip().casefold() in {"1", "true"}
+    """Whether new component passes are scheduled: `DFO_V2_COMPONENT_WRITES` is on."""
+    return ComponentWriteSettings().v2_component_writes
 
 
 def present(tx: Transaction) -> bool:

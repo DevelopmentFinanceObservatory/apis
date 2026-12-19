@@ -144,6 +144,7 @@ from search.engine.core import (
 )
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
+from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.observations.party_totals import leaving_party_totals_out
 
 logger = logging.getLogger(__name__)
@@ -430,7 +431,8 @@ async def _engine_answer(
     caught it, since every model call runs under a reservation. Every definition the answer
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
-    (`party_totals.leaving_party_totals_out`).
+    (`party_totals.leaving_party_totals_out`). The run counts the other values of a bound
+    slot (`bound_options.counting_bound_options`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -441,7 +443,7 @@ async def _engine_answer(
             ResolveRequest(input=parsed, response_options=options), budget=budget, **bound
         )
 
-    with spending(spend), leaving_party_totals_out():
+    with spending(spend), leaving_party_totals_out(), counting_bound_options():
         async with _within(budget):
             response = await resolve_async(
                 request, budget=budget, record=record, on_interpretation=on_interpretation, **bound

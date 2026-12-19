@@ -1,0 +1,475 @@
+{
+ "strict": [
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/capability_version",
+   "base": "plat_ec1002b2314d292a",
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/classification",
+   "base": "<absent>",
+   "head": "refusal",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/code",
+   "base": "code_not_found",
+   "head": "share_not_convertible",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/definition",
+   "base": "<absent>",
+   "head": "A snapshot conversion names a live share of a v2 answer, whose parts open their datasets' latest versions and keep none. A snapshot of the answer is a new share create naming the version each part was drawn from.",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/detail",
+   "base": "No registry entry exists for code 'share_not_convertible'.",
+   "head": "A snapshot conversion names a live share of a v2 answer, whose parts keep no version. A snapshot of the answer is a new create naming each part's version.",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/lifecycle",
+   "base": "<absent>",
+   "head": "active",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/mappings",
+   "base": "<absent>",
+   "head": [
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.shares",
+     "http_status": 409
+    }
+   ],
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/retryable",
+   "base": false,
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/status",
+   "base": 404,
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/title",
+   "base": "Code Not Found",
+   "head": "Share Not Convertible",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/body/type",
+   "base": "/codes/code_not_found",
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/headers/cache-control",
+   "base": "no-store",
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/headers/content-type",
+   "base": "application/problem+json",
+   "head": "application/json",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-share-not-convertible/0/status",
+   "base": 404,
+   "head": 200,
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/capability_version",
+   "base": "plat_ec1002b2314d292a",
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/classification",
+   "base": "<absent>",
+   "head": "refusal",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/code",
+   "base": "code_not_found",
+   "head": "version_required",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/definition",
+   "base": "<absent>",
+   "head": "A snapshot share of a v2 answer names a part without `version`, the version of its dataset the part was drawn from, which the snapshot keeps. The problem's pointer names the part, and its detail the version request, `POST /v2/datasets/{id}/versions`, that gives one.",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/detail",
+   "base": "No registry entry exists for code 'version_required'.",
+   "head": "A snapshot share of a v2 answer names a part without the version it was drawn from.",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/lifecycle",
+   "base": "<absent>",
+   "head": "active",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/mappings",
+   "base": "<absent>",
+   "head": [
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.shares",
+     "http_status": 409
+    }
+   ],
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/retryable",
+   "base": false,
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/status",
+   "base": 404,
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/title",
+   "base": "Code Not Found",
+   "head": "Version Required",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/body/type",
+   "base": "/codes/code_not_found",
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/headers/cache-control",
+   "base": "no-store",
+   "head": "<absent>",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/headers/content-type",
+   "base": "application/problem+json",
+   "head": "application/json",
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/code-version-required/0/status",
+   "base": 404,
+   "head": 200,
+   "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
+  },
+  {
+   "pointer": "/probe/presentation-capabilities-delete/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/probe/presentation-capabilities/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/probe/presentation-capabilities/0/headers/etag",
+   "base": "\"6cda93f318f7e975\"",
+   "head": "\"3c9f0899ee66193d\"",
+   "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
+  },
+  {
+   "pointer": "/replay/presentation/capabilities/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/capabilities/0/headers/etag",
+   "base": "\"6cda93f318f7e975\"",
+   "head": "\"3c9f0899ee66193d\"",
+   "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
+  },
+  {
+   "pointer": "/replay/presentation/capabilities/1/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/capabilities/1/headers/etag",
+   "base": "\"6cda93f318f7e975\"",
+   "head": "\"3c9f0899ee66193d\"",
+   "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
+  },
+  {
+   "pointer": "/replay/presentation/component-miss/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/frame-miss/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/frame-taken-down/3/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/frame-taken-down/4/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/healthz/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-create-answer/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-miss/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/static/codes/presentation/share_not_convertible",
+   "base": "<absent>",
+   "head": [
+    "Share Not Convertible",
+    "A snapshot conversion names a live share of a v2 answer, whose parts keep no version. A snapshot of the answer is a new create naming each part's version."
+   ],
+   "why": "The Presentation code registry adds this code; the registry only grows, and no path at default settings emits it."
+  },
+  {
+   "pointer": "/static/codes/presentation/version_required",
+   "base": "<absent>",
+   "head": [
+    "Version Required",
+    "A snapshot share of a v2 answer names a part without the version it was drawn from."
+   ],
+   "why": "The Presentation code registry adds this code; the registry only grows, and no path at default settings emits it."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/admission",
+   "base": "<absent>",
+   "head": "modules",
+   "why": "`admission` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_components",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_components` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_datasets",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_datasets` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_graph",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_graph` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_jobs",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_jobs` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_search",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_search` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_service",
+   "base": "<absent>",
+   "head": false,
+   "why": "`v2_mount_service` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.admission.classes.AdmissionSettings",
+   "base": "<absent>",
+   "head": {
+    "admission": "modules"
+   },
+   "why": "`AdmissionSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.doors.worker.app.RetryQueueSettings/tasks_background_queue",
+   "base": "<absent>",
+   "head": null,
+   "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/principal_accounts",
+   "base": "<absent>",
+   "head": {},
+   "why": "`principal_accounts` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/principal_source",
+   "base": "<absent>",
+   "head": "secret",
+   "why": "`principal_source` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/service_token_audience",
+   "base": "<absent>",
+   "head": "",
+   "why": "`service_token_audience` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/site/emit_v2_paths",
+   "base": "<absent>",
+   "head": false,
+   "why": "`emit_v2_paths` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/tasks_background_queue",
+   "base": "<absent>",
+   "head": null,
+   "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.v2_serving._MountSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_mount_datasets": false
+   },
+   "why": "`_MountSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.v2_serving._KeepingSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_keeping": false
+   },
+   "why": "`_KeepingSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.permanent_bytes.PermanentBytesSettings",
+   "base": "<absent>",
+   "head": {
+    "permanent_bytes_budget": 500000000000
+   },
+   "why": "`PermanentBytesSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.share_holds._SlotPassSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_live_slot_pass": false
+   },
+   "why": "`_SlotPassSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.presentation.shares.door._AnswerShareSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_answer_shares": false
+   },
+   "why": "`_AnswerShareSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.search.runtime.response_cache._CacheLayerSettings",
+   "base": "<absent>",
+   "head": {
+    "cache_layers": "all"
+   },
+   "why": "`_CacheLayerSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.stores.database.component_live.ComponentWriteSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_component_writes": false
+   },
+   "why": "`ComponentWriteSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.stores.specs.runtime.IdentitySettings",
+   "base": "<absent>",
+   "head": {
+    "v2_identity": false
+   },
+   "why": "`IdentitySettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.generation.config.GraphGenerationSettings/generation_follows_release",
+   "base": "<absent>",
+   "head": false,
+   "why": "`generation_follows_release` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.memo._Settings",
+   "base": "<absent>",
+   "head": {
+    "v2_answer_memo": false
+   },
+   "why": "`_Settings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.runtime.config.PublicSiteSettings/emit_v2_paths",
+   "base": "<absent>",
+   "head": false,
+   "why": "`emit_v2_paths` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.runtime.config.RouteEmissionSettings",
+   "base": "<absent>",
+   "head": {
+    "emit_v2_paths": false
+   },
+   "why": "`RouteEmissionSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/search.engine.definition_rows._Settings",
+   "base": "<absent>",
+   "head": {
+    "v2_definition_rows": false
+   },
+   "why": "`_Settings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  }
+ ],
+ "pending": []
+}

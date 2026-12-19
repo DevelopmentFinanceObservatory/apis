@@ -230,7 +230,9 @@ class FakeOperationDatasetStore:
         self._conn.close()
 
     @contextmanager
-    def transaction(self) -> Generator[_OperationFakeTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_OperationFakeTransaction, None, None]:
         with self._lock:
             tx = _OperationFakeTransaction(self._conn, self)
             try:

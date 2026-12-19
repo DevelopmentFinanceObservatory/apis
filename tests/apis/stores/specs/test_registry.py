@@ -56,7 +56,9 @@ class _RaisingFakeDatasetStore:
         self._exc = exc
 
     @contextmanager
-    def transaction(self) -> Generator[_RaisingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_RaisingTransaction, None, None]:
         yield _RaisingTransaction(self._exc)
 
 
@@ -87,7 +89,9 @@ class _QuarantineInsertFailingDatasetStore:
         self._exc = exc
 
     @contextmanager
-    def transaction(self) -> Generator[_QuarantineInsertFailingTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_QuarantineInsertFailingTransaction, None, None]:
         with self._inner.transaction() as tx:
             yield _QuarantineInsertFailingTransaction(tx, self._exc)
 
@@ -564,7 +568,9 @@ class _QuarantiningDatasetStore(FakeDatasetStore):
         self._subject_id = subject_id
 
     @contextmanager
-    def transaction(self) -> Generator[_QuarantiningTransaction, None, None]:
+    def transaction(
+        self, *, deadline: float | None = None
+    ) -> Generator[_QuarantiningTransaction, None, None]:
         with super().transaction() as tx:
             yield _QuarantiningTransaction(tx, store=self, subject_id=self._subject_id)
 

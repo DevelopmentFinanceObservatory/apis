@@ -438,6 +438,38 @@ def test_a_bar_chart_no_series_can_draw_at_its_relative_end_is_refused(write):
     assert (excinfo.value.code, excinfo.value.pointer) == (ROLLING_ANCHOR_UNHELD, "/window")
 
 
+@pytest.mark.parametrize(
+    ("left_out", "warnings"),
+    [
+        pytest.param((), [], id="recipe-left-none-out"),
+        pytest.param(
+            None,
+            [{"kind": "coverage_gap", "detail": "1 series has no 2024 value: Ghana"}],
+            id="no-left-out-recorded",
+        ),
+    ],
+)
+def test_a_recorded_anchor_names_left_out_series_only_when_none_were_recorded(
+    write, left_out, warnings
+):
+    """The anchor is 2024 and Ghana stops at 2023. A recipe that recorded an empty
+    `left_out` names no one; an anchor with no recorded `left_out` names Ghana."""
+    frame = _frame(
+        {"country/ETH": _THREE_YEARS, "country/GHA": _TWO_YEARS},
+        anchor=RollingAnchor(period="2024", rule="half1", left_out=left_out),
+    )
+    intent = _intent(
+        frame,
+        member="line_chart",
+        recipients=["country/ETH", "country/GHA"],
+        window={"start": _back(-1), "end": _LATEST},
+    )
+
+    reply = write(frame, intent)
+
+    assert _warnings(reply) == warnings
+
+
 # -- left-out series -------------------------------------------------------------
 
 
