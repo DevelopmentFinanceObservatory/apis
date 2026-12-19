@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import VALUE_COLUMN
+from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.publication import Published
@@ -55,9 +55,14 @@ _OLD_KINDS = ("build", "xlsx", "bundle", "pass")
 
 def _publish(store, copies, jobs, version_id, *, series="region", groups=1, step=0):
     data = io.BytesIO()
-    pq.write_table(
-        pa.table({VALUE_COLUMN: list(range(groups)), series: [str(n) for n in range(groups)]}), data
-    )
+    # Each row carries the canonical columns a served frame row requires.
+    frame = {
+        STAT_VAR_COLUMN: ["Amount_ODA"] * groups,
+        TIME_PERIOD_COLUMN: ["2024"] * groups,
+        VALUE_COLUMN: list(range(groups)),
+        series: [str(n) for n in range(groups)],
+    }
+    pq.write_table(pa.table(frame), data)
     payload = data.getvalue()
     object_name = f"{version_id}/job_1.1/parquet"
     with copies.source.create(

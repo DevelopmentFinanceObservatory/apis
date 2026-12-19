@@ -1,4 +1,6 @@
-"""Checks every response a test here receives from a contract route against the strict contract.
+"""Checks every response a test under `tests/apis` receives from a `/v2` contract route against
+the strict contract (`tests/apis/v2/conformance.py`). A path outside the document's first
+segments returns from the hook at once.
 
 The hook wraps the two transports that carry every in-process request: Starlette's
 `TestClient` transport, under every `TestClient` and subclass, and `httpx.ASGITransport`, under

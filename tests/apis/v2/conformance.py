@@ -64,6 +64,11 @@ class _Contract:
             )
         templates.sort(key=lambda entry: entry[:3])
         self._templates = [(template, regex, item) for _, _, template, regex, item in templates]
+        # The first path segments any template or scoped prefix starts with, so a path under
+        # none of them is out of scope without a match.
+        self.roots = frozenset(
+            path.split("/")[1] for path in (*document.get("paths", {}), *SCOPED_PREFIXES)
+        )
         self._validators: dict[int, jsonschema.Draft202012Validator] = {}
 
     @functools.lru_cache(maxsize=4096)  # noqa: B019 - one instance per document, kept for the run
@@ -112,7 +117,11 @@ def _contract(document: Mapping[str, Any] | None) -> _Contract:
 def in_scope(path: str, *, document: Mapping[str, Any] | None = None) -> bool:
     """Whether a response to `path` is checked: the path matches a template or sits under one of
     `SCOPED_PREFIXES`."""
-    if _contract(document).match(path) is not None:
+    contract = _contract(document)
+    root = path.split("/", 2)[1] if path.startswith("/") else ""
+    if root not in contract.roots:
+        return False
+    if contract.match(path) is not None:
         return True
     return any(path == p or path.startswith(f"{p}/") for p in SCOPED_PREFIXES)
 
