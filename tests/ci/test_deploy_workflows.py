@@ -1067,7 +1067,7 @@ def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image
 
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert cloud_run_fake.read(state)["jobs"] == dict.fromkeys(jobs, recorded)
-    skipped = "JOB_DATASETS_REFERENCE_GATE is unset"
+    skipped = "::notice::vars.JOB_DATASETS_REFERENCE_GATE is unset"
     assert (skipped in ran.stdout) is not gate
 
 

@@ -80,7 +80,7 @@ name: Deploy
 # dfo-ai's deploy executes as its recipe gate, at that string, so the gate runs
 # the code that serves, on a rollback too. The deploy never executes that job,
 # and an environment that leaves the variable unset skips its update with a
-# log line naming the variable. The
+# notice naming the variable. The
 # graph release job is pointed at the new image and left to its Scheduler; the deploy first checks that the new image
 # opens the published release and builds one when it does not (see its step).
 # The search catalogue job is pointed at the new image and run once on it,
@@ -1155,7 +1155,7 @@ jobs:
               --project="${{ vars.PROJECT_ID }}" \
               --quiet
           else
-            echo "JOB_DATASETS_REFERENCE_GATE is unset, so the reference gate job keeps its image."
+            echo "::notice::vars.JOB_DATASETS_REFERENCE_GATE is unset, so the reference gate job keeps its image."
           fi
 
       # Until the apis service moved, the previous image could still write a
