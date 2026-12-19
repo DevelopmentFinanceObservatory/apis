@@ -2468,6 +2468,24 @@ def test_two_builds_refused_alike_hold_the_identity_until_the_interval_passes(tm
     assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
 
 
+def test_refusals_whose_detail_alone_differs_hold_the_identity(tmp_path, capsys, monkeypatch):
+    """A refusal's `detail` can hold a count that moves between two builds."""
+    counts = iter(("1 of 9 arcs", "2 of 9 arcs"))
+
+    def counted(*_: Any) -> list[job_identity.Refusal]:
+        return [
+            job_identity.Refusal(
+                kind="base_source_without_variables", subject=OECD, detail=next(counts)
+            )
+        ]
+
+    monkeypatch.setattr(catalogue_job, "sources_without_variables", counted)
+    for _ in range(2):
+        _refused(tmp_path, capsys)
+
+    _held(tmp_path, capsys)
+
+
 def _assert_the_next_run_publishes(tmp_path: Path, capsys, **kwargs: Any) -> None:
     run(tmp_path, **kwargs)
     assert events(capsys)[-1]["event"] == "origin_catalogue_job_published"
