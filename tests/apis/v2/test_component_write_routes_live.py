@@ -1235,6 +1235,16 @@ def test_a_snapshot_page_saves_notes_and_nested_pages_by_revision_alone(
         wrong[index] = drawing
         refused = client.post(_PATH, json={**page, "snapshot": wrong}, headers=owner)
         assert (refused.status_code, refused.json()["pointer"]) == (400, pointer)
+    # A source item with no drawing has no version to save, so its entry cannot leave one out.
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET drawn_on = NULL, drawn_since = NULL "
+            "WHERE id = %s",
+            (card,),
+        )
+    undrawn = [{"revision": 1}, *drawings[1:]]
+    refused = client.post(_PATH, json={**page, "snapshot": undrawn}, headers=owner)
+    assert (refused.status_code, refused.json()["pointer"]) == (400, "/snapshot/0"), refused.text
 
 
 def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
@@ -1267,6 +1277,9 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     ):
         refused = drawing.get(drawing_url, headers=principal)
         assert (refused.status_code, refused.json()["code"]) == (status, code), principal
+    # Admission comes before the query is read, so an over-long query with no proof is 401.
+    unproved = drawing.get(drawing_url, params={"dimension": "d" * 201})
+    assert (unproved.status_code, unproved.json()["code"]) == (401, "unauthenticated")
     body = {
         "kind": "table",
         "source": {"dataset": rig.dataset, "version": version},

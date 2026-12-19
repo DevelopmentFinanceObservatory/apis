@@ -1,9 +1,10 @@
 -- A citation is its own component kind. A v2 component whose current revision is a source with
 -- cite true becomes kind citation. Its revisions from the first cited one onward carry kind
 -- citation, and its earlier revisions stay kind source. A write intent is rewritten by its own
--- request: a source request with a top-level cite becomes kind citation, except where its
--- component exists and is not a citation, where its cite becomes null. Every revision and intent
--- then loses its editing_state cite member, so each request reads as the Edit the image
+-- request: a source request with a top-level cite, or with cite true in its editing_state as a
+-- revise of a cited component on its own version carries, becomes kind citation, except where
+-- its component exists and is not a citation, where its cite becomes null. Every revision and
+-- intent then loses its editing_state cite member, so each request reads as the Edit the image
 -- validates. A rerun changes nothing.
 --
 -- An image without the citation kind reads a rewritten row as a component of an unknown kind: it
@@ -13,10 +14,12 @@
 --
 -- Such an image, serving after this file ran, writes each citation it creates or adds in the old
 -- form: a component of kind source, a revision whose editing_state holds cite true, and an intent
--- whose request holds kind source and a top-level cite. The image with the citation kind reads
+-- whose request holds kind source and either a top-level cite or, for a revise of a citation,
+-- cite true in its editing_state. The image with the citation kind reads
 -- that component as a plain source with no links.version or cite_as, and refuses that intent when
 -- it validates it as an Edit, so a replay of its Idempotency-Key and every recovery batch that
--- holds it raise. Running these statements again rewrites those rows.
+-- holds it raise. A later migration repeats these statements for the rows such an image wrote
+-- after this one ran.
 SET LOCAL lock_timeout = '5s';
 
 UPDATE presentation.v2_component AS c
@@ -30,7 +33,10 @@ WHERE c.kind = 'source'
 UPDATE presentation.component_write AS w
 SET request = jsonb_set(w.request #- '{editing_state,cite}', '{cite}', 'null'::jsonb)
 WHERE w.request -> 'editing_state' ->> 'kind' = 'source'
-  AND w.request ->> 'cite' IS NOT NULL
+  AND (
+      w.request ->> 'cite' IS NOT NULL
+      OR w.request -> 'editing_state' -> 'cite' = 'true'::jsonb
+  )
   AND EXISTS (
       SELECT 1
       FROM presentation.v2_component AS c
@@ -43,7 +49,10 @@ SET request = jsonb_set(
     request #- '{editing_state,cite}', '{editing_state,kind}', '"citation"'::jsonb
 )
 WHERE request -> 'editing_state' ->> 'kind' = 'source'
-  AND request ->> 'cite' IS NOT NULL;
+  AND (
+      request ->> 'cite' IS NOT NULL
+      OR request -> 'editing_state' -> 'cite' = 'true'::jsonb
+  );
 
 UPDATE presentation.component_write
 SET request = request #- '{editing_state,cite}'

@@ -99,6 +99,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
+from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
 from dfo_apis.datasets.serving.builds.facts import frame_refs, read_entity_fields
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, enriched_chunks
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -117,7 +118,6 @@ from dfo_apis.v2.builds import (
     serving_release,
 )
 from dfo_apis.v2.caching import CacheClass, cached_response
-from dfo_apis.v2.callers import admit_operation
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.jobs import (
@@ -141,6 +141,7 @@ from dfo_apis.v2.known import (
 from dfo_apis.v2.limits.ledger import BUILD_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.service import first_party_route_class
 from dfo_apis.v2.versions import (
     available_version,
     data_href,
@@ -569,16 +570,8 @@ def version_drawing(
     site: str,
 ) -> Response:
     """The drawing operation's answer for `version_id` of `dataset_id`: route 10's body with
-    `presentation` (`chart.frame_view`), `no-store`. It admits a caller with the `refresh`
-    grant (`LIVE_REFRESH_PRINCIPAL`), which ai and the website send, as every
-    `/internal/presentation/` operation does (`callers.admit_operation`). A version is resolved
-    and refused as route 10 resolves it.
-
-    Raises:
-        ProblemError: `401 unauthenticated` for a request with no principal proof, and
-            `403 forbidden` for a proof without the `refresh` grant.
-    """
-    admit_operation(request, principals=runtime.principals)
+    `presentation` (`chart.frame_view`), `no-store`, for a caller `drawing_router` has
+    admitted. A version is resolved and refused as route 10 resolves it."""
     _check_dataset_id(runtime, dataset_id, version_id=version_id)
     _check_version_id(dataset_id, version_id)
     with phase("pg_version"), runtime.store.transaction() as tx:
@@ -591,10 +584,14 @@ def version_drawing(
 
 def drawing_router(cell: RuntimeCell | None = None) -> APIRouter:
     """The dataset drawing operation (`DRAWING_PATH`), reading the runtime in `cell`. Without
-    a cell it declares no route."""
-    router = APIRouter()
+    a cell it declares no route. It admits a caller with the `refresh` grant
+    (`LIVE_REFRESH_PRINCIPAL`), which ai and the website send, before the request is read, as
+    every first-party operation does (`service.first_party_route_class`): `401
+    unauthenticated` for a request with no principal proof and `403 forbidden` for a proof
+    without the grant, whatever its query."""
     if cell is None:
-        return router
+        return APIRouter()
+    router = APIRouter(route_class=first_party_route_class(lambda: cell.get().principals))
     site = PublicSiteSettings().public_site_url
 
     @router.get(DRAWING_PATH)
@@ -847,7 +844,8 @@ def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]
     """The JSON rows of `table`, a page of the canonical Parquet, with the CSV's columns and
     cells, as the CSV's writer enriches them (`files.enriched_chunks`): each id bare, a unit as
     its text, then each role's label, code, code system and party columns. A cell the CSV leaves
-    empty is null. The ids, values and units are the version's. The label, code and party
+    empty is null, and a text cell is the value before the CSV's spreadsheet escape
+    (`sanitize_csv_cell`), so a label the CSV writes as `'-` is `-` here. The ids, values and units are the version's. The label, code and party
     columns come from `enrichment`, which route 11 reads from the graph when it serves the page
     (`_page_enrichment`), so they can differ from the stored CSV's, read at the build. A
     version kept by `migrate-pins` has empty enrichment columns in its stored CSV and labels in
@@ -863,12 +861,14 @@ def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]
     ]
 
 
-def _page_enrichment(runtime: DatasetsRuntime, table: pa.Table) -> CsvEnrichment:
+def _page_enrichment(
+    runtime: DatasetsRuntime, table: pa.Table, *, deadline: float
+) -> CsvEnrichment:
     """The enrichment of one page, read from the graph when route 11 serves the page: the
     fields of the nodes the page names (`facts.frame_refs`, `facts.read_entity_fields`), so the
     read grows with the page and not the version, and the bound release's code index. The
     page's label, code and party columns come from it; its ids, values and units are the
-    version's.
+    version's. The read stops at `deadline`, an absolute `time.monotonic()` value.
 
     Raises:
         ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
@@ -878,7 +878,7 @@ def _page_enrichment(runtime: DatasetsRuntime, table: pa.Table) -> CsvEnrichment
     frame = Frame(columns=tuple(table.column_names), table=table)
     try:
         fields = read_entity_fields(
-            deps.enrichment, frame_refs(lambda: iter([frame])), deadline=deps.deadline
+            deps.enrichment, frame_refs(lambda: iter([frame])), deadline=deadline
         )
     except GraphReadError:
         raise ProblemError(
@@ -900,7 +900,11 @@ def _json_rows(
     """A page of the version's rows, read from the row groups of its stored Parquet that contain
     them. A Parquet object missing from the bucket answers `410 version_expired` with the
     rebuild request, and a read past the instance's open page reads (`PageReads`) answers
-    `503 capacity_exhausted`."""
+    `503 capacity_exhausted`. The page's graph read stops at the deadline the definition and
+    options routes take, `definition_timeout_seconds` from the request less the unwind margin
+    (`definition.sdmx_deadline`), and then answers the retryable `503 service_unavailable`
+    and frees its page read."""
+    deadline = sdmx_deadline(runtime.settings.definition_timeout_seconds)
     offset = _row_offset(page_token, version)
     recorded = version.files.get("parquet")
     if recorded is None:
@@ -927,7 +931,8 @@ def _json_rows(
             with runtime.request_scope():
                 with runtime.files.open(tier, object_name) as source:
                     table, total = page_table(source, offset=offset, page_size=page_size)
-                rows = page_rows(table, _page_enrichment(runtime, table)) if table.num_rows else []
+                enrichment = _page_enrichment(runtime, table, deadline=deadline)
+                rows = page_rows(table, enrichment) if table.num_rows else []
     except ObjectMissing:
         raise _expired(version, what="rows") from None
     page: dict[str, Any] = {"items": rows}

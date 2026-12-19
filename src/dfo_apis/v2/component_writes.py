@@ -518,7 +518,11 @@ def _creation_items(
                 )
             items.append(PageItem(id=member.id, revision=member.revision))
             continue
-        if member.revision != drawing["revision"] or member.drawn_on != drawing.get("version"):
+        if (
+            member.revision != drawing["revision"]
+            or "version" not in drawing
+            or member.drawn_on != drawing["version"]
+        ):
             raise ProblemError(
                 "request_invalid",
                 detail="The drawing changed. Read the card again.",

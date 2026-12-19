@@ -230,7 +230,7 @@
                   "required": [
                     "form"
                   ],
-                  "description": "The form the measure is asked in, such as per person or as a share. base goes only with rate or share, and scale only with per_head_base; any other pairing answers 400 request_invalid at the quantity.",
+                  "description": "The form the measure is asked in, such as per person or as a share. base goes only with rate or share, and scale only with per_head_base; any other pairing answers 400 request_invalid with pointer /parts/N/quantity/form.",
                   "properties": {
                     "form": {
                       "type": "string",
@@ -246,7 +246,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 120,
-                      "description": "On rate and share, the quantity divided by, in words, such as GDP. Its words must occur in text; where they do not, the part answers without the base and carries a query_qualifier_dropped warning naming it."
+                      "description": "On rate and share, the quantity divided by, in words, such as GDP. Where the part's words do not ground the base, the part answers without it and carries a query_qualifier_dropped warning naming it."
                     },
                     "scale": {
                       "type": "integer",

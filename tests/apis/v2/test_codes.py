@@ -148,9 +148,14 @@ def test_a_stored_problem_keeps_its_params() -> None:
     )
 
 
-def test_a_stored_next_item_that_is_not_a_ready_request_is_left_out_and_logged(caplog) -> None:
+@pytest.mark.parametrize(
+    "bad",
+    [{"method": "POST", "href": "/v2/x"}, {"href": "/v2/x"}, {"method": "GET"}],
+    ids=["write-without-body", "no-method", "no-href"],
+)
+def test_a_stored_next_item_that_is_not_a_ready_request_is_left_out_and_logged(caplog, bad) -> None:
     ready = {"method": "GET", "href": "/v2/datasets/spec_x"}
-    stored = {"code": "version_expired", "next": [{"method": "POST", "href": "/v2/x"}, ready]}
+    stored = {"code": "version_expired", "next": [bad, ready]}
     with caplog.at_level(logging.WARNING, logger="dfo_apis.v2.codes"):
         body = error_body(stored_problem(stored, job_id="job_1"))
     assert (body["code"], body["next"]) == ("version_expired", [ready])

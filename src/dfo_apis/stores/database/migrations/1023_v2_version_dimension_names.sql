@@ -3,9 +3,10 @@
 -- v1's `label` out carry both, and route 10 serves stored facts as they are. This removes
 -- `label` from each entry that also has `name`, keeping the entries' order.
 --
--- Only rows with such an entry are rewritten, so a second run changes nothing. An image that
--- writes `label` reads `dimensions` back only as the body it serves, so it runs beside rewritten
--- rows. Rows it writes during the deploy keep `label` until this statement runs again.
+-- Only rows with such an entry are rewritten, so the statement changes nothing on a row it has
+-- already rewritten. An image that writes `label` reads `dimensions` back only as the body it
+-- serves, so it runs beside rewritten rows. The migration runs once: a row such an image writes
+-- after it keeps `label` until a later migration repeats this statement.
 SET LOCAL lock_timeout = '5s';
 
 UPDATE datasets.v2_version

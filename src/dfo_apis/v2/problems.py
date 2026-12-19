@@ -112,8 +112,12 @@ def check_next_request(item: Mapping[str, Any]) -> dict[str, Any]:
     """`item` as a `next` item, checked by the rule `next_request` states.
 
     Raises:
-        ValueError: `item` has members `NextRequest` lacks, or breaks the rule.
+        ValueError: `item` lacks `method` or `href`, has members `NextRequest` lacks, or
+            breaks the rule.
     """
+    missing = {"method", "href"} - set(item)
+    if missing:
+        raise ValueError(f"a next item needs {sorted(missing)}: {item!r}")
     extra = set(item) - {"method", "href", "body", "body_schema"}
     if extra:
         raise ValueError(f"a next item has no member {sorted(extra)}")

@@ -70,6 +70,24 @@ def _citation_request(component_id: str) -> dict[str, object]:
     ).model_dump(mode="json")
 
 
+def _revise_request(component_id: str, dedup_key: str) -> dict[str, object]:
+    """A revise of a citation on its own version, which asks for no new citation."""
+    owner = Owner(kind="user", subject="account")
+    source = {"dataset": _DATASET, "version": _VERSION}
+    return Edit(
+        actor_key="user:account",
+        dedup_key=dedup_key,
+        component_id=component_id,
+        base_seq=2,
+        expected_owner=owner,
+        owner=owner,
+        editing_state={"kind": "citation", "published": True, "source": source},
+        source_dataset=_DATASET,
+        source_version=_VERSION,
+        drawn_on=_VERSION,
+    ).model_dump(mode="json")
+
+
 def _old_form(request: dict[str, object], *, cite: bool) -> dict[str, object]:
     state = dict(cast(dict[str, object], request["editing_state"]))
     return {**request, "editing_state": {**state, "kind": "source", "cite": cite}}
@@ -90,13 +108,14 @@ def _component(cur, component_id: str, kind: str, revisions: list[dict[str, obje
 
 
 def _intent(cur, component_id: str, request: dict[str, object], *, settled: bool = True) -> None:
+    dedup_key = cast(str, request["dedup_key"])
     cur.execute(
         "INSERT INTO presentation.component_write (intent_key, actor_key, dedup_key, batch_id, "
         "ordinal, attempt, component_id, base_seq, request, state, lease_until, "
         "result_revision) VALUES (%s, 'user:account', %s, %s, 0, 1, %s, 0, %s, %s, now(), %s)",
         (
             uuid4().hex * 2,
-            component_id,
+            dedup_key,
             str(uuid4()),
             component_id,
             json.dumps(request),
@@ -116,10 +135,13 @@ def _rows(conn) -> dict[str, Any]:
     )
     revisions = [(c, r, json.loads(s)) for c, r, s in cur.fetchall()]
     cur.execute(
-        "SELECT component_id, request::text FROM presentation.component_write ORDER BY component_id"
+        "SELECT dedup_key, component_id, request::text FROM presentation.component_write "
+        "ORDER BY dedup_key"
     )
-    intents = {c: json.loads(r) for c, r in cur.fetchall()}
-    return {"kinds": kinds, "revisions": revisions, "intents": intents}
+    rows = cur.fetchall()
+    intents = {d: json.loads(r) for d, _, r in rows}
+    components = {d: c for d, c, _ in rows}
+    return {"kinds": kinds, "revisions": revisions, "intents": intents, "components": components}
 
 
 def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
@@ -148,6 +170,11 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         _component(cur, _NOTE, "note", [{"kind": "note", "text": "Read me"}])
         unsettled = _citation_request(_UNSETTLED)
         _intent(cur, _UNSETTLED, _old_form(unsettled, cite=True), settled=False)
+        revises = {
+            key: _revise_request(_CITED, key) for key in ("revise-settled", "revise-unsettled")
+        }
+        for key, request in revises.items():
+            _intent(cur, _CITED, _old_form(request, cite=True), settled=key == "revise-settled")
         conn.commit()
         untouched = _rows(conn)
         conn.close()
@@ -171,10 +198,15 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         assert after["intents"][_CITED] == cited
         assert after["intents"][_UNSETTLED] == unsettled
         assert after["intents"][_NEW] == untouched["intents"][_NEW] == new
+        for key, request in revises.items():
+            assert after["intents"][key] == request
         cleared = after["intents"][_CLEARED]
         assert cleared["cite"] is None and cleared["editing_state"] == plain
-        for request in after["intents"].values():
+        for key, request in after["intents"].items():
             Edit.model_validate(request)
+            component = after["components"][key]
+            if component in after["kinds"]:
+                assert request["editing_state"]["kind"] == after["kinds"][component], key
 
         cur = conn.cursor()
         cur.execute((MIGRATIONS_DIR / _FILE).read_text())

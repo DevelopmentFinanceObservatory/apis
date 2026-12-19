@@ -392,6 +392,9 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+    listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
+    assert [item["id"] for item in listed["items"]] == [cv]
+    assert not schema_errors("VersionPage", listed), schema_errors("VersionPage", listed)
 
 
 def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
@@ -1682,6 +1685,7 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     assert first.headers["cache-tag"] == cv
     page = first.json()
     assert len(page["items"]) == 1
+    assert not schema_errors("RowPage", page), schema_errors("RowPage", page)
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
     parquet = rig.files.objects.root / _version(store, cv).files["parquet"].object_name
     table_rows = pq.read_table(parquet).num_rows

@@ -176,7 +176,7 @@ class CodeRegistryEntry(BaseModel):
     any change here moves `PLATFORM_CAPABILITY_VERSION`.
 
     `classification`, `definition`, `lifecycle` and `mappings` come from
-    `dfo_spec_kit.registry.REGISTRY`. `title` and `detail` come from the
+    `V1_REGISTRY`, the code registry without its v2 mappings. `title` and `detail` come from the
     merged refusal catalogue. Either source can lack the code. `title` and
     `detail` are null for a code the merged catalogue does not carry (a
     warning, or a no-data reason), while `classification`, `definition` and

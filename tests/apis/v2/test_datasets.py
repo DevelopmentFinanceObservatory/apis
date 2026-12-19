@@ -8,6 +8,8 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import time
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -17,11 +19,12 @@ from starlette.requests import Request
 
 from dfo_apis.datasets.serving.builds import files
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, CsvEnrichment
-from dfo_apis.v2.datasets import page_rows, page_table
+from dfo_apis.v2.datasets import _page_enrichment, page_rows, page_table
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import decode_page_token
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 
 
 def _parquet(rows: int, *, group_rows: int) -> io.BytesIO:
@@ -103,7 +106,13 @@ def test_a_page_states_each_variable_as_its_bare_dcid() -> None:
     assert [row["stat_var"] for row in page_rows(table, NO_ENRICHMENT)] == ["SV_A", "SV_B"]
 
 
-def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare() -> None:
+@pytest.mark.parametrize(
+    ("label", "csv_label"), [("Kenya", "Kenya"), ("-Kenya", "'-Kenya")], ids=["plain", "escaped"]
+)
+def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare(
+    label: str, csv_label: str
+) -> None:
+    """A JSON cell is the CSV's cell before the CSV's spreadsheet escape."""
     composed = unit_cell_from_json(
         {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
     )
@@ -118,7 +127,7 @@ def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare() -> None:
         }
     )
     enrichment = CsvEnrichment(
-        fields={"country/KEN": {"label": "Kenya", "iso3": "KEN"}}, code_index=None
+        fields={"country/KEN": {"label": label, "iso3": "KEN"}}, code_index=None
     )
     sink = io.BytesIO()
     files._write_csv(
@@ -130,11 +139,37 @@ def test_a_page_row_has_the_csv_columns_and_cells_with_every_id_bare() -> None:
     rows = page_rows(table, enrichment)
 
     assert [list(row) for row in rows] == [header, header]
-    assert [["" if cell is None else str(cell) for cell in row.values()] for row in rows] == lines
+    at = header.index("financingRecipient_label")
+    assert [line[at] for line in lines] == [csv_label, csv_label]
+    assert [["" if cell is None else str(cell) for cell in row.values()] for row in rows] == [
+        [*line[:at], label, *line[at + 1 :]] for line in lines
+    ]
     assert rows[0]["unit"] == '{"denominator":{"stat_var":"Count_Person"},"numerator":"USDollar"}'
     assert (
         rows[0]["financingRecipient_label"],
         rows[0]["financingRecipient_code"],
         rows[0]["financingRecipient_code_system"],
-    ) == ("Kenya", "KEN", "iso3166-1-alpha3")
+    ) == (label, "KEN", "iso3166-1-alpha3")
     assert "dcid:" not in written
+
+
+def test_a_page_label_read_past_its_deadline_answers_a_retryable_503() -> None:
+    asked: list[float | None] = []
+
+    class _Lookup:
+        def lookup(self, refs, *, deadline=None):
+            asked.append(deadline)
+            if deadline is not None and time.monotonic() >= deadline:
+                raise GraphDeadlineExceededError("past the deadline")
+            return {}
+
+    deps = SimpleNamespace(enrichment=_Lookup(), code_index=None, deadline=None)
+    runtime = SimpleNamespace(definition_deps=lambda: deps)
+    table = pa.table({"stat_var": ["dcid:SV_A"], "financingRecipient": ["country/KEN"]})
+    passed = time.monotonic() - 1
+
+    with pytest.raises(ProblemError) as raised:
+        _page_enrichment(runtime, table, deadline=passed)  # ty: ignore[invalid-argument-type]
+
+    assert asked == [passed]
+    assert (raised.value.code, raised.value.retry_after) == ("service_unavailable", 3)

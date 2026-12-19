@@ -19,6 +19,7 @@ from dfo_apis.datasets.serving.operations.store import OperationState
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from dfo_apis.v2 import jobs
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import inline_builds_left
 
 _STATE: dict[str, OperationState] = {
@@ -408,6 +409,7 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
 
     body = jobs.job_body(SimpleNamespace(store=_Store()), job)  # ty: ignore[invalid-argument-type]
 
+    assert not schema_errors("Job", body), schema_errors("Job", body)
     assert body["done"] is done
     assert body["dataset"] == {"id": job.dataset, "href": f"/v2/datasets/{job.dataset}"}
     if status == "failed":
