@@ -22,6 +22,7 @@ from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped
 from dfo_data_tools.datacommons.graph.transport import (
     DEADLINE_EXCEEDED_DETAIL,
     NODE_PATH,
+    FrontDoorRefused,
     GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.wire.arc_spec import arc_spec
@@ -493,7 +494,7 @@ class NodeArcReads:
                 raise self._read_error_cls(
                     f"graph front door refused a /v2/node page reading {property_arc} for {dcid!r}",
                     upstream_status=403,
-                )
+                ) from FrontDoorRefused(NODE_PATH)
             read += page_bytes
             pages += 1
             body = page

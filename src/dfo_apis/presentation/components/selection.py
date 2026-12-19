@@ -12,7 +12,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
 
-type FallbackReason = Literal["value_unmatched", "limit_exceeded", "version_incompatible"]
+type FallbackReason = Literal[
+    "value_unmatched", "limit_exceeded", "version_incompatible", "labels_unreadable"
+]
 
 ROW_LIMIT = 2_000
 ROW_ENVELOPE_BYTES = 2 * 1024 * 1024

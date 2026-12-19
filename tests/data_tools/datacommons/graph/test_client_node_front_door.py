@@ -137,6 +137,7 @@ def test_a_refusal_naming_one_dcid_fails_the_read():
     with pytest.raises(GraphReadError) as excinfo:
         _client(server).node_labels_batch(_DCIDS)
     assert excinfo.value.upstream_status == 403
+    assert isinstance(excinfo.value.__cause__, FrontDoorRefused)
     assert server.posted[-1] == ["undata/sdg/SERIES-EN_ATM_CO2"]
 
 

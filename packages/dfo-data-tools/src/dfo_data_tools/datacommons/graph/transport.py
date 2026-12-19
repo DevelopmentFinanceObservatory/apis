@@ -268,12 +268,12 @@ class GraphTransport:
     ) -> dict:
         """Read `dcids` as two halves with `read` after the front door refused a `/v2/node` POST
         naming them all, and merge the per-dcid results. A refusal naming one dcid raises the
-        read error."""
+        read error from `FrontDoorRefused`, as `post` does."""
         if len(dcids) == 1:
             raise self._read_error_cls(
                 f"graph front door refused a /v2/node read naming {dcids[0]!r}",
                 upstream_status=403,
-            )
+            ) from FrontDoorRefused(NODE_PATH)
         mid = len(dcids) // 2
         return {**read(dcids[:mid]), **read(dcids[mid:])}
 

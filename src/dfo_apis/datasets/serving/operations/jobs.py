@@ -90,7 +90,10 @@ live row per dataset and target version. A live row found there keeps its id and
 when that is lower, so the pass visits the `hold` rows from there again. A claim leaves
 `pass_cursor` alone, so the next attempt resumes where the last stopped. `advance_pass` writes the
 cursor after each batch and renews the lease, fenced on the attempt, and keeps a cursor an
-insert moved back meanwhile, which the runner then resumes from.
+insert moved back meanwhile, which the runner then resumes from. A `component_pass` attempt that
+finds the graph down for its label reads returns its job to `pending` with no `waiting_on`
+(`defer_job`), using no attempt, and the `recover` task's re-dispatch of a queued job with no
+recorded dispatch runs it again, so an outage of any length leaves the job queued.
 
 A store changes the state of a job only when the job's kind is one it names (`kinds`, by default
 `JOB_KINDS`): its claims, settles, re-dispatches, file-job restarts and inserts filter on it, and a
@@ -568,6 +571,36 @@ def fail_job(
             job_id,
             attempt,
         ),
+        clock=at,
+    )
+
+
+def defer_job(
+    tx: Transaction,
+    *,
+    job_id: str,
+    attempt: int,
+    waiting_on: str | None,
+    at: datetime | None = None,
+) -> Job | None:
+    """Returns a running job of this attempt to `pending` on a new submission with no recorded
+    dispatch, its lease and inputs cleared, inside the caller's transaction. The attempt counts
+    in `deferrals`, so it uses none of `JOB_MAX_ATTEMPTS`, and `attempt_count` keeps its value,
+    so a later claim takes a new token. `waiting_on` names the job whose finish dispatches it
+    (`LiveJobStore.waiters`). Without one, the `recover` task's re-dispatch of a queued job
+    with no recorded dispatch (`dispatch.claim_and_dispatch_job`) dispatches it once
+    `ENQUEUE_RECOVERY_SECONDS` have passed. Returns `None` when the attempt is stale or the
+    job left `running`. `at` replaces the database clock in tests."""
+    return _update(
+        tx,
+        set_sql=(
+            "state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
+            "final_delivery = NULL, memory_fraction = NULL, inputs = NULL, "
+            "submission_count = submission_count + 1, dispatched_at = NULL, "
+            f"submitted_at = {_NOW}, deferrals = deferrals + 1, waiting_on = %s"
+        ),
+        where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+        params=(waiting_on, _STATEMENT_CLOCK, job_id, attempt),
         clock=at,
     )
 
@@ -1247,27 +1280,14 @@ class LiveJobStore:
         )
 
     def defer(self, id: str, *, attempt: int, waiting_on: str) -> Job | None:
-        """Returns a running job of this attempt to `pending` on a new submission with no
-        recorded dispatch, its lease and inputs cleared, for an attempt that found the job
-        `waiting_on` running elsewhere. The attempt counts in `deferrals`, so it uses none of
-        `JOB_MAX_ATTEMPTS`, and `attempt_count` keeps its value, so a later claim takes a new
-        token. The finish of `waiting_on` dispatches the job (`waiters`), and the re-dispatch
-        of a queued job whose create was lost (`dispatch.claim_and_dispatch_job`, the
-        `recover` task) does once `ENQUEUE_RECOVERY_SECONDS` have passed. Returns `None` when
-        the attempt is stale or the job left `running`."""
+        """`defer_job` in a new transaction, for an attempt that found the job `waiting_on`
+        running elsewhere. The finish of `waiting_on` dispatches the job (`waiters`), and the
+        re-dispatch of a queued job whose create was lost (`dispatch.claim_and_dispatch_job`,
+        the `recover` task) does once `ENQUEUE_RECOVERY_SECONDS` have passed."""
         return self._one(
             f"deferring job {id!r}",
-            lambda tx, clock: _update(
-                tx,
-                set_sql=(
-                    "state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
-                    "final_delivery = NULL, memory_fraction = NULL, inputs = NULL, "
-                    "submission_count = submission_count + 1, dispatched_at = NULL, "
-                    f"submitted_at = {_NOW}, deferrals = deferrals + 1, waiting_on = %s"
-                ),
-                where_sql="id = %s AND state = 'running' AND attempt_count = %s",
-                params=(waiting_on, _STATEMENT_CLOCK, id, attempt),
-                clock=clock,
+            lambda tx, clock: defer_job(
+                tx, job_id=id, attempt=attempt, waiting_on=waiting_on, at=clock
             ),
         )
 
