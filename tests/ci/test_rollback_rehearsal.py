@@ -26,19 +26,16 @@ SMOKE_COUNTS = {
     "shares_of_other_trees": 1,
 }
 STATE = {
-    DATASETS: {
-        "v2_jobs_present": {"sql": "SELECT 1", "trigger": rehearsal.JOB_MIGRATION},
-        "v2_versions_present": {"sql": "SELECT 2", "trigger": "1002_v2_versions.sql"},
-    },
-    PRESENTATION: {
-        "v2_components_present": {"sql": "SELECT 3", "trigger": "1000_v2_component.sql"}
-    },
+    store: {
+        code: {"sql": f"SELECT '{code}'", "trigger": trigger} for code, trigger in codes.items()
+    }
+    for store, codes in rehearsal.STATE_CODES.items()
 }
-"""The state table the fake head reports."""
+"""The state table the fake head reports: every code the rehearsal expects."""
 PREVIOUS_FILES = {DATASETS: 64, PRESENTATION: 21}
 HEAD_ADDS = {
-    DATASETS: [rehearsal.JOB_MIGRATION, "1002_v2_versions.sql"],
-    PRESENTATION: ["1000_v2_component.sql"],
+    store: sorted({check["trigger"] for check in checks.values()})
+    for store, checks in STATE.items()
 }
 """The files the fake head has and the fake previous image lacks, per store."""
 
@@ -51,6 +48,7 @@ class FakeTrees:
 
     def __init__(self) -> None:
         self.adds = {store: list(files) for store, files in HEAD_ADDS.items()}
+        self.state = {store: dict(checks) for store, checks in STATE.items()}
         self.applied = {DATASETS: 0, PRESENTATION: 0}
         self.seeded = False
         self.queued = False
@@ -85,7 +83,7 @@ class FakeTrees:
         if args[0] == "-m":
             return Ran(0, '{"event": "done"}', "")
         if args[1] == "v2-state":
-            table = {rehearsal.BOOKKEEPING[store]: rows for store, rows in STATE.items()}
+            table = {rehearsal.BOOKKEEPING[store]: rows for store, rows in self.state.items()}
             return Ran(0, json.dumps(table), "")
         if args[1] == "queue-v2-job":
             self.queued = True
@@ -102,10 +100,12 @@ class FakeTrees:
         lacked = self.adds[store]
         codes = []
         if self.seeded:
-            codes = [code for code, check in STATE[store].items() if check["trigger"] in lacked]
+            codes = [
+                code for code, check in self.state[store].items() if check["trigger"] in lacked
+            ]
             codes += [self.extra_refusal] * bool(self.extra_refusal)
         if self.queued and store == DATASETS and rehearsal.JOB_MIGRATION in lacked:
-            codes.append("precondition_rows")
+            codes.append(rehearsal.PRECONDITION_CODE)
         if not codes:
             return Ran(0, json.dumps({"compatible": True, "store": store, "lacked": lacked}), "")
         lines = [
@@ -146,6 +146,9 @@ def test_every_leg_passes_over_compatible_trees(trees: FakeTrees, tmp_path: Path
         args[2] for tree, args in trees.calls if args[:2] == ("-m", "dfo_apis.maintenance.cli")
     ]
     assert maintenance == ["--help", "settle", "age-operations", "rewrite-warnings"]
+    checks = [args for tree, args in trees.calls if "verify-compatible" in args]
+    assert checks
+    assert all(args[-2:] == ("--direction", "rollback") for args in checks)
 
 
 def test_an_unimportable_previous_tree_fails_the_control_before_any_migration(
@@ -196,6 +199,23 @@ def test_a_refusal_beyond_the_state_codes_fails_the_v2_leg(
 
     assert code == 1
     assert said[-1] == "rehearsal failed at leg 7 (v2 refusal)"
+
+
+@pytest.mark.parametrize(
+    ("store", "code"),
+    [(DATASETS, "account_pin_principals"), (PRESENTATION, "component_withdrawals_present")],
+    ids=[DATASETS, PRESENTATION],
+)
+def test_a_head_missing_one_state_check_fails_the_v2_leg(
+    trees: FakeTrees, tmp_path: Path, store: str, code: str
+) -> None:
+    del trees.state[store][code]
+
+    ran, said = rehearse(trees, tmp_path)
+
+    assert ran == 1
+    assert said[-1] == "rehearsal failed at leg 7 (v2 refusal)"
+    assert code in said[-2]
 
 
 def test_a_fake_that_differs_between_the_trees_is_named(tmp_path: Path) -> None:

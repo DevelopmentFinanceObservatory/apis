@@ -27,10 +27,11 @@ The legs run in order over both stores, Datasets and Presentation:
 6. roll forward: the head's `migrate up` applies nothing, and its smoke passes over the rows
    the previous tree wrote.
 7. v2 refusal: the head seeds one row of each v2 state kind with the v2 settings on, and its
-   check against the previous manifest refuses with exactly the codes of the head's state
-   table whose trigger migration the previous image lacks, or exits 0 when it lacks none.
+   check against the previous manifest refuses with exactly the codes in `STATE_CODES` whose
+   trigger migration the previous image lacks, or exits 0 when it lacks none. The codes are
+   written out here, so a state check missing from the head's table fails the leg.
 8. v2 refusal with a queued job: the head queues a v2 build job. When the previous image
-   lacks `JOB_MIGRATION`, the Datasets check adds `precondition_rows` (that migration's
+   lacks `JOB_MIGRATION`, the Datasets check adds `PRECONDITION_CODE` (that migration's
    approval) to the codes of leg 7.
 
 What the rehearsal does not prove:
@@ -44,8 +45,9 @@ What the rehearsal does not prove:
   alone shows a precondition refusal.
 - It runs the two source trees with their own locked environments, not the built images.
 - Search is left out of the smoke app, since its startup warms the resolver and calls Gemini.
-- Neither the deploy script (`deploy_compatibility.sh`) nor the Cloud Run path (revisions,
-  jobs, the traffic move) runs.
+- It calls each store's `migrate verify-compatible` itself. The deploy script
+  (`deploy_compatibility.sh`) and the Cloud Run path (revisions, jobs, the traffic move) do
+  not run.
 - The previous manifest comes from `.github/scripts/migration_manifests.py`, the builder the
   deploy runs, so a fault in that builder reaches the rehearsal and the deploy alike.
 
@@ -116,6 +118,25 @@ BOOKKEEPING = {
     DATASETS: "datasets.dataset_store_schema_migrations",
     PRESENTATION: "presentation.presentation_store_schema_migrations",
 }
+STATE_CODES = {
+    DATASETS: {
+        "v2_jobs_present": JOB_MIGRATION,
+        "v2_versions_present": "1002_v2_versions.sql",
+        "v2_definitions_present": "1001_reference_gate_registry.sql",
+        "account_pin_principals": "1021_v2_live_components.sql",
+    },
+    PRESENTATION: {
+        "answer_shares_present": "1000_v2_component.sql",
+        "v2_components_present": "1000_v2_component.sql",
+        "component_writes_present": "1001_component_write.sql",
+        "component_subjects_present": "1001_component_write.sql",
+        "component_withdrawals_present": "1003_component_withdrawal.sql",
+    },
+}
+"""Per store, each v2 state code the head's check must refuse with and its trigger migration."""
+PRECONDITION_CODE = "precondition_rows"
+"""The code the Datasets check adds while a v2 job is queued over an image lacking
+`JOB_MIGRATION`."""
 RUNTIME_PASSWORD = "rehearsal-runtime"
 ROLES = {
     "runtime-placeholder@ci.dev": True,
@@ -231,12 +252,12 @@ class Rehearsal:
         return self._state
 
     def state_codes(self) -> dict[str, frozenset[str]]:
-        """Per store, the codes whose trigger migration the previous image lacks."""
+        """Per store, the `STATE_CODES` whose trigger migration the previous image lacks."""
         return {
             store: frozenset(
-                code for code, check in checks.items() if check["trigger"] in self.lacked[store]
+                code for code, trigger in codes.items() if trigger in self.lacked[store]
             )
-            for store, checks in self.state_checks().items()
+            for store, codes in STATE_CODES.items()
         }
 
     def env(self, *, v2: bool = False) -> dict[str, str]:
@@ -280,7 +301,8 @@ class Rehearsal:
             return 0
 
     def check(self, store: str) -> tuple[int, list[dict[str, object]]]:
-        """The head's `verify-compatible` against the previous manifest of `store`."""
+        """The head's `verify-compatible` against the previous manifest of `store`, in the
+        rollback direction: the previous image is the one about to serve."""
         ran = self.call(
             self.head,
             [
@@ -289,6 +311,8 @@ class Rehearsal:
                 "verify-compatible",
                 "--other-manifest",
                 str(self.manifests[store]),
+                "--direction",
+                "rollback",
             ],
         )
         lines = [json.loads(line) for line in ran.out.splitlines() if line.startswith("{")]
@@ -435,7 +459,7 @@ def queued_job_refusal(r: Rehearsal) -> dict[str, int]:
         raise LegFailed(leg, f"the queued v2 job failed: {queued.err[-3000:]}")
     codes = r.state_codes()[DATASETS]
     if JOB_MIGRATION in r.lacked[DATASETS]:
-        codes |= {"precondition_rows"}
+        codes |= {PRECONDITION_CODE}
     return expect_refusals(r, leg, {DATASETS: codes})
 
 

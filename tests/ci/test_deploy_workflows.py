@@ -203,9 +203,9 @@ def test_every_name_comes_from_the_environment_variables():
             r"gcloud run (?:jobs|services) [\w-]+ (\S+ \S+ \S+)", step.get("run", "")
         )
     ]
-    # Only one of the two maintenance updates runs per deployment. The migration jobs' updates
-    # and the compatibility check's executions run in deploy_compatibility.sh.
-    # Eight job update sites, twelve job executions, two service updates, two reads of the apis
+    # Only one of the two maintenance updates runs per deployment. The compatibility check's
+    # updates and executions run in deploy_compatibility.sh.
+    # Ten job update sites, twelve job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads each of the verify and held id check
     # executions: two of its status and one of its task.
     assert Counter(targets) == {
@@ -214,8 +214,8 @@ def test_every_name_comes_from_the_environment_variables():
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 2,
-                "JOB_PRESENTATION_MIGRATE": 1,
+                "JOB_DATASETS_MIGRATE": 3,
+                "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
                 "JOB_ORIGIN_CATALOGUE_CANDIDATE": 3,
@@ -231,6 +231,11 @@ def test_every_name_comes_from_the_environment_variables():
 @pytest.mark.parametrize(
     ("update", "execute"),
     [
+        ("Point the datasets migration job at the new image", "Run the datasets migration job"),
+        (
+            "Point the presentation migration job at the new image",
+            "Run the presentation migration job",
+        ),
         (
             "Point the origin catalogue candidate job at the new image",
             "Ensure a compatible origin catalogue is published",
@@ -935,7 +940,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 34
+    assert len(later) == 36
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:
@@ -951,7 +956,9 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                 "Check the store can still take the rollback target": rollback,
                 "Check the store can take the rollback target before traffic moves": rollback,
                 "Check the serving image can run beside the new migrations": forward,
+                "Point the datasets migration job at the new image": forward,
                 "Run the datasets migration job": forward,
+                "Point the presentation migration job at the new image": forward,
                 "Report held ids recorded under another taxonomy": forward,
                 "Run the presentation migration job": forward,
             }.get(step.get("name"), "")

@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from dfo_apis.stores.database import connection
 from dfo_apis.stores.database.dbapi import DBAPIConnection
@@ -460,11 +460,18 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
 @dataclass(frozen=True)
 class Refusal:
     """One reason the other image cannot run beside the store. `subject` names the migration
-    file, for a state check its trigger; `count` is the rows found, when the reason reads rows."""
+    file, for a state check its trigger; `count` is the rows found, when the reason reads rows.
+    A `warning` reports the reason without refusing: the other image already runs beside it."""
 
     code: str
     subject: str
     count: int | None = None
+    warning: bool = False
+
+
+Direction = Literal["forward", "rollback"]
+"""`forward`: this image replaces the serving image whose manifest is `other`. `rollback`: the
+image whose manifest is `other` replaces this one."""
 
 
 def _scalar(conn: DBAPIConnection, sql: str) -> int:
@@ -483,9 +490,11 @@ def verify_compatible(
     other: Mapping[str, str],
     migrations_dir: Path = MIGRATIONS_DIR,
     bookkeeping_table: str = _BOOKKEEPING_TABLE,
+    direction: Direction = "rollback",
 ) -> list[Refusal]:
     """Every reason the image whose manifest is `other` cannot run beside the store once this
-    image's migrations have applied, read in one read-only snapshot. Empty means compatible.
+    image's migrations have applied, read in one read-only snapshot. No reason that is not a
+    warning means compatible.
 
     The files `other` lacks are those the store records and this image's files the store has
     not yet applied. Each needs an approval in this image at its digest, and a recorded one must
@@ -494,7 +503,14 @@ def verify_compatible(
     applied refuses unless this image has it at the same digest. When `other` lacks the
     trigger migration of a `V2_STATE` check, that check refuses when it finds rows.
 
+    On a `forward` deploy the image `other` names is the serving one, already running beside
+    every recorded file and every row, and this image replaces it. The reasons about a recorded
+    file it lacks (`history_ambiguous`, `migration_unapproved`, `precondition_rows`) and the
+    `V2_STATE` counts are warnings; the files of `other` and the files about to apply still
+    refuse. `rollback` is the default, so a caller that names no direction gets every refusal.
+
     Raises the driver's error when the store cannot be read."""
+    forward = direction == "forward"
     _validate_bookkeeping_identifiers(
         bookkeeping_schema=bookkeeping_table.split(".", 1)[0], bookkeeping_table=bookkeeping_table
     )
@@ -520,21 +536,25 @@ def verify_compatible(
         shared = [applied_at[name] for name in other if name in applied_at]
         for name in lacked:
             digest = recorded[name] if name in recorded else own[name]
+            warn = forward and name in recorded
+            if warn and name in own and own[name] != digest:
+                # `up` refuses a recorded file whose bytes this image changed.
+                refusals.append(Refusal("migration_digest_differs", name))
             if name in applied_at and shared and applied_at[name] <= max(shared):
-                refusals.append(Refusal("history_ambiguous", name))
+                refusals.append(Refusal("history_ambiguous", name, warning=warn))
             approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
             if approval is None or approval.digest != digest:
-                refusals.append(Refusal("migration_unapproved", name))
+                refusals.append(Refusal("migration_unapproved", name, warning=warn))
                 continue
             if approval.precondition is not None and name in recorded:
                 rows = _precondition_rows(conn, approval.precondition)
                 if rows:
-                    refusals.append(Refusal("precondition_rows", name, rows))
+                    refusals.append(Refusal("precondition_rows", name, rows, warning=warn))
         for check in V2_STATE[bookkeeping_table]:
             if check.trigger not in other and check.created_by in recorded:
                 count = _scalar(conn, check.sql)
                 if count:
-                    refusals.append(Refusal(check.code, check.trigger, count))
+                    refusals.append(Refusal(check.code, check.trigger, count, warning=forward))
         conn.rollback()
     finally:
         conn.close()
@@ -569,18 +589,25 @@ def add_other_manifest_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--other-manifest-env", metavar="VAR", help="an environment variable holding the manifest"
     )
+    parser.add_argument(
+        "--direction",
+        choices=["forward", "rollback"],
+        help="forward: this image replaces the other; rollback (the default): the other "
+        "replaces this image",
+    )
 
 
 def check_other_manifest_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> None:
     """Exit with a usage error unless `verify-compatible` names exactly one manifest source and
-    any other command names none."""
+    any other command names none of them or `--direction`."""
     given = (args.other_manifest is not None) + (args.other_manifest_env is not None)
-    if given != (1 if args.command == "verify-compatible" else 0):
+    compatible = args.command == "verify-compatible"
+    if given != (1 if compatible else 0) or (args.direction is not None and not compatible):
         parser.error(
             "verify-compatible takes exactly one of --other-manifest and --other-manifest-env, "
-            "and no other command takes either"
+            "and no other command takes either or --direction"
         )
 
 
@@ -591,15 +618,17 @@ def run_compatibility_check(
     connect: Callable[[], DBAPIConnection],
     migrations_dir: Path,
     bookkeeping_table: str,
+    direction: Direction = "rollback",
 ) -> int:
-    """Run `verify-compatible` and print its outcome as JSON lines on stdout.
+    """Run `verify-compatible` in `direction` and print its outcome as JSON lines on stdout.
 
     The other image's manifest is the file `other_manifest` or the JSON text of the environment
     variable `other_manifest_env`, exactly one of them. An unset or empty variable is
     `manifest_invalid`.
 
     A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason and
-    returns `REFUSED_EXIT`. An unreadable manifest or store prints one
+    returns `REFUSED_EXIT`. A warning prints a `{"warning": code, ...}` line of the same shape
+    and refuses nothing. An unreadable manifest or store prints one
     `{"unchecked": code, "store", "error"}` line and returns `UNCHECKED_EXIT`, with
     `manifest_invalid` or `store_unreadable`. Approval prints `{"compatible": true, "store",
     "lacked"}`, naming the files the other image lacks, and returns `COMPATIBLE_EXIT`."""
@@ -632,6 +661,7 @@ def run_compatibility_check(
             other=other,
             migrations_dir=migrations_dir,
             bookkeeping_table=bookkeeping_table,
+            direction=direction,
         )
     except Exception as exc:  # the process boundary: any failure to read is unchecked
         return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
@@ -639,14 +669,14 @@ def run_compatibility_check(
         print(
             json.dumps(
                 {
-                    "refused": refusal.code,
+                    "warning" if refusal.warning else "refused": refusal.code,
                     "store": bookkeeping_table,
                     "subject": refusal.subject,
                     "count": refusal.count,
                 }
             )
         )
-    if refusals:
+    if any(not refusal.warning for refusal in refusals):
         return REFUSED_EXIT
     own = migration_manifest(migrations_dir)
     lacked = sorted(name for name in own if name not in other)
@@ -775,6 +805,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             connect=connect_building_connector(settings),
             migrations_dir=MIGRATIONS_DIR,
             bookkeeping_table=table,
+            direction=args.direction or "rollback",
         )
     connector = connection.build_connector() if settings.instance_connection_name else None
     try:

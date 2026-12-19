@@ -143,8 +143,10 @@ def test_an_unusable_manifest_variable_is_unchecked(monkeypatch, value, capsys):
         ["verify-compatible"],
         ["verify-compatible", "--other-manifest", "m.json", "--other-manifest-env", "M"],
         ["up", "--other-manifest-env", "M"],
+        ["up", "--direction", "forward"],
+        ["verify-compatible", "--other-manifest-env", "M", "--direction", "sideways"],
     ],
-    ids=["neither", "both", "other-command"],
+    ids=["neither", "both", "other-command", "direction-on-up", "unknown-direction"],
 )
 def test_verify_compatible_takes_exactly_one_manifest_source(module, argv):
     with pytest.raises(SystemExit) as exited:

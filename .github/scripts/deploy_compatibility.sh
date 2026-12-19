@@ -5,7 +5,8 @@
 #
 # The direction is a fact of the two commits: a TARGET that is an ancestor of
 # the serving image's build commit (DFO_BUILD_COMMIT, read from the image's
-# config in the registry) is a rollback, and a serving commit that is an
+# config in the registry by the first check, which the later rollback checks
+# take as SERVING_COMMIT) is a rollback, and a serving commit that is an
 # ancestor of TARGET is a forward deploy. MODE, the run's rollback input, must
 # agree, or the script fails with exit 1 naming the direction. Diverged
 # commits, or a serving image without a known build commit, are unchecked.
@@ -20,7 +21,8 @@
 # A Cloud Run execution has no stdin and no runner file, so the manifest
 # travels in the execution's DFO_OTHER_MANIFEST variable, and the execution
 # runs `python -m MODULE verify-compatible --other-manifest-env
-# DFO_OTHER_MANIFEST`. The variable is set with gcloud's `^@^` delimiter, since
+# DFO_OTHER_MANIFEST --direction MODE`, so a forward deploy runs the forward
+# rules and a rollback the strict ones. The variable is set with gcloud's `^@^` delimiter, since
 # the manifest holds commas and never an `@`. Each job is pointed at CHECKER
 # first, with its `up` args, and goes back to the image it ran on exit, also
 # on a cancellation, unless a forward deploy proceeds. The execution starts
@@ -49,7 +51,9 @@
 #   TARGET            the commit this run deploys -- required
 #   CHECKER           forward: the incoming image -- required on forward
 #   SERVING_IMAGE     the serving image the first rollback check read -- the
-#                     second check only
+#                     later checks only
+#   SERVING_COMMIT    the serving commit the first rollback check read -- the
+#                     later checks only; it replaces the registry read
 #   JOB_DATASETS      the datasets migration job (vars.JOB_DATASETS_MIGRATE) -- required
 #   JOB_PRESENTATION  the presentation migration job (vars.JOB_PRESENTATION_MIGRATE) -- required
 #   SERVICE           Cloud Run service name (vars.SERVICE_APIS) -- required
@@ -60,14 +64,15 @@
 #   POLL_SECONDS      seconds between reads (default 10)
 #   GITHUB_OUTPUT     the step's output file -- required
 #
-# Writes `serving=<image>` to GITHUB_OUTPUT once the serving image is read,
-# `direction=forward|rollback|unknown` once the commits are compared, and
+# Writes `serving=<image>` and `serving_commit=<commit or empty>` to
+# GITHUB_OUTPUT once the serving image is read, `direction=forward|rollback|unknown` once the commits are compared, and
 # `outcome=rerun` for a rollback whose target already serves or
 # `outcome=serving_changed` when a later check finds another image serving.
 # Exits 0 when both stores approve, the override covers every failure, or a
 # rollback's target already serves; 3 when a store refused; 4 when no store
 # refused and one went unchecked; and 1 on an override that names another
-# commit, a direction that disagrees with MODE, or a job it could not return.
+# commit, a direction that disagrees with MODE, a migration job a forward deploy
+# could not read or point at CHECKER, or a job it could not return.
 
 set -euo pipefail
 
@@ -161,7 +166,7 @@ case "$MODE" in
     ;;
 esac
 
-# The serving image. The second rollback check reads the service again and
+# The serving image. Each later rollback check reads the service again and
 # stops when it no longer serves the image the first check read.
 read_serving || finish
 if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
@@ -170,8 +175,16 @@ if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
   finish
 fi
 echo "serving=$serving" >>"$GITHUB_OUTPUT"
-serving_commit="$(build_commit "$serving" || true)"
+# The later rollback checks take the serving commit the first one read, so they
+# make no registry read on a login that may have expired.
+if [ -n "${SERVING_IMAGE:-}" ]; then
+  serving_commit="${SERVING_COMMIT:-}"
+elif ! serving_commit="$(build_commit "$serving")"; then
+  echo "::warning::Could not read the config of ${serving##*/} from the registry; the error is above."
+  serving_commit=""
+fi
 [[ "$serving_commit" =~ ^[0-9a-f]{40}$ ]] || serving_commit=""
+echo "serving_commit=$serving_commit" >>"$GITHUB_OUTPUT"
 
 # A rollback whose target already serves has moved traffic in an earlier run of
 # this dispatch. The store already runs beside the target, so there is nothing
@@ -265,6 +278,18 @@ restore_jobs() {
 trap restore_jobs EXIT
 trap 'exit 130' INT TERM
 
+# A forward deploy runs `up` on these jobs next, so a job the script could not
+# read or point at the incoming image stops the run whatever the override says.
+# A rollback counts it as unchecked.
+lost() {
+  if [ "$MODE" = forward ]; then
+    echo "::error::$1 The override does not cover a migration job the deploy cannot move."
+    exit 1
+  fi
+  fail unchecked "$1"
+  return 1
+}
+
 checked=0
 for store in datasets presentation; do
   checked=$((checked + 1))
@@ -278,8 +303,7 @@ for store in datasets presentation; do
     --project="$PROJECT_ID" \
     --format='value(spec.template.spec.template.spec.containers[0].image)')" || before=""
   if [ -z "$before" ]; then
-    fail unchecked "Could not read the image '$job' runs."
-    continue
+    lost "Could not read the image '$job' runs." || continue
   fi
   restore+=("$job=$before")
   if ! gcloud run jobs update "$job" \
@@ -288,8 +312,7 @@ for store in datasets presentation; do
     --region="$REGION" \
     --project="$PROJECT_ID" \
     --quiet; then
-    fail unchecked "Could not point '$job' at ${CHECKER##*/}."
-    continue
+    lost "Could not point '$job' at ${CHECKER##*/}." || continue
   fi
   manifest="$(tr -d '\n' <"$manifests/$store.json")"
   if [[ "$manifest" == *@* ]]; then
@@ -306,7 +329,7 @@ for store in datasets presentation; do
     --project="$PROJECT_ID" \
     --async \
     --update-env-vars="^@^DFO_OTHER_MANIFEST=$manifest" \
-    --args="-m,$module,verify-compatible,--other-manifest-env,DFO_OTHER_MANIFEST" \
+    --args="-m,$module,verify-compatible,--other-manifest-env,DFO_OTHER_MANIFEST,--direction,$MODE" \
     --format='value(metadata.name)')" || execution=""
   if [ -z "$execution" ]; then
     fail unchecked "The $store compatibility check execution of '$job' did not start."

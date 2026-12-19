@@ -70,7 +70,8 @@ def test_no_step_runs_the_older_images_migrate_cli():
     """The target's migrate CLI never runs: no step or script names the commands only an older
     image's check answered, and the migration jobs execute only on a forward deploy."""
     texts = [(_WORKFLOWS / "deploy.yml").read_text()]
-    texts += [path.read_text() for path in (_ROOT / ".github" / "scripts").iterdir()]
+    scripts = (_ROOT / ".github" / "scripts").iterdir()
+    texts += [p.read_text() for p in scripts if p.is_file() and p.suffix in {".sh", ".py"}]
     for text in texts:
         assert not re.search(r"verify-rollback|verify-forward|rollback_preflight|FLOOR_", text)
     executes = 0

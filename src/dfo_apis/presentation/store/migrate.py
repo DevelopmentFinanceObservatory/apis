@@ -58,6 +58,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             connect=connect_building_connector(settings),
             migrations_dir=MIGRATIONS_DIR,
             bookkeeping_table=_BOOKKEEPING_TABLE,
+            direction=args.direction or "rollback",
         )
     connector = (
         dataset_store_connection.build_connector() if settings.instance_connection_name else None

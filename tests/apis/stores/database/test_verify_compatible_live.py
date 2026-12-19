@@ -295,6 +295,62 @@ def test_the_incoming_image_checks_the_serving_pre_v2_image_before_it_migrates(s
     assert [(r.code, r.subject) for r in refusals] == [("migration_unapproved", "1019_held_id.sql")]
 
 
+def _lines(capsys) -> list[dict]:
+    return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+
+
+def test_a_forward_deploy_over_the_pre_v2_image_warns_of_v2_state_a_rollback_refuses(store, capsys):
+    """The serving pre-v2 image already runs beside the v2 job; the incoming image replaces it."""
+    _v2_job(store)
+    run = {
+        "other_manifest": _PRE_V2[_BOOKKEEPING_TABLE],
+        "connect": connect_live,
+        "migrations_dir": migrate.MIGRATIONS_DIR,
+        "bookkeeping_table": _BOOKKEEPING_TABLE,
+    }
+    reasons = {("1003_v2_jobs.sql", "precondition_rows"), ("1003_v2_jobs.sql", "v2_jobs_present")}
+
+    assert run_compatibility_check(**run, direction="forward") == 0
+    forward = _lines(capsys)
+    assert {(line["subject"], line["warning"]) for line in forward if "warning" in line} == reasons
+    assert [line for line in forward if "refused" in line] == []
+    assert forward[-1]["compatible"] is True
+
+    assert run_compatibility_check(**run) == REFUSED_EXIT
+    rollback = _lines(capsys)
+    assert {(line["subject"], line["refused"]) for line in rollback} == reasons
+
+
+def _changed_digest(other: dict[str, str], _monkeypatch) -> tuple[str, str]:
+    changed = next(iter(other))
+    other[changed] = "f" * 64
+    return "migration_digest_differs", changed
+
+
+def _unapproved_pending_file(store: LiveDatasetStore):
+    def fault(_other: dict[str, str], monkeypatch) -> tuple[str, str]:
+        with store.transaction() as tx:
+            tx.execute(f"DELETE FROM {_BOOKKEEPING_TABLE} WHERE version = '1019_held_id.sql'")
+        monkeypatch.delitem(migrate._ROLLBACK_SAFE, (_BOOKKEEPING_TABLE, "1019_held_id.sql"))
+        return "migration_unapproved", "1019_held_id.sql"
+
+    return fault
+
+
+@pytest.mark.parametrize("fault", ["digest", "approval"])
+def test_a_forward_deploy_still_refuses_a_digest_or_approval_fault(store, fault, monkeypatch):
+    _v2_job(store)
+    other = read_manifest(
+        _PRE_V2[_BOOKKEEPING_TABLE].read_text(), bookkeeping_table=_BOOKKEEPING_TABLE
+    )
+    make = _changed_digest if fault == "digest" else _unapproved_pending_file(store)
+    expected = make(other, monkeypatch)
+
+    refusals = verify_compatible(connect=connect_live, other=other, direction="forward")
+
+    assert [(r.code, r.subject) for r in refusals if not r.warning] == [expected]
+
+
 def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
     """An image with v2 components but without `1003_component_withdrawal.sql` reads no
     withdrawal, so even a released v1 withdrawal, which its precondition allows, refuses it."""

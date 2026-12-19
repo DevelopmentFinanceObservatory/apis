@@ -311,6 +311,28 @@ jobs:
           [ -x "$scripts/deploy_decide.sh" ] || { echo "::error::$GITHUB_SHA has no deploy scripts."; exit 1; }
           echo "DEPLOY_SCRIPTS=$scripts" >> "$GITHUB_ENV"
 
+      # The catalogue and graph release steps run their modules from the
+      # dfo_data_tools package, so a rollback target whose tree has no such
+      # package (the layout with `origin_catalogue` and `graph_release` at the
+      # top level) cannot run them. The step reads the target's tree in the
+      # clone and refuses such a target before the run changes anything.
+      # deploy/README.md gives the manual route for it.
+      - name: Refuse a rollback target without the dfo_data_tools package
+        if: steps.target.outputs.sha != '' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          TARGET: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          package=packages/dfo-data-tools/src/dfo_data_tools
+          if ! git cat-file -e "$TARGET^{commit}"; then
+            echo "::error::Commit $TARGET is not in this clone, so its layout cannot be read."
+            exit 1
+          fi
+          if ! git cat-file -e "$TARGET:$package" 2>/dev/null; then
+            echo "::error::rollback_target_layout: $TARGET has no $package, so the deploy cannot run its catalogue and graph release jobs. Roll back to it by hand (deploy/README.md, Roll back a target without dfo_data_tools)."
+            exit 1
+          fi
+
       - id: auth
         if: steps.target.outputs.sha != ''
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -474,6 +496,22 @@ jobs:
           OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.override_compatibility || '' }}
         run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
+      # The check leaves both migration jobs on the incoming image when it
+      # passes or is overridden, but an override can carry on from a check that
+      # stopped before it pointed them anywhere. Each job's update here sets
+      # its image and its migrate module's `up` args, so the image and the
+      # module it runs move together whatever the check did.
+      - name: Point the datasets migration job at the new image
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
+        run: |
+          set -euo pipefail
+          gcloud run jobs update "${{ vars.JOB_DATASETS_MIGRATE }}" \
+            --image="${{ steps.image.outputs.image }}" \
+            --args=-m,dfo_apis.stores.database.migrate,up \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --quiet
+
       - name: Run the datasets migration job
         id: migrate_datasets
         if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
@@ -547,6 +585,17 @@ jobs:
           fi
           echo "::error::Held id check execution ${execution} failed with exit code ${code}: its datasets_held_digests_checked line names the error (deploy/README.md)."
           exit 1
+
+      - name: Point the presentation migration job at the new image
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
+        run: |
+          set -euo pipefail
+          gcloud run jobs update "${{ vars.JOB_PRESENTATION_MIGRATE }}" \
+            --image="${{ steps.image.outputs.image }}" \
+            --args=-m,dfo_apis.presentation.store.migrate,up \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --quiet
 
       - name: Run the presentation migration job
         if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
@@ -836,6 +885,7 @@ jobs:
           MODE: rollback
           TARGET: ${{ steps.target.outputs.sha }}
           SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
+          SERVING_COMMIT: ${{ steps.rollback_check.outputs.serving_commit }}
           JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
           JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
           SERVICE: ${{ vars.SERVICE_APIS }}
@@ -975,6 +1025,7 @@ jobs:
           MODE: rollback
           TARGET: ${{ steps.target.outputs.sha }}
           SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
+          SERVING_COMMIT: ${{ steps.rollback_check.outputs.serving_commit }}
           JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
           JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
           SERVICE: ${{ vars.SERVICE_APIS }}
