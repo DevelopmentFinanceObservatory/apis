@@ -1695,6 +1695,31 @@ def test_a_withdrawn_fixed_input_answers_its_410(rig, restored):
     assert built.json()["code"] == "version_withdrawn"
 
 
+@pytest.mark.parametrize("form", ["derive", "restore"])
+def test_a_derive_over_a_derive_whose_fixed_input_is_withdrawn_answers_its_410(rig, form):
+    """The build of a live derive over a derive whose fixed input is withdrawn answers the
+    withdrawal's `410`, and route 5 refuses a derive of that tree, and a restore of the
+    stored one, with the same `410` at the input whose tree holds it."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    inner = _fixed_derive(rig, (base, first))
+    derive = {"inputs": {"aid": inner}, "steps": [_rank("aid")]}
+    outer = _derived(rig, derive)
+    stored = rig.client.get(f"/v2/datasets/{outer}").json()["definition"]
+    _take_down(rig, first)
+
+    built = _build(rig, outer)
+    body = {"derive": derive} if form == "derive" else {"id": outer, "definition": stored}
+    posted = rig.client.post("/v2/datasets", json=body)
+
+    assert (built.status_code, built.json()["code"]) == (410, "version_withdrawn"), built.text
+    problem = posted.json()
+    assert (posted.status_code, problem["code"]) == (410, "version_withdrawn"), posted.text
+    pointer = "/derive/inputs/aid" if form == "derive" else "/definition/inputs/aid"
+    assert problem["pointer"] == pointer
+
+
 def test_a_fixed_input_withdrawn_while_the_build_reads_it_answers_its_410(
     rig, monkeypatch: pytest.MonkeyPatch
 ):

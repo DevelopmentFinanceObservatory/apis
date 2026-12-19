@@ -249,8 +249,9 @@ def registry_projection(document: dict, version: str) -> dict:
 
     It reads `document` alone: the alias table, the taxonomy and the graph leave it unchanged,
     so a definition reads back the same for as long as it is stored. A spec1 document is its
-    own form. A version 2 document is its engine projection (`engine_definition`, with an empty
-    `facets` or `open_roles` omitted as the identity core omits them), except where that
+    own form. A version 2 document is its engine projection (`engine_definition`, its open roles
+    sorted and an empty `facets` or `open_roles` omitted as the identity core sorts and omits
+    them), except where that
     projection would drop a member: a derived definition, an open role beyond provider and
     recipient, and a null provenance facet keep the public document.
 
@@ -275,6 +276,9 @@ def registry_projection(document: dict, version: str) -> dict:
     ):
         return document
     projection = engine_definition(document)
+    # The engine names sort apart from the public ones (provider is origin, recipient is
+    # destination), so the open roles are sorted again as the identity core sorts them.
+    projection["open_roles"] = sorted(projection["open_roles"])
     for key in ("facets", "open_roles"):
         if not projection[key]:
             del projection[key]

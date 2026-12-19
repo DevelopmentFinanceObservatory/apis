@@ -13,13 +13,17 @@ from dfo_spec_kit import identity
 from dfo_apis.datasets.analysis.recipes.normal_form import scope_fixed_point
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.maintenance import definition_repair
 from dfo_apis.stores.database.definition_rows import DefinitionRow
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import engine_definition
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, StoredBytesMismatch
-from dfo_apis.stores.specs.identity import recompute_identity, row_identity, stored_identity
+from dfo_apis.stores.specs.identity import (
+    canonical_row,
+    recompute_identity,
+    row_identity,
+    stored_identity,
+)
 from dfo_apis.stores.specs.reader import LiveSpecReader, read_stored_definitions
 from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.stores.specs.v2 import canonical_projection
@@ -107,7 +111,7 @@ def test_a_definition_row_whose_bytes_do_not_hash_to_its_id_reads_as_no_row_and_
     assert any(
         record.levelname == "ERROR" and other_id in record.getMessage() for record in caplog.records
     )
-    assert definition_repair._defines(other_id, row.definition) is False
+    assert canonical_row(other_id, row.definition) is None
 
 
 def _reordered(public: dict) -> dict:

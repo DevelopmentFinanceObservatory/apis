@@ -35,6 +35,7 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
 from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance import conversation_export
+from dfo_apis.maintenance.run_outcome import RunOutcome
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
@@ -170,8 +171,10 @@ def prove_ops_command(
     the rehearsal leaves unmapped, or `held_mapped` when an earlier run's redirect of it
     stands, which the run leaves as it is and names with its target in the report
     (`held_mapped`, by `ops_` id), adds what each write did to the report (`redirects`, by
-    `ops_` id) and the counts to the line, and exits 1 when a write is refused
-    (`ops_proof.REFUSED`). `--dry-run` runs check 1 alone,
+    `ops_` id), the counts and the run's `RunOutcome` fields to the line (`found` bare `ops_`
+    ids, `completed` proven, the rest `left` by reason), and exits 1 when a write is refused
+    (`ops_proof.REFUSED`) or a bare `ops_` id is left unproven, since an unproven id gets no
+    redirect and no later step reads it. `--dry-run` runs check 1 alone,
     writes nothing, and writes the counts on one `datasets_ops_counted` line.
 
     The snapshot is the object `snapshot` of `bucket`, verified against `snapshot_sha256`
@@ -254,10 +257,19 @@ def prove_ops_command(
         counts[key] = counts.get(key, 0) + 1
     unwritten = [written for written in redirects.values() if written in REFUSED]
     fields: dict[str, object] = {"references": len(outcomes), "outcomes": counts}
+    failed = bool(unwritten)
     if map_redirects:
         fields["redirects"] = dict(sorted(Counter(map(str, redirects.values())).items()))
-    emit("datasets_ops_proved", severity="ERROR" if unwritten else "INFO", **fields)
-    return 1 if unwritten else 0
+        left = Counter(
+            str(outcome.unproven.reason) for outcome in proved if outcome.unproven is not None
+        )
+        run = RunOutcome(
+            task="prove-ops", found=len(proved), completed=len(proved) - left.total(), left=left
+        )
+        fields.update(run.summary_fields())
+        failed = failed or bool(run.exit_code)
+    emit("datasets_ops_proved", severity="ERROR" if failed else "INFO", **fields)
+    return 1 if failed else 0
 
 
 __all__ = [

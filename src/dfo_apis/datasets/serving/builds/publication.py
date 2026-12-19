@@ -447,7 +447,9 @@ def refuse_withdrawn(
     """Refuse `version_id`, withdrawn itself or through one of `inputs`, for the attempt of
     `job` that computed it under `observation`, reading `sources`, as `publish_version` would,
     before the build uploads its files. Withdrawal rows are kept for good, so the caller's
-    earlier read of the row remains valid."""
+    earlier read of the row remains valid. The version rows are locked after the fence and
+    before `_refuse` touches the dataset row, the order `publish_version` takes, since moving
+    the head locks the version row it names through the foreign key."""
     input_ids = sorted(set(inputs) - {version_id})
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         own = v2_versions.get_withdrawal(tx, version_id)
@@ -457,6 +459,7 @@ def refuse_withdrawn(
         assert withdrawal is not None, f"neither {version_id} nor an input has a withdrawal row"
         if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
             return Superseded(version_id=version_id)
+        v2_versions.lock_versions(tx, [version_id, *input_ids])
         return _refuse(
             tx,
             job=job,

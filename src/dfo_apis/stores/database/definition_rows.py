@@ -8,10 +8,11 @@ row expiring within 12 months to 12 months and a day on, so a row renewed at mos
 lapses short of 12 months after the last answer. A row's payload is the canonical document
 whose hash is its key: at identity version 2 the public form `/v2` reads. A write replaces a
 stored payload that differs, so a row stored in another form is repaired the next time an answer
-names its dataset, and `repair_definition_rows` deletes the identity version 2 rows that do not
-define their key. `confirm_definitions`, which reads the ids an answer names without minting
-them, counts the answer as a use of each confirmed dataset with a dataset row, and moves its
-`last_used_at` as route 8 does. The memo's cleanup leaves the rows alone:
+names its dataset. `repair_definition_rows` rewrites an identity version 2 row whose canonical
+form hashes to its key to that form and deletes the rows that define no dataset.
+`confirm_definitions`, which reads the ids an answer names without minting them, makes a row
+canonical as the repair does when Search passes it the check, counts the answer as a use of each confirmed dataset with a
+dataset row, and moves its `last_used_at` as route 8 does. The memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
 because they have no question and name no dataset in `datasets`. The daily delete of unused
 definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
@@ -147,12 +148,26 @@ def read_definition_row(tx: Transaction, dataset_id: str) -> DefinitionRow | Non
     )
 
 
-def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
+Canonical = Callable[[str, object], Mapping[str, Any] | None]
+"""The definition a version 2 row keyed by the first argument should hold, given its stored
+definition: that definition when it defines the key, another to rewrite it to, or `None` when it
+defines no dataset (`dfo_apis.stores.specs.identity.canonical_row`)."""
+
+
+def confirm_definitions(
+    tx: Transaction, dataset_ids: Collection[str], *, canonical: Canonical | None = None
+) -> set[str]:
     """The ids of `dataset_ids` that have a definition: registered in `spec_registry` (an
     identity version 2 id with its dataset row), or with an unexpired row, which is renewed as
     `write_definition_rows` renews it. The daily delete removes the dataset row of an unused
     definition and leaves its registry row. An answer naming such an id is a use, so its row is
     written from the registry's bytes (`write_definition_rows`) and the id is confirmed.
+
+    Given `canonical`, an identity version 2 row counts only as `canonical` reads it: a row
+    stored in another form whose canonical form hashes to its id is rewritten to that form, and
+    a row that defines no dataset is neither renewed nor counted, so it expires unless the
+    registry holds the id. Without it, no row is read, so every unexpired row counts. Search
+    passes `identity.canonical_row` while identity version 2 is on (`DefinitionRows`).
 
     An answer naming a dataset is a use of it, so each confirmed id with a dataset row has its
     `last_used_at` moved to now when it is `LAST_USED_THROTTLE` old or older, as route 8 moves
@@ -163,29 +178,50 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
     if not dataset_ids:
         return set()
     ids = sorted(dataset_ids)
-    rows = tx.fetch_all(
+    held = tx.fetch_all(
         f"""
-        WITH renewed AS (
-            UPDATE datasets.memo SET expires_at = {_EXPIRY}
-             WHERE key_hash IN (
-                   SELECT key_hash FROM datasets.memo
-                    WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
-                      AND expires_at < now() + interval '{_RETENTION}'
-                    ORDER BY key_hash
-                      FOR UPDATE)
+        SELECT key_hash, convert_from(payload, 'UTF8') AS payload,
+               expires_at < now() + interval '{_RETENTION}' AS due
+          FROM datasets.memo
+         WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
+         ORDER BY key_hash FOR UPDATE
+        """,
+        (ids, KIND),
+    )
+    confirmed: set[str] = set()
+    due: list[str] = []
+    rewrites: dict[str, dict[str, Any]] = {}
+    for row in held:
+        key = cast(str, row["key_hash"])
+        payload = json.loads(cast(str, row["payload"]))
+        if payload.get("identity_version") == 2 and canonical is not None:
+            held = canonical(key, payload.get("definition"))
+            if held is None:
+                continue
+            if held != payload["definition"]:
+                rewrites[key] = {"identity_version": 2, "definition": dict(held)}
+        confirmed.add(key)
+        if row["due"]:
+            due.append(key)
+    _rewrite_payloads(tx, rewrites)
+    if due:
+        tx.execute(
+            f"UPDATE datasets.memo SET expires_at = {_EXPIRY} "
+            "WHERE kind = %s AND key_hash = ANY(%s)",
+            (KIND, due),
         )
+    rows = tx.fetch_all(
+        """
         SELECT id FROM unnest(%s::text[]) AS named(id)
-         WHERE EXISTS (SELECT 1 FROM datasets.memo
-                        WHERE key_hash = id AND kind = %s AND expires_at > now())
-            OR EXISTS (SELECT 1 FROM datasets.spec_registry r
+         WHERE EXISTS (SELECT 1 FROM datasets.spec_registry r
                         WHERE r.spec_id = id
                           AND (r.identity_version <> '2'
                                OR EXISTS (SELECT 1 FROM datasets.v2_dataset d
                                            WHERE d.dataset_id = id)))
         """,
-        (ids, KIND, ids, KIND),
+        (sorted(set(ids) - confirmed),),
     )
-    confirmed = {cast(str, row["id"]) for row in rows}
+    confirmed |= {cast(str, row["id"]) for row in rows}
     if unconfirmed := sorted(set(ids) - confirmed):
         confirmed |= _revive(tx, unconfirmed)
     _touch(tx, confirmed)
@@ -210,6 +246,20 @@ def _revive(tx: Transaction, unconfirmed: list[str]) -> set[str]:
     return set(revived)
 
 
+def _rewrite_payloads(tx: Transaction, payloads: Mapping[str, Mapping[str, Any]]) -> None:
+    """Replace the payload of each definition row keyed in `payloads`, keeping its expiry."""
+    if not payloads:
+        return
+    tx.execute(
+        """
+        UPDATE datasets.memo SET payload = convert_to(rewritten.value::text, 'UTF8')
+          FROM jsonb_each(%s::jsonb) AS rewritten(key, value)
+         WHERE kind = %s AND key_hash = rewritten.key
+        """,
+        (json.dumps(payloads), KIND),
+    )
+
+
 def _touch(tx: Transaction, dataset_ids: Collection[str]) -> None:
     """Move the `last_used_at` of each dataset of `dataset_ids` with a dataset row to now when
     it is `LAST_USED_THROTTLE` old or older, in id order."""
@@ -228,12 +278,30 @@ def _touch(tx: Transaction, dataset_ids: Collection[str]) -> None:
     )
 
 
+@dataclass(frozen=True)
+class RepairedRows:
+    """What one `repair_definition_rows` call found among the rows it checked, and the last
+    key it checked, `None` once no row is left."""
+
+    checked: int
+    rewritten: int
+    deleted: int
+    after: str | None
+
+
 def repair_definition_rows(
-    tx: Transaction, defines: Callable[[str, Mapping[str, Any]], bool], *, after: str, limit: int
-) -> tuple[int, int, str | None]:
+    tx: Transaction,
+    canonical: Canonical,
+    *,
+    after: str,
+    limit: int,
+    write: bool = True,
+) -> RepairedRows:
     """Check up to `limit` identity version 2 rows keyed after `after`, in key order, expired or
-    not, and delete each whose definition `defines(key, definition)` rejects. Return how many
-    rows it checked and deleted, and the last key checked, `None` once no row is left.
+    not. `canonical(key, definition)` gives the definition the row should hold: the row's own
+    leaves it as it is, another one rewrites the row's payload to it, keeping its expiry, and
+    `None` deletes the row. With `write` false nothing is written and the counts are what a
+    write would do.
 
     Rows another transaction has locked are skipped, so a second run checks them."""
     rows = tx.fetch_all(
@@ -246,19 +314,55 @@ def repair_definition_rows(
         (KIND, after, limit),
     )
     if not rows:
-        return 0, 0, None
-    failing = [
-        cast(str, row["key_hash"])
-        for row in rows
-        if not defines(
-            cast(str, row["key_hash"]), json.loads(cast(str, row["payload"]))["definition"]
-        )
-    ]
-    if failing:
+        return RepairedRows(checked=0, rewritten=0, deleted=0, after=None)
+    rewrites: dict[str, dict[str, Any]] = {}
+    failing: list[str] = []
+    for row in rows:
+        key = cast(str, row["key_hash"])
+        definition = json.loads(cast(str, row["payload"]))["definition"]
+        held = canonical(key, definition)
+        if held is None:
+            failing.append(key)
+        elif held != definition:
+            rewrites[key] = {"identity_version": 2, "definition": dict(held)}
+    if write:
+        _rewrite_payloads(tx, rewrites)
+    if write and failing:
         tx.execute(
             "DELETE FROM datasets.memo WHERE kind = %s AND key_hash = ANY(%s)", (KIND, failing)
         )
-    return len(rows), len(failing), cast(str, rows[-1]["key_hash"])
+    return RepairedRows(
+        checked=len(rows),
+        rewritten=len(rewrites),
+        deleted=len(failing),
+        after=cast(str, rows[-1]["key_hash"]),
+    )
+
+
+def derived_definitions(tx: Transaction, *, after: str, limit: int) -> list[tuple[str, list[Any]]]:
+    """Up to `limit` dataset ids keyed after `after`, in id order, each with the identity
+    version 2 derived definitions stored for it: its registry bytes and its definition row,
+    expired or not, a document with `inputs` in either."""
+    rows = tx.fetch_all(
+        f"""
+        SELECT id, array_agg(document::text) AS documents FROM (
+            SELECT spec_id AS id, convert_from(identity_bytes, 'UTF8')::jsonb AS document
+              FROM datasets.spec_registry WHERE identity_version = '2' AND spec_id > %s
+            UNION
+            SELECT key_hash, convert_from(payload, 'UTF8')::jsonb -> 'definition'
+              FROM datasets.memo
+             WHERE kind = '{KIND}' AND key_hash > %s
+               AND convert_from(payload, 'UTF8')::jsonb ->> 'identity_version' = '2'
+        ) AS stored
+         WHERE jsonb_typeof(document) = 'object' AND document ? 'inputs'
+         GROUP BY id ORDER BY id LIMIT %s
+        """,
+        (after, after, limit),
+    )
+    return [
+        (cast(str, row["id"]), [json.loads(text) for text in cast(list[str], row["documents"])])
+        for row in rows
+    ]
 
 
 def delete_expired_definition_rows(tx: Transaction, *, limit: int) -> int:
@@ -282,7 +386,9 @@ class DefinitionRows:
     and returns it on `aclose`. Each transaction's connection borrow ends by the bound request
     deadline, which the worker thread reads from the caller's context."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, canonical: Canonical | None = None) -> None:
+        """`canonical` reads the rows a confirm names (`confirm_definitions`)."""
+        self._canonical = canonical
         self._store: LiveDatasetStore | None = None
         # Writes run on worker threads, so the first ones race to borrow the pool.
         self._borrowing = threading.Lock()
@@ -303,7 +409,7 @@ class DefinitionRows:
 
     def _confirm(self, dataset_ids: Collection[str]) -> set[str]:
         with self._borrowed().transaction(deadline=bounded_deadline(None)) as tx:
-            return confirm_definitions(tx, dataset_ids)
+            return confirm_definitions(tx, dataset_ids, canonical=self._canonical)
 
     async def confirm(self, dataset_ids: Collection[str]) -> set[str]:
         """The ids of `dataset_ids` that have a definition (`confirm_definitions`). Raises

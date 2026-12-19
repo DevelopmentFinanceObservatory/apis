@@ -85,9 +85,17 @@ def stored_identity(spec_id: str, encoded: bytes) -> RecomputedIdentity:
         IdentityError: `encoded` is not the RFC 8785 encoding of an identity version 2
             document, or as `registry_projection` raises.
     """
+    try:
+        return _proved(spec_id, encoded)
+    except StoredBytesMismatch:
+        logger.error("stored identity bytes of %s do not hash to it", spec_id)
+        raise
+
+
+def _proved(spec_id: str, encoded: bytes) -> RecomputedIdentity:
+    """`stored_identity` without its log line."""
     encoded = bytes(encoded)
     if identity.mint_spec_id(encoded) != spec_id:
-        logger.error("stored identity bytes of %s do not hash to it", spec_id)
         raise StoredBytesMismatch(spec_id=spec_id)
     try:
         document = json.loads(encoded)
@@ -113,8 +121,8 @@ def stored_identity(spec_id: str, encoded: bytes) -> RecomputedIdentity:
 
 def row_identity(spec_id: str, definition: Mapping[str, object]) -> RecomputedIdentity:
     """The identity version 2 definition row `definition` of `spec_id`, proved by its RFC 8785
-    bytes (`stored_identity`). A row holds the canonical public definition, so those are the
-    bytes its id hashes.
+    bytes as `stored_identity` proves registry bytes, with no log line. A row holds the
+    canonical public definition, so those are the bytes its id hashes.
 
     Raises:
         StoredBytesMismatch: the row's bytes do not hash to `spec_id`.
@@ -122,6 +130,51 @@ def row_identity(spec_id: str, definition: Mapping[str, object]) -> RecomputedId
     """
     try:
         encoded = identity.canonicalize(dict(definition))
-    except (ValueError, TypeError, UnicodeError) as error:
+    except (ValueError, TypeError, UnicodeError, AttributeError) as error:
         raise identity.IdentityError("schema_violation", "Invalid JSON in definition") from error
-    return stored_identity(spec_id, encoded)
+    return _proved(spec_id, encoded)
+
+
+def read_row(spec_id: str, definition: object) -> RecomputedIdentity | None:
+    """The identity version 2 definition row `definition` of `spec_id` read as `row_identity`
+    reads it, or `None` for a row it does not read, a hash mismatch or a grammar failure,
+    logged once at error naming the definition row and the id. A row is a memo the next
+    answer naming the dataset writes again, so such a row is read as no row."""
+    try:
+        if not isinstance(definition, Mapping):
+            raise identity.IdentityError("schema_violation", "Definition is not an object")
+        return row_identity(spec_id, definition)
+    except StoredBytesMismatch:
+        logger.error("definition row of %s does not hash to it, read as no row", spec_id)
+    except identity.IdentityError as exc:
+        logger.error(
+            "definition row of %s is no identity version 2 definition (%s), read as no row",
+            spec_id,
+            exc.category,
+        )
+    return None
+
+
+def canonical_row(spec_id: str, definition: object) -> Mapping[str, object] | None:
+    """The definition row `spec_id` should hold for the identity version 2 row `definition`:
+    `definition` itself when `read_row` reads it, else its canonical form under the current
+    rules (`runtime.registry_bytes`) when that hashes to `spec_id` and reads back, else `None`.
+    A row in another order or in engine form is so rewritten to the bytes its id hashes, and
+    only a row that names another definition, or none, is left without one. It logs nothing;
+    its callers count what they rewrite and delete."""
+    if not isinstance(definition, Mapping):
+        return None
+    try:
+        row_identity(spec_id, definition)
+    except (StoredBytesMismatch, identity.IdentityError):
+        pass
+    else:
+        return definition
+    try:
+        canonical = registry_bytes(dict(definition))
+        if identity.mint_spec_id(canonical) != spec_id:
+            return None
+        _proved(spec_id, canonical)
+    except (identity.IdentityError, ValueError, TypeError, KeyError):
+        return None
+    return json.loads(canonical)

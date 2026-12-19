@@ -6,12 +6,12 @@ write takes it, or a `hold` row locked with no version row before it, is reporte
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from dfo_apis.stores.database import v2_versions
-from tests.apis.retention.stepping import RecordedTransaction, TransactionRecord
+from tests.apis.retention.stepping import RecordedTransaction, TransactionRecord, VersionKeys
 
 
 class _Row(dict):
@@ -68,9 +68,25 @@ def _touch_dataset(tx: RecordedTransaction) -> object:
     return v2_versions.touch_dataset(tx, "d", throttle=timedelta(0))
 
 
+def _observe_head(tx: RecordedTransaction) -> object:
+    observed = datetime(2026, 1, 1, tzinfo=UTC)
+    observation = v2_versions.Observation(activation=1, read_at=observed, release_read_at=observed)
+    return v2_versions.observe_head(
+        tx, dataset_id="d", version_id="v", observation=observation, sources=()
+    )
+
+
+# The foreign keys to `v2_version` the schema declares (`1002_v2_versions.sql`), which a live
+# transaction reads from the catalogue.
+_KEYS: VersionKeys = {
+    "datasets.v2_dataset": (frozenset({"dataset_id", "latest_version"}),),
+    "datasets.hold": (frozenset({"version_id"}),),
+}
+
+
 def _locks(writers: Sequence[Writer]) -> TransactionRecord:
     record = TransactionRecord()
-    tx = RecordedTransaction(_Answering(), record)
+    tx = RecordedTransaction(_Answering(), record, version_keys=_KEYS)
     for writer in writers:
         writer(tx)
     return record
@@ -85,8 +101,10 @@ def _locks(writers: Sequence[Writer]) -> TransactionRecord:
         (_lock_versions, _release_hold, _end_keeps),
         # Takedown: the dataset rows, then the closure's hold rows.
         (_lock_versions, _mark_stale_where_latest, _release_unkept_holds),
+        # `publish_version`: the version rows, then the head move.
+        (_lock_versions, _observe_head),
     ],
-    ids=["keep", "release", "takedown"],
+    ids=["keep", "release", "takedown", "publish"],
 )
 def test_the_orders_the_writers_take_pass(writers: Sequence[Writer]):
     record = _locks(writers)
@@ -102,9 +120,13 @@ def test_the_orders_the_writers_take_pass(writers: Sequence[Writer]):
         ((_touch_dataset, _lock_versions), "version"),
         # Hold rows with no version row locked first, alone or before another row.
         ((_release_unkept_holds,), "hold"),
-        ((_insert_hold,), "hold"),
+        # The insert's foreign key then locks the version row, after the hold row.
+        ((_insert_hold,), "version"),
         ((_release_unkept_holds, _end_keeps), "version"),
         ((_release_unkept_holds, _touch_dataset), "hold"),
+        # A head move with no version row locked: the foreign key locks the version row it
+        # names after the dataset row.
+        ((_observe_head,), "version"),
     ],
     ids=[
         "explicit-dataset-first",
@@ -113,6 +135,7 @@ def test_the_orders_the_writers_take_pass(writers: Sequence[Writer]):
         "hold-inserted-with-no-version",
         "hold-with-no-version-then-version",
         "hold-with-no-version-then-dataset",
+        "head-moved-with-no-version",
     ],
 )
 def test_a_row_taken_out_of_order_is_reported(writers: Sequence[Writer], late: str):

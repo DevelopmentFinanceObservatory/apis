@@ -540,7 +540,9 @@ def _map_legacy_period(store: DatasetStore, artifact_store: LiveArtifactStore) -
 def map_components_command(
     *, after: str, limit: int, owner_export: Path | None, drain: bool
 ) -> int:
-    """Map old components manually and optionally drain every remaining batch."""
+    """Map old components manually and optionally drain every remaining batch. Exits 1 when a
+    component is deferred, or when one batch without `drain` leaves pages, which its
+    `legacy_component_mapping` line names by `next_after`."""
     owners: dict[str, str | None] = {}
     if owner_export is not None:
         owners = TypeAdapter(dict[str, str | None]).validate_json(owner_export.read_bytes())
@@ -570,7 +572,7 @@ def map_components_command(
                     next_after=result.next_after,
                 )
                 if not drain or result.next_after is None:
-                    return deferred
+                    return deferred or int(result.next_after is not None)
                 cursor = result.next_after
         finally:
             close_presentation_pool()

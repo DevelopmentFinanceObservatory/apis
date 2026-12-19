@@ -633,7 +633,8 @@ the answer's close. The close comes up to about 92 s after the reservation, so t
 end past the slot's guaranteed 120 s; a settlement after the slot is counted out charges its
 cost and releases nothing (`ledger.RESERVATION_SLOT_S`)."""
 SETTLE_RETRY_FIRST_S = 1.0
-"""The wait before the first retry. Each retry waits twice the one before."""
+"""The wait before the first retry. Each retry waits twice the one before, up to the time
+`SETTLE_RETRY_S` has left."""
 
 
 async def _retry_settlement(
@@ -646,8 +647,9 @@ async def _retry_settlement(
     attempt that may have committed."""
     started = time.monotonic()
     wait = SETTLE_RETRY_FIRST_S
-    while time.monotonic() - started + wait <= SETTLE_RETRY_S:
-        await asyncio.sleep(wait)
+    # The last wait is cut to the time left, so the last retry falls at `SETTLE_RETRY_S`.
+    while (left := SETTLE_RETRY_S - (time.monotonic() - started)) > 0:
+        await asyncio.sleep(min(wait, left))
         outcome = await asyncio.to_thread(
             ledger.settle, reservation, actual_micros, release=not maybe_written
         )
@@ -662,7 +664,7 @@ async def _retry_settlement(
     charged = min(actual_micros, reservation.amount_micros)
     logger.error(
         "the store refused a settlement for %.0f s, so the ledger does not record it",
-        SETTLE_RETRY_S,
+        time.monotonic() - started,
         extra={
             "spend_unrecorded_micros": charged,
             "spend_reserved_micros": reservation.amount_micros,

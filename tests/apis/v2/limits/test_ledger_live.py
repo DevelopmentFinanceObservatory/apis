@@ -474,6 +474,26 @@ def test_a_spent_hour_refuses_with_the_window_end_as_before(store):
     )
 
 
+def test_a_spent_hour_is_reported_over_a_day_held_by_open_reservations(ledger):
+    """At US$1, five earlier hours spend 330,000 of the anonymous day's 400,000 and this hour
+    spends 60,000 of its 66,666, and 5,000 more is reserved. A reservation of 8,000 fits the
+    day's spent total but not its open reservations, and the hour's spent total alone refuses
+    it, so the refusal is the hour's, with its window's end."""
+    for hour in range(7, 12):
+        ledger.settle(ledger.reserve(_ANONYMOUS, 66_000, now=_NOON.replace(hour=hour)), 66_000)
+    ledger.settle(ledger.reserve(_ANONYMOUS, 60_000, now=_NOON), 60_000)
+    ledger.reserve(_ANONYMOUS, 5_000, now=_NOON)
+    with pytest.raises(SpendExhausted) as refused:
+        ledger.reserve(_ANONYMOUS, 8_000, now=_NOON)
+    problem = refused.value
+    assert (problem.hourly, problem.in_flight) == (True, False)
+    assert (problem.code, problem.cause, problem.retry_after) == (
+        "model_unavailable",
+        "spend_share_spent",
+        60 * 60,
+    )
+
+
 def test_a_reservation_never_settled_is_counted_out_within_two_slots(store):
     """An open reservation that fills the hour still refuses one slot later, and no longer
     counts two slots after the slot it was made in. A late settlement then takes nothing more

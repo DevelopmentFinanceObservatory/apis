@@ -7,9 +7,11 @@ yield is one step. An actor parks at one step, letting another operation run to 
 before it resumes, or crashes there, raising `Crash`. A step taken while one of the actor's
 transactions is open is not parkable, since another operation could wait on its locks.
 
-`RecordedTransaction` records the row and advisory locks each transaction takes, by its SQL,
-so a schedule can check the lock order (`_RANKS`): slot lock, retention lock, version write
-locks, version rows, then dataset and `hold` rows, each `hold` row under its version row.
+`RecordedTransaction` records the row and advisory locks each transaction takes, by its SQL
+and the schema's foreign keys to `v2_version`, so a schedule can check the lock order
+(`_RANKS`): slot lock, retention lock, version write locks, version rows, then dataset and
+`hold` rows, each `hold` row under its version row. Locks a trigger or a cascade takes, and
+the row ids behind any lock, go unrecorded.
 """
 
 from __future__ import annotations
@@ -69,6 +71,57 @@ _WRITTEN = re.compile(
     re.IGNORECASE,
 )
 _SELECTED = re.compile(r"\bFROM\s+datasets\.(\w+)", re.IGNORECASE)
+# A write that sets a foreign key to `v2_version` locks the version row it names `FOR KEY
+# SHARE`, after the row it writes: an `UPDATE` that sets one of the key's columns, or an
+# `INSERT` that lists all of them (a key with a column left `NULL` checks nothing). The keys
+# come from the schema (`_version_keys_of`), and a statement's columns from its `SET` or
+# `INSERT` list. An update that sets a key to its own value counts too, though Postgres
+# checks no key then.
+_UPDATE_SET = re.compile(
+    r"\bUPDATE\s+(datasets\.\w+)(?:\s+(?:AS\s+)?\w+)?\s+SET\s+(.*?)"
+    r"(?:\bWHERE\b|\bFROM\b|\bRETURNING\b|$)",
+    re.IGNORECASE | re.DOTALL,
+)
+_ASSIGNED = re.compile(r"\b(\w+)\s*=(?!=)")
+_INSERT_COLUMNS = re.compile(
+    r"\bINSERT\s+INTO\s+(datasets\.\w+)(?:\s+AS\s+\w+)?\s*\(([^)]*)\)", re.IGNORECASE
+)
+_VERSION_KEYS = """
+SELECT n.nspname || '.' || r.relname AS table_name,
+       array_agg(a.attname::text ORDER BY a.attname) AS columns
+FROM pg_constraint c
+JOIN pg_class r ON r.oid = c.conrelid
+JOIN pg_namespace n ON n.oid = r.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+WHERE c.contype = 'f' AND c.confrelid = 'datasets.v2_version'::regclass
+GROUP BY c.oid, n.nspname, r.relname
+"""
+
+# Each table's foreign keys to `v2_version`, each as its columns.
+type VersionKeys = dict[str, tuple[frozenset[str], ...]]
+_version_keys: VersionKeys | None = None
+
+
+def _version_keys_of(tx: Any) -> VersionKeys:
+    """The foreign keys to `v2_version`, read from the schema once."""
+    global _version_keys
+    if _version_keys is None:
+        found: dict[str, list[frozenset[str]]] = {}
+        for row in tx.fetch_all(_VERSION_KEYS):
+            found.setdefault(str(row["table_name"]), []).append(frozenset(row["columns"]))
+        _version_keys = {table: tuple(keys) for table, keys in found.items()}
+    return _version_keys
+
+
+def _sets_version_key(sql: str, keys: VersionKeys) -> bool:
+    """Whether the statement writes a foreign key to `v2_version`."""
+    if (update := _UPDATE_SET.search(sql)) is not None:
+        assigned = {name.lower() for name in _ASSIGNED.findall(update.group(2))}
+        return any(key & assigned for key in keys.get(update.group(1).lower(), ()))
+    if (insert := _INSERT_COLUMNS.search(sql)) is not None:
+        listed = {name.strip().lower() for name in insert.group(2).split(",")}
+        return any(key <= listed for key in keys.get(insert.group(1).lower(), ()))
+    return False
 
 
 @dataclass(frozen=True)
@@ -121,20 +174,31 @@ class TransactionRecord:
 class RecordedTransaction:
     """A transaction that records the locks its statements take."""
 
-    def __init__(self, inner: Any, record: TransactionRecord) -> None:
+    def __init__(
+        self, inner: Any, record: TransactionRecord, *, version_keys: VersionKeys | None = None
+    ) -> None:
         self._inner = inner
         self.record = record
+        self._version_keys = version_keys
 
     def _note(self, sql: str, params: Sequence[object]) -> None:
-        lock = _lock_of(sql, params)
-        if lock is None:
-            return
+        locks = [lock] if (lock := _lock_of(sql, params)) is not None else []
+        keys = self._version_keys
+        if keys is None and re.search(r"\b(UPDATE|INSERT)\b", sql, re.IGNORECASE):
+            keys = self._version_keys = _version_keys_of(self._inner)
+        if keys is not None and _sets_version_key(sql, keys):
+            locks.append(_Lock("version", written=True))
+        for lock in locks:
+            self._add(lock)
+
+    def _add(self, lock: _Lock) -> None:
         # The retention lock is one key: taking it again in the same transaction never waits.
         if lock.rank == "retention" and lock.rank in self.record.locks:
             return
         # A write to a table the transaction already locked is taken to write rows it locked,
         # since each writer locks a row before it writes it, so it takes no new lock. The
-        # record holds no row ids, so a write to another row of that table goes unseen.
+        # record holds no row ids, so a write to another row of that table goes unseen, and so
+        # does a foreign key's lock on a version row other than the ones the transaction holds.
         if lock.written and lock.rank in self.record.locks:
             return
         self.record.locks.append(lock.rank)

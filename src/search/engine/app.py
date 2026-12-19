@@ -1112,8 +1112,11 @@ def _definition_rows(owned: AsyncExitStack) -> DefinitionWriter | None:
     if not definition_rows_enabled():
         return None
     from dfo_apis.stores.database.definition_rows import DefinitionRows
+    from dfo_apis.stores.specs.identity import canonical_row
+    from dfo_apis.stores.specs.runtime import mint_version
 
-    writer = DefinitionRows()
+    # A confirm reads identity version 2 rows only while version 2 is on, as route 8 does.
+    writer = DefinitionRows(canonical=canonical_row if mint_version() == 2 else None)
     owned.push_async_callback(writer.aclose)
     return writer
 

@@ -20,7 +20,9 @@ in this order:
    it for good.
 3. Depth. A base dataset has depth 0 and a derived dataset one more than its deepest input.
    The walk reads each dataset of the tree once and stops below `derive_depth`, so a derive
-   deeper than `derive_depth` answers `400 request_invalid` at the input that makes it so.
+   deeper than `derive_depth` answers `400 request_invalid` at the input that makes it so. A
+   live derive the walk reaches rebuilds from its own fixed inputs, so a withdrawn one answers
+   its `410` at the input whose tree holds it.
 4. The definition. The canonicaliser (`v2.prepare_definition`, `derived.canonical_derived`)
    refuses a step of the wrong form, a step whose `input` or `of` names neither an input nor an
    earlier step, and a name used twice, with `400 request_invalid` at the step.
@@ -391,9 +393,11 @@ def _check_depth(
     tree: _Tree,
     version_id: str | None = None,
 ) -> None:
-    """Refuse an input whose depth makes the derive deeper than `derive_depth`."""
+    """Refuse an input whose depth makes the derive deeper than `derive_depth`, and one whose
+    tree holds a withdrawn fixed input (`_depth`)."""
     limit = input_bounds()["derive_depth"]
-    if _depth(tx, known, tree=tree, budget=limit, version_id=version_id) >= limit:
+    depth = _depth(tx, known, tree=tree, budget=limit, version_id=version_id, pointer=pointer)
+    if depth >= limit:
         raise _invalid(
             f"Derived inputs nest to a depth of at most {limit}, and {known.dataset.id} is "
             f"derived {limit} deep or more.",
@@ -402,10 +406,21 @@ def _check_depth(
 
 
 def _depth(
-    tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int, version_id: str | None
+    tx: Transaction,
+    known: KnownDefinition,
+    *,
+    tree: _Tree,
+    budget: int,
+    version_id: str | None,
+    pointer: str,
 ) -> int:
     """The depth of `known`, or `budget` when it is at least that deep. The walk reads no
-    level below `budget`."""
+    level below `budget`, and stops early only once the derive is too deep.
+
+    A live derive of the tree rebuilds from its own fixed inputs, so a withdrawn one refuses
+    the derive as the build would, with its `410` at `pointer` (`versions.withdrawal_problem`).
+    A fixed version of a derive is read as built, so the versions it recorded are not checked.
+    """
     if budget == 0:
         return 0
     definition = tree.definition(known)
@@ -413,8 +428,15 @@ def _depth(
         return 0
     deepest = 0
     for owner, version in tree.children(tx, definition, version_id).values():
+        if version_id is None and version is not None:
+            withdrawal = v2_versions.get_withdrawal(tx, version)
+            if withdrawal is not None:
+                raise withdrawal_problem(tx, withdrawal, pointer=pointer)
         inner = tree.at_id(tx, owner)
-        deepest = max(deepest, _depth(tx, inner, tree=tree, budget=budget - 1, version_id=version))
+        deepest = max(
+            deepest,
+            _depth(tx, inner, tree=tree, budget=budget - 1, version_id=version, pointer=pointer),
+        )
         if deepest == budget - 1:
             break
     return 1 + deepest

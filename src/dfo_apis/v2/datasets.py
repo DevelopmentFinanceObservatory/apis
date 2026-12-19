@@ -110,7 +110,12 @@ from dfo_apis.datasets.serving.builds.files import CsvEnrichment, enriched_chunk
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
-from dfo_apis.datasets.serving.operations.jobs import FILE_KINDS, file_restart_at, ready_in
+from dfo_apis.datasets.serving.operations.jobs import (
+    FILE_KINDS,
+    file_restart_at,
+    problem_for,
+    ready_in,
+)
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -477,8 +482,8 @@ def datasets_router(
                     site=site,
                 )
         if job.status == "failed":
-            raise stored_problem(job.problem, job_id=job.id)
-        body_out = await blocking(job_body, runtime, job)
+            raise stored_problem(problem_for(job, caller.key), job_id=job.id)
+        body_out = await blocking(job_body, runtime, job, caller=caller.key)
         headers |= {"Location": job_href(job.id), "Retry-After": str(job_retry_after(job))}
         return json_response(body_out, status_code=202, headers=headers)
 

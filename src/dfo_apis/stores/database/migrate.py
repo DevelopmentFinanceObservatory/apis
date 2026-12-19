@@ -564,16 +564,15 @@ def verify_compatible(
             elif recorded.get(name, digest) != digest or own.get(name, digest) != digest:
                 # A legacy row records no digest, so nothing proves its file is the other's.
                 refusals.append(Refusal("migration_digest_differs", name))
-        lacked = sorted((recorded.keys() | own.keys()) - other.keys())
+        absent = recorded.keys() - own.keys() if forward else set()
+        # `up` refuses a recorded file this image does not hold, whether `other` holds it or not.
+        refusals.extend(Refusal("migration_absent", name) for name in sorted(absent))
+        lacked = sorted((recorded.keys() | own.keys()) - other.keys() - absent)
         shared = [applied_at[name] for name in other if name in applied_at]
         for name in lacked:
             digest = recorded[name] if name in recorded else own[name]
             warn = forward and name in recorded
-            if warn and name not in own:
-                # `up` refuses a recorded file this image does not hold.
-                refusals.append(Refusal("migration_absent", name))
-                continue
-            if warn and name in own and own[name] != digest:
+            if warn and own[name] != digest:
                 # `up` refuses a recorded file whose bytes this image changed.
                 refusals.append(Refusal("migration_digest_differs", name))
             if name in applied_at and shared and applied_at[name] <= max(shared):

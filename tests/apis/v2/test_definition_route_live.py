@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import os
 import time
 from collections.abc import Iterator
@@ -20,7 +21,11 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
-from dfo_apis.stores.database.definition_rows import confirm_definitions
+from dfo_apis.stores.database.definition_rows import (
+    DefinitionRow,
+    confirm_definitions,
+    write_definition_rows,
+)
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -296,12 +301,9 @@ def test_a_definition_row_in_another_form_reads_as_absent_until_an_answer_names_
     # A row in posted order: the rules canonicalise it to its key, its own bytes do not.
     _store_definition(store, dataset_id, posted)
 
-    with caplog.at_level("ERROR"):
+    with caplog.at_level("WARNING"):
         _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
-    assert any(
-        record.levelname == "ERROR" and dataset_id in record.getMessage()
-        for record in caplog.records
-    )
+    assert _row_logs(caplog, dataset_id) == [("dfo_apis.stores.specs.identity", "ERROR")]
     # Route 4's write of the row an answer naming the dataset keeps.
     named = Named()
     named.put(dataset_id, canonical)
@@ -311,6 +313,28 @@ def test_a_definition_row_in_another_form_reads_as_absent_until_an_answer_names_
 
     assert read.status_code == 200, read.text
     assert read.json()["definition"] == canonical
+
+
+def _row_logs(caplog: pytest.LogCaptureFixture, dataset_id: str) -> list[tuple[str, str]]:
+    """The logger and level of each record at warning or above naming `dataset_id`."""
+    return [
+        (record.name, record.levelname)
+        for record in caplog.records
+        if record.levelno >= logging.WARNING and dataset_id in record.getMessage()
+    ]
+
+
+def test_a_definition_row_the_grammar_does_not_read_logs_one_error_and_reads_as_absent(
+    client: TestClient, store: LiveDatasetStore, caplog: pytest.LogCaptureFixture
+):
+    dataset_id = "spec_" + "9" * 32
+    with store.transaction() as tx:
+        write_definition_rows(tx, {dataset_id: DefinitionRow(identity_version=2, definition=None)})
+
+    with caplog.at_level("WARNING"):
+        _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+
+    assert _row_logs(caplog, dataset_id) == [("dfo_apis.stores.specs.identity", "ERROR")]
 
 
 def test_registry_bytes_that_do_not_hash_to_their_id_answer_500_and_are_never_served(

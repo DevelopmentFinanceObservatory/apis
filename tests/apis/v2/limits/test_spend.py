@@ -800,14 +800,27 @@ class _RefusingSettlements(_Ledger):
         return Settled.WRITTEN if self.refusals < 0 else Settled.REFUSED
 
 
-@pytest.mark.parametrize(("refusals", "settles", "logged"), [(2, 3, []), (99, 5, ["ERROR"])])
+@pytest.mark.parametrize(
+    ("refusals", "waits", "logged"),
+    [(2, [1, 2], []), (99, [1, 2, 4, 8, 16, 29], ["ERROR"])],
+    ids=["lands", "never-lands"],
+)
 def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never_lands(
-    monkeypatch, caplog, refusals, settles, logged
+    monkeypatch, caplog, refusals, waits, logged
 ):
-    """Waits of 10, 20, 40 and 80 ms fit the 200 ms retry window, and a fifth of 160 ms does
-    not."""
-    monkeypatch.setattr(spend_module, "SETTLE_RETRY_FIRST_S", 0.01)
-    monkeypatch.setattr(spend_module, "SETTLE_RETRY_S", 0.2)
+    """On a driven clock, waits of 1, 2, 4, 8 and 16 s leave 29 s of the 60 s window, and the
+    last retry waits those 29 s, so it falls at the window's end."""
+    clock = [0.0]
+    slept: list[float] = []
+    yield_once = asyncio.sleep
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock[0] += seconds
+        await yield_once(0)
+
+    monkeypatch.setattr(spend_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(spend_module.asyncio, "sleep", sleep)
     events: list = []
     scope = _answer_scope(_RefusingSettlements(events, refusals=refusals))
 
@@ -821,9 +834,16 @@ def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never
     with caplog.at_level("ERROR"):
         asyncio.run(run())
     each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
-    assert [event for event in events if event[0] == "settle"] == [("settle", each)] * settles
+    assert slept == waits
+    # The first attempt at the close, then one retry after each wait.
+    assert [event for event in events if event[0] == "settle"] == [("settle", each)] * (
+        len(waits) + 1
+    )
     assert scope.skipped_settles == 1
     assert [record.levelname for record in caplog.records] == logged
+    assert [record.getMessage() for record in caplog.records] == [
+        "the store refused a settlement for 60 s, so the ledger does not record it"
+    ] * len(logged)
     assert [getattr(record, "spend_unrecorded_micros", None) for record in caplog.records] == [
         each
     ] * len(logged)

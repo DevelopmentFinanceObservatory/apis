@@ -1,5 +1,6 @@
 """The exit status of `age-operations` and `recover` when a step fails, and the steps that
-still run after it (`dfo_apis.maintenance.upkeep`), with every store and client replaced."""
+still run after it, and of `map-components` when it leaves work (`dfo_apis.maintenance.upkeep`),
+with every store and client replaced."""
 
 from __future__ import annotations
 
@@ -181,3 +182,40 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
     # A failed object check leaves no unpurged withdrawal for the overdue check to read.
     skipped = {failing, "_overdue"} if failing == "reconcile_withdrawn" else {failing}
     assert ran == [name for name in _RECOVER_STEPS if name not in skipped]
+
+
+@pytest.mark.parametrize(
+    ("drain", "batches", "status"),
+    [
+        (False, [(0, "old_2")], 1),
+        (False, [(0, None)], 0),
+        (True, [(0, "old_2"), (0, None)], 0),
+        (True, [(0, "old_2"), (1, None)], 1),
+    ],
+    ids=["batch-with-pages-left", "last-batch", "drained", "drained-with-a-deferral"],
+)
+def test_map_components_exits_1_while_it_leaves_work(monkeypatch, drain, batches, status):
+    class Artifacts:
+        def named_copies(self, **_: object) -> object:
+            return None
+
+    results = iter(
+        SimpleNamespace(mapped=1, deferred=deferred, next_after=next_after)
+        for deferred, next_after in batches
+    )
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", Artifacts)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: object())
+    monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "reconcile_owners", lambda presentation, owners: 0)
+    monkeypatch.setattr(upkeep, "map_components", lambda **_: next(results))
+    monkeypatch.setattr(
+        upkeep,
+        "run_over_artifacts",
+        lambda task, run: 1 if run(store=None, artifact_store=Artifacts()) else 0,
+    )
+
+    assert (
+        upkeep.map_components_command(after="", limit=1, owner_export=None, drain=drain) == status
+    )
+    assert next(results, None) is None

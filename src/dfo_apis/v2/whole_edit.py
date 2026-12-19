@@ -34,7 +34,7 @@ from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.search.scope.vocabulary import option_axis
-from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry
+from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry, is_derived
 from dfo_apis.v2.known import KnownDefinition
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -119,7 +119,8 @@ def stored_base(known: KnownDefinition) -> BaseIdentity:
 
     Raises:
         ProblemError: `400 request_invalid` at `/base` for a derived base, and for a base
-            whose definition this process does not read (`unreadable_base`), as route 5's
+            whose definition this process does not read or the describe entry cannot state,
+            such as a version 2 base kept in its public form (`unreadable_base`), as route 5's
             set and clear answer it.
     """
     if known.stored is None:
@@ -127,6 +128,8 @@ def stored_base(known: KnownDefinition) -> BaseIdentity:
     try:
         return describe_entry(known.stored).identity
     except NotDescribable:
+        if not is_derived(known.stored.identity):
+            raise unreadable_base(known.dataset.id) from None
         raise ProblemError(
             "request_invalid",
             detail="A derived dataset has no scope, roles, window, unit or facets to edit.",

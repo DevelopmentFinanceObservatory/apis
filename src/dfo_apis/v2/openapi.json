@@ -8461,6 +8461,7 @@
      "by": {
       "anyOf": [
        {
+        "maxLength": 200,
         "minLength": 1,
         "type": "string"
        },
@@ -8471,6 +8472,7 @@
         "items": {
          "anyOf": [
           {
+           "maxLength": 200,
            "minLength": 1,
            "type": "string"
           },
@@ -8509,12 +8511,14 @@
     "additionalProperties": false,
     "properties": {
      "column": {
+      "maxLength": 200,
       "minLength": 1,
       "title": "Column",
       "type": "string"
      },
      "in": {
       "items": {
+       "maxLength": 500,
        "minLength": 1,
        "type": "string"
       },
@@ -8575,6 +8579,7 @@
     "additionalProperties": false,
     "properties": {
      "column": {
+      "maxLength": 200,
       "minLength": 1,
       "title": "Column",
       "type": "string"
@@ -8594,6 +8599,7 @@
      "value": {
       "anyOf": [
        {
+        "maxLength": 21,
         "type": "string"
        },
        {
@@ -8777,6 +8783,7 @@
       "type": "string"
      },
      "by": {
+      "maxLength": 200,
       "minLength": 1,
       "title": "By",
       "type": "string"
@@ -8796,6 +8803,7 @@
     "additionalProperties": false,
     "properties": {
      "last": {
+      "maximum": 10000,
       "minimum": 1,
       "title": "Last",
       "type": "integer"
@@ -8812,6 +8820,7 @@
     "properties": {
      "latest": {
       "maximum": 0,
+      "minimum": -9999,
       "title": "Latest",
       "type": "integer"
      }
@@ -8826,6 +8835,7 @@
     "additionalProperties": false,
     "properties": {
      "role": {
+      "maxLength": 200,
       "minLength": 1,
       "title": "Role",
       "type": "string"
@@ -8934,6 +8944,7 @@
       "type": "string"
      },
      "by": {
+      "maxLength": 200,
       "minLength": 1,
       "title": "By",
       "type": "string"
