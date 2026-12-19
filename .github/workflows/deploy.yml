@@ -75,7 +75,12 @@ name: Deploy
 # image's format. The scheduled origin catalogue job
 # (vars.JOB_ORIGIN_CATALOGUE) moves to the new image right after traffic
 # does, and the same step points the graph release and search catalogue jobs
-# at the image string the new revision records (see their steps below). The
+# at the image string the new revision records (see their steps below). It
+# also points the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE), which
+# dfo-ai's deploy executes as its recipe gate, at that string, so the gate runs
+# the code that serves, on a rollback too. The deploy never executes that job,
+# and an environment that leaves the variable unset skips its update with a
+# log line naming the variable. The
 # graph release job is pointed at the new image and left to its Scheduler; the deploy first checks that the new image
 # opens the published release and builds one when it does not (see its step).
 # The search catalogue job is pointed at the new image and run once on it,
@@ -355,7 +360,7 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           TARGET: ${{ steps.target.outputs.sha }}
-          JOBS: ${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}
+          JOBS: ${{ vars.JOB_ORIGIN_CATALOGUE }} ${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }} ${{ vars.JOB_DATASETS_REFERENCE_GATE }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' }}
         run: '"$DEPLOY_SCRIPTS/deploy_decide.sh"'
 
@@ -1111,6 +1116,15 @@ jobs:
       # next run of any commit deploys and its reconcile step moves the job.
       # The origin catalogue and graph release updates also set each job's
       # args to its build module, so the image and the module move together.
+      # The reference gate job, when the environment names it, moves last,
+      # image only: dfo-ai's deploy executes it as its recipe gate, so it runs
+      # the code that serves once traffic has moved, on a rollback too. No step
+      # of this deploy executes it, so a rollback target whose image lacks
+      # `datasets-maintenance reference-gate` still deploys, and the gate then
+      # refuses at dfo-ai's deploy. The decide step reads its image with the
+      # scheduled jobs', so a run that left it behind deploys again and this
+      # step moves it. The reconcile step leaves it out, since it moves only
+      # after traffic.
       - name: Point the scheduled jobs at the staged revision's image
         id: scheduled_job
         if: steps.decide.outputs.deploy == 'true'
@@ -1134,6 +1148,15 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
+          if [ -n "${{ vars.JOB_DATASETS_REFERENCE_GATE }}" ]; then
+            gcloud run jobs update "${{ vars.JOB_DATASETS_REFERENCE_GATE }}" \
+              --image="${{ steps.stage.outputs.image }}" \
+              --region="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --quiet
+          else
+            echo "JOB_DATASETS_REFERENCE_GATE is unset, so the reference gate job keeps its image."
+          fi
 
       # Until the apis service moved, the previous image could still write a
       # pin reference holding the raw shared secret, the shape migration 0026

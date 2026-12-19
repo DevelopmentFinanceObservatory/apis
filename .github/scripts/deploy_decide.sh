@@ -35,9 +35,11 @@
 #   PROJECT_ID   GCP project id (vars.PROJECT_ID) -- required
 #   TARGET       the commit deploy.yml resolved as the deploy target --
 #                required
-#   JOBS         the scheduled job names, separated by spaces
+#   JOBS         the job names, separated by spaces: the scheduled jobs
 #                (vars.JOB_ORIGIN_CATALOGUE, vars.JOB_GRAPH_RELEASE,
-#                vars.JOB_SEARCH_CATALOGUE) -- required
+#                vars.JOB_SEARCH_CATALOGUE) and, when the environment names
+#                it, the reference gate job (vars.JOB_DATASETS_REFERENCE_GATE),
+#                which the same step moves after traffic -- required
 #   FORCE        "true" on workflow_dispatch: deploys whatever the service
 #                state, since dispatch exists to force a redeploy of exactly
 #                the dispatched commit. Optional, defaults to false.
