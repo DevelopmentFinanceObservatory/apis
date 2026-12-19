@@ -174,29 +174,27 @@ def confirm_definitions(
     `last_used_at` moved to now when it is `LAST_USED_THROTTLE` old or older, as route 8 moves
     it (`v2_versions.touch_dataset`).
 
-    The named rows are read without a lock. Only the rows that read due for renewal or for a
-    rewrite are locked, in id order as `write_definition_rows` locks them, and read again, and
-    the locked read decides: a row another caller renewed or rewrote in between is left as it
-    is. A confirm that finds every named row fresh and canonical locks no row.
+    The named rows are read without a lock. The rows of every id that read does not confirm,
+    fresh and canonical, are then locked in one statement in id order, as
+    `write_definition_rows` locks them, expired or not, and read again, and the locked read
+    decides: a row another caller renewed or rewrote in between is left as it is. Those are the
+    only rows the confirm writes, so its row locks follow id order. A confirm that finds every
+    named row fresh and canonical locks no row.
     """
     if not dataset_ids:
         return set()
     ids = sorted(dataset_ids)
     confirmed: set[str] = set()
-    pending: set[str] = set()
     for key, payload, due, held in _named_rows(tx, ids, canonical=canonical, lock=False):
-        if held is None:
-            continue
-        if due or held != payload:
-            pending.add(key)
-        else:
+        if held is not None and not due and held == payload:
             confirmed.add(key)
     renewals: list[str] = []
     rewrites: dict[str, dict[str, Any]] = {}
-    if pending:
-        for key, payload, due, held in _named_rows(
-            tx, sorted(pending), canonical=canonical, lock=True
-        ):
+    # Every row the rest may write, a renewal, a rewrite or `_revive`'s write over a broken or
+    # expired row, is locked here in one id-ordered statement, so two confirms, or a confirm
+    # and `write_definition_rows`, take their row locks in the same order.
+    if locking := sorted(set(ids) - confirmed):
+        for key, payload, due, held in _named_rows(tx, locking, canonical=canonical, lock=True):
             if held is None:
                 continue
             confirmed.add(key)
@@ -232,22 +230,24 @@ def confirm_definitions(
 def _named_rows(
     tx: Transaction, ids: list[str], *, canonical: Canonical | None, lock: bool
 ) -> list[tuple[str, Any, bool, Any]]:
-    """Each unexpired row of `ids`, in id order, locked when `lock`: its key, its stored
-    definition, whether it is due for renewal, and the definition it should hold, its stored
-    one when `canonical` is `None` or the row is not identity version 2, else as `canonical`
-    reads it (`None` for a row that defines no dataset)."""
+    """Each unexpired row of `ids`, in id order: its key, its stored definition, whether it is
+    due for renewal, and the definition it should hold, its stored one when `canonical` is
+    `None` or the row is not identity version 2, else as `canonical` reads it (`None` for a
+    row that defines no dataset). With `lock`, every row of `ids`, expired ones included, is
+    locked in id order."""
     rows = tx.fetch_all(
         f"""
         SELECT key_hash, convert_from(payload, 'UTF8') AS payload,
-               expires_at < now() + interval '{_RETENTION}' AS due
+               expires_at < now() + interval '{_RETENTION}' AS due,
+               expires_at > now() AS live
           FROM datasets.memo
-         WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
+         WHERE key_hash = ANY(%s) AND kind = %s {"" if lock else "AND expires_at > now()"}
          ORDER BY key_hash {"FOR UPDATE" if lock else ""}
         """,
         (ids, KIND),
     )
     read = []
-    for row in rows:
+    for row in (row for row in rows if row["live"]):
         key = cast(str, row["key_hash"])
         payload = json.loads(cast(str, row["payload"]))
         definition = payload.get("definition")

@@ -4,6 +4,8 @@ renewal, and the memo cleanup that leaves them alone."""
 import asyncio
 import json
 import os
+import threading
+import time
 from contextlib import aclosing
 
 import pytest
@@ -305,6 +307,80 @@ def test_a_row_renewed_between_the_confirms_two_reads_is_renewed_once(store):
 
     assert confirmed == {_FIRST}
     assert expires_at == renewed[0]
+
+
+def test_a_confirm_and_a_write_of_the_same_rows_take_their_locks_in_one_order(store):
+    """A confirm whose lower id is a broken row the registry revives and whose higher id is due
+    for renewal locks both in id order before it writes either. A writer of both rows that
+    starts once the confirm holds its locks waits on the lower id, and both commit. Locking the
+    renewal alone and writing the revived row after it deadlocks against that writer."""
+    revived, due = _FIRST, _SECOND
+    with store.transaction() as tx:
+        write_definition_rows(
+            tx,
+            {
+                revived: DefinitionRow(identity_version=2, definition={"identity_version": 2}),
+                due: DefinitionRow(identity_version=2, definition=_DEFINITION),
+            },
+        )
+        _age(tx, due, "2 days")
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, '2', %s, 'digest')",
+            (revived, json.dumps(_DEFINITION).encode()),
+        )
+    role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+    pool = ConnectionPool(connect=connect_live_as(role) if role else connect_live, size=1)
+    writer_store = LiveDatasetStore(connections=pool)
+    watcher = connect_live()
+    watcher.autocommit = True
+    errors: list[BaseException] = []
+
+    def write_both() -> None:
+        try:
+            with writer_store.transaction() as tx:
+                tx.execute("SELECT set_config('lock_timeout', '10s', true)")
+                write_definition_rows(
+                    tx,
+                    {
+                        revived: DefinitionRow(identity_version=2, definition=_DEFINITION),
+                        due: DefinitionRow(identity_version=2, definition=_DEFINITION),
+                    },
+                )
+        except BaseException as exc:
+            errors.append(exc)
+
+    writer = threading.Thread(target=write_both)
+    reads: dict[str, int] = {}
+
+    def broken_lower(key: str, definition: object) -> object:
+        reads[key] = reads.get(key, 0) + 1
+        if key == due and reads[key] == 2:
+            # The confirm's locked read: start the writer and wait until it waits on a lock.
+            writer.start()
+            cursor = watcher.cursor()
+            for _ in range(100):
+                cursor.execute(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                )
+                if cursor.fetchall()[0][0]:
+                    break
+                time.sleep(0.05)
+        return None if key == revived else definition
+
+    try:
+        with store.transaction() as tx:
+            tx.execute("SELECT set_config('lock_timeout', '10s', true)")
+            confirmed = confirm_definitions(tx, [due, revived], canonical=broken_lower)
+    finally:
+        if writer.ident is not None:
+            writer.join(timeout=15)
+        watcher.close()
+        pool.close_all()
+
+    assert confirmed == {revived, due}
+    assert errors == []
 
 
 def test_purge_and_ageing_leave_definition_rows(store, monkeypatch):
