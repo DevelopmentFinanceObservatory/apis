@@ -311,7 +311,7 @@ The reference gate is `datasets-maintenance reference-gate`, the one command of 
 
    ```sh
    REFERENCES="gs://$WORKING_BUCKET/maintenance/frame-references-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
-   ACCEPTS=""  # ",--accept=SPEC_ID@CONTENT_VERSION=DISPOSITION" once per accepted pair
+   ACCEPTS=""
    if gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
      --wait --args=list-frame-references,--out=$REFERENCES$ACCEPTS; then
      GATE=0
@@ -323,7 +323,7 @@ The reference gate is `datasets-maintenance reference-gate`, the one command of 
    echo "list-frame-references exit $GATE"
    if [ "$GATE" -ne 2 ]; then
      gcloud storage cp "$REFERENCES" references.jsonl &&
-       python -m harness.recipe_backfill --publish-unserved --references references.jsonl  # in the dfo-ai checkout at 64c1eef0
+       python -m harness.recipe_backfill --publish-unserved --references references.jsonl
    fi
    ```
 
@@ -331,12 +331,10 @@ The reference gate is `datasets-maintenance reference-gate`, the one command of 
 
    Run the listing again, with the backfill after each listing, until it exits 0. A `recipe_missing` line names a recipe the backfill has not published yet. The publish door stores the backfill's recipe at version 2, or stores one it cannot bring there as sent at version 1, so the pair reads `recipe_unmigrated` or `recipe_frozen` on the next listing, as those lines say. A version 2 body outside the canonical form is refused with `request_invalid` naming its faults and stores nothing, so the pair stays `recipe_missing`: settle it with its owner or accept it. A `recipe_unmigrated` line names a row the sweep left at version 1, which fails the gate until it is settled or the owner accepts it. A `recipe_frozen` line names a card or share slot on a recipe the runner never computes again, which keeps the frame it loads. An `artifact_missing` line names a pair no read can draw, for a reason the table gives; settle it with its owner. An `artifact_expired` line names a frame the card load refuses until a refresh restores it. Pass each pair the owner has accepted as `--accept=SPEC_ID@CONTENT_VERSION=DISPOSITION`, the disposition its lines show, one flag per pair, each appended to `ACCEPTS` after a comma. An acceptance covers every card and share slot drawing that pair while the pair takes that disposition, so a pair the owner has not accepted fails the gate, and so does an accepted pair that takes another disposition, as a `recipe_frozen` pair whose frame ages out and turns `artifact_missing`. The summary line lists the accepts that matched a reference in `accepted` and those that matched none in `accepts_unmatched`. An `--accept` naming a disposition alone exits 2. Acceptance is keyed on the pair, not the card, because an owner's edit gives a card a new revision, and a pair in the same state is the same frame whatever card draws it.
 
-   Once the listing exits 0, write the entries the last listing took to a new object in the pinned bucket and read its generation:
+   Once the listing exits 0, write the entries the last listing took to `accepts.txt`, one `SPEC_ID@CONTENT_VERSION=DISPOSITION` per line, then copy it to a new object in the pinned bucket and read its generation. The upload creates the object or fails, so the generation it reads is the one this upload wrote:
 
    ```sh
    ACCEPTS_OBJECT="gs://$PINNED_BUCKET/reference-gate/accepts-$(date -u +%Y%m%dT%H%M%SZ).txt"
-   # One SPEC_ID@CONTENT_VERSION=DISPOSITION per line. The upload creates the object or fails,
-   # so the generation described next is the one this upload wrote.
    gcloud storage cp --if-generation-match=0 accepts.txt "$ACCEPTS_OBJECT" &&
      GENERATION=$(gcloud storage objects describe "$ACCEPTS_OBJECT" --format='value(generation)') &&
      echo "REFERENCE_GATE_ACCEPTS_URI=$ACCEPTS_OBJECT#$GENERATION"
@@ -449,12 +447,16 @@ gcloud run services update "$SERVICE_APIS" --image="$IMAGE" --region="$REGION" -
 SERVICE="$SERVICE_APIS" REGION="$REGION" PROJECT_ID="$PROJECT_ID" \
   JOBS="$JOB_ORIGIN_CATALOGUE $JOB_GRAPH_RELEASE $JOB_SEARCH_CATALOGUE" \
   .github/scripts/deploy_reconcile.sh
-# A target without the dfo_data_tools package only:
+```
+
+On a target without the `dfo_data_tools` package, run these two as well:
+
+```sh
 gcloud run jobs update "$JOB_ORIGIN_CATALOGUE" --args=-m,origin_catalogue.job --region="$REGION" --project="$PROJECT_ID" --quiet
 gcloud run jobs update "$JOB_GRAPH_RELEASE" --args=-m,graph_release.job --region="$REGION" --project="$PROJECT_ID" --quiet
 ```
 
-For a target without the `dfo_data_tools` package, the last two commands set the origin catalogue and graph release jobs' args to that image's modules, since a deploy of the current layout set them to `dfo_data_tools.indexes.origin_catalogue.build.job` and `dfo_data_tools.release.jobs.job`, which the older image lacks, and every tick of either job would fail and leave the older image's catalogue and release unrefreshed. The reconcile command points the three scheduled jobs at the digest the older revision serves, which Cloud Run records for the service. Setting a job by tag (`dfo-apis:$OLDER_SHA`) would leave an image string that never equals the serving digest, so the next push to the branch would see the job behind, deploy, and undo the rollback. Run the script from a checkout of this repository after the traffic move, so the serving revision is the older one. The recipe moves the worker, then the apis service, then all three scheduled jobs after the traffic move. A dispatch moves the graph release and search catalogue jobs before the services and the origin catalogue job after them; both end with the worker and the scheduled jobs on the apis service's image. The datasets maintenance job and the two migration jobs stay on the newer image: the maintenance job's scheduled tasks run there as they do between a deploy's steps, and leaving it there is what keeps the older `settle` from ever running. The recipe skips the dispatch's candidate job steps and relies on the older format roots still holding their last build (see [deploy/origin-catalogue.md](origin-catalogue.md) and [deploy/graph-release.md](graph-release.md)). Dispatch the current commit again before turning keys back on.
+They set the origin catalogue and graph release jobs' args to that image's modules, since a deploy of the current layout set them to `dfo_data_tools.indexes.origin_catalogue.build.job` and `dfo_data_tools.release.jobs.job`, which the older image lacks, and every tick of either job would fail and leave the older image's catalogue and release unrefreshed. The reconcile command points the three scheduled jobs at the digest the older revision serves, which Cloud Run records for the service. Setting a job by tag (`dfo-apis:$OLDER_SHA`) would leave an image string that never equals the serving digest, so the next push to the branch would see the job behind, deploy, and undo the rollback. Run the script from a checkout of this repository after the traffic move, so the serving revision is the older one. The recipe moves the worker, then the apis service, then all three scheduled jobs after the traffic move. A dispatch moves the graph release and search catalogue jobs before the services and the origin catalogue job after them; both end with the worker and the scheduled jobs on the apis service's image. The datasets maintenance job and the two migration jobs stay on the newer image: the maintenance job's scheduled tasks run there as they do between a deploy's steps, and leaving it there is what keeps the older `settle` from ever running. The recipe skips the dispatch's candidate job steps and relies on the older format roots still holding their last build (see [deploy/origin-catalogue.md](origin-catalogue.md) and [deploy/graph-release.md](graph-release.md)). Dispatch the current commit again before turning keys back on.
 
 ## Datasets v2 operator tasks
 
@@ -516,7 +518,7 @@ An identity version 2 definition row can be stored in another form: a payload th
 
 At the cutover, `ai` stops writing conversations while the backfill and the gate read its export. The gate and the backfill read live pins and live references from apis' stores on each run, so only the conversation export is a snapshot, and `ai`'s service writes the conversations it holds, on each Studio turn and card write. The backfill is safe to repeat. A pair that passes takes no action. A pair kept for some of its holders is kept for the holders it lacks. A pair it keeps from the same rows gets the same `cv_`, and an object an earlier run staged with the same bytes is kept as it is. So a second run over a later export acts only on the pairs that export adds, and the cutover runs in two passes, with `ai` closed for the second alone. Studio is then closed for the drain of 16 minutes, the lease check, the second pass's export and backfill, the gate, and `ai`'s deploy with its own recipe gate, which can execute dfo-apis' reference gate job and is bounded at 75 minutes; the v2 drill times the deploy. A single pass would close it for the full backfill instead.
 
-Before the window, set `datasets_backfill_reads_ai_frames = true` for the environment in dfo-infra's apis stack and let the merge apply it. Both commands read `ai`'s frame bucket, `$PROJECT_ID-ai-materialisation-store`, as the apis runtime account, and the grant gives that account `roles/storage.objectViewer` on it. dfo-infra's apply workflow applies each changed stack and each stack that calls a changed module, and an apply of the `ai` stack restores the invoker grant the close removes. So until `ai` reopens, merge no dfo-infra change to the `ai` stack or to a module it calls, apply the `ai` stack by hand nowhere, and deploy neither service but for the `ai` deploy below. Run `admin migrate-pins` before the first pass. The serving `ai` release has no `harness.cited_frames_export`, and `ai`'s deploy workflow builds an image only as it deploys it, so the first pass runs the export from the v2 environment's `ai` image, the one the v2 drill ran. Production's export job runs it from a copy in production's `ai` registry, by digest, and nothing is deployed. First check that the harness and the lockfile are the same at that image's commit and at the release commit: in a dfo-ai checkout the `git diff --stat` below must print nothing. The job runs as `ai`'s runtime account, which has `roles/storage.objectCreator` on the frame bucket, and it reads `ai`'s database in one read-only transaction.
+Two dfo-infra changes must be applied in the environment before the window. The apis stack must hold `datasets_backfill_reads_ai_frames` (`datasets_maintenance_job.tf`), set to `true` for the environment. The `ai` stack must hold the four harness maintenance jobs of `harness_maintenance_jobs.tf`: `$SERVICE_AI-plan-rewrite`, `$SERVICE_AI-price-key-rewrite`, `$SERVICE_AI-conversion-restore` and `$SERVICE_AI-cited-frames-export`. Both commands read `ai`'s frame bucket, `$PROJECT_ID-ai-materialisation-store`, as the apis runtime account, and `datasets_backfill_reads_ai_frames` grants that account `roles/storage.objectViewer` on it. dfo-infra's apply workflow applies each changed stack and each stack that calls a changed module, and an apply of the `ai` stack restores the invoker grant the close removes. So until `ai` reopens, merge no dfo-infra change to the `ai` stack or to a module it calls, apply the `ai` stack by hand nowhere, and deploy neither service but for the `ai` deploy below. Run `admin migrate-pins` before the first pass. The serving `ai` release has no `harness.cited_frames_export`, and `ai`'s deploy workflow builds an image only as it deploys it, so the first pass runs the export from the v2 environment's `ai` image, the one the v2 drill ran. Production's export job runs it from a copy in production's `ai` registry, by digest, and nothing is deployed. First check that the harness, the workspace packages it runs on and the lockfile are the same at that image's commit and at the release commit: in a dfo-ai checkout the `git diff --stat` below must print nothing. `services/` holds the harness and the three MCP services it depends on, and `packages/common` holds `common`, which the export's decoder imports (`harness.db.version_1` imports `common.apis.identity_view`). The loop after it must print the four job names. The job runs as `ai`'s runtime account, which has `roles/storage.objectCreator` on the frame bucket, and it reads `ai`'s database in one read-only transaction.
 
 ```sh
 : "${PROJECT_ID:?set PROJECT_ID to the production project}" "${REGION:?set REGION to the region}" "${JOB_DATASETS_MAINTENANCE:?set JOB_DATASETS_MAINTENANCE to the maintenance job}"
@@ -529,10 +531,13 @@ V2_REVISION=$(gcloud run services describe "$V2_SERVICE_AI" --region="$REGION" -
 V2_DIGEST=$(gcloud run revisions describe "$V2_REVISION" --region="$REGION" --project="$V2_PROJECT_ID" --format='value(status.imageDigest)')
 V2_DIGEST=${V2_DIGEST##*@}
 V2_COMMIT=${V2_IMAGE##*:}
-git fetch origin && git diff --stat "$V2_COMMIT" "$RELEASE_COMMIT" -- services/harness uv.lock
+git fetch origin && git diff --stat "$V2_COMMIT" "$RELEASE_COMMIT" -- services packages/common uv.lock
+for JOB in plan-rewrite price-key-rewrite conversion-restore cited-frames-export; do
+  gcloud run jobs describe "$SERVICE_AI-$JOB" --region="$REGION" --project="$PROJECT_ID" --format='value(metadata.name)'
+done
 ```
 
-With the diff empty, and with the owner's approval, since both steps write to production, copy the image and point the export job at its digest:
+With the diff empty and the four jobs present, and with the owner's approval, since both steps write to production, copy the image and point the export job at its digest:
 
 ```sh
 AI_V2_TAG="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-ai:cutover-export-$V2_COMMIT"
@@ -578,20 +583,71 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
   --wait --args=admin,backfill-cited-frames,--ai-bucket=$AI_BUCKET,--conversation-export=$NAME,--sha256=$SHA256
 ```
 
-In each environment the origin catalogue job reads the graph service that environment's search reads (`datasets_graph_base_url` and `search_graph_base` name one service in dfo-infra's apis stack), and a full build slows every search while it runs. Two checks come before the window opens. The origin catalogue job has published a full build from the image the release deployed: its latest execution succeeded after the release's deploy, since a deploy waits on that job and a build that refuses stops the deploy. And no execution is running, before the window and before any step whose time is recorded. The command below prints nothing when none is.
+In each environment the origin catalogue job reads the graph service that environment's search reads (`datasets_graph_base_url` and `search_graph_base` name one service in dfo-infra's apis stack), and a full build slows every search while it runs. Cloud Scheduler starts the scheduled job every 15 minutes through the trigger `$JOB_ORIGIN_CATALOGUE-tick` (`origin_catalogue.tf` in dfo-infra's apis stack). A new ISO week, an ingestion and a new image each give the job a new build identity ([Identity and skip](origin-catalogue.md#identity-and-skip)), so the first tick after any of them starts a full build. So pause the trigger before the first pass and keep it paused until `ai` reopens. A pause stops new executions and leaves a running one alone. The alert in `origin_catalogue.tf` on no run completing can fire while the trigger is paused. The `describe` below must print `PAUSED`:
+
+```sh
+: "${JOB_ORIGIN_CATALOGUE:?set JOB_ORIGIN_CATALOGUE to the scheduled origin catalogue job}" "${SERVICE_APIS:?set SERVICE_APIS to the apis service}"
+gcloud scheduler jobs pause "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
+gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
+```
+
+Then wait until no execution of the job is unfinished. The first listing below prints each running execution. The second prints each execution with no completion time, which includes one that has not started and so has no `runningCount`. Repeat both until they print nothing. A full build can run for the job's 7200-second task timeout.
 
 ```sh
 gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
   --filter='status.runningCount>0' --format='value(name,status.startTime)'
+gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+  --limit=100 --format='value(name,status.completionTime)' | awk -F'\t' '$2 == ""'
 ```
 
-Run the first pass with `ai` open: `export_pass`, then the backfill. Settle what it reports before the window, since the second pass meets the same pairs, and keep its object name as `FIRST_NAME="$NAME"`. Then merge `ai`'s release to `main` and let CI finish. `deploy-prod.yml` calls `build-deploy.yml`, whose deploy job runs in the `production` GitHub Environment, and a required reviewer on that Environment holds the job until someone approves it; confirm in the Environment's settings that it has one before the merge. That approval is the only hold: approve the deploy only after the cited-frames gate exits 0. Then close `ai`. Its service is public (`allow_unauthenticated = true` in dfo-infra's `ai` stack), and no other principal holds `roles/run.invoker` on it: the website reaches Studio and the `/mcp` mounts through the public URL with a bearer token. Removing `allUsers` refuses every request with 403. Wait until the public URL answers 403, note the time, then wait 960 seconds: a request already running can last the service's 900-second timeout, Cloud Run gives an instance 10 seconds of shutdown grace after it, and the rest is margin.
+Then prove that `current.json` names the build the released image's job would make now. The deploy moves the scheduled job to the apis service's image after traffic moves, so the block first checks that the job runs the image of the apis service's latest ready revision. It then runs the job once and waits for the execution to end. A run whose identity `current.json` already holds logs `origin_catalogue_job_noop`, a run that builds logs `origin_catalogue_job_published` once `current.json` names its build, and a run that retries a carried-forward UN stage and fails logs `origin_catalogue_job_un_retry_failed` with its identity still published. Each of the three lines carries the run's `identity`, the hash the job computes over its inputs, its own code and the ISO week included. The block compares that identity with the `identity` in `current.json` at the newest format root of the job's bucket, `$JOB_ORIGIN_CATALOGUE-$PROJECT_ID` as `origin_catalogue.tf` names it. The identity hashes the format version too, so it can match only the pointer of the job's own format root. A run that skips (`origin_catalogue_job_skipped`, for a held ingestion lock, a held lease or an import that did not succeed), refuses (`origin_catalogue_job_refused`) or fails (`origin_catalogue_job_failed`) writes none of the three lines. The block reads what was published, so it stops on any of them whatever the execution's exit status.
+
+```sh
+CATALOGUE_RUN=
+APIS_REVISION=$(gcloud run services describe "$SERVICE_APIS" --region="$REGION" --project="$PROJECT_ID" --format='value(status.latestReadyRevisionName)')
+APIS_DIGEST=$(gcloud run revisions describe "$APIS_REVISION" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
+CATALOGUE_IMAGE=$(gcloud run jobs describe "$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+  --format='value(spec.template.spec.template.spec.containers[0].image)')
+if [ -n "$APIS_DIGEST" ] && [ "${CATALOGUE_IMAGE##*@}" = "${APIS_DIGEST##*@}" ]; then
+  CATALOGUE_RUN=$(gcloud run jobs execute "$JOB_ORIGIN_CATALOGUE" --region="$REGION" --project="$PROJECT_ID" \
+    --async --format='value(metadata.name)')
+fi
+if [ -n "$CATALOGUE_RUN" ]; then
+  until [ -n "$(gcloud run jobs executions describe "$CATALOGUE_RUN" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.completionTime)')" ]; do sleep 30; done
+  POINTER=$(gcloud storage ls "gs://$JOB_ORIGIN_CATALOGUE-$PROJECT_ID/format-*/current.json" |
+    awk -F/format- '{print $2 + 0, $0}' | sort -n | tail -1 | cut -d' ' -f2)
+  PUBLISHED=$(gcloud storage cat "$POINTER" | python3 -c 'import json, sys; print(json.load(sys.stdin)["identity"])')
+  BUILT=
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    BUILT=$(gcloud logging read "labels.\"run.googleapis.com/execution_name\"=\"$CATALOGUE_RUN\" AND jsonPayload.event=(\"origin_catalogue_job_noop\" OR \"origin_catalogue_job_published\" OR \"origin_catalogue_job_un_retry_failed\")" \
+      --project="$PROJECT_ID" --freshness=1d --format='value(jsonPayload.identity)')
+    [ -n "$BUILT" ] && break
+    sleep 10
+  done
+  if [ -n "$PUBLISHED" ] && [ "$BUILT" = "$PUBLISHED" ]; then
+    echo "published: $POINTER holds identity $PUBLISHED, which $CATALOGUE_RUN computed"
+  else
+    echo "stop: $CATALOGUE_RUN logged identity [$BUILT], $POINTER holds [$PUBLISHED]" >&2
+  fi
+else
+  echo "stop: the job runs $CATALOGUE_IMAGE and $APIS_REVISION runs $APIS_DIGEST, or the execution did not start" >&2
+fi
+```
+
+On `stop`, read the execution's `origin_catalogue_job_skipped`, `origin_catalogue_job_refused` or `origin_catalogue_job_failed` line, settle its cause, wait until both listings print nothing, and run the block again with the trigger still paused. Each reopen of `ai` below resumes the trigger. When the cutover stops before the close, resume it with the same `resume` command.
+
+Run the first pass with `ai` open: `export_pass`, then the backfill. Settle what it reports before the window, since the second pass meets the same pairs, and keep its object name as `FIRST_NAME="$NAME"`. Then merge `ai`'s release to `main` and let CI finish. `deploy-prod.yml` calls `build-deploy.yml`, whose deploy job runs in the `production` GitHub Environment, and a required reviewer on that Environment holds the job until someone approves it; confirm in the Environment's settings that it has one before the merge. That approval is the only hold: approve the deploy only after the cited-frames gate exits 0. Then close `ai`. Its service is public (`allow_unauthenticated = true` in dfo-infra's `ai` stack), and no other principal holds `roles/run.invoker` on it: the website reaches Studio and the `/mcp` mounts through the public URL with a bearer token. Removing `allUsers` refuses every request with 403. The removal takes about two minutes to reach every front end (dfo-infra's prod apis README), and one 403 shows only that the front end which answered has it. So the block probes the public URL every 10 seconds and notes the time only once 300 seconds have passed since the removal and every probe of the last 120 seconds answered 403. It then waits 960 seconds: a request already running can last the service's 900-second timeout, Cloud Run gives an instance 10 seconds of shutdown grace after it, and the rest is margin.
 
 ```sh
 gcloud run services remove-iam-policy-binding "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
-  --member=allUsers --role=roles/run.invoker
-until [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/status/telemetry")" = 403 ]; do sleep 10; done
-CLOSED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  --member=allUsers --role=roles/run.invoker &&
+REMOVED=$(date +%s) && LAST_OPEN=$REMOVED &&
+until [ $(( $(date +%s) - REMOVED )) -ge 300 ] && [ $(( $(date +%s) - LAST_OPEN )) -ge 120 ]; do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/status/telemetry")" = 403 ] || LAST_OPEN=$(date +%s)
+  sleep 10
+done &&
+CLOSED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ) &&
 sleep 960
 ```
 
@@ -624,7 +680,7 @@ else
 fi
 ```
 
-When the gate fails on pairs that cannot be settled within the window, reopen `ai` on the release it serves with the `add-iam-policy-binding` command below, reject the pending deploy, and deploy nothing. `ai` then serves as it did before the close, and nothing is lost. Both passes' backfill writes stay: kept versions with their `hold` rows and `pinned_version_map` rows, imported versions with their file jobs, and the objects it staged. From the first backfill without `--dry-run`, the floor rollback preflight refuses with `pins_migrated` ("Preflight" above). Settle the failing pairs with `ai` open, then restart the cutover at the first pass, with a fresh export.
+When the gate fails on pairs that cannot be settled within the window, reopen `ai` on the release it serves with the reopen block below, reject the pending deploy, and deploy nothing. `ai` then serves as it did before the close, and nothing is lost. Both passes' backfill writes stay: kept versions with their `hold` rows and `pinned_version_map` rows, imported versions with their file jobs, and the objects it staged. From the first backfill without `--dry-run`, the store holds `datasets.v2_version` rows, so the [compatibility check](#compatibility-check) refuses every apis rollback to an image without the v2 migrations with `v2_versions_present`. Settle the failing pairs with `ai` open, then restart the cutover at the origin catalogue check, with a fresh export. `ai`'s release is already on `main` at the restart, so in place of the merge, rerun the rejected run with `gh run rerun RUN_ID --repo DevelopmentFinanceObservatory/ai`, `RUN_ID` being that run's id. Its deploy job waits for approval again.
 
 Once the gate exits 0, approve the pending deploy in the `main` run of `deploy-prod.yml`. Its `build-deploy.yml` job, with the input `environment` set to `production`, builds and pushes `REGION-docker.pkg.dev/PROJECT_ID/AR_REPO/dfo-ai:<commit>`, runs the recipe gate, which executes dfo-apis' reference gate job while the serving image reads recipe level 1 and stops after 75 minutes, moves the service with `gcloud run services update "$SERVICE_AI" --image=IMAGE --region=REGION --project=PROJECT_ID`, which leaves IAM alone, and points the Langfuse export job at the image where the environment sets `JOB_LANGFUSE_EXPORT`. It calls no route of the service, so it deploys while `ai` is closed. The new revision applies the harness's migrations at startup. Before the reopen, check with your own identity token that the new revision is ready and serves all traffic, and that the app answers. Cloud Run's front end answers `/healthz` itself, so the request goes to `/status/telemetry`, which reaches the app:
 
@@ -634,23 +690,41 @@ gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJEC
 curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/status/telemetry"
 ```
 
-The three revision names must match and the percent must read 100, and `curl` must print a `telemetry` value. When the new revision never becomes ready, keep `ai` closed: traffic stays on the previous image, which keeps serving. The new revision's startup may already have applied the harness migrations; its log shows a `schema: applied NAME` line for each. Once `0008_conversation_last_write_xid.sql` is applied, its triggers record each write after a conversation's `/v2` conversion, which is how `conversion_restore` leaves a conversation written since. So restore first, from the new revision's image by digest. That revision is the service's latest created revision, `status.latestCreatedRevisionName`; the latest ready one is the previous image. Read its digest before anything redeploys the previous image, which would create a newer revision. Its dry run, the job's default, counts in its `conversion_restore_summary` line, under `outcomes`, the conversations it would put back as `restored`. A revision that took no traffic converted little or nothing, since a conversation converts only when it is loaded. When that count is above zero, run it again with `--apply`:
+The three revision names must match and the percent must read 100, and `curl` must print a `telemetry` value. When the new revision never becomes ready, keep `ai` closed: traffic stays on the previous image, which keeps serving. The new revision's startup may already have applied the harness migrations; its log shows a `schema: applied NAME` line for each. Once `0008_conversation_last_write_xid.sql` is applied, its triggers record each write after a conversation's `/v2` conversion, which is how `conversion_restore` leaves a conversation written since. So restore first, from the new revision's image by digest. That revision is the service's latest created revision, `status.latestCreatedRevisionName`; the latest ready one is the previous image. Read its digest before anything redeploys the previous image, which would create a newer revision. Its dry run, the job's default, counts in its `conversion_restore_summary` line, under `outcomes`, the conversations it would put back as `restored`. A revision that took no traffic converted little or nothing, since a conversation converts only when it is loaded. `gcloud run jobs execute --wait` exits 1 for every failure, so `run_restore` below reads the exit status from the execution's task, as `.github/scripts/deploy_compatibility.sh` does. It runs one execution of the restore job with the arguments it is given, waits for it to end, and prints the execution's name and exit status. The tool exits 0 when nothing is left, 1 when a conversation errs or the database refuses, and 3 when only busy conversations remain, or when a trigger verb's table lock is not granted. The block ends with the dry run:
 
 ```sh
+run_restore() {
+  RUN=$(gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" \
+    --async --format='value(metadata.name)' "$@") && [ -n "$RUN" ] || { echo "the execution did not start" >&2; return 1; }
+  until [ -n "$(gcloud run jobs executions describe "$RUN" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.completionTime)')" ]; do sleep 10; done
+  if [ "$(gcloud run jobs executions describe "$RUN" --region="$REGION" --project="$PROJECT_ID" \
+    --format='value(status.succeededCount)')" = 1 ]; then CODE=0
+  else
+    CODE=$(gcloud run jobs executions tasks list --execution="$RUN" --region="$REGION" --project="$PROJECT_ID" \
+      --format='value(status.lastAttemptResult.exitCode)')
+  fi
+  echo "$RUN exit ${CODE:-unknown}"
+}
 NEW_REVISION=$(gcloud run services describe "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" --format='value(status.latestCreatedRevisionName)')
 NEW_DIGEST=$(gcloud run revisions describe "$NEW_REVISION" --region="$REGION" --project="$PROJECT_ID" --format='value(status.imageDigest)')
 gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="$NEW_DIGEST" --region="$REGION" --project="$PROJECT_ID"
-gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait
-# Only when the dry run's restored count is above zero:
-gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
-  --args=-m,harness.db.conversion_restore,--apply
+run_restore
 ```
 
-Then drop the triggers, which deadlock the previous image's turn writes, and only then reopen on the previous image with the `add-iam-policy-binding` command below. dfo-ai's `deploy/README.md` gives the drop's steps in "Rolling back from `/v2`", under "Rollback". Its drop refuses while any conversation can still be restored, and its restore refuses once the triggers are gone. Otherwise reopen `ai`, and set `datasets_backfill_reads_ai_frames` back to `false`:
+When the dry run's `restored` count is above zero, apply the restore. Run it again while it prints exit 3. Exit 1 stops the rollback until the execution's summary line is read:
+
+```sh
+run_restore --args=-m,harness.db.conversion_restore,--apply
+```
+
+Then drop the triggers, which deadlock the previous image's turn writes, and only then reopen on the previous image with the reopen block below. dfo-ai's `deploy/README.md` gives the drop's steps in "Rolling back from `/v2`", under "Rollback". Its drop refuses while any conversation can still be restored, and its restore refuses once the triggers are gone. Otherwise reopen `ai`, and set `datasets_backfill_reads_ai_frames` back to `false`. Every reopen, after the gate passes or on an abort, runs this block, which also resumes the origin catalogue trigger. The `describe` must print `ENABLED`:
 
 ```sh
 gcloud run services add-iam-policy-binding "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
   --member=allUsers --role=roles/run.invoker
+gcloud scheduler jobs resume "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
+gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
 ```
 
 A rollback after the `/v2` revision has served takes the steps of dfo-ai's "Rolling back from `/v2`" in this order, every job on the `/v2` image by digest, since the previous image has no `harness.db.conversion_restore`. None of these commands has run against a deployed environment yet, and the v2 drill is their first run.
@@ -660,32 +734,30 @@ A rollback after the `/v2` revision has served takes the steps of dfo-ai's "Roll
 
    ```sh
    gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
-     --image="${PREVIOUS_IMAGE:?set it to the previous revision's image, named by digest}"
+     --image="${PREVIOUS_IMAGE:?set PREVIOUS_IMAGE to the image of the previous revision, named by digest}"
    ```
 
-1. Check with the `describe` command above that the new revision is ready and holds all traffic, then delete each revision created since the turn-on whose image digest differs from `PREVIOUS_IMAGE`'s. A revision at 0% traffic still serves a client whose session cookie routes there, and Cloud Run refuses to delete the latest revision, which is the previous image's:
+1. Check with the `describe` command above that the new revision is ready and holds all traffic, then delete each revision created since the turn-on whose image digest differs from `PREVIOUS_IMAGE`'s. A revision at 0% traffic still serves a client whose session cookie routes there, and Cloud Run refuses to delete the latest revision, which is the previous image's. Set `REVISION_TO_DELETE` to each such revision in turn. `V2_REVISION`, from the first cutover block, names a revision in the v2 project:
 
    ```sh
-   gcloud run revisions delete "${V2_REVISION:?set it to the revision}" --region="$REGION" --project="$PROJECT_ID" --quiet
+   gcloud run revisions delete "${REVISION_TO_DELETE:?set REVISION_TO_DELETE to a revision created since the turn-on}" \
+     --region="$REGION" --project="$PROJECT_ID" --quiet && unset REVISION_TO_DELETE
    ```
 
 1. Wait 910 seconds from the last delete, the service's 900 second request timeout and Cloud Run's 10 second shutdown grace, so no request on a deleted revision still writes a conversation.
-1. Point `"$SERVICE_AI-conversion-restore"` at the `/v2` image and read its dry run, then restore, rerunning while it exits 3, which means only busy conversations remain:
+1. Point `"$SERVICE_AI-conversion-restore"` at the `/v2` image and read its dry run, then restore, with `run_restore` from the restore block above, which prints each execution's exit status. Run the `--apply` again while it prints exit 3, which means only busy conversations remain. Exit 0 means nothing is left, and exit 1 stops the rollback until the execution's summary line is read:
 
    ```sh
    gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="$NEW_DIGEST" --region="$REGION" --project="$PROJECT_ID"
-   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait
-   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
-     --args=-m,harness.db.conversion_restore,--apply
+   run_restore
+   run_restore --args=-m,harness.db.conversion_restore,--apply
    ```
 
-1. Drop the triggers, which deadlock the previous image's turn writes, dry run first:
+1. Drop the triggers, which deadlock the previous image's turn writes, dry run first. Run a verb again while it prints exit 3, which means its table lock was not granted:
 
    ```sh
-   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
-     --args=-m,harness.db.conversion_restore,--drop-triggers
-   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
-     --args=-m,harness.db.conversion_restore,--drop-triggers,--apply
+   run_restore --args=-m,harness.db.conversion_restore,--drop-triggers
+   run_restore --args=-m,harness.db.conversion_restore,--drop-triggers,--apply
    ```
 
 Before rolling forward again, put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
