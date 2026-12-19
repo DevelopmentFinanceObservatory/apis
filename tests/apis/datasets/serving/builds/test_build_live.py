@@ -25,12 +25,13 @@ import pytest
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.analysis.builds.build import derived_facts
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
+from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, STORED_FILE_FORMATS, trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -59,8 +60,11 @@ from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.release import bound_release_or_none, bound_served_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.release.serving.service import get_release_service
+from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
     DirectoryObjects,
@@ -628,6 +632,33 @@ def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
 
 
 _ACTIVATION = 10
+_BUILT_FILES = {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")}
+
+
+@functools.cache
+def _built_facts() -> dict[str, object]:
+    """The facts a production writer (`build.derived_facts`) stores for a one-row frame, so a
+    `_built` version reads on route 10 as a built one does. The writer records both stored
+    files and reads the bound release's code index; a call from a test's own thread binds the
+    release the session's release service serves."""
+    frame = frame_of_rows(
+        ("stat_var", "financingRecipient", "time_period", "value", "unit"),
+        [("dcid:SV", "country/KEN", "2024", 1.0, "USD")],
+    )
+    files = {
+        file_format: RecordedFile(object_name=f"cv/job.1/data.{file_format}", bytes=1, sha256="0")
+        for file_format in STORED_FILE_FORMATS
+    }
+    bound = bound_release_or_none() is not None
+    with contextlib.nullcontext() if bound else bound_served_release(get_release_service()):
+        return derived_facts(
+            lambda: iter([frame]),
+            rows_sha256="0" * 64,
+            fields={},
+            files=files,
+            release="f" * 64,
+            resolved=None,
+        )
 
 
 def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
@@ -639,8 +670,8 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "release": "f" * 64,
             "release_read_at": read_at,
             "activation": _ACTIVATION,
-            "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
-            "facts": {"facts_format": FACTS_FORMAT, "rows": 1, "rows_sha256": "0" * 64},
+            "files": _BUILT_FILES,
+            "facts": dict(_built_facts()),
             "sources": (),
             **fields,
         }

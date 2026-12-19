@@ -31,6 +31,21 @@ _METHODS = frozenset({"get", "put", "post", "delete", "patch", "head", "options"
 _MAX_SCHEMA_ERRORS = 5
 
 
+MODES = frozenset({"off", "report", "enforce"})
+
+
+def mode(environ: Mapping[str, str]) -> str:
+    """The check's mode, `DFO_V2_CONFORMANCE` in `environ`: `enforce` when it is unset.
+
+    Raises:
+        ValueError: the variable holds a value outside `MODES`.
+    """
+    value = environ.get("DFO_V2_CONFORMANCE", "enforce")
+    if value not in MODES:
+        raise ValueError(f"DFO_V2_CONFORMANCE must be off, report or enforce, not {value!r}")
+    return value
+
+
 @dataclass(frozen=True)
 class Violation:
     operation: str

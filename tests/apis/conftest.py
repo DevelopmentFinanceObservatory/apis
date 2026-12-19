@@ -10,8 +10,8 @@ the body when the test has read the whole of it, so streamed responses keep stre
 `DFO_V2_CONFORMANCE` selects the mode: `off`; `report`, which appends each violation as a JSON
 line to the file `DFO_V2_CONFORMANCE_REPORT` names (one file per xdist worker, merged into it
 when the session ends) and fails nothing; `enforce`, which also fails each test with
-violations at teardown. Unset, the mode is `report` when the report variable is set and `off`
-otherwise.
+violations at teardown, and also writes the report when `DFO_V2_CONFORMANCE_REPORT` is set.
+Unset, the mode is `enforce`.
 
 A test whose app is not the service (a test-built route, a stand-in router) carries
 `@pytest.mark.conformance_exempt("<reason>")`, at test or module level. Every response it
@@ -37,9 +37,10 @@ from starlette.testclient import _TestClientTransport
 from tests.apis.v2 import conformance
 
 _REPORT = os.environ.get("DFO_V2_CONFORMANCE_REPORT", "")
-MODE = os.environ.get("DFO_V2_CONFORMANCE", "report" if _REPORT else "off")
-if MODE not in {"off", "report", "enforce"}:
-    raise pytest.UsageError(f"DFO_V2_CONFORMANCE must be off, report or enforce, not {MODE!r}")
+try:
+    MODE = conformance.mode(os.environ)
+except ValueError as error:
+    raise pytest.UsageError(str(error)) from None
 
 MARKER = "conformance_exempt"
 

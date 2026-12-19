@@ -153,3 +153,21 @@ def test_an_undeclared_method_is_a_violation():
     assert [v.kind for v in found] == ["undeclared_method"]
     preflight = conformance.check("OPTIONS", "/v2/things/a1", response, document=DOCUMENT)
     assert preflight == []
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        pytest.param({}, "enforce", id="unset"),
+        pytest.param({"DFO_V2_CONFORMANCE_REPORT": "r.jsonl"}, "enforce", id="report-file-alone"),
+        pytest.param({"DFO_V2_CONFORMANCE": "off"}, "off", id="off"),
+        pytest.param({"DFO_V2_CONFORMANCE": "report"}, "report", id="report"),
+    ],
+)
+def test_the_check_enforces_unless_a_mode_is_named(environ, expected):
+    assert conformance.mode(environ) == expected
+
+
+def test_an_unknown_mode_is_refused():
+    with pytest.raises(ValueError, match="off, report or enforce"):
+        conformance.mode({"DFO_V2_CONFORMANCE": "warn"})
