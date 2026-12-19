@@ -30,7 +30,7 @@ from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds import publication
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.facts import trace_facts
+from dfo_apis.datasets.serving.builds.facts import FACTS_FORMAT, trace_facts
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
     CSV_FILE,
@@ -640,7 +640,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "release_read_at": read_at,
             "activation": _ACTIVATION,
             "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
-            "facts": {"rows": 1, "rows_sha256": "0" * 64},
+            "facts": {"facts_format": FACTS_FORMAT, "rows": 1, "rows_sha256": "0" * 64},
             "sources": (),
             **fields,
         }
@@ -1022,15 +1022,15 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "70954d4baa861bd78017382b336791a1d0587a6f9a7a32e1c1888a65db7dd699",
+        "e1b8d423019533e241cf7fe5cb9ad22ce97945077b678402049ed811e5493b28",
         "22e94300b5c7b72867001839460941384262ed253ec307db3c554e76225015a2",
     ),
     "kept": (
-        "cb9cc698cadbf5d02314e241eb87300f9ac877430bf451340fa3fabee6f309ef",
+        "963e22a9fa2e365bcb2c99b105abc97fddb6d9d6d25dcb5beeeeb177e36bd14e",
         "9b590b9f4ff907df9a289c85f26d486196091e96c056cb3b5f1ed1a251fff917",
     ),
     "left_out": (
-        "9b78bc85cbbeb5319c3ee1f1e9d325c8e8e20252768c4157f96020bc8bce699e",
+        "4479d816924d197c46b93ee4d540c1966fa38121886e620548d2c6e110f023f8",
         "93c5c553e1f2a3900a3b75221bf2e10a6f9d7f934f88a1873a722df40a97c300",
     ),
 }
@@ -1287,7 +1287,12 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
         release="e" * 64,
         release_read_at=start - timedelta(hours=1),
         files={"csv": RecordedFile(object_name="cv/job.2/data.csv", bytes=2, sha256="1")},
-        facts={"rows": 1, "rows_sha256": "0" * 64, "series": [{"label": "Kenya renamed"}]},
+        facts={
+            "facts_format": FACTS_FORMAT,
+            "rows": 1,
+            "rows_sha256": "0" * 64,
+            "series": [{"label": "Kenya renamed"}],
+        },
         sources=sources,
         window_end={"window": {"end": "2024"}},
     )

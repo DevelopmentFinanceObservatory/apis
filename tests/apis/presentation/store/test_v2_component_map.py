@@ -1022,7 +1022,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     assert historical.status_code == 200, historical.text
     (item,) = historical.json()["items"]
     assert item["payload"]["rows"] == [{"legacy_revision": 1, "frame": _OTHER}]
-    assert item["drawn_on"] == {"version": _OTHER}
+    assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     assert "legacy_saved_items" not in historical.json()
     # The page reads as it was recorded. The map records a revision v1 replaced as fixed.
     assert historical.json()["live"] is (first_projection != "after")
@@ -1221,7 +1221,7 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
     assert result.status_code == 200, result.text
     (item,) = result.json()["items"]
     assert item["payload"]["rows"] == [{"frame": _OTHER}]
-    assert item["drawn_on"] == {"version": _OTHER}
+    assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     baseline = {"version": _OTHER, "revision": 1, "since": start}
     if transition == "switch-withdraw":
         assert item["history"] == [baseline]

@@ -17,7 +17,7 @@ import pytest
 from dfo_spec_kit import identity
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CatalogueAnswer,
@@ -36,7 +36,7 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2.answer import edits, projection
+from dfo_apis.v2.answer import edits, projection, request_map
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import (
@@ -452,7 +452,14 @@ def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     assert schema_errors(answer) == []
     asks = [a for a in answer["parts"][0]["refusal"]["alternatives"] if "ask" in a]
     assert [a["label"] for a in asks] == [option["label"] for option in options]
-    assert {a["ask"]["parts"][0]["text"] for a in asks} == {"total ODA grants"}
+    for ask in asks:
+        (part,) = ask["ask"]["parts"]
+        assert (part["text"], part["qualifiers"]) == ("ODA grants", ["total"])
+        # The search reads the qualifier as the part's member and in its query.
+        request = request_map.to_resolve_request(ask["ask"])
+        assert isinstance(request.input, ParsedInput)
+        assert request.input.parts[0].qualifiers == ["total"]
+        assert request.input.raw_query == "ODA grants total"
 
 
 def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None:

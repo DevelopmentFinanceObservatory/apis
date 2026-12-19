@@ -416,16 +416,16 @@ def test_a_request_that_will_not_wait_starts_no_inline_build(store, tmp_path, mo
     rig = _rig(store, tmp_path)
     started: list[str] = []
     monkeypatch.setattr(builds, "run_build_job", lambda **kwargs: started.append(kwargs["job"].id))
-    query, headers = "", {**_SIGNED_IN, **_WAIT_ONE}
+    body, headers = "{}", {**_SIGNED_IN, **_WAIT_ONE}
     if case == "background":
-        query = "?priority=background"
+        body = '{"priority": "background"}'
     elif case == "no_wait":
         headers = {**_SIGNED_IN, "Prefer": "wait=0"}
     with contextlib.ExitStack() as held:
         if case == "waits_full":
             for n in range(rig.runtime.waits.instance_limit):
                 assert held.enter_context(rig.runtime.waits.holding(f"other:{n}"))
-        accepted = rig.post(query, headers=headers)
+        accepted = rig.post(headers=headers, body=body)
 
     assert accepted.status_code == 202, accepted.text
     assert started == []
