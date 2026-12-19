@@ -291,12 +291,6 @@
    "why": "`admission` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
-   "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_component_writes",
-   "base": "<absent>",
-   "head": false,
-   "why": "`v2_component_writes` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
-  },
-  {
    "pointer": "/static/settings/dfo_apis.app._SurfaceFlags/v2_mount_components",
    "base": "<absent>",
    "head": false,
@@ -355,7 +349,7 @@
   {
    "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/principal_source",
    "base": "<absent>",
-   "head": "<str>",
+   "head": "secret",
    "why": "`principal_source` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
@@ -423,6 +417,14 @@
     "cache_layers": "all"
    },
    "why": "`_CacheLayerSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.stores.database.component_live.ComponentWriteSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_component_writes": false
+   },
+   "why": "`ComponentWriteSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   },
   {
    "pointer": "/static/settings/dfo_apis.stores.specs.runtime.IdentitySettings",

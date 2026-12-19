@@ -21,6 +21,7 @@ leg's inputs record the exchanges its app makes.
 from __future__ import annotations
 
 import contextlib
+import enum
 import json
 import os
 import re
@@ -28,7 +29,8 @@ import socket
 import sys
 import tempfile
 import traceback
-from collections.abc import Callable
+import typing
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -225,11 +227,13 @@ def worker_app() -> Any:
 def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
     ROUTED.clear()
     try:
+        # A redirect is an answer of its own: a v1 route that begins to redirect differs.
         response = client.request(
             request["method"],
             request["path"],
             headers=request.get("headers") or {},
             json=request.get("body"),
+            follow_redirects=False,
         )
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
@@ -405,11 +409,12 @@ def replay_leg(data: Path, work: Path, leg: str, *, recording: bool) -> list[dic
         os.environ[f"DFO_{flag}_SURFACE"] = "1" if flag in module.SURFACES else "0"
     # The app is built after the leg's inputs set the environment it reads.
     REFUSED.clear()
+    transport.READS.clear()
     # Live reads are slower, so a recording waits longer for the app's startup reads.
     quiet, limit = (5.0, 300.0) if recording else (1.0, 120.0)
     with (
         leg_inputs(module, data, work, recording=recording),
-        TestClient(deployed_app(), raise_server_exceptions=False) as live,
+        TestClient(deployed_app(), raise_server_exceptions=False, follow_redirects=False) as live,
     ):
         # Live builds run to the schema warm's recording deadline.
         pending = await_startup_builds(live, limit=900.0 if recording else 120.0)
@@ -428,7 +433,30 @@ def replay_leg(data: Path, work: Path, leg: str, *, recording: bool) -> list[dic
     if REFUSED:
         hosts = ", ".join(sorted(set(REFUSED)))
         raise ConnectionRefusedError(f"{leg}: connections outside the recorder to {hosts}")
+    LEG_READS[leg] = read_counts(transport.READS, transport.key)
     return answers
+
+
+# Each replayed leg's upstream read counts (`read_counts`), startup reads included.
+LEG_READS: dict[str, dict[str, int]] = {}
+
+
+def read_counts(reads: Mapping[str, int], key: Callable[[str, str, bytes], str]) -> dict[str, int]:
+    """The counts the gate compares from a leg's `transport.READS`. A request without a
+    body counts each time it is sent, under `METHOD URL`. Requests with a body count as
+    the number of distinct bodies sent to `METHOD URL`, under `METHOD URL bodies`: a
+    batched read groups its items differently from run to run, so how often one body
+    repeats varies on one tree, while the number of distinct bodies does not."""
+    empty = key("", "", b"").rsplit(" ", 1)[1]
+    counts: dict[str, int] = {}
+    for name, times in reads.items():
+        method, _, rest = name.partition(" ")
+        url, _, digest = rest.rpartition(" ")
+        if digest == empty:
+            counts[f"{method} {url}"] = counts.get(f"{method} {url}", 0) + times
+        else:
+            counts[f"{method} {url} bodies"] = counts.get(f"{method} {url} bodies", 0) + 1
+    return dict(sorted(counts.items()))
 
 
 SECRET_NAME = re.compile(r"key|token|secret|password|credential|principal|hmac|dsn", re.I)
@@ -439,15 +467,33 @@ def settings_values(model: Any) -> Any:
     """A settings model's values as JSON, with each secret replaced by its kind: a field
     typed `SecretStr` or `SecretBytes`, a value whose name says it is a key, token,
     secret, password, credential, principal, HMAC key or DSN, and a URL carrying
-    credentials. Nested models, dicts and lists are walked."""
+    credentials. A field whose type is a closed set, a `Literal` or an `Enum`, shows its
+    value whatever its name, since no secret is one of a few fixed words. Nested models,
+    dicts and lists are walked."""
     from pydantic import BaseModel, SecretBytes, SecretStr
     from pydantic_core import to_jsonable_python
+
+    def closed(annotation: Any) -> bool:
+        if typing.get_origin(annotation) is typing.Literal:
+            return True
+        if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+            return True
+        arguments = typing.get_args(annotation)
+        return bool(arguments) and all(
+            closed(argument) or argument is type(None) for argument in arguments
+        )
 
     def walk(name: str, value: Any) -> Any:
         if isinstance(value, SecretStr | SecretBytes):
             return f"<{type(value).__name__}>"
         if isinstance(value, BaseModel):
-            return {field: walk(field, getattr(value, field)) for field in type(value).model_fields}
+            fields = type(value).model_fields
+            return {
+                field: to_jsonable_python(getattr(value, field), fallback=str)
+                if closed(info.annotation)
+                else walk(field, getattr(value, field))
+                for field, info in fields.items()
+            }
         if isinstance(value, dict):
             return {str(key): walk(str(key), item) for key, item in value.items()}
         if isinstance(value, list | tuple | set | frozenset):
@@ -532,7 +578,7 @@ def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
             "codes": code_registries(),
             "settings": settings_models(),
         }
-        client = TestClient(app, raise_server_exceptions=False)
+        client = TestClient(app, raise_server_exceptions=False, follow_redirects=False)
         result["probe"] = answer_all(client, corpus_rows(data, "probes"))
         result["replay"], result["leg_errors"] = {}, {}
         if REFUSED:
@@ -543,6 +589,7 @@ def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
         for leg in leg_names(data):
             try:
                 result["replay"][leg] = replay_leg(data, work, leg, recording=False)
+                result.setdefault("reads", {})[leg] = LEG_READS[leg]
             except Exception:  # a failed leg fails the gate; the others still report
                 result["leg_errors"][leg] = traceback.format_exc()[-3000:]
     out.write_text(json.dumps(result, indent=1, sort_keys=True, default=str), encoding="utf-8")

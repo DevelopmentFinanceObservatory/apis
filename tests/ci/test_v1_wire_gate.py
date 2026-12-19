@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Literal
 from unittest.mock import patch
 
 import httpx
@@ -80,13 +81,13 @@ def test_masks_are_exact_pointers() -> None:
     assert gate.judge(base, head, masks=["/probe/presentation-capabilities"], allowed={})[0]
 
 
-TIMING = "/replay/search/*/*/body/diagnostics/timing_ms/total"
+TIMING = {"pattern": "/replay/search/*/*/body/diagnostics/timing_ms/total", "shape": r"\d+"}
 
 
 @pytest.mark.parametrize(
     ("head_timing", "masked"),
-    [({"total": 9}, True), ({}, False), ({"total": "9"}, False)],
-    ids=["value-differs", "member-missing", "kind-differs"],
+    [({"total": 9}, True), ({}, False), ({"total": "9"}, False), ({"total": 9.5}, False)],
+    ids=["value-differs", "member-missing", "kind-differs", "shape-differs"],
 )
 def test_a_value_only_mask_ignores_the_value_and_keeps_the_member(
     head_timing: dict, masked: bool
@@ -102,8 +103,35 @@ def test_a_value_only_mask_ignores_the_value_and_keeps_the_member(
 
 def test_the_committed_masks_keep_the_negative_control_failing() -> None:
     masks = json.loads((gate.DATA / "masks.json").read_text(encoding="utf-8"))
-    patterns = [entry["pattern"] for entry in masks["value_only"]]
-    assert gate.negative_control([e["pointer"] for e in masks["exact"]], patterns) == []
+    assert gate.mask_failures(masks) == []
+    assert gate.negative_control([e["pointer"] for e in masks["exact"]], masks["value_only"]) == []
+
+
+def test_a_value_only_mask_without_a_shape_is_refused() -> None:
+    masks = {"exact": [], "value_only": [{"pattern": "/a", "why": "w"}]}
+    assert gate.mask_failures(masks) == ["value-only mask /a has no valid shape"]
+
+
+def test_a_share_url_moving_under_v2_fails_through_its_masks_shape() -> None:
+    masks = json.loads((gate.DATA / "masks.json").read_text(encoding="utf-8"))
+    row = "/replay/presentation/share-create-search"
+
+    def dump(url: str, embed: str) -> dict:
+        body = {"id": "MoQzpyPH", "url": url, "embed_url": embed}
+        return {"replay": {"presentation": {"share-create-search": [{"body": body}]}}}
+
+    base = dump("https://site.example/s/MoQzpyPH", "https://site.example/embed/MoQzpyPH")
+    moved = dump("https://site.example/v2/s/g7fZAC9f", "https://site.example/v2/embed/g7fZAC9f")
+    other_id = dump("https://site.example/s/g7fZAC9f", "https://site.example/embed/g7fZAC9f")
+    judged = {
+        name: gate.judge(base, head, masks=[], allowed={}, value_only=masks["value_only"])[0]
+        for name, head in (("moved", moved), ("other_id", other_id))
+    }
+    assert judged["other_id"] == []
+    assert {line.split("\n")[0] for line in judged["moved"]} == {
+        f"difference at {row}/0/body/url",
+        f"difference at {row}/0/body/embed_url",
+    }
 
 
 @pytest.mark.parametrize("name", ["DFO_V2_IDENTITY", "DFO_ADMISSION"])
@@ -518,7 +546,7 @@ def test_input_changes_name_each_changed_gate_input(tmp_path: Path) -> None:
     removed = document["value_only"].pop(0)["pattern"]
     masks.write_text(json.dumps(document), encoding="utf-8")
     lines = gate.input_changes(base, gate.DATA.parent.parent)
-    assert f"mask added: value-only {removed}" in lines
+    assert any(line.startswith(f"allowance added: mask value-only {removed} = ") for line in lines)
     assert any(line.startswith("gate code changed: scripts/v1_wire_gate.py") for line in lines)
 
 
@@ -746,6 +774,7 @@ def test_settings_values_redact_secrets_by_type_and_name_at_any_depth() -> None:
         site: Site = Site()
         accounts: dict[str, str] = {"token": "t0ken-value", "label": "kept"}
         timeout_s: float = 2.5
+        principal_source: Literal["secret", "account"] = "secret"
 
     values = probe.settings_values(Model())
     text = json.dumps(values)
@@ -760,6 +789,7 @@ def test_settings_values_redact_secrets_by_type_and_name_at_any_depth() -> None:
     ):
         assert secret not in text
     assert values["timeout_s"] == 2.5
+    assert values["principal_source"] == "secret"
     assert values["site"]["public"] == "https://host.example/x"
     assert values["accounts"]["label"] == "kept"
 
@@ -786,14 +816,21 @@ def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_pa
     (data / "corpus" / "datasets.json").write_text(json.dumps(corpus), encoding="utf-8")
     differences = json.loads((data / "differences.json").read_text(encoding="utf-8"))
     differences["strict"][0]["why"] = "an older reason"
+    gone = {"pointer": "/probe/gone", "base": 1, "head": 2, "why": "w"}
+    differences["strict"].append(gone)
     (data / "differences.json").write_text(json.dumps(differences), encoding="utf-8")
     lines = gate.input_changes(base, head)
     assert "environment file changed" in lines
-    assert f"allowance added: uncovered {dropped}" in lines
+    assert any(line.startswith(f"allowance added: uncovered {dropped} = ") for line in lines)
     assert f"corpus row changed: datasets/{corpus[0]['id']}" in lines
     assert "gate tests changed: tests/ci/test_v1_wire_gate.py" in lines
-    assert f"allowance reason edited: {differences['strict'][0]['pointer']}" in lines
+    edited = f"allowance changed: strict {differences['strict'][0]['pointer']}: "
+    assert any(line.startswith(edited) and "an older reason" in line for line in lines)
+    assert f"allowance removed: strict /probe/gone = {json.dumps(gone, sort_keys=True)}" in lines
     assert not any(line.startswith("allowance added: strict") for line in lines)
+    assert gate.ratchet_failures(base) == [
+        f"uncovered.json adds {dropped}, which the base tree's list does not hold"
+    ]
 
 
 def test_a_settings_model_only_the_head_has_fails_unless_named() -> None:
@@ -872,3 +909,82 @@ def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
     sha, printed = base_for(rewritten)
     assert sha == f"sha={dev}"
     assert "identical trees" not in printed
+
+
+def test_a_route_that_begins_to_redirect_answers_its_redirect() -> None:
+    from fastapi import FastAPI
+    from fastapi.responses import RedirectResponse
+    from fastapi.testclient import TestClient
+
+    from scripts import v1_wire_gate_probe as probe
+
+    app = FastAPI()
+    app.add_api_route("/h", lambda: RedirectResponse("/h2", status_code=307), methods=["GET"])
+    app.add_api_route("/h2", lambda: {"ok": True}, methods=["GET"])
+    answered = probe.answer(TestClient(app), {"method": "GET", "path": "/h"})
+    assert answered["status"] == 307
+    assert answered["headers"]["location"] == "/h2"
+
+
+def test_each_replayed_read_is_counted_so_an_extra_read_differs(tmp_path: Path) -> None:
+    from scripts import v1_wire_gate_probe as probe
+
+    url = "https://up.example/a"
+    path = tmp_path / "leg.json.gz"
+    exchanges = recorded(url)
+    get = httpx.Request("GET", url)
+    exchanges.keep(get, httpx.Response(200, content=b"{}", request=get))
+    transport.save(exchanges, path, commits=["c0ffee"], day="2026-12-18")
+
+    def reads(gets: int, posts: int) -> dict:
+        transport.READS.clear()
+        with transport.exchanges(path, mode="replay"):
+            for _ in range(gets):
+                httpx.get(url)
+            for _ in range(posts):
+                httpx.post(url, content=b"")
+        return {"reads": {"graph": probe.read_counts(transport.READS, transport.key)}}
+
+    once = reads(1, 1)
+    assert once["reads"]["graph"] == {f"GET {url}": 1, f"POST {url}": 1}
+    failures, _ = gate.judge(once, reads(6, 1), masks=[], allowed={})
+    assert [line.split("\n")[0] for line in failures] == [
+        f"difference at /reads/graph/{gate.escape(f'GET {url}')}"
+    ]
+
+
+def test_requests_with_a_body_count_distinct_bodies() -> None:
+    from scripts import v1_wire_gate_probe as probe
+
+    url = "https://up.example/obs"
+    reads = {
+        transport.key("POST", url, b"a"): 3,
+        transport.key("POST", url, b"b"): 1,
+    }
+    assert probe.read_counts(reads, transport.key) == {f"POST {url} bodies": 2}
+
+
+def test_component_writes_defaulting_on_fails_against_its_recorded_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.stores.database.component_live import ComponentWriteSettings
+    from scripts import v1_wire_gate_probe as probe
+
+    name = "dfo_apis.stores.database.component_live.ComponentWriteSettings"
+    pointer = f"/static/settings/{name}"
+    monkeypatch.delenv("DFO_V2_COMPONENT_WRITES", raising=False)
+    allowed = json.loads((gate.DATA / "differences.json").read_text(encoding="utf-8"))
+    (entry,) = [e for e in allowed["strict"] if e["pointer"] == pointer]
+
+    def failures_at(values: dict) -> list[str]:
+        base, head = {"static": {"settings": {}}}, {"static": {"settings": {name: values}}}
+        found, _ = gate.judge(base, head, masks=[], allowed={"strict": [entry]})
+        return [line.split("\n")[0] for line in found]
+
+    assert failures_at(probe.settings_values(ComponentWriteSettings())) == []
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    assert failures_at(probe.settings_values(ComponentWriteSettings())) == [
+        f"difference at {pointer}",
+        f"stale strict entry {pointer}: matches nothing, and the base still holds its "
+        "recorded base value",
+    ]

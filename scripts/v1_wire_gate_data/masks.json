@@ -12,323 +12,398 @@
  "value_only": [
   {
    "pattern": "/replay/search/*/*/body/parts/*/timing_ms/by_step/*",
+   "shape": "\\d+(\\.\\d+)?",
    "why": "a per-run timing or trace id"
   },
   {
    "pattern": "/replay/search/*/*/body/parts/*/timing_ms/total",
+   "shape": "\\d+(\\.\\d+)?",
    "why": "a per-run timing or trace id"
   },
   {
    "pattern": "/replay/search/*/*/body/diagnostics/timing_ms/total",
+   "shape": "\\d+(\\.\\d+)?",
    "why": "a per-run timing or trace id"
   },
   {
    "pattern": "/replay/search/*/*/body/diagnostics/timing_ms/by_step/*",
+   "shape": "\\d+(\\.\\d+)?",
    "why": "a per-run timing or trace id"
   },
   {
    "pattern": "/replay/search/*/*/body/diagnostics/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a per-run timing or trace id"
   },
   {
    "pattern": "/replay/search/*/*/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a per-run timing or trace id"
   },
   {
    "pattern": "/probe/*/*/headers/x-dfo-trace-id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/*/*/*/headers/x-dfo-trace-id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/code-unknown/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/datasets-capabilities-delete/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/graph-capabilities-delete/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/internal-components/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/mint-empty/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/no-such-path/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/presentation-capabilities-delete/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/readyz/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/resolve-delete/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/search-capabilities-delete/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/skills-capabilities-delete/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/stated-scope-read/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/v2-dataset/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/v2-openapi/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/v2-resolve/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/probe/v2-root/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/datasets/mint-invalid/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/artifacts/0/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/artifacts/1/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "a retention time counted from the mint's wall-clock time"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the mint was confirmed"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/artifacts/0/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/artifacts/1/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "a retention time counted from the mint's wall-clock time"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the mint was confirmed"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/1/headers/etag",
+   "shape": "W/\"[0-9a-f]{32}\"",
    "why": "the ETag of a manifest holding per-run times and digests"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/0/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/1/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/2/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "a retention time counted from the mint's wall-clock time"
   },
   {
    "pattern": "/replay/datasets/operation-miss/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/datasets/stored-miss/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/graph/node-missing/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/component-miss/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/frame-miss/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/0/body/artifacts/0/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/0/body/artifacts/1/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/0/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "a retention time counted from the mint's wall-clock time"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/0/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the mint was confirmed"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/3/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/4/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/5/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/share-create-answer/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/presentation/share-create-search/0/body/embed_url",
+   "shape": "https://site\\.example/embed/[A-Za-z0-9_-]{8}",
    "why": "a URL holding the random share id"
   },
   {
    "pattern": "/replay/presentation/share-create-search/0/body/id",
+   "shape": "[A-Za-z0-9_-]{8}",
    "why": "the random share id"
   },
   {
    "pattern": "/replay/presentation/share-create-search/0/body/url",
+   "shape": "https://site\\.example/s/[A-Za-z0-9_-]{8}",
    "why": "a URL holding a random share id or the bundle's per-run digest"
   },
   {
    "pattern": "/replay/presentation/share-create-search/0/body/write_token",
+   "shape": "shw_[A-Za-z0-9_-]{22}",
    "why": "the random share write token"
   },
   {
    "pattern": "/replay/presentation/share-create-search/1/body/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/presentation/share-create-search/1/body/id",
+   "shape": "[A-Za-z0-9_-]{8}",
    "why": "the random share id"
   },
   {
    "pattern": "/replay/presentation/share-create-search/2/body/embed_url",
+   "shape": "https://site\\.example/embed/[A-Za-z0-9_-]{8}",
    "why": "a URL holding the random share id"
   },
   {
    "pattern": "/replay/presentation/share-create-search/2/body/id",
+   "shape": "[A-Za-z0-9_-]{8}",
    "why": "the random share id"
   },
   {
    "pattern": "/replay/presentation/share-create-search/2/body/url",
+   "shape": "https://site\\.example/s/[A-Za-z0-9_-]{8}",
    "why": "a URL holding a random share id or the bundle's per-run digest"
   },
   {
    "pattern": "/replay/presentation/share-create-search/3/body/id",
+   "shape": "[A-Za-z0-9_-]{8}",
    "why": "the random share id"
   },
   {
    "pattern": "/replay/presentation/share-miss/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/search/options-empty-body/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/search/options-empty-body/1/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/search/resolve-empty-body/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/search/resolve-empty-body/1/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/search/resolve-unknown-kind/0/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/search/resolve-unknown-kind/1/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/static/settings/dfo_data_tools.indexes.entity_resolution.shared._ResolverEnv/cache_dir",
+   "shape": "/tmp/v1-wire-gate-resolvekit-[a-z0-9_]+",
    "why": "the probe's per-run scratch directory for resolvekit packs"
   },
   {
    "pattern": "/replay/datasets/mint-background-tanzania/*/body/artifacts/*/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-background-tanzania/*/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "a retention time counted from the mint's wall-clock time"
   },
   {
    "pattern": "/replay/datasets/mint-background-tanzania/0/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the mint was confirmed"
   },
   {
    "pattern": "/replay/datasets/mint-population-two-places/0/body/artifacts/*/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-two-places/0/body/retention/held_until",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "a retention time counted from the mint's wall-clock time"
   },
   {
    "pattern": "/replay/datasets/mint-population-two-places/0/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the mint was confirmed"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/5/body/trace/confirmed_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the mint was confirmed"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/8/body/trace_id",
+   "shape": "[0-9a-f]{32}",
    "why": "a random per-request trace id"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/11/body/created_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time the rendering was written in this run"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/15/body/pinned/pinned_at",
+   "shape": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)",
    "why": "the wall-clock time of the pin"
-  },
-  {
-   "pattern": "/replay/datasets/mint-population-kenya/2/body/trace/confirmed_at",
-   "why": "the wall-clock time the mint was confirmed"
   }
  ]
 }

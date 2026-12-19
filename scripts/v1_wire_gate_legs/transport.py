@@ -35,6 +35,7 @@ import re
 import sys
 import threading
 import time
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -148,6 +149,19 @@ def node_entries(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str], Any]:
     return entries
 
 
+# How many times each recorded exchange other than a one-page `/v2/node` read was read in
+# this process, by exchange key (`count`). The gate compares them through `read_counts`.
+READS: Counter[str] = Counter()
+
+
+def count(name: str, read: tuple[str, list[str]] | None) -> None:
+    """Count one replayed read in `READS`. A one-page `/v2/node` read is not counted: the
+    graph leg's background schema walk reads a different set of nodes from run to run on
+    one tree."""
+    if read is None:
+        READS[name] += 1
+
+
 @dataclass
 class Exchanges:
     """The stored exchanges of one leg, and the replayed requests it could not answer."""
@@ -163,21 +177,26 @@ class Exchanges:
         """The recorded answer to `request` in its own library, or `None`."""
         library = library_of(request)
         url = str(request.url)
-        found = self.stored.get(key(request.method, url, request.content))
+        name = key(request.method, url, request.content)
+        found = self.stored.get(name)
+        read = node_read(request.method, url, request.content)
         if found is not None:
+            if self.mode == "replay":
+                count(name, read)
             return library.Response(
                 found["status"],
                 headers=found["headers"],
                 content=decode(found["response"]),
                 request=request,
             )
-        read = node_read(request.method, url, request.content)
         if read is None:
             return None
         if self._nodes is None:
             self._nodes = node_entries(self.stored.values())
         if any((read[0], node) not in self._nodes for node in read[1]):
             return None
+        if self.mode == "replay":
+            count(name, read)
         data = {
             node: self._nodes[read[0], node]
             for node in read[1]

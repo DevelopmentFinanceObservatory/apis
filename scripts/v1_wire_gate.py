@@ -114,6 +114,7 @@ def comparable(dump: Mapping[str, Any]) -> dict[str, Any]:
         "replay": {
             leg: {row["id"]: row["answers"] for row in rows} for leg, rows in dump["replay"].items()
         },
+        "reads": dump.get("reads", {}),
     }
 
 
@@ -157,14 +158,40 @@ def kind_of(value: Any) -> str:
     return "number" if isinstance(value, int | float) else type(value).__name__
 
 
-def value_only_match(pattern: str, pointer: str, left: Any, right: Any) -> bool:
-    """`pointer` fits `pattern`, a JSON pointer whose `*` segments each stand for one
-    segment, and both sides hold a value of one JSON kind there. A member missing on
-    one side, or a number turned string, still differs."""
-    want, got = pattern.split("/"), pointer.split("/")
+def value_only_match(mask: Mapping[str, str], pointer: str, left: Any, right: Any) -> bool:
+    """`pointer` fits the mask's `pattern`, a JSON pointer whose `*` segments each stand
+    for one segment, both sides hold a value of one JSON kind there, and each value, as
+    its text or for a non-string its JSON, matches the mask's `shape` in full. A member
+    missing on one side, a number turned string, or a value that leaves its shape, such as
+    a share URL moving to another path, still differs."""
+    want, got = mask["pattern"].split("/"), pointer.split("/")
     if len(want) != len(got) or any(w not in ("*", g) for w, g in zip(want, got, strict=True)):
         return False
-    return ABSENT not in (left, right) and kind_of(left) == kind_of(right)
+    if ABSENT in (left, right) or kind_of(left) != kind_of(right):
+        return False
+    return all(
+        re.fullmatch(mask["shape"], value if isinstance(value, str) else json.dumps(value))
+        for value in (left, right)
+    )
+
+
+def mask_failures(mask_file: Mapping[str, Any]) -> list[str]:
+    """Each value-only mask without a `shape` that compiles as a regular expression or
+    without a reason, and each exact mask without a reason."""
+    failures = []
+    for entry in mask_file["value_only"]:
+        try:
+            re.compile(entry["shape"])
+        except (KeyError, TypeError, re.error):
+            failures.append(f"value-only mask {entry.get('pattern')} has no valid shape")
+        if not str(entry.get("why", "")).strip():
+            failures.append(f"value-only mask {entry.get('pattern')} has no reason")
+    failures += [
+        f"exact mask {entry.get('pointer')} has no reason"
+        for entry in mask_file["exact"]
+        if not str(entry.get("why", "")).strip()
+    ]
+    return failures
 
 
 def judge(
@@ -173,14 +200,14 @@ def judge(
     *,
     masks: list[str],
     allowed: Mapping[str, list[dict[str, Any]]],
-    value_only: Iterable[str] = (),
+    value_only: Iterable[Mapping[str, str]] = (),
 ) -> tuple[list[str], list[str]]:
     """Compare two comparable dumps. Returns the failures and the notes.
 
     `masks` are exact pointers whose values, presence included, are ignored, for a member
-    that exists on one side only. `value_only` patterns ignore a value that differs per
+    that exists on one side only. `value_only` masks ignore a value that differs per
     run, such as a timing or a trace id, while still requiring the member on both sides
-    with one JSON kind. A strict entry whose recorded head value the base tree already
+    with one JSON kind and the mask's shape (`value_only_match`). A strict entry whose recorded head value the base tree already
     holds has landed: it is noted and ignored. A strict entry that matches nothing
     otherwise fails as stale."""
     masked = set(masks)
@@ -197,7 +224,7 @@ def judge(
     matched: set[int] = set()
     for pointer, left, right in differences(base, head):
         if pointer in masked or any(
-            value_only_match(pattern, pointer, left, right) for pattern in patterns
+            value_only_match(mask, pointer, left, right) for mask in patterns
         ):
             continue
         hit = next(
@@ -334,11 +361,52 @@ def exchange_counts(path: Path) -> str:
     )
 
 
+def allowances_of(data: Path) -> dict[str, str]:
+    """Every entry of a gate data directory's `masks.json`, `differences.json` and
+    `uncovered.json`, keyed by what it allows, as canonical JSON."""
+    found: dict[str, str] = {}
+
+    def add(name: str, entry: Any) -> None:
+        n, unique = 1, name
+        while unique in found:
+            n += 1
+            unique = f"{name} #{n}"
+        found[unique] = json.dumps(entry, sort_keys=True)
+
+    masks = read_json(data / "masks.json") or {}
+    for entry in masks.get("exact", []):
+        add(f"mask exact {entry['pointer']}", entry)
+    for entry in masks.get("value_only", []):
+        add(f"mask value-only {entry['pattern']}", entry)
+    differences = read_json(data / "differences.json") or {}
+    for kind in ("strict", "pending"):
+        for entry in differences.get(kind, []):
+            add(f"{kind} {entry['pointer']}", entry)
+    for operation, entry in (
+        (read_json(data / "uncovered.json") or {}).get("operations", {})
+    ).items():
+        add(f"uncovered {operation}", entry)
+    return found
+
+
+def ratchet_failures(base_tree: Path) -> list[str]:
+    """Each operation the head's `uncovered.json` lists that the base tree's does not: the
+    list only shrinks. A base tree with no list sets no ratchet."""
+    listed = base_tree / "scripts" / "v1_wire_gate_data" / "uncovered.json"
+    if not listed.exists():
+        return []
+    before = set(read_json(listed)["operations"])
+    after = set(read_json(DATA / "uncovered.json")["operations"])
+    return [
+        f"uncovered.json adds {operation}, which the base tree's list does not hold"
+        for operation in sorted(after - before)
+    ]
+
+
 def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
     """What in the gate's own inputs the head changes against the base tree: its code and
-    tests, environment file, mask patterns, allowances (`differences.json` entries and
-    `uncovered.json` reasons, added or with an edited reason), corpus rows removed or
-    changed, and recordings. The head supplies all of them, so a reviewer must see each."""
+    tests, environment file, every mask, allowance and `uncovered.json` entry added,
+    removed or changed (`allowances_of`), corpus rows removed or changed, and recordings. The head supplies all of them, so a reviewer must see each."""
     base_data, head_data = base_tree / "scripts" / "v1_wire_gate_data", DATA
     if not base_data.exists():
         return ["the base tree has no v1 wire gate: every gate input is new in the head"]
@@ -364,39 +432,19 @@ def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
     if changed(head_data.relative_to(head_tree) / "env"):
         lines.append("environment file changed")
 
-    def masks_of(data: Path) -> set[str]:
-        document = read_json(data / "masks.json") or {}
-        if isinstance(document, list):
-            return {f"exact {pointer}" for pointer in document}
-        return {
-            f"exact {e['pointer'] if isinstance(e, dict) else e}" for e in document.get("exact", [])
-        } | {f"value-only {e['pattern']}" for e in document.get("value_only", [])}
-
-    lines += [f"mask added: {mask}" for mask in sorted(masks_of(head_data) - masks_of(base_data))]
-
-    def entries_of(data: Path) -> dict[str, str]:
-        """Each allowance keyed by what it allows, with its reason."""
-        document = read_json(data / "differences.json") or {}
-        found = {
-            f"{kind} {json.dumps({k: v for k, v in entry.items() if k != 'why'}, sort_keys=True)}": (
-                entry.get("why", "")
-            )
-            for kind in ("strict", "pending")
-            for entry in document.get(kind, [])
-        }
-        operations = (read_json(data / "uncovered.json") or {}).get("operations", {})
-        for operation, entry in operations.items():
-            found[f"uncovered {operation}"] = json.dumps(entry, sort_keys=True)
-        return found
-
-    before, after = entries_of(base_data), entries_of(head_data)
-    lines += [f"allowance added: {entry}" for entry in sorted(after.keys() - before.keys())]
-    for entry in sorted(after.keys() & before.keys()):
-        if after[entry] != before[entry]:
-            pointer = entry.split(" ", 1)[1]
-            if entry.startswith(("strict ", "pending ")):
-                pointer = json.loads(pointer)["pointer"]
-            lines.append(f"allowance reason edited: {pointer}")
+    before, after = allowances_of(base_data), allowances_of(head_data)
+    lines += [
+        f"allowance added: {name} = {after[name]}" for name in sorted(after.keys() - before.keys())
+    ]
+    lines += [
+        f"allowance removed: {name} = {before[name]}"
+        for name in sorted(before.keys() - after.keys())
+    ]
+    lines += [
+        f"allowance changed: {name}: {before[name]} -> {after[name]}"
+        for name in sorted(after.keys() & before.keys())
+        if after[name] != before[name]
+    ]
 
     def rows_of(data: Path) -> dict[str, str]:
         return {
@@ -503,7 +551,7 @@ def check_corpus(corpus: Mapping[str, Any]) -> list[str]:
     return failures
 
 
-def negative_control(masks: list[str], value_only: Iterable[str] = ()) -> list[str]:
+def negative_control(masks: list[str], value_only: Iterable[Mapping[str, str]] = ()) -> list[str]:
     """The recorded control pair differs, so a gate that reports nothing for it is broken."""
     control = DATA / "control"
     base = json.loads((control / "base.json").read_text(encoding="utf-8"))
@@ -656,11 +704,13 @@ def main(argv: list[str] | None = None) -> int:
     corpus = load_corpus(DATA / "corpus")
     mask_file = json.loads((DATA / "masks.json").read_text(encoding="utf-8"))
     masks = [entry["pointer"] for entry in mask_file["exact"]]
-    value_only = [entry["pattern"] for entry in mask_file["value_only"]]
+    value_only = mask_file["value_only"]
     allowed = json.loads((DATA / "differences.json").read_text(encoding="utf-8"))
 
     report_input_changes(input_changes(base_tree, head_tree))
-    failures = check_corpus(corpus) + negative_control(masks, value_only)
+    failures = mask_failures(mask_file)
+    if not failures:
+        failures = check_corpus(corpus) + negative_control(masks, value_only)
     for name in SHARED_FIXTURES:
         if fixture_digest(base_tree, name) != fixture_digest(head_tree, name):
             failures.append(f"shared fixture differs between the trees: {name}")
@@ -670,14 +720,17 @@ def main(argv: list[str] | None = None) -> int:
 
     with tempfile.TemporaryDirectory(prefix="v1-wire-gate-") as scratch:
         work = Path(scratch)
-        release, home = work / "release", work / "home"
+        release = work / "release"
         release.mkdir()
-        home.mkdir()
-        run_probe(base_tree, env, home, "seed", str(release))
+        run_probe(base_tree, env, work, "seed", str(release))
         dumps = {}
         for label, tree in (("base", base_tree), ("head", head_tree)):
-            out, legs = work / f"{label}.json", work / label
+            # Each side has its own HOME, so nothing one side caches there reaches the
+            # other. Both read one release directory, since its path is a setting the
+            # settings dump compares.
+            out, legs, home = work / f"{label}.json", work / label, work / f"{label}-home"
             legs.mkdir()
+            home.mkdir()
             run_probe(tree, env, home, "dump", str(release), str(DATA), str(legs), str(out))
             dumps[label] = json.loads(out.read_text(encoding="utf-8"))
             if args.keep is not None:
@@ -699,6 +752,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     failures += check_base(dumps["base"], corpus)
     failures += coverage_failures(dumps["base"], read_json(DATA / "uncovered.json")["operations"])
+    failures += ratchet_failures(base_tree)
     if models := new_settings_models(dumps["base"], dumps["head"]):
         report_input_changes(models, "settings models new in the head, with their defaults")
     found, notes = judge(
