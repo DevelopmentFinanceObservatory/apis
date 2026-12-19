@@ -1,4 +1,10 @@
-"""Find the countries a parser reading names that its query does not (`unsupported_entities`).
+"""Match the countries a query names with the ones its parser reading names.
+
+`with_english_names` runs before the parser and writes each country the query names in another
+language, or misspells, under its English name, the form the parser reads best. Two checks run
+on the reading, against the query as the user wrote it: `unsupported_entities` finds the
+countries it names that the query does not, and `drops_every_place` a reading with no place for
+a query that names a country.
 
 The parser writes every place under its English name with the spelling fixed, so a badly
 misspelt name can come back as a confident, wrong country: a GNI question with "bangladseh"
@@ -17,6 +23,10 @@ A misspelt word is first replaced by the word of a country's name closest to it 
 "bangladseh" names Bangladesh and "Republic of Kennya" names Kenya alone. A word some name uses
 is never replaced, so "Austria" does not name Australia.
 
+`with_english_names` leaves a name that is already English as typed, adjectives and codes
+included, and a name two countries share ("Congo"). "DRC" is the one abbreviation it writes out
+(`_WRITTEN_OUT`): the parser reads "DRC's debt" as debt data from a source called DRC.
+
 Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
 shared names ("North and South Sudan"), a name with a comma ("Bonaire, Sint Eustatius and Saba")
 and unspaced scripts send a correct reading to the fallback. A word outside the names that is one
@@ -32,6 +42,8 @@ import os
 import re
 import unicodedata
 from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
 from functools import cache
 
 from rapidfuzz import process
@@ -48,6 +60,11 @@ _SHORT_NAME = 3
 # Short names people write in lower case ("uk aid") that are not everyday words in a query.
 _ANY_CASING = frozenset({"drc", "eua", "lao", "rdc", "uae", "uk", "usa"})
 
+# Abbreviations `with_english_names` writes out.
+_WRITTEN_OUT = frozenset({"drc", "rdc"})
+# The English name where resolvekit's has a bracket ("Congo [DRC]"), by ISO3 code.
+_ENGLISH_NAME = {"COD": "DR Congo", "COG": "Republic of Congo", "MKD": "North Macedonia"}
+
 # `_spelt` leaves a word shorter than this alone, since one letter turns many into a name's word
 # ("women" into "Aomen", Macau). A word of `_LONG_WORD` letters may differ by two letters.
 _SHORTEST_TYPO = 6
@@ -55,21 +72,65 @@ _LONG_WORD = 9
 # Words spelt right that are one or two letters from a name, as "malaria" is from "Malasia".
 _NOT_TYPOS = frozenset(
     {
+        "americanas",  # codespell:ignore
+        "americanos",
         "americas",
+        "australe",
+        "australes",
+        "boliviano",
+        "bolivianos",
+        "cameron",
+        "chifre",
+        "finish",
         "francs",
+        "geberland",
+        "guianas",
+        "guyanas",
         "hungry",
         "kurdistan",
         "malaria",
         "manganese",
+        "persian",
+        "persians",
+        "schneiden",
         "siberia",
         "standards",
+        "ukanda",
         "vienna",
     }
+)
+# Country names in another language that `with_english_names` leaves as typed, since each is also
+# an English word, part of another name or a name two territories share ("Marshall Plan",
+# "Columbia University", "Islas Vírgenes").
+_LEFT_AS_TYPED = frozenset(
+    {"chili", "columbia", "granada", "grenade", "islas virgenes", "marshall"}
 )
 
 # What separates the places of a list.
 _LIST_BREAK = re.compile(r"[,;:/|()\n\uff0c\u3001\u060c]")
+_WORD = re.compile(rf"{_LIST_BREAK.pattern}|(?:(?!{_LIST_BREAK.pattern})\S)+")
 _DOTTED = re.compile(r"\b(?:[A-Za-z]\.){2,}")
+
+
+@dataclass(frozen=True, slots=True)
+class Country:
+    """A country's English name as the parser should read it, all its folded names, and the
+    English ones among them, its code and adjective forms included."""
+
+    name: str
+    names: frozenset[str]
+    english: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _Written:
+    """A country name in a query: its key in `country_names`, the folded words as typed, and
+    the characters they span."""
+
+    key: str
+    typed: str
+    start: int
+    end: int
 
 
 def _fold(text: str, *, casefold: bool = True) -> str:
@@ -86,29 +147,42 @@ def _fold(text: str, *, casefold: bool = True) -> str:
 
 
 @cache
-def country_names() -> dict[str, tuple[frozenset[str], ...]]:
-    """Every folded country name, ISO3 code or adjective form, with the folded names of every
-    country it names. The app builds it at startup, so a failure stops startup."""
+def country_names() -> dict[str, tuple[Country, ...]]:
+    """Every folded country name, ISO3 code or adjective form, with the countries it names.
+    The app builds it at startup, so a failure stops startup."""
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     resolver = Resolver.lite(
         module_ids=list(GEO_MODULE_IDS), routing_mode=RoutingMode.EXPLICIT, warm=False
     )
     try:
-        countries = resolver.store_for("geo").list_entities_by_type("geo.country")
+        records = resolver.store_for("geo").list_entities_by_type("geo.country")
     finally:
         resolver.close()
-    table: defaultdict[str, list[frozenset[str]]] = defaultdict(list)
-    for country in countries:
-        texts = [n.value for n in country.names]
-        codes = [c.value for c in country.codes if c.system == "iso3"]
-        texts += codes
-        texts += (form for code in codes for form in ADJECTIVES.get(code, ()))
-        names = frozenset(filter(None, map(_fold, texts)))
-        for name in names:
-            table[name].append(names)
+    table: defaultdict[str, list[Country]] = defaultdict(list)
+    for record in records:
+        codes = [c.value for c in record.codes if c.system == "iso3"]
+        forms = [*codes, *(form for code in codes for form in ADJECTIVES.get(code, ()))]
+        english = _folded([*(n.value for n in record.names if n.lang == "en"), *forms])
+        country = Country(
+            name=next(filter(None, map(_ENGLISH_NAME.get, codes)), record.canonical_name),
+            names=english | _folded(n.value for n in record.names),
+            english=english,
+        )
+        for name in country.names:
+            table[name].append(country)
     if not table:
         raise RuntimeError("resolvekit's geo modules list no countries")
-    return {name: tuple(entries) for name, entries in table.items()}
+    return {name: tuple(countries) for name, countries in table.items()}
+
+
+def _folded(texts: Iterable[str]) -> frozenset[str]:
+    return frozenset(filter(None, map(_fold, texts)))
+
+
+@cache
+def _adjectives() -> frozenset[str]:
+    """Every folded form in `country_adjectives`."""
+    return _folded(form for forms in ADJECTIVES.values() for form in forms)
 
 
 @cache
@@ -148,19 +222,39 @@ def _spelt(word: str) -> str:
     return closest[0]
 
 
-def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[str]:
-    """The table keys `query` writes: every run of whole words that is a key, taken longest
-    first and never overlapping a run already taken, so "Papua New Guinea" claims "Guinea".
-    List marks stay in the word list as ",", which no key contains, so no run crosses one."""
-    clauses = (_fold(clause, casefold=False) for clause in _LIST_BREAK.split(query))
-    written = [_spelt(word) for word in " , ".join(clauses).split()]
-    words = [word.casefold() for word in written]
+def _words(query: str) -> list[tuple[str, int, int]]:
+    """`query`'s words, folded but for their casing, with the characters each spans. A list
+    mark is the word ",", which no country name contains, so no name is matched across one."""
+    spaced = "".join(
+        " " if unicodedata.category(char)[0] in "PZS" and not _LIST_BREAK.match(char) else char
+        for char in query
+    )
+    for initials in _DOTTED.finditer(query):
+        spaced = spaced[: initials.start()] + initials[0] + spaced[initials.end() :]
+    return [
+        (
+            "," if _LIST_BREAK.match(word[0]) else _fold(word[0], casefold=False),
+            word.start(),
+            word.end(),
+        )
+        for word in _WORD.finditer(spaced)
+    ]
+
+
+def _countries_in(query: str) -> list[_Written]:
+    """The countries `query` writes: every run of whole words that is a `country_names` key,
+    taken longest first and never overlapping a run already taken, so "Papua New Guinea" claims
+    "Guinea"."""
+    table = country_names()
+    words = _words(query)
+    written = [_spelt(word) for word, _, _ in words]
+    folded = [word.casefold() for word in written]
     longest = _longest_name()
     runs = [
         (end - start, start, end, key)
         for start in range(len(words))
         for end in range(start + 1, min(start + longest, len(words)) + 1)
-        if (key := " ".join(words[start:end])) in table
+        if (key := " ".join(folded[start:end])) in table
         and (
             len(key) > _SHORT_NAME
             or key in _ANY_CASING
@@ -168,12 +262,42 @@ def _names_in(query: str, table: dict[str, tuple[frozenset[str], ...]]) -> set[s
         )
     ]
     taken: set[int] = set()
-    named: set[str] = set()
+    found: list[_Written] = []
     for _, start, end, key in sorted(runs, key=lambda run: (-run[0], run[1])):
         if taken.isdisjoint(range(start, end)):
             taken.update(range(start, end))
-            named.add(key)
-    return named
+            typed = " ".join(word.casefold() for word, _, _ in words[start:end])
+            found.append(_Written(key, typed, words[start][1], words[end - 1][2]))
+    return sorted(found, key=lambda name: name.start)
+
+
+def with_english_names(query: str) -> str:
+    """`query` with each country it names in another language, or misspells, under its English
+    name ("dette du Tchad" as "dette du Chad"), and "DRC" written out."""
+    table = country_names()
+    for name in reversed(_countries_in(query)):
+        countries = table[name.key]
+        if name.key in _WRITTEN_OUT or (
+            len(countries) == 1
+            and len(name.key) > _SHORT_NAME
+            and name.typed not in countries[0].english | _LEFT_AS_TYPED
+        ):
+            query = query[: name.start] + countries[0].name + query[name.end :]
+    return query
+
+
+def drops_every_place(target: Target, query: str) -> bool:
+    """Whether `target` asks for data with no place at all though `query` names a country.
+
+    An adjective does not count, since it can name a currency ("GDP in Kenyan shillings"), nor
+    does a name of three letters or fewer outside `_ANY_CASING`, since the parts of an indicator
+    code ("NY.GSR.NFCY.KN") are ISO codes too."""
+    if target.kind != "resolution" or target.entities or any(p.entities for p in target.parts):
+        return False
+    return any(
+        name.key in _ANY_CASING or (len(name.key) > _SHORT_NAME and name.key not in _adjectives())
+        for name in _countries_in(query)
+    )
 
 
 def unsupported_entities(target: Target, query: str) -> list[str]:
@@ -184,9 +308,9 @@ def unsupported_entities(target: Target, query: str) -> list[str]:
     for p, part in enumerate(target.parts):
         entries.extend((f"parts/{p}/entities/{i}", e.text) for i, e in enumerate(part.entities))
     table = country_names()
-    named = _names_in(query, table)
+    named = {name.key for name in _countries_in(query)}
     return [
         pointer
         for pointer, text in entries
-        if (countries := table.get(_fold(text))) and not any(names & named for names in countries)
+        if (countries := table.get(_fold(text))) and not any(c.names & named for c in countries)
     ]

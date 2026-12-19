@@ -3,7 +3,7 @@
 ``corpus/readers.jsonl`` has one line per recorded reading of an eligible raw_text case's
 query: the parser service's `/parse` reply (stage ``parser``) and, for each query the app
 reads through the Gemini fallback (`needs_fallback`), the fallback's raw sample (stage
-``fallback``). Each line is ``{"key", "stage", "reader", "query", "year", "value"}``:
+``fallback``). A parser line has the query as the app sends it (`parser_query`). Each line is ``{"key", "stage", "reader", "query", "year", "value"}``:
 ``reader`` is the parser model id or the fallback reader id, and ``key`` the key the
 replay looks the reading up by (`bank_model.parser_key`, `bank_model.fallback_key`), which
 digests the query and the year with the model, prompt and sampling, so a new parser model
@@ -124,11 +124,20 @@ def read_queries(path: Path) -> list[str]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def parser_query(query: str) -> str:
+    """`query` as the app sends it to the parser service (`parser_read.read_query`), which a
+    parser line is keyed by."""
+    from search.engine.entry.entity_guard import with_english_names
+
+    return with_english_names(query)
+
+
 def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
     """Whether the app reads `query` through the Gemini fallback when the parser service
     answers `saved`, a banked reply: a 422, a target the contract refuses, a reading that
-    names a country the query does not (`entity_guard.unsupported_entities`), or a reading the
-    parsed door refuses before any read (`parser_read.read_query`)."""
+    names a country the query does not (`entity_guard.unsupported_entities`) or has no place
+    though the query names one (`entity_guard.drops_every_place`), or a reading the parsed door
+    refuses before any read (`parser_read.read_query`)."""
     from pydantic import ValidationError
 
     from dfo_apis.search.runtime.clients.parser_contract import Target
@@ -139,7 +148,9 @@ def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
         return True
     try:
         target = Target.model_validate(saved["target"])
-        if entity_guard.unsupported_entities(target, query):
+        if entity_guard.unsupported_entities(target, query) or entity_guard.drops_every_place(
+            target, query
+        ):
             return True
         parser_read._request(target, query=query, routing=False, route_record=None)  # noqa: SLF001
     except (ValidationError, EngineInputError):
@@ -171,7 +182,7 @@ def coverage_gaps(
     sampling = fallback_sampling()
     gaps = []
     for query in queries:
-        line = lines.get(parser_key(model=model, query=query, year=year))
+        line = lines.get(parser_key(model=model, query=parser_query(query), year=year))
         if line is None:
             gaps.append(f"parser {model} {query!r}")
             continue
@@ -228,6 +239,7 @@ async def record(
         lines[key] = {**line, "value": value}
 
     async def parser(query: str) -> None:
+        query = parser_query(query)
         key = parser_key(model=model, query=query, year=year)
         if key in lines:
             return
@@ -242,7 +254,7 @@ async def record(
         keep(key, "parser", model, query, value)
 
     async def fallback(query: str) -> None:
-        reply = lines.get(parser_key(model=model, query=query, year=year))
+        reply = lines.get(parser_key(model=model, query=parser_query(query), year=year))
         if reply is None:
             failures.append(f"fallback {query!r}: no parser reply to judge it by")
             return

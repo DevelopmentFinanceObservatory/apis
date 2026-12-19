@@ -1,5 +1,6 @@
 """Pins the parser entity guard (`entry.entity_guard`): a country the query does not name is
-caught, its names in any language and its code pass, and anything but a country passes."""
+caught, its names in any language and its code pass, and anything but a country passes. Before
+the parser, a country's name in another language becomes its English one."""
 
 from __future__ import annotations
 
@@ -7,7 +8,11 @@ import pytest
 
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.entry.country_adjectives import ADJECTIVES
-from search.engine.entry.entity_guard import unsupported_entities
+from search.engine.entry.entity_guard import (
+    drops_every_place,
+    unsupported_entities,
+    with_english_names,
+)
 
 
 def _target(*texts: str) -> Target:
@@ -141,6 +146,53 @@ def test_unsupported_entities_points_into_every_list():
         "parts/0/entities/1",
         "parts/1/entities/0",
     ]
+
+
+@pytest.mark.parametrize(
+    ("query", "read_as"),
+    [
+        ("dette du Tchad et de l'Éthiopie, 2020", "dette du Chad et de l'Ethiopia, 2020"),
+        ("pib de Papúa Nueva Guinea (2021)", "pib de Papua New Guinea (2021)"),
+        ("gdp of Bangladseh", "gdp of Bangladesh"),
+        ("DRC's external debt since 2000", "DR Congo's external debt since 2000"),
+        ("aide à la RDC", "aide à la DR Congo"),
+        ("U.S. aid to KEN and the German aid to Kenya", None),
+        ("GDP of Congo", None),
+        ("emprego no Chifre da África", None),
+        ("dívida da Nigeria em dólares americanos", None),
+        ("size of the Marshall Plan", None),
+    ],
+    ids=[
+        "two-names-and-punctuation",
+        "longest-name",
+        "misspelt",
+        "drc-possessive",
+        "drc-in-french",
+        "english-names-codes-and-adjectives",
+        "name-two-countries-share",
+        "word-one-letter-from-a-name",
+        "currency",
+        "name-inside-another-name",
+    ],
+)
+def test_the_parser_reads_country_names_in_english(query, read_as):
+    assert with_english_names(query) == (read_as or query)
+
+
+@pytest.mark.parametrize(
+    ("places", "query", "dropped"),
+    [
+        ((), "DRC's external debt since 2000", True),
+        ((), "liberia maternal mortality", True),
+        (("Kenya",), "aid to Kenya and Liberia", False),
+        ((), "find NY.GSR.NFCY.KN", False),
+        ((), "GDP in Kenyan shillings", False),
+        ((), "global GDP", False),
+    ],
+    ids=["abbreviation", "name", "another-place-read", "indicator-code", "currency", "no-country"],
+)
+def test_a_reading_without_a_place_drops_the_country_the_query_names(places, query, dropped):
+    assert drops_every_place(_target(*places), query) is dropped
 
 
 def test_each_adjective_form_names_one_country():
