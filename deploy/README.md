@@ -636,6 +636,43 @@ gcloud run services add-iam-policy-binding "$SERVICE_AI" --region="$REGION" --pr
   --member=allUsers --role=roles/run.invoker
 ```
 
+A rollback after the `/v2` revision has served takes the steps of dfo-ai's "Rolling back from `/v2`" in this order, every job on the `/v2` image by digest, since the previous image has no `harness.db.conversion_restore`. None of these commands has run against a deployed environment yet, and the v2 drill is their first run.
+
+1. Record the `/v2` image's digest, as `NEW_REVISION` and `NEW_DIGEST` above, while its revision is still the latest created, since serving the previous image creates a newer one.
+1. Serve the previous image by digest, `PREVIOUS_IMAGE` from `gcloud run revisions list`, so no new turn runs on `/v2`. Where traffic is pinned to a revision, send it to the new one with `update-traffic --to-latest`:
+
+   ```sh
+   gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" \
+     --image="${PREVIOUS_IMAGE:?set it to the previous revision's image, named by digest}"
+   ```
+
+1. Check with the `describe` command above that the new revision is ready and holds all traffic, then delete each revision created since the turn-on whose image digest differs from `PREVIOUS_IMAGE`'s. A revision at 0% traffic still serves a client whose session cookie routes there, and Cloud Run refuses to delete the latest revision, which is the previous image's:
+
+   ```sh
+   gcloud run revisions delete "${V2_REVISION:?set it to the revision}" --region="$REGION" --project="$PROJECT_ID" --quiet
+   ```
+
+1. Wait 910 seconds from the last delete, the service's 900 second request timeout and Cloud Run's 10 second shutdown grace, so no request on a deleted revision still writes a conversation.
+1. Point `"$SERVICE_AI-conversion-restore"` at the `/v2` image and read its dry run, then restore, rerunning while it exits 3, which means only busy conversations remain:
+
+   ```sh
+   gcloud run jobs update "$SERVICE_AI-conversion-restore" --image="$NEW_DIGEST" --region="$REGION" --project="$PROJECT_ID"
+   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait
+   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+     --args=-m,harness.db.conversion_restore,--apply
+   ```
+
+1. Drop the triggers, which deadlock the previous image's turn writes, dry run first:
+
+   ```sh
+   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+     --args=-m,harness.db.conversion_restore,--drop-triggers
+   gcloud run jobs execute "$SERVICE_AI-conversion-restore" --region="$REGION" --project="$PROJECT_ID" --wait \
+     --args=-m,harness.db.conversion_restore,--drop-triggers,--apply
+   ```
+
+Before rolling forward again, put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
+
 ### recover and age-operations
 
 A route 8 build runs inline only while its request waits, and a job still running when the wait ends goes to the worker. Keep the five-minute `recover` schedule on wherever `DFO_V2_MOUNT_DATASETS` or `DFO_V2_MOUNT_JOBS` is on, since it is what finds a job whose instance died before the job was handed off or finished.
