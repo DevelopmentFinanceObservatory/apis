@@ -819,3 +819,46 @@ def test_spending_refunds_the_unit_when_the_write_fails(ledger):
 
     with pytest.raises(AllowanceExhausted):
         ledger.spend(_ALICE, AllowanceKind.share, _NOON)
+
+
+class _FullStore:
+    """A dataset store at every limit, with no claim and no `hold` row, which records each
+    statement."""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    @contextmanager
+    def transaction(self, *, deadline: float | None = None):
+        yield self
+
+    def fetch_one(self, sql, params=()):
+        self.statements.append(sql)
+
+    def fetch_all(self, sql, params=()):
+        self.statements.append(sql)
+        return []
+
+
+@pytest.mark.parametrize(
+    ("setting", "statements"),
+    [
+        # The skipped upsert, then the claims read.
+        pytest.param(None, 2, id="defaults"),
+        # The `hold` read of an unfinished keep between them.
+        pytest.param("DFO_V2_KEEPING", 3, id="keeping-on"),
+        pytest.param("DFO_V2_MOUNT_DATASETS", 3, id="mount-datasets-on"),
+    ],
+)
+def test_a_limit_reads_unfinished_keeps_only_with_a_v2_setting_on(monkeypatch, setting, statements):
+    for name in ("DFO_V2_KEEPING", "DFO_V2_MOUNT_DATASETS"):
+        monkeypatch.delenv(name, raising=False)
+    if setting is not None:
+        monkeypatch.setenv(setting, "1")
+    store = _FullStore()
+    ledger = LiveAllowanceLedger(store=store, limits={AllowanceKind.pin: 1})  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(AllowanceExhausted) as refused:
+        ledger.spend(_ALICE, AllowanceKind.pin, _NOON)
+
+    assert (refused.value.held_for, len(store.statements)) == (None, statements)

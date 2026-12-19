@@ -4064,8 +4064,10 @@ def test_a_freed_claim_keeps_its_units_for_the_retry_that_takes_it_under_real_po
 
 
 def test_a_unit_an_unfinished_keep_charged_reads_as_held_until_it_is_kept_under_real_postgres(
-    live_store,
+    live_store, monkeypatch
 ):
+    # A limit reads unfinished keeps while a v2 setting is on.
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
     ledger, _, spend = _claim_rig(live_store, limit=1)
     dataset, version = f"spec_{uuid4().hex}", f"cv_{uuid4().hex}"
     with live_store.transaction() as tx:
