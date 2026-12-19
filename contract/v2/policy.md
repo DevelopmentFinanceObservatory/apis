@@ -25,11 +25,11 @@ Generated from `openapi.yaml` by `policy.py`.
 | `DELETE /v2/components/{id}` | no-store | write by minute | capacity_exhausted, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, subject_inactive, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable |
 | `POST /v2/mcp` | no-store | — | request_invalid, payload_too_large, forbidden, rate_limited, internal_error, service_unavailable, unsupported_media_type |
 | `GET /v/{cv}` | short | — | not_found, version_withdrawn, version_replaced, internal_error, service_unavailable |
-| `GET /v/{cv}/data` | short | — | not_found, version_withdrawn, version_replaced, internal_error, service_unavailable |
+| `GET /v/{cv}/data` | short | — | request_invalid, not_found, version_withdrawn, version_replaced, internal_error, service_unavailable |
 | `GET /internal/presentation/catalogue` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/presentation/components/{id}/drawing` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/presentation/components/{id}/legacy` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, component_withdrawn, select_limit_exceeded, rate_limited, internal_error, service_unavailable |
-| `GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
+| `GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` | no-store | — | capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable |
 | `GET /internal/graph/nodes` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 | `GET /internal/graph/names` | no-store | — | request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable |
 

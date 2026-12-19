@@ -310,22 +310,32 @@ async def _on_http(request: Request, exc: Exception) -> Response:
     return problem_response("internal_error")
 
 
-def _pointer(loc: Sequence[int | str]) -> str | None:
-    """The JSON Pointer to the field a FastAPI error location names.
+def _located(loc: Sequence[int | str]) -> tuple[str | None, str | None]:
+    """The `pointer` and the `parameter` naming the field a FastAPI error location names.
 
-    The leading part (`body`, `query`, ...) says where the field is and is dropped, so
-    `("body", "definition", "rows")` is `/definition/rows` and `("query", "limit")` is `/limit`.
-    A location with no field, such as a body that is not JSON, has no pointer.
+    The leading part says where the field is. A body field is named by `pointer`, its JSON
+    Pointer, so `("body", "definition", "rows")` is `/definition/rows`. Any other field, a
+    query parameter or a header, is named by `parameter`, so `("query", "limit")` and
+    `("query", "id", 0)` are `limit` and `id`. A location with no field, such as a body that
+    is not JSON, names neither.
     """
+    if not loc[1:]:
+        return None, None
+    if loc[0] != "body":
+        return None, str(loc[1])
     path = [str(part).replace("~", "~0").replace("/", "~1") for part in loc[1:]]
-    return "".join(f"/{part}" for part in path) or None
+    return "".join(f"/{part}" for part in path), None
 
 
-async def _on_validation(_request: Request, exc: Exception) -> Response:
+async def _on_validation(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, RequestValidationError)
     errors = exc.errors()
+    pointer, parameter = _located(errors[0]["loc"]) if errors else (None, None)
     return problem_response(
-        "request_invalid", pointer=_pointer(errors[0]["loc"]) if errors else None
+        "request_invalid",
+        pointer=pointer,
+        parameter=parameter,
+        headers=_rate_headers(request),
     )
 
 

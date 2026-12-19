@@ -1351,7 +1351,14 @@
       "description": "A page of options.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "description": "The short class, or no-store on a page with partial true.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "public, max-age=0, must-revalidate, s-maxage=60",
+          "no-store"
+         ]
+        }
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -2254,7 +2261,14 @@
       "description": "One of three shapes, by mode.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "description": "The short class, or no-store when built from a cut read.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "public, max-age=0, must-revalidate, s-maxage=60",
+          "no-store"
+         ]
+        }
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -2434,7 +2448,14 @@
       "description": "The node. Any view= answers 400 request_invalid naming the parameter.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "description": "The short class, or no-store when built from a cut read.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "public, max-age=0, must-revalidate, s-maxage=60",
+          "no-store"
+         ]
+        }
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -2531,7 +2552,7 @@
      {
       "name": "as_of",
       "in": "query",
-      "description": "With relation=includes only. Membership on this date. A node whose authority records no membership dates refuses it with 400 request_invalid, pointer /as_of. It is in the URL, so the edge cache keys on it.",
+      "description": "With relation=includes only. Membership on this date. A node whose authority records no membership dates refuses it with 400 request_invalid, parameter as_of. It is in the URL, so the edge cache keys on it.",
       "schema": {
        "type": "string",
        "format": "date"
@@ -2540,7 +2561,7 @@
      {
       "name": "projection",
       "in": "query",
-      "description": "With relation=includes only. Another relation refuses it with 400 request_invalid, pointer /projection.",
+      "description": "With relation=includes only. Another relation refuses it with 400 request_invalid, parameter projection.",
       "schema": {
        "type": "string",
        "enum": [
@@ -2576,7 +2597,14 @@
       "description": "A page of members.",
       "headers": {
        "Cache-Control": {
-        "$ref": "#/components/headers/CacheShort"
+        "description": "The short class, or no-store when built from a cut read.",
+        "schema": {
+         "type": "string",
+         "enum": [
+          "public, max-age=0, must-revalidate, s-maxage=60",
+          "no-store"
+         ]
+        }
        },
        "x-dfo-commit": {
         "$ref": "#/components/headers/DfoCommit"
@@ -3499,8 +3527,7 @@
     "x-cache-class": "short",
     "x-caller": "any",
     "x-reads-headers": [
-     "Accept",
-     "If-None-Match"
+     "Accept"
     ],
     "parameters": [
      {
@@ -3590,7 +3617,7 @@
      "versions"
     ],
     "summary": "The data link of a cited version",
-    "description": "Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.",
+    "description": "Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.",
     "x-cache-class": "short",
     "x-caller": "any",
     "parameters": [
@@ -3614,6 +3641,7 @@
      }
     ],
     "x-problem-codes": [
+     "request_invalid",
      "not_found",
      "version_withdrawn",
      "version_replaced",
@@ -3643,6 +3671,9 @@
         "$ref": "#/components/headers/VaryAccept"
        }
       }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
      },
      "404": {
       "$ref": "#/components/responses/Problem"
@@ -3927,7 +3958,7 @@
      "internal"
     ],
     "summary": "A version's frame for the chart selector",
-    "description": "The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.",
+    "description": "The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.",
     "x-internal": true,
     "x-cache-class": "no-store",
     "x-caller": "first-party principal proof with the refresh grant",
@@ -3960,10 +3991,14 @@
      }
     ],
     "x-problem-codes": [
+     "capacity_exhausted",
      "request_invalid",
      "unauthenticated",
      "forbidden",
      "not_found",
+     "version_expired",
+     "version_replaced",
+     "version_withdrawn",
      "internal_error",
      "service_unavailable"
     ],
@@ -3992,6 +4027,17 @@
        }
       }
      },
+     "308": {
+      "description": "To the drawing of the kept cv_ an old cv_ the pinned map has names, under that version's own dataset, with the query kept.",
+      "headers": {
+       "Location": {
+        "$ref": "#/components/headers/Location"
+       },
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       }
+      }
+     },
      "400": {
       "$ref": "#/components/responses/Problem"
      },
@@ -4002,6 +4048,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "410": {
       "$ref": "#/components/responses/Problem"
      },
      "500": {
@@ -11248,7 +11297,7 @@
         "type": "object",
         "required": [
          "details",
-         "license",
+         "licence",
          "scope_and_units",
          "methodology",
          "data_notes",
@@ -11262,7 +11311,7 @@
          "details": {
           "type": "object"
          },
-         "license": {
+         "licence": {
           "type": "object"
          },
          "scope_and_units": {

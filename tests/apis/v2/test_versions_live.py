@@ -555,7 +555,7 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
     [
         ("POST", "?rebuild=bad", "parameter", "rebuild"),
         ("POST", "?priority=background", "parameter", "priority"),
-        ("GET", "?page_size=501", "pointer", "/page_size"),
+        ("GET", "?page_size=501", "parameter", "page_size"),
     ],
     ids=["route-8-rebuild", "route-8-priority", "route-9-page-size"],
 )

@@ -49,7 +49,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
-from dfo_apis.v2.checks import json_body
+from dfo_apis.v2.checks import _check_origin, json_body
 from dfo_apis.v2.component_render import LegacyFrames, version_payload
 from dfo_apis.v2.components import (
     _get,
@@ -468,12 +468,6 @@ def _authorized_edit(component: ComponentRevision, caller: V2Caller) -> None:
         raise _missing()
     if component.withdrawn_at is not None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
-
-
-def _check_origin(request: Request, origins: frozenset[str]) -> None:
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in origins:
-        raise ProblemError("forbidden", detail="This origin may not send this request.")
 
 
 def _creation_items(

@@ -64,7 +64,10 @@
 `GET /internal/presentation/datasets/{id}/versions/{cv}/drawing` (`drawing_router`) serves a
 first-party drawing of a version to a caller with the `refresh` grant, `no-store`: route 10's
 body with `presentation`, the frame's dimensions and available values, or with `dimension=`
-the values of that dimension matching `q=`. It is not paged.
+the values of that dimension matching `q=`. It is not paged. It resolves a version as route 10
+does, so an old `cv_` the pinned map has answers `308`, `no-store`, to the drawing of its kept
+version, and an `ocv_` under a mapped `ops_` id, which has no version to draw, `404 not_found`
+with `next` naming the new dataset.
 
 Routes 6 and 9 look the dataset id up read-only (`known.known_definition`), and route 8
 promotes a dataset known only by its definition row (`builds.stored_dataset`). Routes 10 and 11
@@ -144,6 +147,7 @@ from dfo_apis.v2.jobs import (
 from dfo_apis.v2.known import (
     DefinitionQuarantined,
     KnownDefinition,
+    Relocated,
     check_moved,
     known_definition,
     moved_derived_version,
@@ -238,7 +242,7 @@ def _check_dataset_id(
         with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             if version_id is None:
                 check_moved(tx, dataset_id)
-            elif (moved := moved_derived_version(tx, dataset_id)) is not None:
+            elif (moved := moved_derived_version(tx, dataset_id, version_id)) is not None:
                 raise moved
     raise ProblemError("not_found", detail=f"No dataset {dataset_id}.")
 
@@ -324,21 +328,18 @@ def version_request(body: object) -> tuple[str | None, bool]:
             raise ProblemError(
                 "request_invalid",
                 detail=f"A version request has no member {name!r}.",
-                pointer=f"/{name}",
+                pointer="/" + name.replace("~", "~0").replace("/", "~1"),
             )
     rebuild = body.get("rebuild")
-    if rebuild is not None and not (
-        isinstance(rebuild, str) and re.fullmatch(_VERSION_ID, rebuild)
-    ):
+    if "rebuild" in body and not (isinstance(rebuild, str) and re.fullmatch(_VERSION_ID, rebuild)):
         raise ProblemError(
             "request_invalid", detail="rebuild names a cv_ version id.", pointer="/rebuild"
         )
-    priority = body.get("priority")
-    if priority is not None and priority != "background":
+    if "priority" in body and body["priority"] != "background":
         raise ProblemError(
             "request_invalid", detail='priority is "background".', pointer="/priority"
         )
-    return rebuild, priority is not None
+    return rebuild, "priority" in body
 
 
 def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None:
@@ -628,8 +629,24 @@ def version_drawing(
 ) -> Response:
     """The drawing operation's answer for `version_id` of `dataset_id`: route 10's body with
     `presentation` (`chart.frame_view`), `no-store`, for a caller `drawing_router` has
-    admitted. A version is resolved and refused as route 10 resolves it."""
-    _check_dataset_id(runtime, dataset_id, version_id=version_id)
+    admitted. A version is resolved and refused as route 10 resolves it, and a mapped old
+    version answers `308` to the drawing of its kept version. An `ocv_` under a mapped `ops_`
+    id has no successor version to draw, so it answers `404 not_found` with `next` naming the
+    dataset the id moved to.
+
+    Raises:
+        Relocated: a pinned version the map has (`known.resolve_version`).
+        ProblemError: route 10's refusals, and the `404` for an `ocv_` of a moved `ops_` id.
+    """
+    try:
+        _check_dataset_id(runtime, dataset_id, version_id=version_id)
+    except Relocated as moved:
+        raise ProblemError(
+            "not_found",
+            detail=f"No version {version_id} of {dataset_id}, which moved to "
+            f"{moved.new_dataset_id}.",
+            next_requests=[{"method": "GET", "href": f"/v2/datasets/{moved.new_dataset_id}"}],
+        ) from None
     _check_version_id(dataset_id, version_id)
     with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
@@ -838,7 +855,10 @@ def _frame_view(
             "service_unavailable", detail="Component frame readers are busy."
         ) from None
     except SelectionRejected as exc:
-        raise ProblemError("request_invalid", detail=exc.detail, pointer=exc.pointer) from None
+        # `frame_view` names its arguments by pointer; here they are the query's `dimension`
+        # and `q`.
+        parameter = {"/dimension": "dimension", "/query": "q"}.get(exc.pointer)
+        raise ProblemError("request_invalid", detail=exc.detail, parameter=parameter) from None
 
 
 def _expired(version: Version, *, what: str) -> ProblemError:

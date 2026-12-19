@@ -7,7 +7,9 @@
 
 A withdrawn version answers `410 version_withdrawn`, or `version_replaced` when a successor
 replaced it (`versions.withdrawal_problem`), and an id with no version row `404 not_found`.
-Every answer varies on `Accept` and is served in the `short` class.
+The `200` and the `303` are served in the `short` class, and the problems `no-store`. Each of
+these answers varies on `Accept`. A `format` outside `CitedFormat` answers `400
+request_invalid` naming the parameter. Neither route reads `If-None-Match` or sends an `ETag`.
 """
 
 from __future__ import annotations
@@ -34,8 +36,9 @@ CitedFormat = Literal["csv", "parquet", "xlsx", "bundle", "json"]
 
 
 def prefers_html(accept: str | None) -> bool:
-    """Whether the `Accept` value `accept` ranks `text/html` above every other media range it
-    names, a browser's navigation among them. No header, `*/*` alone or a JSON client is no."""
+    """Whether the `Accept` value `accept` ranks `text/html` at a quality above zero and at
+    least as high as every other media range it names, a browser's navigation among them. No
+    header, `*/*` alone or a JSON client is no."""
     best_html = 0.0
     best_other = 0.0
     for part in (accept or "").split(","):
@@ -62,8 +65,16 @@ def cited_version(cell: RuntimeCell, version_id: str) -> Version:
 
     Raises:
         ProblemError: `410` for a withdrawn or replaced version, `404 not_found` for an id
-            with no row.
+            with no row, each with `Vary: Accept`.
     """
+    try:
+        return _cited_version(cell, version_id)
+    except ProblemError as problem:
+        problem.headers = {**(problem.headers or {}), "Vary": "Accept"}
+        raise
+
+
+def _cited_version(cell: RuntimeCell, version_id: str) -> Version:
     if not _VERSION_ID.fullmatch(version_id):
         raise ProblemError("not_found", detail=f"No version {version_id}.")
     with cell.get().store.transaction(deadline=bounded_deadline(None)) as tx:

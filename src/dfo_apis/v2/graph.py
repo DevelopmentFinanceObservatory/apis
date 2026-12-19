@@ -151,8 +151,20 @@ _KINDS: dict[Kind, NodeKind] = {
 }
 
 
-def _invalid(pointer: str, detail: str) -> ProblemError:
-    return ProblemError("request_invalid", pointer=f"/{pointer}", detail=detail)
+def _invalid(parameter: str, detail: str) -> ProblemError:
+    return ProblemError("request_invalid", parameter=parameter, detail=detail)
+
+
+_V1_PARAMETERS = {"/dcid": "id", "/cursor": "page_token", "/limit": "page_size"}
+"""The `/v2` query parameter of each v1 graph door pointer whose name differs."""
+
+
+def _parameter(pointer: str | None) -> str | None:
+    """The `/v2` query parameter a v1 graph door's refusal `pointer` names. Every `/v2` graph
+    operation reads its query alone, so each pointer names a query parameter."""
+    if pointer is None:
+        return None
+    return _V1_PARAMETERS.get(pointer, pointer.removeprefix("/"))
 
 
 def _as_of(value: str | None) -> date | None:
@@ -166,9 +178,11 @@ def _as_of(value: str | None) -> date | None:
         raise _invalid("as_of", "Use an ISO date in YYYY-MM-DD form.") from None
 
 
-def _node_id(value: str, pointer: str) -> None:
+def _node_id(value: str, parameter: str) -> None:
     if len(value) > routing.DCID_MAX_LENGTH or not re.fullmatch(routing.DcidConvertor.regex, value):
-        raise _invalid(pointer, f"Use a graph id of at most {routing.DCID_MAX_LENGTH} characters.")
+        raise _invalid(
+            parameter, f"Use a graph id of at most {routing.DCID_MAX_LENGTH} characters."
+        )
 
 
 @contextmanager
@@ -194,7 +208,6 @@ def _read(
             "node_not_held": "not_found",
             "timeout": "deadline_exceeded",
         }.get(spec.code, spec.code)
-        pointer = {"/dcid": "/id", "/cursor": "/page_token"}.get(spec.pointer, spec.pointer)
         delay = next(
             (
                 int(value)
@@ -207,7 +220,7 @@ def _read(
             code,
             detail=spec.detail,
             retry_after=delay,
-            pointer=pointer,
+            parameter=_parameter(spec.pointer),
             cause=spec.cause.code if spec.cause else None,
             headers=spec.headers,
         ) from exc
@@ -441,6 +454,16 @@ async def _batch(
     return {"mode": "batch", "items": items}, cut
 
 
+_RESOLUTION_STATUS: dict[str, str] = {
+    "resolved": "found",
+    "ambiguous": "ambiguous",
+    "not_found": "not_found",
+    "not_held": "not_found",
+}
+"""The `NameResolution.status` of each resolver status. A name whose entity the graph holds
+no node for is `not_found` there, with the entity kept, and `not_held` on its item."""
+
+
 async def _lookup(
     runtime: GraphRuntime, names: list[str], *, typed: bool, expand_members: bool = False
 ) -> dict[str, Any]:
@@ -506,6 +529,7 @@ async def _lookup(
             items.append(miss)
         if typed:
             resolution = result.model_dump(mode="json", by_alias=True)
+            resolution["status"] = _RESOLUTION_STATUS[result.status]
             if isinstance(result.members, str) and result.entity is not None:
                 query = urlencode({"id": result.entity.ref, "relation": "includes"})
                 resolution["members"] = f"{_PATH}/members?{query}"
@@ -845,7 +869,9 @@ def graph_router(
                     except SourceDocumentNotFound:
                         pass
                     else:
-                        body["documentation"] = doc.model_dump(mode="json")
+                        # v1's documentation also sends the block as `license`; /v2 sends
+                        # it once, as `licence`.
+                        body["documentation"] = doc.model_dump(mode="json", exclude={"license"})
                         cut |= doc_cut
                 return _json(request, body, no_store=cut)
 

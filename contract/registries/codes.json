@@ -596,6 +596,7 @@
           "endpoint": "v2",
           "operations": [
             "DELETE /v2/components/{id}",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
             "GET /v2/components",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}",
@@ -7129,6 +7130,7 @@
             "GET /internal/presentation/components/{id}/drawing",
             "GET /internal/presentation/components/{id}/legacy",
             "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}/data",
             "GET /v2",
             "GET /v2/components",
             "GET /v2/components/{id}",
@@ -10826,6 +10828,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
             "GET /v2/components/{id}",
             "GET /v2/datasets/{id}/versions/{cv}",
             "GET /v2/datasets/{id}/versions/{cv}/data",
@@ -10849,6 +10852,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
             "GET /v2/components/{id}",
@@ -10895,6 +10899,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
             "GET /v/{cv}",
             "GET /v/{cv}/data",
             "GET /v2/components/{id}",

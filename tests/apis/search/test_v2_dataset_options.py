@@ -567,7 +567,7 @@ def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes
         refused = _options(v2, GERMANY_TO_GUATEMALA, role)
     assert refused.status_code == 400
     problem = refused.json()
-    assert (problem["code"], problem["pointer"]) == ("request_invalid", "/axis")
+    assert (problem["code"], problem["parameter"]) == ("request_invalid", "axis")
     for taken in ("provider", "source", "method", _PURPOSE, _MODALITY, "nettingBasis"):
         assert taken in problem["detail"]
 
@@ -622,7 +622,7 @@ def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):
     assert seen == whole
     for other in (other_role, other_dataset):
         assert (other.status_code, other.json()["code"]) == (400, "request_invalid")
-        assert other.json()["pointer"] == "/page_token"
+        assert other.json()["parameter"] == "page_token"
 
 
 def test_a_token_from_the_moved_to_id_on_the_old_id_answers_308(rig: Rig):
@@ -1183,7 +1183,7 @@ def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
     ]
     assert none == []
     assert _page(followed) == years[1:2]
-    assert (other.status_code, other.json()["pointer"]) == (400, "/page_token")
+    assert (other.status_code, other.json()["parameter"]) == (400, "page_token")
 
 
 @pytest.mark.parametrize(
@@ -1200,10 +1200,10 @@ def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
     with rig.v2() as v2:
         refused = _options(v2, GERMANY_TO_GUATEMALA, role, **params)
     problem = refused.json()
-    assert (refused.status_code, problem["code"], problem["pointer"]) == (
+    assert (refused.status_code, problem["code"], problem["parameter"]) == (
         400,
         "request_invalid",
-        "/currency",
+        "currency",
     )
 
 
