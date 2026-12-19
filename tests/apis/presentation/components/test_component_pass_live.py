@@ -238,8 +238,10 @@ def test_rollback_precondition_requires_draining_component_passes(
 
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     name = "1021_v2_live_components.sql"
-    other = migration_manifest(MIGRATIONS_DIR)
-    del other[name]
+    # The older image lacks the file and every later one.
+    other = {
+        held: digest for held, digest in migration_manifest(MIGRATIONS_DIR).items() if held < name
+    }
 
     def refusals():
         return [
