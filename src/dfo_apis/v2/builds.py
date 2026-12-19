@@ -65,8 +65,8 @@
 
 The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
 the request has
-`"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
-`OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
+`"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`). The caller
+already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@
 A part's posted `quantity.base` counts only where the part's words ground it
 (`phase_rank_bind._names_base`). Where they do not, the part reads no base, and under
 this switch it carries a `query_qualifier_dropped` warning naming the base. A request
-outside the switch reads as it did before, and the response cache keys the two apart
+outside the switch does not get that warning, and the response cache keys the two apart
 (`response_cache_keys.scope_document`).
 """
 

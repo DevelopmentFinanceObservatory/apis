@@ -47,9 +47,9 @@ class ProblemError(Exception):
 
     `pointer` is the JSON Pointer to the body member at fault and `parameter` the name of the
     query parameter at fault. `cause` narrows the code and `params` holds the values the
-    problem names. `next_requests` is the problem's `next`, a list of `next_request` items, and `alternatives` its
-    `alternatives`, the edits a 422 offers in place of the request. `headers` adds response
-    headers, such as `Allow` on a 405.
+    problem names. `next_requests` is the problem's `next`, a list of `next_request` items, and
+    `alternatives` its `alternatives`, the edits a 422 offers in place of the request. `headers`
+    adds response headers, such as `Allow` on a 405.
     """
 
     def __init__(

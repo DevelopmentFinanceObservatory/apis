@@ -5,7 +5,7 @@ Every item a run finds is either completed or left under one reason. The run exi
 each reason it left items under is one its command documents as out of scope (`out_of_scope`)
 or one the operator accepted by name (`--accept-shortfall REASON`), and no refusal stands. A
 refusal is a baseline the run could not establish, such as an empty inventory or an empty id
-map: a run over a missing baseline passes everything it reads, so it reports what it found and
+map. A run over a missing baseline passes everything it reads, so it reports what it found and
 exits 1. The operator may accept a refusal by its code in the same way. The run writes one
 `datasets_maintenance_shortfall_accepted` `WARNING` line per accepted code with what it covered
 and one `datasets_maintenance_refused` `ERROR` line per refusal no accept covers

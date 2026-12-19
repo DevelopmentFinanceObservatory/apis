@@ -15,12 +15,12 @@ components group mounts, and `/internal/graph/` while the graph group mounts. A 
 claimed prefix that no route serves answers the `/v2` app's `404 not_found`. The datasets
 group also claims `/v/`, the citation links `GET /v/{cv}` and `GET /v/{cv}/data`, which any
 origin may read (`public_read_paths`). The routers outside `/v2` join by name in
-`OPERATION_ROUTERS`, each included while its group mounts (`include_operations`). Every other path,
-the worker's `POST /internal/datasets/operations/{operation_id}/run` among them, goes on to the
-composed app.
+`OPERATION_ROUTERS`, each included while its group mounts (`include_operations`). Every other
+path, the worker's `POST /internal/datasets/operations/{operation_id}/run` among them, goes on
+to the composed app.
 
 The `/v2` app writes one `v2_request` line per request (`RequestLine`) and mirrors its phases
-in `Server-Timing`. The phases are those code on the request's path records on the shared
+in `Server-Timing`. The phases are the ones that code on the request's path records on the shared
 collector (`dfo_data_tools.platform.telemetry.timings.phase`), the store layers included.
 Every 401 it answers carries a `WWW-Authenticate` challenge,
 `access.INVALID_TOKEN_CHALLENGE` unless the refusal names another.

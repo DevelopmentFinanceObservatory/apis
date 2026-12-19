@@ -7,9 +7,9 @@ publishes. The question cap is Search's `max_query_chars`, the cap v1 enforces. 
 numbers have no setting yet and are the contract's starting values (`x-input-bounds`,
 `x-limits`). `limits` also carries the response caps a client sizes against: the parts of an
 answer (`answer_parts`), the series of one version facts body (`series_page`) and the scope
-option id grammar (`scope_option_id`). `deprecations` lists each operation under notice of a breaking change or sunset,
-and is empty. Route 1 takes no query parameter: a `view=` answers `400 request_invalid` naming
-the parameter.
+option id grammar (`scope_option_id`). `deprecations` lists each operation under notice of a
+breaking change or sunset, and is empty. Route 1 does not take a query parameter, and a `view=`
+answers `400 request_invalid` naming the parameter.
 
 `GET /internal/presentation/catalogue` (`catalogue_router`) serves the component catalogue the
 process renders with, in the `no-store` class. It and the other first-party operations admit

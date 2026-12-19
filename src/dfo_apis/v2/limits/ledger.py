@@ -14,7 +14,7 @@ it delivers are taken back from the count of the day that counted them (`release
 `SpendLedger.settle` closes a reservation once, in the day and hour it names, so spend that
 spans midnight is settled in the day it reserved: it releases the whole reservation and adds
 the actual cost to the spent total. A settlement charges at most the amount reserved, so it
-never takes spent plus reserved up; a cost above it is a broken bound, which the spend scope
+never takes spent plus reserved up. A cost above it is a broken bound, which the spend scope
 logs as an overshoot.
 
 A reservation never settled, because its process stopped or its settlement was skipped, is
@@ -41,9 +41,9 @@ revisions with different splits, or a split changed during the day, can both adm
 reservation. The total row keeps the day to the ceiling.
 
 A refused reservation answers `503 model_unavailable` (`SpendExhausted`). When the spent
-total alone leaves room for it, open reservations refused it, and they settle within seconds:
-cause `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent: cause
-`spend_share_spent` with `Retry-After` until the window ends.
+total alone leaves room for it, open reservations refused it, and they settle within seconds,
+so the cause is `spend_in_flight` with `Retry-After: 5`. Otherwise the share is spent, and the
+cause is `spend_share_spent` with `Retry-After` until the window ends.
 
 A daily count over the tier's limit (`x-limits` in the contract) refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
@@ -211,9 +211,9 @@ class SpendExhausted(ProblemError):
     counting what is spent and what open reservations have. `window.used` is the two together.
 
     `in_flight` says the spent total alone leaves room for the reservation, so open
-    reservations refused it: cause `spend_in_flight`, `Retry-After` `IN_FLIGHT_RETRY_S`.
-    Otherwise the share is spent: cause `spend_share_spent`, `Retry-After` to the end of the
-    window."""
+    reservations refused it. The cause is `spend_in_flight` and `Retry-After` is
+    `IN_FLIGHT_RETRY_S`. Otherwise the share is spent, the cause is `spend_share_spent` and
+    `Retry-After` runs to the end of the window."""
 
     def __init__(
         self, *, share: Share, hourly: bool, window: Window, in_flight: bool = False

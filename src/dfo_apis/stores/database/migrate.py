@@ -295,7 +295,7 @@ _ROLLBACK_SAFE = {
     # serve every version with no `trace` and a derived one with no `inputs`, which its schema
     # does not require, and with `facts_format`, a member its closed response schema does not
     # declare. A client that validates those two responses against the prior image's document
-    # refuses them until this image serves again. Nothing is lost: the row's `manifest` and
+    # refuses them until this image serves again. Nothing is lost, since the row's `manifest` and
     # `inputs` contain `trace` and `inputs`, and this image renders them.
     (_BOOKKEEPING_TABLE, "1023_v2_version_stored_facts.sql"): RollbackApproval(
         "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4"
@@ -565,7 +565,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
 @dataclass(frozen=True)
 class Refusal:
     """One reason the other image cannot run beside the store. `subject` names the migration
-    file, for a state check its trigger; `count` is the rows found, when the reason reads rows."""
+    file, for a state check its trigger. `count` is the rows found, when the reason reads rows."""
 
     code: str
     subject: str
@@ -677,7 +677,7 @@ def run_compatibility_check(
             migrations_dir=migrations_dir,
             bookkeeping_table=bookkeeping_table,
         )
-    except Exception as exc:  # the process boundary: any failure to read is unchecked
+    except Exception as exc:  # at the process boundary, any failure to read is unchecked
         return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
     for refusal in refusals:
         print(

@@ -16,10 +16,10 @@ with the step's code as its `cause`, so a client reads one code for every step a
 or a build refuses and the cause says which.
 
 `stored_problem` is the problem for a stored or classified body: the v2 code with its detail,
-pointer, cause, params, `retry_after` and `next`. Route 8 raises it for a refusal and a failed job, and
-route 12 renders it as the job's `problem`, so a failed job has the problem the synchronous
-call would have returned. A `dataset_unknown` problem always names `POST /v2/datasets`, a template whose body the
-caller writes as a `DatasetCreateRequest`.
+pointer, cause, params, `retry_after` and `next`. Route 8 raises it for a refusal and a failed
+job, and route 12 renders it as the job's `problem`, so a failed job has the problem the
+synchronous call would have returned. A `dataset_unknown` problem always names
+`POST /v2/datasets`, a template whose body the caller writes as a `DatasetCreateRequest`.
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ DEFINITION_POST: Mapping[str, Any] = next_request(
 DERIVE_STEP = "derive_step_invalid"
 
 # The refusals of a derive step: the analysis engine's refusal codes
-# (`dfo_analysis_engine.refusal.RefusalCode`) but `op_spec_invalid`, a request fault, and
-# `frame_too_large`, a size ceiling, with the runner's `several_members`. Each answers
+# (`dfo_analysis_engine.refusal.RefusalCode`) except `op_spec_invalid`, a request fault, and
+# `frame_too_large`, a size ceiling, plus the runner's `several_members`. Each answers
 # `derive_step_invalid` with itself as the cause.
 DERIVE_STEP_CODES: frozenset[str] = frozenset(
     {

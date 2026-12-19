@@ -214,7 +214,7 @@ SITE_RULES: Mapping[Site, tuple[Source, ...]] = MappingProxyType(
     }
 )
 """The sources each site reads, the first that names a caller winning. The sites disagree for
-the same headers: a Datasets grant is first-party at a route and vouches only for a visitor
+the same headers. A Datasets grant is first-party at a route and vouches only for a visitor
 address at a component write."""
 
 
@@ -489,9 +489,9 @@ def admit_operation(request: Request, *, principals: Principals) -> Principal:
     (`resolve` at `Site.ROUTE`).
 
     Raises:
-        ProblemError: `401 unauthenticated` for a request with no principal proof that
-            checks: no secret that matches a configured one, or no verified service account;
-            `403 forbidden` for a proof without the `refresh` grant.
+        ProblemError: `401 unauthenticated` for a request with no principal proof that passes
+            its check (no secret that matches a configured one, or no verified service account),
+            and `403 forbidden` for a proof without the `refresh` grant.
     """
     principal = principals.parse(request)
     proved = (

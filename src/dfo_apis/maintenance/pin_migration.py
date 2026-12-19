@@ -73,7 +73,7 @@ logged with its traceback and counted as `error`, and the run goes on to the nex
 rerun takes it again. A map row naming another target, a keep in flight, a failed keep and
 an error are failures (`PinMigration.failed`), and the command exits 1 for any.
 
-The run ends with a `RunOutcome` (`PinMigration.outcome`): every pin is found, completed as
+The run ends with a `RunOutcome` (`PinMigration.outcome`). Every pin is found, completed as
 `migrated` or `already_migrated`, or left under its outcome. `revoked`, `withdrawn` and
 `holder_gone` are out of scope (`OUT_OF_SCOPE`), since they leave nothing to keep. Every other
 skip leaves a pin with no v2 home, a derived frame and a derived rendering among them, and the
@@ -219,7 +219,7 @@ NO_PINS = "no_pins"
 
 ID_MAP_EMPTY = "id_map_empty"
 """The refusal of a run that finds a pin `dataset_unmapped` while the id map has no
-`spec_v1` row, as before `admin load-id-map` has run."""
+`spec_v1` row, such as before `admin load-id-map` has run."""
 
 SHORTFALLS = frozenset(
     {*(outcome.value for outcome in SKIPPED - FAILED - OUT_OF_SCOPE), NO_PINS, ID_MAP_EMPTY}

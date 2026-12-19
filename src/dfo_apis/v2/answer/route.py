@@ -408,8 +408,8 @@ async def stored_rows(
 
 def _unread_base_switch(request: ResolveRequest) -> contextlib.AbstractContextManager[None]:
     """Warn on an unread posted base for a parts body only
-    (`unread_base.warning_unread_bases`). A question body's base comes from the engine's own
-    reading of the words, which the caller never posted."""
+    (`unread_base.warning_unread_bases`). A question body posts no base, so the
+    engine's reading of the words supplies it."""
     if isinstance(request.input, ParsedInput):
         return warning_unread_bases()
     return contextlib.nullcontext()

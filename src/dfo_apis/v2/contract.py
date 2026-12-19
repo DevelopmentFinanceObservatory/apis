@@ -48,7 +48,7 @@ def _template(path: str) -> str:
 def served_openapi_bytes(operations: Collection[tuple[str, str]]) -> bytes:
     """The packaged document cut to `operations`, `(method, path)` pairs a deployment serves,
     rendered as the packaged file is (`scripts/sync_v2_openapi.py`). A path item keeps the
-    methods `operations` names and its other members; a path item left with no method is
+    methods `operations` names and its other members. A path item left with no method is
     dropped. Every member outside `paths` stays whole, so with every operation served the
     bytes are the packaged file's."""
     served = {(method.lower(), _template(path)) for method, path in operations}

@@ -14,7 +14,7 @@ in this order:
   `400 request_invalid`. Depth is counted on the bytes before parsing.
 
 The media type check runs on every route. The `Origin` check guards against a post from
-another site; route 5 builds its dependency with `check_origin=False`, and stays open to any
+another site. Route 5 builds its dependency with `check_origin=False` and stays open to any
 origin.
 """
 
@@ -101,8 +101,8 @@ def json_body(
     check_origin: bool = True,
     media_type: str = "application/json",
 ) -> Callable[[Request], Awaitable[object]]:
-    """A dependency that runs the request checks and returns the parsed JSON body: the `Origin`
-    first, then the `Content-Type`, then the encoding, size and depth of the body.
+    """A dependency that runs the request checks and returns the parsed JSON body. It checks the
+    `Origin` first, then the `Content-Type`, then the encoding, size and depth of the body.
 
     `media_type` is the `Content-Type` the route takes. `allowed_origins` is the first-party
     allow-list an `Origin` header must be on. `check_origin=False` skips the `Origin` check.

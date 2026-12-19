@@ -40,7 +40,7 @@
   (`drawing_router`) serves the frame view.
 - Route 11, `GET /v2/datasets/{id}/versions/{cv}/data`, answers a stored file by `302` to a
   storage URL signed for 5 minutes (`no-store`), and `format=json` by a page of rows read from
-  the row groups of the stored Parquet that contain them (`page_rows`), each `stat_var` the
+  the row groups of the stored Parquet that contain them (`page_table`), each `stat_var` the
   bare dcid as the CSV states it, in the `short` class, with
   a `page_token` bound to the version. A recorded object missing from the bucket answers
   `410 version_expired` with the rebuild request before any URL is signed, and a page past the
@@ -586,10 +586,9 @@ def version_drawing(
 def drawing_router(cell: RuntimeCell, *, principals: Callable[[], Principals]) -> APIRouter:
     """The dataset drawing operation (`DRAWING_PATH`), reading the runtime in `cell`. It admits
     a caller of `principals` with the `refresh` grant (`LIVE_REFRESH_PRINCIPAL`), which ai and
-    the website send, before the request is read, as
-    every first-party operation does (`service.first_party_route_class`): `401
-    unauthenticated` for a request with no principal proof and `403 forbidden` for a proof
-    without the grant, whatever its query."""
+    the website send, before the request is read, as every first-party operation does
+    (`service.first_party_route_class`). A request with no principal proof answers `401
+    unauthenticated` and a proof without the grant `403 forbidden`, whatever its query."""
     router = APIRouter(route_class=first_party_route_class(principals))
     site = PublicSiteSettings().public_site_url
 
@@ -844,11 +843,11 @@ def page_rows(table: pa.Table, enrichment: CsvEnrichment) -> list[dict[str, Any]
     cells, as the CSV's writer enriches them (`files.enriched_chunks`): each id bare, a unit as
     its text, then each role's label, code, code system and party columns. A cell the CSV leaves
     empty is null, and a text cell is the value before the CSV's spreadsheet escape
-    (`sanitize_csv_cell`), so a label the CSV writes as `'-` is `-` here. The ids, values and units are the version's. The label, code and party
-    columns come from `enrichment`, which route 11 reads from the graph when it serves the page
-    (`_page_enrichment`), so they can differ from the stored CSV's, read at the build. A
-    version kept by `migrate-pins` has empty enrichment columns in its stored CSV and labels in
-    its JSON rows."""
+    (`sanitize_csv_cell`), so a label the CSV writes as `'-` is `-` here. The ids, values and
+    units are the version's. The label, code and party columns come from `enrichment`, which
+    route 11 reads from the graph when it serves the page (`_page_enrichment`), so they can
+    differ from the stored CSV's, read at the build. A version kept by `migrate-pins` has empty
+    enrichment columns in its stored CSV and labels in its JSON rows."""
     frame = Frame(columns=tuple(table.column_names), table=table)
     return [
         {
@@ -866,7 +865,7 @@ def _page_enrichment(
     """The enrichment of one page, read from the graph when route 11 serves the page: the
     fields of the nodes the page names (`facts.frame_refs`, `facts.read_entity_fields`), so the
     read grows with the page and not the version, and the bound release's code index. The
-    page's label, code and party columns come from it; its ids, values and units are the
+    page's label, code and party columns come from it, and its ids, values and units are the
     version's. The read stops at `deadline`, an absolute `time.monotonic()` value.
 
     Raises:

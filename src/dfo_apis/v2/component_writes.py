@@ -733,7 +733,7 @@ def _withdraw(
 def _current_validator(read: Callable[[], Response]) -> tuple[str | None, bool]:
     """The validator an owner's plain read gives, and whether that read drew the component. A
     read that cannot draw it answers its problem with the withdrawal validator in `ETag` and
-    `current`; any other problem raises."""
+    `current`. Any other problem raises."""
     try:
         return read().headers.get("etag"), True
     except ProblemError as exc:

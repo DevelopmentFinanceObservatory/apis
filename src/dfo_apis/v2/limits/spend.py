@@ -13,10 +13,11 @@ Every call then draws its bound from what the answer reserved, in memory, and it
 gives back what it did not cost, so later calls draw it again. The answer is admitted or
 refused whole at that first reservation, before any call is sent. A call whose bound passes
 what the answer has left writes one more ledger reservation for the shortfall, logged at
-warning, and is refused only when the ledger refuses that reservation. When the answer's events end, on success,
-failure and cancellation alike, the route closes the scope (`close`), which settles the
-reservations once, to what the calls cost. A call whose outcome is unknown is charged its full
-draw. A reservation never settled is counted out by its slot (`ledger.RESERVATION_SLOT_S`).
+warning, and is refused only when the ledger refuses that reservation. When the answer's
+events end, on success, failure and cancellation alike, the route closes the scope (`close`),
+which settles the reservations once, to what the calls cost. A call whose outcome is unknown
+is charged its full draw. A reservation never settled is counted out by its slot
+(`ledger.RESERVATION_SLOT_S`).
 
 The answer's first reservation adds the parts not yet counted to the caller's daily `answer`
 count in the same statement, so a count and its reservation are written together or not at
@@ -134,9 +135,10 @@ class RequestSpend:
     outcome is unknown, which are charged their draw. `overshoot_micros` is what settled calls
     cost past their draws. `ledger_reserved_micros` is what the request reserved in the ledger,
     in `ledger_reservations` writes. `refusal` is the first refusal the ledger or the answer's
-    reservation raised, kept so the route answers it even where code between the route and the model call caught it.
-    `skipped_settles` counts the settlements and part releases the ledger skipped on a store
-    fault, every one of which leaves its reservation to its slot or its count in place.
+    reservation raised, kept so the route answers it even where code between the route and the
+    model call caught it. `skipped_settles` counts the settlements and part releases the ledger
+    skipped on a store fault, every one of which leaves its reservation to its slot or its count
+    in place.
     """
 
     def __init__(

@@ -88,14 +88,14 @@ not fail; the gate names it with its reason (`CitedGate.accepted`). An accept en
 matches no `v2_expired` pair of the inventory is a stale list and fails the gate
 (`CitedGate.unmatched_accepts`). The operator may accept `dataset_unmapped` as a whole with
 `--accept-shortfall dataset_unmapped` (`SHORTFALL_CLASSES`), and the run counts the pairs it
-covered. No other class can be accepted: each other failing class is one the backfill repairs
+covered. No other class can be accepted. Each other failing class is one the backfill repairs
 or a defect to fix, `rows_unproven` among them.
 
-The run ends with a `RunOutcome` (`CitedGate.outcome`): every pair is found, completed as
+The run ends with a `RunOutcome` (`CitedGate.outcome`). Every pair is found, completed as
 `kept` or accepted, or left under its class, with the excluded classes out of scope. A gate
-over a missing baseline would pass what it cannot judge, so it refuses: an inventory with no
+over a missing baseline would pass what it cannot judge, so it refuses. An inventory with no
 pair refuses as `inventory_empty`, and a pair classed `dataset_unmapped` while the id map has
-no `spec_v1` row, as before `admin load-id-map` has run, refuses as `id_map_empty`. Each
+no `spec_v1` row, such as before `admin load-id-map` has run, refuses as `id_map_empty`. Each
 refusal fails the gate unless the operator accepts its code (`--accept-shortfall`,
 `SHORTFALLS`), and the run names what it accepted.
 """
@@ -222,8 +222,9 @@ ACCEPT_UNMATCHED = "accept_unmatched"
 """The refusal of a gate given an accept entry that matches no `v2_expired` pair, a stale list."""
 
 SHORTFALL_CLASSES = frozenset({GateClass.DATASET_UNMAPPED})
-"""The failing classes an operator may accept as a whole by `--accept-shortfall`: a pair a live
-citer names whose dataset has no `spec_v1` mapping and no identity version 2 registration."""
+"""The failing classes an operator may accept as a whole by `--accept-shortfall`.
+`dataset_unmapped` is a pair a live citer names whose dataset has no `spec_v1` mapping and no
+identity version 2 registration."""
 
 SHORTFALLS = frozenset(
     {INVENTORY_EMPTY, ID_MAP_EMPTY, *(gate_class.value for gate_class in SHORTFALL_CLASSES)}
@@ -588,8 +589,8 @@ def cited_frames_gate(
 ) -> CitedGate:
     """Class every pair of the inventory (`classify`) and record the baselines the run could
     not establish (`baseline_refusals`). `accept_shortfalls` names the codes the operator
-    accepts (`SHORTFALLS`). `snapshots` reads the v1 records, `pinned` the pinned bucket, `working` the working bucket, `ai_frames` `ai`'s frame bucket,
-    `missing_components` names the
+    accepts (`SHORTFALLS`). `snapshots` reads the v1 records, `pinned` the pinned bucket,
+    `working` the working bucket, `ai_frames` `ai`'s frame bucket, `missing_components` names the
     component ids Presentation has no row of, `references` lists the pairs live references
     name, `export` is the verified conversation export, and `accepts` maps each pair the
     operator accepts to its reason. A pair whose judgement raises is classed `error`, and the

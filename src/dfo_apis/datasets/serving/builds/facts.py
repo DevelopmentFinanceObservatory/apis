@@ -1,7 +1,7 @@
 """The facts of a v2 version, computed in its build before publication and frozen with it.
 
 Stored facts carry `facts_format` (`FACTS_FORMAT`), the shape this module writes. They leave
-out the trace and a derived version's inputs: route 10 renders the trace at read
+out the trace and a derived version's inputs. Route 10 renders the trace at read
 (`trace_facts`) from the version row's manifest, window end and recorded sources, and the
 inputs from the row's `inputs`. Every stored document carries the marker and neither member
 (`1023_v2_version_stored_facts.sql` rewrote the documents stored before it).
