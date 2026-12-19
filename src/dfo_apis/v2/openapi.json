@@ -3819,6 +3819,17 @@
        }
       }
      },
+     "308": {
+      "description": "A current old alias redirects to the drawing of its canonical component and maps any requested legacy revision.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "Location": {
+        "$ref": "#/components/headers/Location"
+       }
+      }
+     },
      "400": {
       "$ref": "#/components/responses/Problem"
      },
@@ -11966,11 +11977,11 @@
      },
      "title": {
       "type": "string",
-      "maxLength": 120
+      "description": "The title as stored. A create or patch takes at most 120 characters. A component mapped from a v1 card or share keeps that card's or share's title whole, which can be longer."
      },
      "text": {
       "type": "string",
-      "maxLength": 1000
+      "description": "The text as stored. A create or patch takes at most 1000 characters. A component mapped from a v1 card keeps that card's text whole, which can be longer."
      },
      "source": {
       "$ref": "#/components/schemas/ComponentSource"
