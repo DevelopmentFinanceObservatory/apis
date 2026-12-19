@@ -3,11 +3,13 @@ job, the request the steps make, the derived version id and its publication."""
 
 from __future__ import annotations
 
+import contextvars
 import dataclasses
 import json
 import os
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import cast
 
@@ -15,6 +17,7 @@ import httpx
 import pytest
 from dfo_spec_kit.identity import IDENTITY_VERSION, mint_spec_id
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from dfo_apis.datasets.analysis.builds.build import read_version_frame
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -1363,17 +1366,47 @@ def test_an_expired_fixed_derive_is_priced_over_its_recorded_inputs(rig, monkeyp
 
 
 def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> list:
-    """Route 8's inline jobs, held unstarted until the test starts them (`_start_inline`)."""
+    """Route 8's inline runs, held unstarted until the test starts them (`_start_inline`)."""
     held: list = []
-    monkeypatch.setattr(builds, "_start_inline", lambda runtime, job: held.append(job))
+    monkeypatch.setattr(builds, "_start_inline", lambda runtime, run: held.append(run))
     return held
 
 
-def _run_held(rig, job) -> None:
-    """Start the held inline `job` as route 8 would, and wait for it to end."""
-    _START_INLINE(rig.runtime, job)
+def _waiting_post(rig, dataset_id: str, headers: dict[str, str]) -> Callable[[], Response]:
+    """Post a version request with the default wait on a thread of its own, under the test's
+    bound release, once its inline run is held (`_held_inline`), and return a call that joins
+    the thread and gives the response."""
+    answers: list[Response] = []
+
+    def post() -> None:
+        answers.append(
+            rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=headers)
+        )
+
+    thread = threading.Thread(target=contextvars.copy_context().run, args=(post,))
+    thread.start()
+
+    def answer() -> Response:
+        thread.join(60)
+        [response] = answers
+        return response
+
+    return answer
+
+
+def _first_held(held: list):
     deadline = time.monotonic() + 30
-    while rig.runtime.job_store.get(job.id).status not in ("succeeded", "failed"):
+    while not held:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    return held[0]
+
+
+def _run_held(rig, run) -> None:
+    """Start the held inline `run` as route 8 would, and wait for its job to end."""
+    _START_INLINE(rig.runtime, run)
+    deadline = time.monotonic() + 30
+    while rig.runtime.job_store.get(run.job.id).status not in ("succeeded", "failed"):
         assert time.monotonic() < deadline
         time.sleep(0.05)
 
@@ -1390,21 +1423,22 @@ def test_a_signed_in_caller_joining_an_anonymous_callers_job_gets_its_result(
     fixed = _fixed_derive(rig, (base, first))
     monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
     held = _held_inline(rig, monkeypatch)
-    started = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_NO_WAIT)
-    assert started.status_code == 202, started.text
+    started = _waiting_post(rig, fixed, _JSON)
+    run = _first_held(held)
     # The input grows past the anonymous cap before the attempt runs.
     _stored_rows(first, 250)
 
-    refused = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_NO_WAIT)
+    refused = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_JSON)
     joined = rig.client.post(
         f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
     )
-    [job] = held
-    _run_held(rig, job)
+    _run_held(rig, run)
+    built = started()
 
+    assert built.status_code == 201, built.text
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
-    assert joined.json()["id"] == started.json()["id"] == job.id
-    assert rig.runtime.job_store.get(job.id).status == "succeeded"
+    assert joined.json()["id"] == run.job.id
+    assert rig.runtime.job_store.get(run.job.id).status == "succeeded"
 
 
 def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
@@ -1417,18 +1451,19 @@ def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
     fixed = _fixed_derive(rig, (base, first))
     _with_budget(rig, 200)
     held = _held_inline(rig, monkeypatch)
-    started = rig.client.post(
-        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
-    )
-    assert started.status_code == 202, started.text
+    started = _waiting_post(rig, fixed, {**_JSON, **_SIGNED_IN})
+    run = _first_held(held)
     _stored_rows(first, 250)
 
-    [job] = held
-    _run_held(rig, job)
+    _run_held(rig, run)
+    answered = started()
+    job = run.job
     again = rig.client.post(
         f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
     )
 
+    # The waiting request answers the failure its attempt stored.
+    assert (answered.status_code, answered.json()["code"]) == (503, "service_unavailable")
     problem = rig.runtime.job_store.get(job.id).problem
     assert (problem["status"], problem["code"], problem["action"]) == (
         503,
@@ -1439,6 +1474,46 @@ def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
     assert again.status_code == 202, again.text
     assert again.json()["id"] != job.id
     assert again.json()["status"] == "queued"
+
+
+def test_a_derived_build_whose_input_outlives_the_wait_hands_both_jobs_off(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The input build runs inline in the derived job's slot and keeps adding rows past the
+    request's wait: it hands its own job off, and the derived job, finding that job live, hands
+    itself off. Neither job fails or spends an attempt."""
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    started = threading.Event()
+
+    def build(**kwargs):
+        started.set()
+        give_up = time.monotonic() + 10
+        while time.monotonic() < give_up:
+            kwargs["progress"].add(0)
+            time.sleep(0.02)
+        raise AssertionError("the input build was never stopped")
+
+    monkeypatch.setattr(v2_jobs, "build_and_publish", build)
+
+    accepted = rig.client.post(
+        f"/v2/datasets/{following}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=1"},
+    )
+    _wait_until(lambda: rig.runtime.slots.busy == 0)
+
+    assert accepted.status_code == 202, accepted.text
+    assert accepted.json()["status"] == "queued"
+    assert started.is_set()
+    rows = _sql(
+        "SELECT dataset, id = %s, state, attempt_count - deferrals, dispatched_at IS NOT NULL, "
+        "problem FROM datasets.operation WHERE kind = 'build' ORDER BY dataset",
+        accepted.json()["id"],
+    )
+    assert rows == sorted(
+        [(base, False, "pending", 0, True, None), (following, True, "pending", 0, True, None)]
+    )
 
 
 @pytest.mark.parametrize(

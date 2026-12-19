@@ -19,6 +19,8 @@
   bounded by its own timeouts, and when they end past the deadline the route answers the job
   with no `Preference-Applied`. `Prefer: wait=0` asks for no wait: the route answers the job
   once it is dispatched, with `Preference-Applied: wait=0`. A failed job answers its problem.
+  A build runs inline only while the request waits, and one still running as the wait ends, on
+  any exit of the route, goes to the worker (`builds.end_inline`).
   Before any of that past the dataset id and the caller, it admits the request as `build`
   (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of its
   daily count, or answering `429` with `Retry-After`. Every response from there on has the
@@ -71,12 +73,14 @@ alone. A dataset id outside the `spec_` grammar, or an
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import math
 import re
 import time
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, ExitStack
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -93,8 +97,15 @@ from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.database.v2_versions import Version, VersionCursor
-from dfo_apis.v2.builds import Served, quarantined, request_version, serving_release
+from dfo_apis.v2.builds import (
+    Served,
+    end_inline,
+    quarantined,
+    request_version,
+    serving_release,
+)
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
 from dfo_apis.v2.jobs import (
@@ -250,6 +261,16 @@ def _stored_version(runtime: DatasetsRuntime, version_id: str) -> Version | None
         return v2_versions.get_version(tx, version_id)
 
 
+def _open_wait(runtime: DatasetsRuntime, caller: V2Caller) -> AbstractContextManager[bool]:
+    """The caller's open wait, in the wait class or the legacy waits as `wait_slot` takes it,
+    yielding whether one was free. It refuses nothing where `wait_slot` refuses a full wait
+    class."""
+    admission = current_classes()
+    if admission is None:
+        return runtime.waits.holding(caller.key)
+    return admission.waiting(caller.key, caller.tier)
+
+
 def datasets_router(
     cell: RuntimeCell | None = None, *, allowed_origins: frozenset[str] = frozenset()
 ) -> APIRouter:
@@ -303,13 +324,35 @@ def datasets_router(
         # counts admission, the build's start, its dispatch and every poll.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
         deadline = wait_deadline(wait) if wait else None
-        outcome = await request_version(
-            runtime,
-            dataset_id=dataset_id,
-            caller=caller,
-            priority="background" if priority else "foreground",
-            rebuild=rebuild,
-        )
+        waiting = ExitStack()
+        held = False
+
+        def hold_wait() -> float | None:
+            # The wait opens before the job exists, so only a request that waits builds inline.
+            # A signed-in request with no free wait goes to the worker; an anonymous one meets
+            # the wait class's refusal.
+            nonlocal held
+            if priority is None and deadline is not None and time.monotonic() < deadline:
+                held = waiting.enter_context(
+                    wait_slot(runtime.waits, caller)
+                    if caller.tier is Tier.ANONYMOUS
+                    else _open_wait(runtime, caller)
+                )
+            return deadline if held else None
+
+        try:
+            outcome = await request_version(
+                runtime,
+                dataset_id=dataset_id,
+                caller=caller,
+                priority="background" if priority else "foreground",
+                rebuild=rebuild,
+                hold_wait=hold_wait,
+                wait_declined=priority is None and wait == 0,
+            )
+        except BaseException:
+            waiting.close()
+            raise
         if isinstance(outcome, Served):
             return await blocking(
                 _version_response,
@@ -322,12 +365,24 @@ def datasets_router(
             )
         job = outcome.job
         headers = admitted.window.headers()
-        if priority is None and (deadline is None or time.monotonic() < deadline):
-            with wait_slot(runtime.waits, caller) as admitted:
-                if admitted:
-                    if deadline is not None:
+        with waiting:
+            try:
+                if held:
+                    assert deadline is not None
+                    # When admission and the dispatch end past the deadline, the route does
+                    # not wait, and the job answers without `Preference-Applied`.
+                    if time.monotonic() < deadline:
                         job = await wait_for_job(runtime, job, deadline=deadline)
-                    headers["Preference-Applied"] = f"wait={wait}"
+                        headers["Preference-Applied"] = f"wait={wait}"
+                elif priority is None and deadline is None:
+                    # `wait=0` holds an open wait only to say it applied it.
+                    with _open_wait(runtime, caller) as admitted_wait:
+                        if admitted_wait:
+                            headers["Preference-Applied"] = "wait=0"
+            finally:
+                if outcome.inline is not None:
+                    # Off the event loop: it waits up to `builds.INLINE_STOP_SECONDS` for the build.
+                    job = await asyncio.to_thread(end_inline, runtime, outcome.inline, job)
         if job.status == "succeeded" and job.result_version is not None:
             built = await blocking(_stored_version, runtime, job.result_version)
             if built is not None:

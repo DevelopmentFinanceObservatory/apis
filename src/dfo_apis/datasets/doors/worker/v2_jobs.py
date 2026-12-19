@@ -24,7 +24,10 @@ progress every `build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the 
 synchronous call would answer (`job_problem` of `classify_definition_exception`, with its pointer and wait), a version 2
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, an
 unclassified failure with `internal_error`. An attempt that lost its job stops at its next
-chunk and writes nothing more.
+chunk and writes nothing more. An inline attempt whose request stopped waiting for it
+(`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
+failing it. Past that point an error hands the job off too, unless its problem is one a
+retry cannot clear (`_is_refusal`), which fails the job as it would at any time.
 A publication that wrote the version row hands its file jobs to `BuildServices.dispatch`,
 and one that moved the head of a dataset that live share slots keep a version of hands it
 its pass job too.
@@ -50,7 +53,9 @@ version the named version recorded the same way, as a fixed input of its recorde
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
-derived job's slot. When the input's job is live in another caller's hands, the derived job
+derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
+request hands its own job off, and the derived job, which then finds that job live, hands
+itself off in turn. When the input's job is live in another caller's hands, the derived job
 goes back on the queue waiting on that job (`LiveJobStore.defer`), using no attempt, and frees
 its slot. The input job's finish
 dispatches it (`dispatch.dispatch_waiters`), and its next attempt reads the input's outcome. The `recover` task's re-dispatch of a queued job stays the
@@ -88,7 +93,7 @@ other failure leaves the lease to lapse, and the recovery runs the file again.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Protocol
@@ -211,6 +216,18 @@ OVER_SYNC_BUDGET: Mapping[str, object] = {
     "detail": "The build grew past what runs while you wait. Ask again to queue it.",
     "retry_after": 1,
 }
+
+
+@dataclass(frozen=True)
+class InlineStop:
+    """How an inline attempt ends once its request stops waiting for it: `stopped` answers
+    whether that has happened, and `hand_off` hands the job it is given to the worker
+    (`dfo_apis.v2.builds`). The attempt itself calls `hand_off`, so the hand-off happens
+    however late the request's route runs, and before the attempt can fail the job. A derived
+    attempt passes the same stop to the input builds it runs, which hand off their own jobs."""
+
+    stopped: Callable[[], bool]
+    hand_off: Callable[[Job], object]
 
 
 @dataclass(frozen=True)
@@ -405,19 +422,31 @@ def run_build_job(
     deps: DefinitionDeps,
     services: BuildServices,
     inline: bool = False,
+    stop: InlineStop | None = None,
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
     it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its
-    process, where a derived build past the synchronous budget does not run."""
+    process, where a derived build past the synchronous budget does not run. With `stop`, once
+    `stop.stopped()` answers true the build stops at its next chunk (`JobProgress`), and an
+    attempt that then stops, or raises an error other than a problem a retry cannot clear
+    (`_is_refusal`), calls `stop.hand_off` in place of failing the job."""
     try:
-        _run_build(job=job, job_store=job_store, deps=deps, services=services, inline=inline)
+        _run_build(
+            job=job, job_store=job_store, deps=deps, services=services, inline=inline, stop=stop
+        )
     finally:
         _dispatch_waiters(job.id, job_store=job_store, services=services)
 
 
 def _run_build(
-    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices, inline: bool
+    *,
+    job: Job,
+    job_store: JobStore,
+    deps: DefinitionDeps,
+    services: BuildServices,
+    inline: bool,
+    stop: InlineStop | None,
 ) -> None:
     recorded: v2_versions.Version | None = None
     repairable = False
@@ -430,7 +459,9 @@ def _run_build(
             return
         # Publication repairs the files of an unexpired row only. An expired one is refreshed.
         repairable = recorded.expires_at is None or recorded.expires_at > read_at
-    progress = JobProgress(job=job, job_store=job_store)
+    progress = JobProgress(
+        job=job, job_store=job_store, stopped=None if stop is None else stop.stopped
+    )
     try:
         lost = _lost_files(services, recorded) if recorded is not None and repairable else None
         with progress.writing():
@@ -446,6 +477,7 @@ def _run_build(
                     progress=progress,
                     lost=lost,
                     inline=inline,
+                    stop=stop,
                 )
                 if outcome is None:
                     return
@@ -459,6 +491,15 @@ def _run_build(
                     lost=lost,
                 )
     except MaterialisationCancelled:
+        if stop is not None and stop.stopped():
+            logger.info(
+                "Datasets job %r: inline attempt %d stopped with its request's wait; handing "
+                "it to the worker",
+                job.id,
+                job.attempt_count,
+            )
+            stop.hand_off(job)
+            return
         logger.warning(
             "Datasets job %r: attempt %d lost the job to another attempt; it stops here",
             job.id,
@@ -466,6 +507,18 @@ def _run_build(
         )
         return
     except Exception as exc:
+        if stop is not None and stop.stopped() and not _is_refusal(exc):
+            # Past its request's wait the attempt's deadline is the likeliest cause: the job
+            # goes to the worker, whose run has a deadline of its own.
+            logger.warning(
+                "Datasets job %r: inline attempt %d raised after its request's wait; handing "
+                "it to the worker",
+                job.id,
+                job.attempt_count,
+                exc_info=True,
+            )
+            stop.hand_off(job)
+            return
         _fail(job, job_store=job_store, exc=exc)
         return
     if isinstance(outcome, Superseded):
@@ -571,10 +624,13 @@ def _derived_outcome(
     progress: JobProgress,
     lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
     inline: bool,
+    stop: InlineStop | None,
 ) -> Publication | None:
     """Check the tree's cost and the job it waited on, take the input versions, record them
     on the job and build the derived version, as the module docstring describes, repairing the
-    row whose files are `lost`. `None` when the job failed or went back on the queue."""
+    row whose files are `lost`. The input builds run under `stop`, and an input job that is
+    live once `stop` has stopped the attempt raises `MaterialisationCancelled`, so the attempt
+    hands the job off. `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
         job, definition=definition, recorded=recorded, job_store=job_store, services=services
     ):
@@ -591,11 +647,16 @@ def _derived_outcome(
     try:
         if recorded is not None:
             versions = _recorded_versions(
-                recorded, job=job, job_store=job_store, deps=deps, services=services
+                recorded, job=job, job_store=job_store, deps=deps, services=services, stop=stop
             )
         else:
             versions = input_versions(
-                definition, job=job, job_store=job_store, deps=deps, services=services
+                definition,
+                job=job,
+                job_store=job_store,
+                deps=deps,
+                services=services,
+                stop=stop,
             )
     except InputBuildFailed as failed:
         problem = failed.problem
@@ -604,6 +665,7 @@ def _derived_outcome(
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
+        progress.raise_if_cancelled()
         _defer(job, building.input_job, job_store=job_store, services=services)
         return None
     inputs_recorded = {name: version.version_id for name, version in versions.items()}
@@ -718,9 +780,10 @@ def _recorded_versions(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    stop: InlineStop | None,
 ) -> dict[str, InputVersion]:
     """The input versions `recorded` names, each taken as a fixed input of the dataset its row
-    records (`_fixed_version`), so an expired one is rebuilt.
+    records (`_fixed_version`), so an expired one is rebuilt under `stop`.
 
     Raises:
         InputBuildFailed: An input's row is gone, its rebuild failed or returned another
@@ -741,6 +804,7 @@ def _recorded_versions(
                 job_store=job_store,
                 deps=deps,
                 services=services,
+                stop=stop,
             )
         except InputBuildFailed as failed:
             failed.input_name = name
@@ -755,9 +819,10 @@ def input_versions(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    stop: InlineStop | None,
 ) -> dict[str, InputVersion]:
     """The version of every input of the canonical derived `definition` a build of `job` reads,
-    each input built first where the module docstring says.
+    each input built first where the module docstring says, under `stop`.
 
     Raises:
         InputBuildFailed: An input's build failed, or a fixed input rebuilt to another `cv_`.
@@ -767,11 +832,17 @@ def input_versions(
         try:
             if isinstance(value, str):
                 versions[name] = _followed_version(
-                    value, job=job, job_store=job_store, deps=deps, services=services
+                    value, job=job, job_store=job_store, deps=deps, services=services, stop=stop
                 )
             else:
                 versions[name] = _fixed_version(
-                    name, value, job=job, job_store=job_store, deps=deps, services=services
+                    name,
+                    value,
+                    job=job,
+                    job_store=job_store,
+                    deps=deps,
+                    services=services,
+                    stop=stop,
                 )
         except InputBuildFailed as failed:
             failed.input_name = name
@@ -786,6 +857,7 @@ def _followed_version(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    stop: InlineStop | None,
 ) -> InputVersion:
     release = current_release()
     serving = ServingRelease.of(release)
@@ -808,7 +880,13 @@ def _followed_version(
         assert latest is not None
         return InputVersion(dataset_id=dataset_id, version_id=latest.version_id)
     built = _input_build(
-        dataset_id, mode="latest", job=job, job_store=job_store, deps=deps, services=services
+        dataset_id,
+        mode="latest",
+        job=job,
+        job_store=job_store,
+        deps=deps,
+        services=services,
+        stop=stop,
     )
     return InputVersion(dataset_id=dataset_id, version_id=built)
 
@@ -821,6 +899,7 @@ def _fixed_version(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    stop: InlineStop | None,
 ) -> InputVersion:
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
@@ -840,6 +919,7 @@ def _fixed_version(
         job_store=job_store,
         deps=deps,
         services=services,
+        stop=stop,
     )
     if rebuilt != version_id:
         raise InputBuildFailed(
@@ -870,10 +950,12 @@ def _input_build(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    stop: InlineStop | None,
     recorded: v2_versions.Version | None = None,
 ) -> str:
     """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
-    in the derived job's slot.
+    in the derived job's slot, under the derived attempt's `stop`, so it hands its own job off
+    when that stops it.
 
     Raises:
         InputBuildFailed: The build failed.
@@ -893,7 +975,7 @@ def _input_build(
         caller=job.caller,
     )
     if inserted and input_job.state == "running":
-        run_build_job(job=input_job, job_store=job_store, deps=deps, services=services)
+        run_build_job(job=input_job, job_store=job_store, deps=deps, services=services, stop=stop)
         current = job_store.get(input_job.id)
         assert current is not None
     else:
@@ -1240,6 +1322,22 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
     }
 
 
+def _is_refusal(exc: Exception) -> bool:
+    """Whether `_fail` records `exc` as a problem a retry cannot clear: the build core cannot
+    read the definition (`DefinitionNotBuildable`), or the classifier gives it a problem
+    (`classify_definition_exception`) that is not retryable. An unclassified error, a
+    retryable problem and a classifier that raises answer `False`."""
+    if isinstance(exc, DefinitionNotBuildable):
+        return True
+    try:
+        with bound_registry_endpoint("datasets.mint"):
+            spec = classify_definition_exception(exc)
+    except Exception:
+        logger.exception("Datasets: classifying the failure %r raised", exc)
+        return False
+    return spec is not None and not spec.retryable
+
+
 def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
     if isinstance(exc, DefinitionNotBuildable):
@@ -1289,6 +1387,7 @@ __all__ = [
     "OVER_SYNC_BUDGET",
     "REBUILD_MODE_PREFIX",
     "VERSION_GONE",
+    "InlineStop",
     "JobRunner",
     "TreeEstimate",
     "ceiling_problem",
