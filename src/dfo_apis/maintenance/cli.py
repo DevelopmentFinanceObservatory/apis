@@ -121,8 +121,8 @@ earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id whos
 has no option or a rendering, kind `ops` and support
 `rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
 proved (`ops_proof.write_redirects`). It names what each write did, or `held`, in the
-report's `redirects` and the line's counts, and exits 1 when a write is refused.
-`--dry-run` reads recipes only,
+report's `redirects` and the line's counts, and exits 1 when a write is refused or a bare
+`ops_` id is left unproven. `--dry-run` reads recipes only,
 writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_` ids, how many
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
@@ -225,12 +225,15 @@ is a `WARNING` when one covered a pair.
 An `--accept` not of the form `DATASET_ID@VERSION_ID=REASON` exits 2 as argparse does. It reads
 the settings `backfill-cited-frames` reads.
 
-`admin repair-definition-rows` runs by hand, with identity version 2 on
-(`dfo_apis.maintenance.definition_repair`). It deletes each identity version 2 definition row
-whose definition route 8 would not read as defining its dataset, and writes one
-`datasets_definition_rows_repaired` line with the rows checked and deleted. The routes already
-read such a row as absent and the next answer naming the dataset writes it again, so the run
-only removes them sooner. A second run deletes nothing.
+`admin repair-definition-rows [--dry-run]` runs by hand, with identity version 2 on
+(`dfo_apis.maintenance.definition_repair`). It rewrites each identity version 2 definition row
+whose canonical form hashes to its key to that form, deletes each row that defines no dataset,
+counts the stored derived definitions the published derived schema refuses, and writes one
+`datasets_definition_rows_repaired` line with the rows checked, rewritten and deleted, that
+count and whether it was a dry run. Route 8 reads a row in another form as no row, and only an
+answer naming the dataset rewrites it, so a dataset only a saved link names reads 404 until
+the run. `--dry-run` writes nothing and counts the same. A second run rewrites and deletes
+nothing.
 
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
@@ -1280,10 +1283,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_gate.set_defaults(
         run=functools.partial(cited_frames_gate_command, references=reference_citers)
     )
-    admin_tasks.add_parser(
+    repair_rows = admin_tasks.add_parser(
         "repair-definition-rows",
-        help="delete the identity version 2 definition rows that do not define their dataset",
-    ).set_defaults(run=repair_definition_rows_command)
+        help="make the identity version 2 definition rows canonical and delete those that "
+        "define no dataset",
+    )
+    repair_rows.add_argument("--dry-run", action="store_true")
+    repair_rows.set_defaults(run=repair_definition_rows_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "

@@ -383,6 +383,40 @@ def _unread_spec1() -> StoredDefinition:
     )
 
 
+def _public_form_v2() -> StoredDefinition:
+    """A version 2 base kept in its public form, a null provenance facet that the engine
+    projection cannot hold, which the describe entry cannot state."""
+    return StoredDefinition(
+        spec_id=_BASE_ID,
+        schema_version=1,
+        identity={
+            "facets": {"provenance": None},
+            "identity_version": 2,
+            "roles": {"recipient": ["country/KEN"]},
+            "shape": {"variable": "MalariaGrantDisbursements"},
+            "window": {"kind": "all"},
+        },
+        identity_bytes=b"{}",
+        identity_digest="0" * 64,
+        identity_version="2",
+    )
+
+
+def test_a_base_in_its_public_form_is_refused_as_unreadable():
+    """A version 2 base kept in its public form names no inputs, so the options and whole
+    edits refuse it as a base this process does not read (`unreadable_base`), with the problem
+    route 5's set and clear give an unread base."""
+    with pytest.raises(ProblemError) as refused:
+        stored_base(_known(_public_form_v2(), "2"))
+
+    expected = whole_edit.unreadable_base(_BASE_ID)
+    assert (refused.value.code, refused.value.pointer, refused.value.detail) == (
+        expected.code,
+        expected.pointer,
+        expected.detail,
+    )
+
+
 @pytest.mark.parametrize(
     "known",
     [

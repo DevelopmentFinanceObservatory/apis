@@ -508,7 +508,25 @@ gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project
 
 ### Definition rows stored in another form
 
-An identity version 2 definition row can be stored in another form: a payload that canonicalises to its key under the identity rules while its own RFC 8785 bytes hash to another id. Any store where identity version 2 was on with route 4 mounted can hold such rows, since route 4 writes the rows an answer names whatever `DFO_V2_DEFINITION_ROWS` says. The routes read such a row as no row: `GET /v2/datasets/{id}`, an edit naming the id as its base, and a route 8 build that promotes it answer `404 dataset_unknown` when no registered dataset stands for the id, with an error log line naming it, and serve none of its bytes. The next answer naming the dataset writes its row again in the registry form (`naming.Named.put`), and the id then reads. `admin repair-definition-rows`, run with `DFO_V2_IDENTITY=true` on the execution, only removes such rows sooner: it deletes every row that fails the read, writes one `datasets_definition_rows_repaired` line with the rows checked and deleted, and exits 1 writing nothing while the setting is off in its own run. A second run deletes nothing.
+An identity version 2 definition row is stored in another form when its payload canonicalises to its key under the identity rules while its own RFC 8785 bytes hash to another id, for example recipients out of order or a definition in Search's engine form. Any store where identity version 2 was on with route 4 mounted can hold such rows, since route 4 writes the rows an answer names whatever `DFO_V2_DEFINITION_ROWS` says, and a revision of `SERVICE_APIS` whose route 4 writes a row without the canonical check in `naming.Named.put` writes them.
+
+The routes read such a row as no row. `GET /v2/datasets/{id}`, an edit naming the id as its base, and a route 8 build that promotes it answer `404 dataset_unknown` when no registered dataset stands for the id, write one error line naming the definition row and the id, and serve none of its bytes. A row that defines no dataset at all, one whose definition hashes to another id or that the grammar does not read, reads the same way.
+
+Three things rewrite a row to its canonical form: an answer that names the dataset through route 4 (`naming.Named.put`), Search's confirm of an id an answer names without minting it (`definition_rows.confirm_definitions`, while identity version 2 is on), and `admin repair-definition-rows`. A route 8 read, an edit and a build write no row. An id that only a saved link names therefore stays unknown until the repair runs, so the repair runs once on each store where identity version 2 was on with route 4 mounted, after every revision that writes rows in another form has stopped serving. Run it with `--dry-run` first:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --update-env-vars=DFO_V2_IDENTITY=true --args=admin,repair-definition-rows,--dry-run
+```
+
+Then run it again without the flag:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --update-env-vars=DFO_V2_IDENTITY=true --args=admin,repair-definition-rows
+```
+
+The repair checks every identity version 2 row, expired or not, in batches of 500 rows, one transaction each. It rewrites a row whose canonical form under the current rules hashes to its key to that form, keeping its expiry, and deletes a row that defines no dataset. It also counts the datasets with a stored derived definition, in the registry or in a row, past the step bounds the published derived schema states, such as `last: 20000`. Such a dataset still reads, with a body that schema refuses, and no build of it compiles. The run writes one error line naming each. It writes one `datasets_definition_rows_repaired` line with `checked`, `rewritten`, `deleted`, `derived_out_of_bounds` and `dry_run`. `--dry-run` writes nothing and counts the same. A row another transaction holds is skipped and checked on the next run, and a second run rewrites and deletes nothing. The command exits 0 once every row is checked, out-of-bounds derived definitions included, and exits 1, writing a `datasets_maintenance_failed` line and nothing else, while identity version 2 is off in its own run.
 
 ### Cited frames
 

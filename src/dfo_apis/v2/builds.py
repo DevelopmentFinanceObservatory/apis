@@ -155,9 +155,8 @@ from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
-    StoredBytesMismatch,
 )
-from dfo_apis.stores.specs.identity import row_identity
+from dfo_apis.stores.specs.identity import read_row
 from dfo_apis.stores.specs.registry import (
     InputMissing,
     InputWithdrawn,
@@ -603,14 +602,10 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         raise _registry_unavailable() from None
     if row.identity_version != 2 or mint_version() != 2:
         return None
-    try:
-        canonical = row_identity(dataset_id, row.definition).identity_bytes
-    except StoredBytesMismatch:
-        logger.error("definition row of %s does not hash to it and is not promoted", dataset_id)
+    read = read_row(dataset_id, row.definition)
+    if read is None:
         return None
-    except IdentityError as exc:
-        logger.warning("definition row of %s does not promote: %s", dataset_id, exc.category)
-        return None
+    canonical = read.identity_bytes
     try:
         store_definition(store, dataset_id=dataset_id, canonical=canonical)
     except InputWithdrawn as withdrawn:
@@ -634,7 +629,7 @@ def _promote_spec1(store: DatasetStore, dataset_id: str, definition: object) -> 
             supplied_spec_id=dataset_id,
         )
     except (SpecIdMismatch, IdentityError) as exc:
-        logger.warning("definition row of %s does not promote: %s", dataset_id, exc)
+        logger.error("definition row of %s does not promote: %s", dataset_id, exc)
         return None
     return SPEC1
 
