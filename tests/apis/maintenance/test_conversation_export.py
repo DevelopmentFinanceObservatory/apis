@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from google.api_core.exceptions import Forbidden
 
 from dfo_apis.maintenance.conversation_export import (
     ExportRefused,
@@ -52,10 +53,20 @@ def _encode(*, pairs_declared: int = len(_PAIRS), lines: list[dict] | None = Non
     ).encode()
 
 
-def _bucket(tmp_path: Path, data: bytes) -> DirectoryObjects:
+_DENIED = b"denied"
+"""A bucket whose read the store refuses, as without the identity's grant."""
+
+
+def _denied(object_name: str) -> bytes:
+    raise Forbidden(f"GET {object_name}: storage.objects.get denied")
+
+
+def _bucket(tmp_path: Path, data: bytes | None) -> DirectoryObjects:
+    """`ai`'s frame bucket holding `data` under `_NAME`, or no object with `None`."""
     path = tmp_path / "ai" / _NAME
     path.parent.mkdir(parents=True)
-    path.write_bytes(data)
+    if data is not None:
+        path.write_bytes(data)
     return DirectoryObjects(tmp_path / "ai")
 
 
@@ -79,22 +90,41 @@ def test_an_export_with_its_digest_count_and_age_reads_every_pair_and_role(tmp_p
 @pytest.mark.parametrize(
     ("data", "digest_of", "age", "reason"),
     [
+        (None, _encode(), timedelta(hours=1), Refusal.UNREADABLE),
+        (_DENIED, _encode(), timedelta(hours=1), Refusal.UNREADABLE),
         (_encode(), _encode() + b"\n", timedelta(hours=1), Refusal.DIGEST_MISMATCH),
         (_encode(pairs_declared=3), None, timedelta(hours=1), Refusal.PAIR_COUNT_MISMATCH),
         (_encode(lines=_PAIRS[:1]), None, timedelta(hours=1), Refusal.PAIR_COUNT_MISMATCH),
         (_encode(), None, timedelta(hours=24, seconds=1), Refusal.STALE),
     ],
-    ids=["digest", "header-count-above", "line-dropped", "older-than-a-day"],
+    ids=[
+        "absent",
+        "permission-denied",
+        "digest",
+        "header-count-above",
+        "line-dropped",
+        "older-than-a-day",
+    ],
 )
 def test_a_tampered_or_stale_export_is_refused(
-    tmp_path: Path, data: bytes, digest_of: bytes | None, age: timedelta, reason: Refusal
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    data: bytes | None,
+    digest_of: bytes | None,
+    age: timedelta,
+    reason: Refusal,
 ):
+    bucket = _bucket(tmp_path, None if data is _DENIED else data)
+    if data is _DENIED:
+        monkeypatch.setattr(bucket, "read", _denied)
     with pytest.raises(ExportRefused) as refused:
         read_conversation_export(
-            _bucket(tmp_path, data),
+            bucket,
             _NAME,
-            sha256=hashlib.sha256(digest_of or data).hexdigest(),
+            sha256=hashlib.sha256(digest_of or data or b"").hexdigest(),
             now=_GENERATED + age,
         )
 
     assert refused.value.reason is reason
+    if data is _DENIED:
+        assert "Forbidden" in str(refused.value)

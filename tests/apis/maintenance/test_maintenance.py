@@ -467,16 +467,25 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
-    # The v2 retention runs on the same store; its SQL is covered against Postgres
-    # (`test_expiry_live`).
+    # The v2 retention and the memo and daily count cleanups run on the same store; their SQL
+    # is covered against Postgres (`test_expiry_live`, `test_answer_memo_live`,
+    # `test_ledger_live`). The component write cleanup runs only with Presentation's database
+    # configured, which this job environment leaves out.
     retained: list[object] = []
     monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: retained.append(store))
+    cleaned: list[object] = []
+    monkeypatch.delenv("PRESENTATION_STORE_RUNTIME_DB_USER", raising=False)
+    monkeypatch.setattr(upkeep, "delete_expired_memos", lambda store: cleaned.append(store) or 0)
+    monkeypatch.setattr(
+        upkeep, "delete_aged_daily_counts", lambda *, store: cleaned.append(store) or 0
+    )
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
         fake.close()
 
     assert retained == [fake]
+    assert cleaned == [fake, fake]
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [
@@ -2008,6 +2017,46 @@ def test_the_cited_frames_gate_refuses_a_pair_accepted_twice_before_it_reads_a_s
     assert [(line["event"], line["task"]) for line in lines] == [
         ("datasets_maintenance_failed", "cited-frames-gate")
     ]
+
+
+@pytest.mark.parametrize("task", ["backfill-cited-frames", "cited-frames-gate"])
+def test_a_cited_frames_run_with_no_storage_credentials_refuses_before_a_store_opens(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], task: str
+):
+    """The ai bucket's client is made first, and missing credentials refuse as `unreadable`."""
+    from google.auth.exceptions import DefaultCredentialsError
+
+    from dfo_apis.maintenance import cited_frames, cited_gate, conversation_export
+
+    def no_credentials() -> None:
+        raise DefaultCredentialsError("Your default credentials were not found.")
+
+    def no_store() -> None:
+        raise AssertionError("the run opened the store")
+
+    module = cited_frames if task == "backfill-cited-frames" else cited_gate
+    monkeypatch.setattr(module, "MaintenanceSettings", lambda: object())
+    monkeypatch.setattr(module, "mint_version", lambda: 2)
+    monkeypatch.setattr(module, "shared_pool", no_store)
+    monkeypatch.setattr(cited_frames.TaskClientSettings, "from_env", lambda: object())
+    monkeypatch.setattr(conversation_export.storage, "Client", no_credentials)
+    pinned = {"ai_bucket": "ai-frames", "conversation_export": "e.jsonl", "sha256": "0" * 64}
+
+    if task == "backfill-cited-frames":
+        exit_code = cited_frames.backfill_cited_frames_command(
+            **pinned, dry_run=True, inventory=no_store
+        )
+    else:
+        exit_code = cited_gate.cited_frames_gate_command(**pinned, references=no_store)
+
+    assert exit_code == 1
+    [failed] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (failed["event"], failed["task"], failed["reason"]) == (
+        "datasets_maintenance_failed",
+        task,
+        "unreadable",
+    )
+    assert "DefaultCredentialsError" in failed["error"]
 
 
 @pytest.mark.parametrize(

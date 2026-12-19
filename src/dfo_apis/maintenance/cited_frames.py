@@ -9,8 +9,12 @@ migrate-pins` reads (`pin_migration.live_pins`), the live references
 first. A pair whose class the backfill cannot change, or that needs nothing, is left alone. A
 pair it can repair takes one action, and is classed again right after, so the class the run
 reports for a pair is the class `admin cited-frames-gate` gives it. Each pair is reported with
-its `Action` and its final `GateClass`, and the command exits 1 exactly when a final class
-fails the gate or an action raised (`error`).
+its `Action` and its final `GateClass`. The run ends with the gate's `RunOutcome` over the
+final classes (`CitedFrameBackfill.outcome`), and the command exits 1 when a final class
+fails the gate and `--accept-shortfall` does not name it, an action raised (`error`), or a
+refusal the gate makes stands (`inventory_empty`, `id_map_empty`, `nothing_proven`). The flag
+takes the list the gate takes (`run_outcome.ACCEPTABLE_SHORTFALLS`), and no flag accepts a
+refusal.
 
 `ai`'s frame bucket keeps the canonical frame of each apis pair a `get_data` mint registered,
 under `frames/v5/{spec_id}/{content_version}.parquet` (`AI_FRAME_PREFIX`), and registers it only
@@ -40,12 +44,13 @@ class it then has. A keep that finds a prepared xlsx or bundle gone writes its f
 prepares the file without waiting for the `recover` task.
 
 A pair a pin with a live holder cites and whose class is `unresolved`, `objects_missing` (of
-an unkept version), `expired` or `kept_expired` is kept from `ai`'s copy, as `migrate-pins`
+an unkept version), `expired`, `kept_expired` or `rows_unproven` is kept from `ai`'s copy, as `migrate-pins`
 keeps it, for every holder its live citers need. One whose class is `pinned_in_apis` is left to
 `migrate-pins`, which keeps it with no byte moved. A pin `migrate-pins` skips before it reads
 bytes (an `ops_` subject, a rendering, no manifest facts, a revoked version, an unmapped
 dataset, or holders all gone) is refused the same way (`pin_migration.pin_basis`). A pin whose canonical
-frame is in apis' pinned bucket with the bytes of its digest is refused as `pinned_in_apis`.
+frame is in apis' pinned bucket with the bytes of its digest and rows that mint the old `cv_`
+is refused as `pinned_in_apis`.
 Otherwise the frame is read from `ai`'s bucket through a read-only `NamedReads`. An absent
 object is refused as `objects_missing`. Its rows must read as a canonical frame and mint the old
 `cv_` (`pin_migration.proven_rows`), or the action is refused as `rows_unproven`.
@@ -69,7 +74,8 @@ expiry or its working objects have gone: then `ai`'s proven copy replaces its bu
 Any other pair (one only the export, a live reference or a pin with no live holder cites) whose
 class is `kept_expired` is kept the same way, for the holders its live citers need, from `ai`'s
 copy, else from the canonical frame of its v1 record in apis' pinned bucket, since
-`migrate-pins` keeps only pins with a live holder. One whose class is `unresolved`, `pinned_in_apis`, `expired` or `objects_missing` (of an
+`migrate-pins` keeps only pins with a live holder. One whose class is `unresolved`,
+`pinned_in_apis`, `rows_unproven`, `expired` or `objects_missing` (of an
 unkept version) is imported, then kept from the imported objects as a `RECOVERABLE` pair is; the action is the
 import's, or the keep's refusal. A version of the pair's own dataset past its expiry with no v1
 record fails as `v2_expired` and is left: no copy restores it, and only the gate's accept list
@@ -120,7 +126,6 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING
 
-from google.cloud import storage
 from pydantic import ValidationError
 
 from dfo_apis.datasets.render.renditions import is_canonical_frame_rendering
@@ -152,17 +157,20 @@ from dfo_apis.maintenance.cited_gate import (
     Sources,
     accept_map,
     accepted_among,
+    baseline_refusals,
+    blocks,
     cited_sources,
     classify,
     emit_accepts,
-    is_accepted,
     missing_objects,
+    pairs_outcome,
     unmatched_among,
 )
 from dfo_apis.maintenance.cited_gate import ai_frame_object_name as _ai_frame_name
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
     ExportRefused,
+    bucket_reads,
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
@@ -186,10 +194,10 @@ from dfo_apis.maintenance.pin_migration import (
     recorded_kept_files,
     register_working,
 )
+from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
-    GcsNamedObjects,
     NamedCopies,
     NamedReads,
     ObjectMissing,
@@ -255,6 +263,7 @@ _KEPT_FOR_PINS = frozenset(
         GateClass.OBJECTS_MISSING,
         GateClass.KEPT_EXPIRED,
         GateClass.EXPIRED,
+        GateClass.ROWS_UNPROVEN,
     }
 )
 """The classes of a pair a live holder's pin cites that the backfill keeps from `ai`'s copy."""
@@ -265,6 +274,7 @@ _IMPORTED = frozenset(
         GateClass.PINNED_IN_APIS,
         GateClass.EXPIRED,
         GateClass.OBJECTS_MISSING,
+        GateClass.ROWS_UNPROVEN,
     }
 )
 """The classes of any other pair that the backfill imports."""
@@ -283,13 +293,16 @@ class BackfilledPair:
 @dataclass
 class CitedFrameBackfill:
     """What one run did: each pair in inventory order, the `hold` rows it placed, the holders
-    it found gone beside a live one, and the operator's accept entries, as the gate takes them
-    (`cited_gate.accept_map`)."""
+    it found gone beside a live one, the operator's accept entries, as the gate takes them
+    (`cited_gate.accept_map`), the baselines the run could not establish
+    (`cited_gate.baseline_refusals`), and the shortfall codes the operator accepted."""
 
     pairs: list[BackfilledPair] = field(default_factory=list)
     holds_placed: int = 0
     holders_gone: int = 0
     accepts: Mapping[FramePair, str] = field(default_factory=dict)
+    refusals: tuple[str, ...] = ()
+    accepted_shortfalls: frozenset[str] = frozenset()
 
     @property
     def classes(self) -> dict[GateClass, int]:
@@ -309,13 +322,25 @@ class CitedFrameBackfill:
 
     @property
     def failed(self) -> int:
-        """The pairs whose final class fails the gate, and no accept entry passes
-        (`cited_gate.is_accepted`), or whose action raised."""
+        """The pairs whose final class fails the gate, and no accept entry or accepted
+        shortfall passes (`cited_gate.blocks`), or whose action raised."""
         return sum(
             1
             for pair in self.pairs
-            if (pair.judged.gate_class in FAILING and not is_accepted(pair.judged, self.accepts))
+            if blocks(pair.judged, self.accepts, self.accepted_shortfalls)
             or pair.action is Action.ERROR
+        )
+
+    @property
+    def outcome(self) -> RunOutcome:
+        """The run's `RunOutcome` over each pair's final class (`cited_gate.pairs_outcome`),
+        with a pair whose action raised left as `error`."""
+        return pairs_outcome(
+            "backfill-cited-frames",
+            ((pair.judged, pair.action is Action.ERROR) for pair in self.pairs),
+            accepts=self.accepts,
+            refusals=self.refusals,
+            accepted_shortfalls=self.accepted_shortfalls,
         )
 
     @property
@@ -358,6 +383,7 @@ def backfill_cited_frames(
     dispatch: Callable[[Job], object] | None = None,
     settle: Callable[[Holder], Job | None] | None = None,
     accepts: Mapping[FramePair, str] | None = None,
+    accept_shortfalls: Collection[str] = (),
 ) -> CitedFrameBackfill:
     """Class each pair of the gate's inventory, act on it, and class it again, as the module
     docstring states. `snapshots` reads the v1 records, `pinned` reads the pinned bucket,
@@ -370,8 +396,15 @@ def backfill_cited_frames(
     `recover` task dispatches them. `settle` settles the share slot a `share` holder names
     (`slot_pass.settle_slot`), so a slot's `hold` row is written only under the slot's lock, on
     the version the slot serves then; a pass job it inserts goes to `dispatch`. `accepts` maps
-    each pair the operator accepts to its reason. With `dry_run` nothing is written, and each
-    pair keeps the class it has."""
+    each pair the operator accepts to its reason, and `accept_shortfalls` names the classes
+    the operator accepts (`run_outcome.shortfall_codes`). The run records the baselines it
+    could not establish over the final classes (`cited_gate.baseline_refusals`). With
+    `dry_run` nothing is written, and each pair keeps the class it has.
+
+    Raises:
+        ValueError: `accept_shortfalls` names a code outside `run_outcome.ACCEPTABLE_SHORTFALLS`.
+    """
+    accepted_shortfalls = shortfall_codes(accept_shortfalls)
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     held = {(pin.subject_id, pin.content_version): pin for pin in pins}
@@ -393,7 +426,9 @@ def backfill_cited_frames(
         _keep_stored, store, copies=copies, dry_run=dry_run, dispatch=dispatch, settle=settle
     )
     settle_slots = partial(_settle_slots, store, settle=settle, dispatch=dispatch)
-    backfill = CitedFrameBackfill(accepts=dict(accepts or {}))
+    backfill = CitedFrameBackfill(
+        accepts=dict(accepts or {}), accepted_shortfalls=accepted_shortfalls
+    )
     for pair, named in sources.items():
         judged = classify_pair(pair, named)
         action, detail = Action.NONE, ""
@@ -478,6 +513,7 @@ def backfill_cited_frames(
         if action is not Action.NONE and not dry_run:
             judged = classify_pair(pair, named)
         backfill.pairs.append(BackfilledPair(judged, action, detail))
+    backfill.refusals = baseline_refusals(store, [pair.judged for pair in backfill.pairs])
     return backfill
 
 
@@ -814,8 +850,15 @@ def _backfill(
                 raise unproven from None
     else:
         try:
-            location, _ = pinned_frame(locations, pinned)
+            location, held = pinned_frame(locations, pinned)
+            proven_rows(
+                held,
+                old_id=pin.content_version,
+                source=f"gs://{pinned.bucket}/{location.object_name}",
+            )
         except PinSkipped:
+            # No frame in apis' pinned bucket proves the rows, so `migrate-pins` cannot keep
+            # the pin: `ai`'s copy is the other source.
             pass
         else:
             raise _Refused(
@@ -852,6 +895,7 @@ def backfill_cited_frames_command(
     dry_run: bool,
     inventory: Callable[[DatasetStore, DatasetStore], Iterable[CitingReference | FramePair]],
     accepts: Sequence[AcceptEntry] | None = None,
+    accept_shortfalls: Sequence[str] | None = None,
 ) -> int:
     """Run `backfill_cited_frames` over the runtime store, the two artefact buckets, `ai`'s
     frame bucket `ai_bucket`, the conversation export `conversation_export` in that bucket,
@@ -859,17 +903,21 @@ def backfill_cited_frames_command(
     Presentation's components. `inventory` reads the pairs live references name from
     Presentation's store and the runtime store (`references.reference_citers`, which the CLI
     passes). A share slot's holder is settled through `slot_pass.settle_slot`. `accepts` are the
-    operator's accept entries, as the gate takes them. Writes one `datasets_cited_frame_skipped`
+    operator's accept entries, and `accept_shortfalls` the classes the operator accepts, as the
+    gate takes them. Writes one `datasets_cited_frame_skipped`
     `WARNING` line per pair whose final class fails the gate or whose action was refused, with
     the action, the final class and the evidence for each, the accepted and unmatched accept
-    lines the gate writes (`cited_gate.emit_accepts`), then one
-    `datasets_cited_frames_backfilled` line with the count of each final class, the count of
-    each action under `actions`, the `passed`, `excluded`, `accepted`, `accepts_unmatched` and
-    `failed` totals and `dry_run`. Exits 1 for unreadable settings, identity version 2 off, a
-    pair accepted twice, a refused export, or a failed read of pins or references, with one
-    `datasets_maintenance_failed` line, and, after the summary line, when any final class fails
-    the gate and no accept entry passes it, any action raised, or an accept entry passed no
-    pair."""
+    lines the gate writes (`cited_gate.emit_accepts`), the accepted and refused lines of its
+    `RunOutcome` (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_backfilled`
+    line with the count of each final class, the count of each action under `actions`, the
+    `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals, `dry_run` and
+    the outcome's fields. Exits 1 for unreadable settings, identity version 2 off, a
+    pair accepted twice, an `accept_shortfalls` code outside
+    `run_outcome.ACCEPTABLE_SHORTFALLS`, a refused export, or a failed read of pins or
+    references, with one `datasets_maintenance_failed` line, and, after the summary line, when
+    any final class fails the gate and no accept entry or accepted class passes it, any action
+    raised, an accept entry passed no pair, or a refusal stands (`inventory_empty`,
+    `id_map_empty`, `nothing_proven`)."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
     from dfo_apis.presentation.store import provider as presentation_provider
@@ -882,6 +930,7 @@ def backfill_cited_frames_command(
         tasks = TaskClientSettings.from_env()
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no cited frame has a v2 dataset")
+        shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(
             "datasets_maintenance_failed",
@@ -891,6 +940,20 @@ def backfill_cited_frames_command(
         )
         return 1
     with ExitStack() as stores:
+        try:
+            ai_frames = stores.enter_context(bucket_reads(ai_bucket))
+            export = read_conversation_export(
+                ai_frames, conversation_export, sha256=sha256, now=datetime.now(UTC)
+            )
+        except ExportRefused as exc:
+            emit(
+                "datasets_maintenance_failed",
+                severity="ERROR",
+                task="backfill-cited-frames",
+                reason=exc.reason.value,
+                error=str(exc),
+            )
+            return 1
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         task_client = build_live_task_client(
@@ -911,31 +974,14 @@ def backfill_cited_frames_command(
             },
             inventory=LiveArtifactInventory(store=store),
         )
-        client = storage.Client()
-        stores.callback(client.close)
         pinned = artifacts.named_objects(Tier.pinned)
         working = artifacts.named_objects(Tier.working)
-        ai_frames = GcsNamedObjects(client=client, bucket=ai_bucket)
         copies = artifacts.named_copies(source=Tier.working, target=Tier.pinned)
         slots = SlotDeps.over(
             keeping.KeepingDeps(store=store, copies=copies, objects={}),
             LiveShareStore(store=presentation_rows),
         )
         settle = partial(settle_share_holder, slots=slots)
-
-        try:
-            export = read_conversation_export(
-                ai_frames, conversation_export, sha256=sha256, now=datetime.now(UTC)
-            )
-        except ExportRefused as exc:
-            emit(
-                "datasets_maintenance_failed",
-                severity="ERROR",
-                task="backfill-cited-frames",
-                reason=exc.reason.value,
-                error=str(exc),
-            )
-            return 1
         try:
             backfill = backfill_cited_frames(
                 store,
@@ -956,6 +1002,7 @@ def backfill_cited_frames_command(
                 ),
                 settle=settle,
                 accepts=accepted,
+                accept_shortfalls=shortfalls,
             )
         except Exception as exc:
             logger.exception("reading the backfill's inventory failed")
@@ -966,6 +1013,17 @@ def backfill_cited_frames_command(
                 error=f"{type(exc).__name__}: {exc}",
             )
             return 1
+    return report_backfill(
+        backfill, dry_run=dry_run, ai_bucket=ai_bucket, conversation_export=conversation_export
+    )
+
+
+def report_backfill(
+    backfill: CitedFrameBackfill, *, dry_run: bool, ai_bucket: str, conversation_export: str
+) -> int:
+    """Write the lines `backfill_cited_frames_command` writes after a run, and return its exit
+    code (`RunOutcome.exit_code`). The summary line is `ERROR` when the run exits 1, `WARNING`
+    when an accepted class covered a pair, and `INFO` otherwise."""
     for done in backfill.pairs:
         if done.judged.gate_class not in FAILING and done.action not in REFUSALS:
             continue
@@ -980,11 +1038,12 @@ def backfill_cited_frames_command(
             detail=done.judged.detail,
         )
     emit_accepts(backfill.accepted, backfill.unmatched_accepts)
+    outcome = backfill.outcome
+    outcome.emit_shortfalls()
     classes = backfill.classes
-    failed = bool(backfill.failed or backfill.unmatched_accepts)
     emit(
         "datasets_cited_frames_backfilled",
-        severity="ERROR" if failed else "INFO",
+        severity=summary_severity(outcome),
         dry_run=dry_run,
         ai_bucket=ai_bucket,
         conversation_export=conversation_export,
@@ -997,8 +1056,9 @@ def backfill_cited_frames_command(
         failed=backfill.failed,
         actions={action.value: count for action, count in backfill.actions.items()},
         **{gate_class.value: count for gate_class, count in classes.items()},
+        **outcome.summary_fields(),
     )
-    return 1 if failed else 0
+    return outcome.exit_code
 
 
 __all__ = [
@@ -1011,5 +1071,6 @@ __all__ = [
     "ai_frame_object_name",
     "backfill_cited_frames",
     "backfill_cited_frames_command",
+    "report_backfill",
     "settle_share_holder",
 ]
