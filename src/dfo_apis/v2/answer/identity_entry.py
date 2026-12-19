@@ -8,13 +8,13 @@ posts: its identity as stored and the id it is stored under, with no words.
 packaged cutover taxonomy (`edits.public_of`). A derived definition has neither.
 """
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
 from dfo_spec_kit import identity
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.stores.specs.definition import public_definition
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.edits import public_of
 from search.engine.entry.describe import DescribeEntry
@@ -22,7 +22,8 @@ from search.engine.entry.describe import DescribeEntry
 
 class NotDescribable(ValueError):
     """A stored definition the describe entry cannot state: a derived definition, which
-    names inputs and steps and no measure."""
+    names inputs and steps and no measure, and a version 2 base kept in its public form
+    because the engine projection cannot hold it (`runtime.registry_projection`)."""
 
 
 def is_derived(document: Mapping[str, Any]) -> bool:
@@ -41,9 +42,8 @@ def base_definition(stored: StoredDefinition) -> dict[str, Any] | None:
     if stored.identity_version == identity.IDENTITY_VERSION:
         return public_of(describe_entry(stored).identity.model_dump(mode="json", exclude_none=True))
     _check_base(stored)
-    # A stored version 2 base identity is the engine projection of its public definition
-    # (`runtime.registry_projection`), which writes it back as stored.
-    return public_definition(dict(stored.identity))
+    # The registry bytes are the canonical public definition the id hashes.
+    return json.loads(stored.identity_bytes)
 
 
 def describe_entry(stored: StoredDefinition) -> DescribeEntry:
@@ -51,12 +51,17 @@ def describe_entry(stored: StoredDefinition) -> DescribeEntry:
     under its id.
 
     Raises:
-        NotDescribable: `stored` is a derived definition.
+        NotDescribable: `stored` is a derived definition, or a version 2 base in its public
+            form.
         pydantic.ValidationError: this process's identity model cannot read `stored`.
     """
     _check_base(stored)
+    shape = stored.identity.get("shape")
+    if stored.identity_version == "2" and not (isinstance(shape, Mapping) and "kind" in shape):
+        raise NotDescribable(f"{stored.spec_id} has no engine projection")
     return DescribeEntry(
-        dataset_id=stored.spec_id, identity=BaseIdentity.model_validate(dict(stored.identity))
+        dataset_id=stored.spec_id,
+        identity=BaseIdentity.model_validate(dict(stored.identity)),
     )
 
 

@@ -12,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
+from dfo_spec_kit.identity import build_projection, mint_spec_id, spec_id_from_value
+from dfo_spec_kit.identity import canonicalize as jcs
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
@@ -86,6 +87,11 @@ def _v1_vector(name: str) -> dict:
 
 # A recorded identity version 1 definition of the fixture taxonomy's flow family.
 _V1_FLOW = _v1_vector("binding-states-exact")
+
+
+def _self_hashed(definition: dict) -> dict:
+    """A restore body of `definition` under the id its RFC 8785 bytes hash to."""
+    return {"id": mint_spec_id(jcs(definition)), "definition": definition}
 
 
 @pytest.fixture
@@ -242,6 +248,61 @@ def test_a_restore_stores_as_written_without_the_family_requirement(client: Test
     assert "test-flow" in problem["detail"]
 
 
+def _registry_bytes(dataset_id: str) -> list[bytes]:
+    return [
+        bytes(row[0])
+        for row in _sql(
+            "SELECT identity_bytes FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+        )
+    ]
+
+
+def test_a_restore_naming_a_node_the_graph_lacks_stores_only_when_the_registry_holds_it(
+    client: TestClient, store: LiveDatasetStore
+):
+    definition = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["Togo"]}}
+    raw = canonicalize(definition, rules=identity_runtime.enabled_rules())
+    dataset_id = mint_spec_id(raw)
+    body = {"id": dataset_id, "definition": json.loads(raw)}
+
+    unregistered = client.post("/v2/datasets", json=body)
+    assert _problem(unregistered, 422, "invalid_role_ref")["pointer"] == (
+        "/definition/roles/recipient/0"
+    )
+    assert _registry_bytes(dataset_id) == []
+    # Stored while the graph had the node, then removed by the daily delete.
+    assert builds.store_definition(store, dataset_id=dataset_id, canonical=raw) is V2Stored.NEW
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+
+    response = client.post("/v2/datasets", json=body)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["definition"] == json.loads(raw)
+
+
+def test_registry_bytes_that_do_not_hash_to_their_id_answer_500_and_are_never_served(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+):
+    dataset_id, _ = _canonical(_V2_DEFINITION)
+    assert client.post("/v2/datasets", json={"definition": _V2_DEFINITION}).status_code == 201
+    other = canonicalize(_FLOW, rules=identity_runtime.enabled_rules())
+    _sql(
+        "UPDATE datasets.spec_registry SET identity_bytes = %s WHERE spec_id = %s",
+        other,
+        dataset_id,
+    )
+    unraised = TestClient(client.app, raise_server_exceptions=False)
+
+    with caplog.at_level("ERROR"):
+        response = unraised.get(f"/v2/datasets/{dataset_id}")
+
+    assert _problem(response, 500, "internal_error")
+    assert any(
+        record.levelname == "ERROR" and dataset_id in record.getMessage()
+        for record in caplog.records
+    )
+
+
 def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
     client: TestClient, store: LiveDatasetStore
 ):
@@ -388,6 +449,17 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
         ({"definition": {**_V2_DEFINITION, "identity_version": 1}}, "/definition"),
         ({"id": "spec_" + "0" * 32, "definition": _V2_DEFINITION}, "/id"),
         ({"id": "ops_1", "definition": _V2_DEFINITION}, "/id"),
+        (
+            _self_hashed(
+                {**_V2_DEFINITION, "roles": {"recipient": ["country/UGA", "country/KEN"]}}
+            ),
+            "/id",
+        ),
+        (_self_hashed({"identity_version": 2, "nonsense": True}), "/definition"),
+        (
+            {"id": spec_id_from_value(_V1_FLOW), "definition": build_projection(_V1_FLOW)},
+            "/definition",
+        ),
         ({"definition": _V2_DEFINITION, "extra": 1}, "/extra"),
         ([_V2_DEFINITION], ""),
     ],
@@ -397,6 +469,9 @@ def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
         "version-1",
         "id-mismatch",
         "id-grammar",
+        "noncanonical-self-hashed",
+        "grammar-invalid-self-hashed",
+        "version-1-projection-under-its-id",
         "extra-member",
         "not-object",
     ],
@@ -410,6 +485,10 @@ def test_an_invalid_body_answers_request_invalid_and_stores_nothing(
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
         (0,)
     ]
+    if isinstance(body, dict) and isinstance(body.get("id"), str):
+        assert _sql(
+            "SELECT count(*) FROM datasets.spec_registry WHERE spec_id = %s", body["id"]
+        ) == [(0,)]
 
 
 def _rank(source: str, name: str = "top") -> dict:

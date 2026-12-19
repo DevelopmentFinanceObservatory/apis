@@ -1,5 +1,6 @@
 """Exercise registry comparisons on both the full and cached CI paths."""
 
+import gzip
 import json
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ def git(*args):
 
 
 @pytest.fixture
-def checkout(tmp_path, monkeypatch):
+def checkout(tmp_path, monkeypatch, small_taxonomy):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
@@ -43,7 +44,12 @@ def checkout(tmp_path, monkeypatch):
     Path("contract/SOURCE").write_text(revision)
     tools = Path("contract/tools")
     tools.mkdir()
-    for filename in ("validate_registry.py", "validate_invariant_register.py", "validate_all.sh"):
+    for filename in (
+        "validate_registry.py",
+        "validate_invariant_register.py",
+        "validate_identity_rules.py",
+        "validate_all.sh",
+    ):
         shutil.copy(ROOT / tools / filename, tools)
     Path("tests").mkdir()
     Path("tests/test_rule.py").write_text("def test_rule(): pass")
@@ -55,11 +61,21 @@ def checkout(tmp_path, monkeypatch):
     mirror = Path(validate_registry.MIRROR_RELATIVE_PATH)
     mirror.parent.mkdir(parents=True)
     shutil.copy("registries/codes.json", mirror)
-    git("add", "contract", "packages", "tests")
+    taxonomy = Path("src/dfo_apis/stores/specs/taxonomy")
+    taxonomy.mkdir(parents=True)
+    (taxonomy / "aliases.json").write_text("{}\n")
+    for name in ("cutover.json.gz", "working.json.gz"):
+        (taxonomy / name).write_bytes(gzip.compress(json.dumps(small_taxonomy).encode()))
+    git("add", "contract", "packages", "src", "tests")
     git("commit", "-qm", "fold")
     # Exercise the registry-only invocation without downloading uv dependencies.
     uv = tmp_path / "uv"
-    uv.write_text('#!/bin/sh\n[ "$1" = run ] || exit 2\nshift\nexec python "$@"\n')
+    # `uv run [options] [python] <script>` runs the script under this interpreter.
+    uv.write_text(
+        '#!/bin/sh\n[ "$1" = run ] || exit 2\nshift\n'
+        'while [ "${1#-}" != "$1" ]; do shift; done\n'
+        '[ "$1" = python ] && shift\nexec python "$@"\n'
+    )
     uv.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{Path(sys.executable).parent}:/usr/bin:/bin")
     monkeypatch.setattr(validate_registry, "REPO_ROOT", tmp_path / "contract")
