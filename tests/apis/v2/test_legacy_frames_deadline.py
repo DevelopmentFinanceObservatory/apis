@@ -107,6 +107,23 @@ def test_a_saved_card_read_borrows_within_the_request(datasets_pool):
     _assert_within_the_request(presentation.borrow_timeouts)
 
 
+def test_a_settings_error_builds_no_frame_store(datasets_pool, monkeypatch):
+    built: list[object] = []
+    monkeypatch.setattr(live_module, "build_live_frame_store", lambda **kw: built.append(kw))
+
+    def refuse() -> None:
+        raise ValueError("site settings")
+
+    monkeypatch.setattr(component_render.PublicSiteSettings, "from_env", refuse)
+
+    with pytest.raises(ValueError, match="site settings"):
+        component_render.open_legacy_frames(
+            presentation=LiveDatasetStore(connections=_ExhaustedSource())
+        )
+
+    assert built == []
+
+
 def test_a_version_read_borrows_within_the_request(datasets_pool, readers):
     component_render.open_legacy_frames(
         presentation=LiveDatasetStore(connections=_ExhaustedSource())
