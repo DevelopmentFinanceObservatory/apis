@@ -2084,12 +2084,13 @@
      "jobs"
     ],
     "summary": "Job state, progress, result or problem",
-    "description": "The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never route 8 again.",
+    "description": "The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never route 8 again. A failed job's problem depends on who reads it. For a build stopped at its starting caller's queue cap, that caller reads 429 rate_limited and any other reader reads 503 capacity_exhausted. Without Prefer wait, a credential that does not resolve reads as another reader, and the read answers the job.",
     "x-route": 12,
     "x-cache-class": "no-store",
     "x-caller": "any",
     "x-reads-headers": [
-     "Prefer"
+     "Prefer",
+     "Authorization"
     ],
     "parameters": [
      {
