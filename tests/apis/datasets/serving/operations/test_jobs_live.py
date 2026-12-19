@@ -34,6 +34,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     recover_jobs,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
+    BACKLOG_FULL,
     BUILD_INTERRUPTED,
     INTERNAL_ERROR,
     JOB_KINDS,
@@ -1673,3 +1674,63 @@ def test_jobs_on_a_tripped_queue_past_the_lookup_limit_count_as_unasked(store, c
     run = recover_jobs(job_store=jobs, task_client=tasks, limit=2)
 
     assert (run.lookups, run.timed_out_lookups, run.unasked) == (2, 1, 1)
+
+
+@pytest.mark.parametrize(("priority", "queue"), [(None, "default"), ("background", "background")])
+def test_a_hand_off_queues_a_live_inline_job_for_the_worker_and_fences_its_attempt(
+    jobs, clock, priority, queue
+):
+    tasks = FakeTaskClient()
+    job, _ = _create(jobs, inline=True)
+    clock.advance(5)
+    # High memory on the handed-off attempt counts nothing: the attempt did not lapse.
+    jobs.progress(job.id, attempt=1, rows_written=1, rows_estimated=9, memory_fraction=0.95)
+
+    handed = jobs.hand_off(job.id, attempt=1, priority=priority)
+
+    assert handed is not None
+    assert (handed.state, handed.submission_count, handed.dispatched_at) == ("pending", 1, None)
+    assert (handed.attempt_count, handed.deferrals, handed.oom_attempts) == (1, 1, 0)
+    assert (handed.claimed_at, handed.lease_seconds) == (None, None)
+    assert handed.priority == (priority or "foreground")
+    stale = [
+        jobs.progress(job.id, attempt=1, rows_written=9, rows_estimated=9, memory_fraction=0.1),
+        jobs.complete(job.id, attempt=1, version_id="cv_" + "1" * 32),
+        jobs.fail(job.id, attempt=1, problem=TOO_MANY_ROWS),
+        jobs.hand_off(job.id, attempt=1),
+    ]
+    assert stale == [None] * 4
+    dispatched = dispatch_job_if_due(handed, job_store=jobs, task_client=tasks)
+    assert dispatched.dispatched_at is not None
+    assert (tasks.enqueued, tasks.queues) == ([(job.id, 1)], [queue])
+
+
+def test_a_handed_off_job_keeps_every_worker_attempt(jobs, clock):
+    """The inline attempt a hand-off ends spends none of `JOB_MAX_ATTEMPTS`: the worker still
+    gets three attempts before the job fails as interrupted."""
+    tasks = FakeTaskClient()
+    job, _ = _create(jobs, inline=True)
+    current = jobs.hand_off(job.id, attempt=1)
+    assert current is not None
+    for _ in range(JOB_MAX_ATTEMPTS):
+        assert current.status == "queued"
+        current = _recover(_run_attempt(jobs, clock, current, memory=0.2), jobs=jobs, tasks=tasks)
+
+    assert (current.status, current.attempt_count, current.deferrals) == ("failed", 4, 1)
+    assert current.problem == BUILD_INTERRUPTED
+
+
+def test_a_hand_off_past_the_backlog_cap_fails_the_job_at_its_attempt(store, clock):
+    """The inline job counts as one of the live rows, so a hand-off fails only once the other
+    live rows reach the cap a worker insert meets."""
+    full = LiveJobStore(store=store, now=clock, backlog_max=1, deadline_seconds=_DEADLINE_SECONDS)
+    room = LiveJobStore(store=store, now=clock, backlog_max=2, deadline_seconds=_DEADLINE_SECONDS)
+    job, _ = _create(full, inline=True)
+    other, _ = _create(full, inline=True, mode=rebuild_mode("cv_" + "a" * 32))
+
+    failed = full.hand_off(job.id, attempt=1)
+    handed = room.hand_off(other.id, attempt=1)
+
+    assert failed is not None
+    assert (failed.state, failed.attempt_count, failed.problem) == ("failed", 1, BACKLOG_FULL)
+    assert handed is not None and handed.state == "pending"

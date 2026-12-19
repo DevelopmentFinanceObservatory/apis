@@ -48,8 +48,8 @@ its age. The same revisions go with the build's observation of the dataset's hea
 
 `JobProgress` is the row counter an attempt's build reports to: a writer thread writes the rows
 written, the estimate and the instance's memory use over its limit every `interval`, each
-write renewing the attempt's lease (`LiveJobStore.progress`). A write the fence refuses
-cancels the build at its next chunk.
+write renewing the attempt's lease (`LiveJobStore.progress`). A write the fence refuses, or
+an inline attempt's stop (`v2_jobs.InlineStop`), cancels the build at its next chunk.
 """
 
 from __future__ import annotations
@@ -60,6 +60,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import override
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN
 
@@ -175,8 +176,9 @@ def memory_fraction() -> float:
 class JobProgress(RowProgress):
     """The progress of one build attempt. `add` counts rows in memory; while `writing` runs,
     a writer thread writes the count, the estimate and `memory` every `interval` seconds,
-    fenced on the attempt. A write the fence refuses cancels the build. A store failure is
-    logged and the next write tries again."""
+    fenced on the attempt. A write the fence refuses cancels the build, and so does `stopped`
+    once it answers true: an inline attempt's request stopped waiting for it. A store failure
+    is logged and the next write tries again."""
 
     def __init__(
         self,
@@ -185,8 +187,10 @@ class JobProgress(RowProgress):
         job_store: JobStore,
         interval: float = PROGRESS_WRITE_SECONDS,
         memory: Callable[[], float] = memory_fraction,
+        stopped: Callable[[], bool] | None = None,
     ) -> None:
         super().__init__()
+        self._stopped = stopped
         self._job = job
         self._job_store = job_store
         self._interval = interval
@@ -197,6 +201,17 @@ class JobProgress(RowProgress):
 
     def estimate(self, rows: int) -> None:
         self._estimated = rows
+
+    @property
+    @override
+    def cancelled(self) -> bool:
+        return super().cancelled or (self._stopped is not None and self._stopped())
+
+    @override
+    def raise_if_cancelled(self) -> None:
+        if self._stopped is not None and self._stopped():
+            self.cancel()
+        super().raise_if_cancelled()
 
     @contextmanager
     def writing(self) -> Generator[None]:

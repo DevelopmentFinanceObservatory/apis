@@ -405,6 +405,7 @@ def _derived_job_over_gone_input(monkeypatch, *, inputs):
         progress=None,  # ty: ignore[invalid-argument-type]
         lost=None,
         inline=False,
+        stop=None,
     )
     assert outcome is None
     return jobs.problems

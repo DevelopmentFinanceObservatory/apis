@@ -421,8 +421,8 @@ def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
             assert unavailable.json()["code"] == "capacity_exhausted"
 
 
-def test_a_stalled_read_in_an_inline_build_ends_at_the_run_deadline_and_frees_the_slot(
-    store, tmp_path, monkeypatch
+def test_a_stalled_read_in_an_inline_build_ends_at_the_wait_deadline_and_is_handed_off(
+    store, tmp_path
 ):
     rig = _rig(store, tmp_path)
     release = threading.Event()
@@ -436,21 +436,22 @@ def test_a_stalled_read_in_an_inline_build_ends_at_the_run_deadline_and_frees_th
     rig.deps.sdmx = SdmxClient(
         base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(stalled)
     )
-    monkeypatch.setattr(builds, "RUN_DEADLINE_SECONDS", 1.0)
     started = time.monotonic()
     try:
-        rig.post()
-        [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
-        job = rig.client.get(f"/v2/jobs/{job_id}").json()
-        elapsed = time.monotonic() - started
-        # The thread frees its slot just after it records the failure.
+        accepted = rig.post(headers={"Prefer": "wait=1"})
+        # The stopped thread frees its slot once its read ends, at most
+        # `builds.INLINE_STOP_SECONDS` past the wait.
         while rig.runtime.slots.busy and time.monotonic() - started < 15:
             time.sleep(0.01)
+        elapsed = time.monotonic() - started
+        job = rig.client.get(accepted.headers["location"]).json()
     finally:
         release.set()
 
-    assert job["status"] == "failed"
-    # The SDMX client's own timeout is 30 s; the run deadline ends the read well before it.
+    assert accepted.status_code == 202, accepted.text
+    # The build hands its job to the worker when its read fails past the wait.
+    assert job["status"] == "queued"
+    # The SDMX client's own timeout is 30 s; the wait deadline ends the read well before it.
     assert elapsed < 15
     assert rig.runtime.slots.busy == 0
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
@@ -1092,29 +1093,46 @@ def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
     store, tmp_path, monkeypatch
 ):
     rig = _rig(store, tmp_path, slots=1)
-    started, release = threading.Event(), threading.Event()
+    started, joined, release = threading.Event(), threading.Event(), threading.Event()
     build_and_publish = v2_jobs.build_and_publish
+    join_live = LiveJobStore.join_live
 
     def held(**kwargs):
         started.set()
         assert release.wait(30)
         return build_and_publish(**kwargs)
 
+    def joining(self, **kwargs):
+        found = join_live(self, **kwargs)
+        joined.set()
+        return found
+
     monkeypatch.setattr(v2_jobs, "build_and_publish", held)
+    monkeypatch.setattr(LiveJobStore, "join_live", joining)
+    answers: dict[str, httpx.Response] = {}
+
+    def post(name: str, headers: dict[str, str]) -> None:
+        answers[name] = rig.post(headers=headers)
+
+    # Each thread carries the test's bound release, as a request carries its scope's.
+    first = threading.Thread(
+        target=contextvars.copy_context().run, args=(post, "first", _SIGNED_IN)
+    )
+    anonymous = threading.Thread(target=contextvars.copy_context().run, args=(post, "joined", {}))
     try:
-        first = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+        first.start()
         assert started.wait(30)
-        joined = rig.post(headers={"Prefer": "wait=0"})
+        anonymous.start()
+        assert joined.wait(30)
     finally:
         release.set()
+        first.join()
+        anonymous.join()
 
-    assert first.status_code == 202, first.text
-    assert joined.status_code == 202, joined.text
-    assert joined.json()["id"] == first.json()["id"]
-    assert (
-        rig.client.get(first.headers["location"], headers={"Prefer": "wait=30"}).json()["status"]
-        == "succeeded"
-    )
+    assert answers["first"].status_code == 201, answers["first"].text
+    assert answers["joined"].status_code == 201, answers["joined"].text
+    assert answers["joined"].json()["id"] == answers["first"].json()["id"]
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
 def test_an_anonymous_build_past_a_lowered_sync_budget_joins_or_is_refused_and_queues_nothing(
