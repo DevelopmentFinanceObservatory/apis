@@ -142,7 +142,7 @@ def test_refine_options_second_page():
 def test_options_refuse_a_role_the_dataset_does_not_take():
     name = world("R01")
     r = httpx.get(
-        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "no_such_slot"}
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"axis": "no_such_slot"}
     )
     assert r.status_code == 400 and r.json()["code"] == "request_invalid"
     assert "recipient" in r.json()["detail"]
@@ -151,7 +151,7 @@ def test_options_refuse_a_role_the_dataset_does_not_take():
 def test_options_of_an_entity_role_carry_no_parent():
     name = world("R01")
     r = httpx.get(
-        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "recipient"}
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"axis": "recipient"}
     )
     assert r.status_code == 200 and r.json()["items"]
     assert all("parent" not in item for item in r.json()["items"])
@@ -160,25 +160,25 @@ def test_options_of_an_entity_role_carry_no_parent():
 def test_options_list_currencies_and_one_currencys_base_years():
     name = world("R01")
     url = f"{base()}/{name}/v2/datasets/{R01['roles']}/options"
-    currencies = httpx.get(url, params={"role": "currency"})
+    currencies = httpx.get(url, params={"axis": "currency"})
     assert currencies.status_code == 200, currencies.text
     assert [item["id"] for item in currencies.json()["items"]] == ["EUR", "USD"]
-    years = httpx.get(url, params={"role": "base_year", "currency": "EUR"})
+    years = httpx.get(url, params={"axis": "base_year", "currency": "EUR"})
     assert years.status_code == 200, years.text
     assert [item["edit"]["set"]["unit"]["base_year"] for item in years.json()["items"]] == [
         2021,
         2022,
     ]
     for params in (
-        {"role": "base_year"},
-        {"role": "currency", "currency": "EUR"},
-        {"role": "base_year", "currency": "JPY"},
+        {"axis": "base_year"},
+        {"axis": "currency", "currency": "EUR"},
+        {"axis": "base_year", "currency": "JPY"},
     ):
         r = httpx.get(url, params=params)
-        assert (r.status_code, r.json()["code"], r.json()["pointer"]) == (
+        assert (r.status_code, r.json()["code"], r.json()["parameter"]) == (
             400,
             "request_invalid",
-            "/currency",
+            "currency",
         ), params
 
 
@@ -233,7 +233,7 @@ def test_every_example_action_executes_on_the_mock():
     actions = example_actions()
     assert len(actions) >= 4, actions
     for path, action in actions:
-        assert action.keys() <= {"method", "href", "body"}, (path, action)
+        assert action.keys() <= {"method", "href", "body", "body_schema"}, (path, action)
         method, href = action["method"], action["href"]
         if method == "POST" and "body" not in action:
             continue  # the caller writes the body (NextRequest.body)
@@ -253,6 +253,23 @@ def test_a_definition_post_with_no_body_reads_by_where_it_sits():
     refused = {"code": "dataset_unknown", "action": "fix", "status": 404, "next": [post]}
     assert "Next: POST /v2/datasets" in dfo_tool.render_problem(api, refused)
     assert dfo_tool.next_call(api, post).startswith("run_steps")
+
+
+def test_a_query_fault_renders_the_parameter_it_names():
+    """`Problem.parameter`: the tool names the query parameter a 400 points at."""
+    name = world("R01")
+    api = dfo_tool.Api(f"{base()}/{name}", False)
+    url = f"{base()}/{name}/v2/graph/node/members"
+    for params, parameter in (
+        ({"id": "country/KEN", "relation": "child", "as_of": "2020-01-01"}, "as_of"),
+        ({"id": "country/KEN", "relation": "child", "projection": "countries"}, "projection"),
+        ({"id": "country/KEN", "relation": "includes", "projection": "moons"}, "projection"),
+        ({"id": "country/KEN", "relation": "includes", "as_of": "2020-01-01"}, "as_of"),
+    ):
+        r = httpx.get(url, params=params)
+        assert (r.status_code, r.json()["parameter"]) == (400, parameter), (params, r.text)
+        text = dfo_tool.render_problem(api, r.json())
+        assert f"Parameter: {parameter}" in text and "at the parameter" in text, text
 
 
 def test_answer_request_shapes():
@@ -309,6 +326,20 @@ def test_rank_without_by_refused():
     assert route.status_code == 400 and route.json()["code"] == "request_invalid"
 
 
+def test_a_schema_refusal_of_a_step_points_at_the_member_written():
+    import mock_server
+
+    for member, pointer in [
+        ({"by": "rows"}, "/derive/steps/0/by"),
+        ({"period": 20000}, "/derive/steps/0/period"),
+        ({"period": {"last": 0}}, "/derive/steps/0/period"),
+        ({"order": "sideways"}, "/derive/steps/0/order"),
+    ]:
+        step = {"as": "top", "op": "rank", "input": "aid", "by": "value"} | member
+        body = {"derive": steps(step)}
+        assert mock_server.schema_errors(body, "DatasetCreateRequest") == pointer, member
+
+
 def test_rank_with_quotient_refused():
     name = world("T12")
     step = {"as": "top", "op": "rank", "input": "aid", "by": "value", "operation": "quotient"}
@@ -342,8 +373,12 @@ def test_filter_membership_and_comparison_types():
     assert result.structured["series_total"] == 1 and "France" in result.text
     for column, value in [("period", 2015), ("value", "foo")]:
         result = filtered({"column": column, "comparison": ">", "value": value})
-        assert result.structured["code"] == "filter_predicate_type_mismatch", result.text
-        assert result.structured["status"] == 422
+        body = result.structured
+        assert (body["code"], body["cause"]) == (
+            "derive_step_invalid",
+            "filter_predicate_type_mismatch",
+        ), result.text
+        assert body["status"] == 422
 
 
 def test_missing_json_response_fails_validation():
@@ -354,10 +389,22 @@ def test_missing_json_response_fails_validation():
         "response_headers": {
             "content-type": "application/json",
             "x-dfo-commit": "a",
+            "x-dfo-trace-id": "t",
+            "server-timing": "total;dur=1",
+            "etag": '"e"',
             "cache-control": "public, max-age=0, must-revalidate, s-maxage=60",
         },
     }
     assert validate_mock.check_http(record) == ["GET /v2 200: missing JSON body"]
+    # Each header the response always sends is required, and a sent header meets its schema.
+    del record["response_headers"]["x-dfo-trace-id"]
+    record["response_headers"]["cache-control"] = "no-store"
+    assert validate_mock.check_http(record) == [
+        "GET /v2 200: Cache-Control 'no-store' does not match "
+        "{'type': 'string', 'const': 'public, max-age=0, must-revalidate, s-maxage=60'}",
+        "GET /v2 200: no x-dfo-trace-id header",
+        "GET /v2 200: missing JSON body",
+    ]
 
 
 def test_relative_growth_accepted():
@@ -432,11 +479,15 @@ def test_share_refuses_a_partially_matched_population():
     args = steps({"as": "s", "op": "share", "input": "aid", "of": "dac", "by": "provider"})
     args["inputs"]["dac"] = "spec_e3c61e80b31feb2753904b3865557ade"
     result = run("run_steps", args, world("T12"))
-    assert result.structured["code"] == "share_of_key_unmatched", result.text
+    body = result.structured
+    assert (body["code"], body["cause"]) == ("derive_step_invalid", "share_of_key_unmatched"), (
+        result.text
+    )
     assert "next" not in result.api.last_body
     args["steps"][0]["operation"] = "quotient"
     result = run("run_steps", args, world("T12"))
-    assert result.structured["code"] == "share_of_key_unmatched"
+    body = result.structured
+    assert (body["code"], body["cause"]) == ("derive_step_invalid", "share_of_key_unmatched")
     assert "next" not in result.api.last_body
 
 
@@ -614,13 +665,14 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
     assert response.text.splitlines() == [
         "stat_var,financingProvider,financingRecipient,time_period,value,unit,"
         "measurementMethod,provenance,status,"
-        "financingProvider_label,financingProvider_code,financingProvider_party_kind,"
-        "financingProvider_type,financingProvider_party_class,financingProvider_party_whole,"
-        "financingRecipient_label,financingRecipient_code,financingRecipient_party_kind,"
-        "financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole",
-        "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
-        "2022,301250000.0,USD,,provenance/OECDDAC2A,,"
-        "Germany,5,party,Country,official,false,Kenya,KEN,party,Country,official,false",
+        "financingProvider_label,financingProvider_code,financingProvider_code_system,"
+        "financingProvider_party_kind,financingProvider_type,financingProvider_party_class,"
+        "financingProvider_party_whole,financingRecipient_label,financingRecipient_code,"
+        "financingRecipient_code_system,financingRecipient_party_kind,financingRecipient_type,"
+        "financingRecipient_party_class,financingRecipient_party_whole",
+        "Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
+        "2022,301250000.0,USD,,provenance/OECDDAC2A,,Germany,5,oecd-dac,party,Country,official,"
+        "false,Kenya,KEN,iso3166-1-alpha3,party,Country,official,false",
     ]
 
 
@@ -629,7 +681,7 @@ def test_a_dataset_alone_takes_one_request():
     assert [(c["method"], c["path"].rsplit("/", 1)[-1]) for c in r.api.calls] == [
         ("POST", "versions")
     ]
-    assert r.structured["kept"] is False and "expires_at" in r.structured
+    assert r.structured["retention"] == "temporary" and "expires_at" in r.structured
     assert all(f["state"] == "stored" for f in r.structured["files"].values())
 
 
@@ -689,7 +741,6 @@ def test_withdrawn_version_stops_without_a_rebuild():
     r = run("get_data", {"dataset": ids["spec_31c0"], "version": ids["cv_dead"]}, world("T05"))
     versions = f"/v2/datasets/{ids['spec_31c0']}/versions"
     assert [(c["method"], c["path"]) for c in r.api.calls] == [
-        ("GET", f"{versions}?version={ids['cv_dead']}"),
         ("GET", f"{versions}/{ids['cv_dead']}"),
     ]
     assert r.structured["code"] == "version_withdrawn" and r.structured["action"] == "stop"
@@ -918,7 +969,7 @@ def test_a_create_is_identified_by_its_caller_and_idempotency_key():
         assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
     first = create(note, key)
     assert first.status_code == 201, first.text
-    replay = create({**note, "published": True, "cite": False}, key)
+    replay = create({**note, "published": True}, key)
     assert (replay.status_code, replay.json()) == (200, first.json())
     reused = create({**note, "text": "Other"}, key)
     assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
@@ -1038,10 +1089,10 @@ def test_restored_unsupported_operation_never_builds_as_a_sum():
     sid, raw = prepare_definition({"identity_version": 2, **request}, rules=rules)
     restored = post_datasets(name, {"id": sid, "definition": json.loads(raw)})
     assert restored.status_code == 201, restored.text
-    for query in ("", "?priority=background"):
+    for body in ({}, {"priority": "background"}):
         build = httpx.post(
-            f"{base()}/{name}/v2/datasets/{sid}/versions{query}",
-            json={},
+            f"{base()}/{name}/v2/datasets/{sid}/versions",
+            json=body,
             headers={"Authorization": "Bearer trial-signed-in-user"},
         )
         assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
@@ -1166,16 +1217,23 @@ def test_a_no_data_part_keeps_its_nearest_and_alternate():
 
 def test_permanent_reaches_the_tool_output():
     r = run("get_data", {"dataset": R01["cited"]}, world("R01"))
-    assert r.structured["permanent"] is True and r.structured["kept"] is True
+    assert r.structured["retention"] == "permanent"
     assert "expires_at" not in r.structured
     assert "Permanent: " in r.text, r.text
 
 
-def test_a_version_read_goes_to_route_9_then_route_10():
-    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, world("R01"))
+def test_a_version_read_goes_to_route_10():
+    name = world("R01")
+    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, name)
     paths = [(c["method"], c["path"]) for c in r.api.calls]
-    assert paths[0][0] == "GET" and "?version=" in paths[0][1], paths
-    assert r.structured["permanent"] is True
+    assert paths == [("GET", f"/v2/datasets/{R01['cited']}/versions/{R01['cited_cv']}")], paths
+    assert r.structured["retention"] == "permanent"
+    # Route 9 lists versions; version= is refused naming the parameter.
+    listing = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['cited']}/versions",
+        params={"version": R01["cited_cv"]},
+    )
+    assert listing.status_code == 400 and listing.json()["parameter"] == "version"
 
 
 def test_score_reports_tool_conflict_after_get_and_the_next_call():
@@ -1253,19 +1311,25 @@ def test_unavailable_derivations_do_not_crash_or_drop_missing_periods():
     cases = [
         (
             {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 1e15}},
-            "population_empty",
+            ("population_empty", None),
         ),
-        ({"op": "growth", "period": {"from": 2013, "to": 2022}}, "growth_gap_year"),
-        ({"op": "rank", "by": "value", "period": 2018}, "population_empty"),
-        ({"op": "rank", "by": "value", "period": {"last": 3}}, "mock_miss"),
-        ({"op": "aggregate", "by": "not-a-role"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "mean"}, "mock_miss"),
-        ({"op": "share", "of": "aid", "by": "wrong"}, "request_invalid"),
+        (
+            {"op": "growth", "period": {"from": 2013, "to": 2022}},
+            ("derive_step_invalid", "growth_gap_year"),
+        ),
+        ({"op": "rank", "by": "value", "period": 2018}, ("population_empty", None)),
+        ({"op": "rank", "by": "value", "period": {"last": 3}}, ("mock_miss", None)),
+        ({"op": "aggregate", "by": "not-a-role"}, ("request_invalid", None)),
+        (
+            {"op": "aggregate", "by": "provider", "operation": "unknown"},
+            ("request_invalid", None),
+        ),
+        ({"op": "aggregate", "by": "provider", "operation": "mean"}, ("mock_miss", None)),
+        ({"op": "share", "of": "aid", "by": "wrong"}, ("request_invalid", None)),
     ]
-    for step, code in cases:
+    for step, expected in cases:
         r = run("run_steps", steps({"input": "aid", "as": "result", **step}), name)
-        assert r.structured["code"] == code, r.text
+        assert (r.structured["code"], r.structured.get("cause")) == expected, r.text
     r = run(
         "run_steps",
         steps({"input": "aid", "as": "result", "op": "aggregate", "by": "provider"}),
@@ -1287,10 +1351,12 @@ def test_issued_pages_and_rebuilds_are_bound_to_the_version():
                 client.get(url + "/data", params={"format": "json", "page_size": size}).status_code
                 == 400
             )
-        r = client.post(
-            f"{root}/{R01['big']}/versions", params={"rebuild": R01["inline_old"]}, json={}
-        )
+        r = client.post(f"{root}/{R01['big']}/versions", json={"rebuild": R01["inline_old"]})
         assert r.status_code == 404
+        # rebuild and priority go in the body; either in the query is refused naming it.
+        for name, value in (("rebuild", R01["inline_old"]), ("priority", "background")):
+            r = client.post(f"{root}/{R01['big']}/versions", params={name: value}, json={})
+            assert r.status_code == 400 and r.json()["parameter"] == name, r.text
 
 
 def test_plain_job_cannot_swallow_a_rebuild_comparison():
@@ -1418,7 +1484,13 @@ def test_a_refusal_states_its_elected_count_as_a_param():
     refusal = {"code": "no_observations", "action": "fix", "detail": "DFO elected 3 readings."}
     assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
     assert schema_errors({**refusal, "params": {"elected_count": "3"}}, "Refusal")
-    problem = {"code": "not_found", "action": "stop", "params": {}}
+    problem = {
+        "type": "https://docs.developmentfinance.org/codes/not_found",
+        "status": 404,
+        "code": "not_found",
+        "action": "stop",
+        "params": {},
+    }
     assert schema_errors(problem, "Problem") == []
 
 

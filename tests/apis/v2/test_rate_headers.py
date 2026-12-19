@@ -24,7 +24,7 @@ def test_a_bad_credential_reports_the_address_window_even_when_empty(
     if metered_class == ANSWER_CLASS:
         refusal = client.post(PATH, json={"question": "question"}, headers=headers)
     else:
-        refusal = client.get(f"/v2/datasets/spec_{'0' * 32}/options?role=unit", headers=headers)
+        refusal = client.get(f"/v2/datasets/spec_{'0' * 32}/options?axis=unit", headers=headers)
 
     assert (refusal.status_code, refusal.json()["code"]) == (401, "unauthenticated")
     assert refusal.headers["x-ratelimit-limit"] == str(limit)

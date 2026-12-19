@@ -57,7 +57,7 @@ _SOURCE = Edit(
     actor_key="user:account",
     dedup_key="source",
     owner=_OWNER,
-    editing_state={"kind": "source", "published": True},
+    editing_state={"kind": "citation", "published": True},
     source_dataset=_DATASET,
     source_version=_DERIVED,
     cite=_DERIVED,
@@ -509,9 +509,8 @@ def test_owner_delete_releases_pending_draws_and_leaves_a_durable_marker(
 
 
 def test_snapshot_items_keep_their_own_revision_and_frame(presentation, store, copies):
-    first = _write(
-        presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
-    )
+    plain = {"cite": None, "counts": (), "editing_state": {"kind": "source", "published": True}}
+    first = _write(presentation, store, copies, _SOURCE.model_copy(update=plain))
     snapshots = []
     for index, version in enumerate((_DERIVED, _OTHER)):
         if index:

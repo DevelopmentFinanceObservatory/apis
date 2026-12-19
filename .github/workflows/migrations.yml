@@ -540,6 +540,7 @@ jobs:
             tests/apis/presentation/components/test_accounts_live.py \
             tests/apis/presentation/components/test_component_pass_live.py \
             tests/apis/presentation/components/test_component_write_crash_live.py \
+            tests/apis/presentation/store/test_citation_kind_migration_live.py \
             tests/apis/presentation/store/test_v2_component_map.py \
             tests/apis/stores/database/test_v2_schema_live.py \
             tests/apis/stores/database/test_id_map_pinned_move_live.py \

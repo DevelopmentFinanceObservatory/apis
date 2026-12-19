@@ -10,7 +10,7 @@ unverifiable data is absent from it, so `objects_missing`, `rows_unproven`, `no_
 and `frame1_only` always fail the run.
 
 A refusal is a baseline the run could not establish, such as an empty inventory or an empty id
-map: a run over a missing baseline passes everything it reads, so it reports what it found and
+map. A run over a missing baseline passes everything it reads, so it reports what it found and
 exits 1. No flag accepts a refusal. A run that completed nothing and passes only because the
 operator accepted what it left proved nothing, and refuses as `nothing_proven`
 (`NOTHING_PROVEN`). The run writes one `datasets_maintenance_shortfall_accepted` `WARNING` line

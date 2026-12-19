@@ -9,8 +9,9 @@ import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
-from typing import Any
+from typing import Any, cast
 
+from dfo_apis.stores.database.definition_rows import lock_key
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, Share
@@ -22,7 +23,9 @@ class Definitions:
     fails as a store fault. `quarantined` are the ids the identity quarantine holds, and a
     quarantine read waits for `read_gate` when one is set. `timeouts` has the
     `statement_timeout`, in milliseconds, each write set before its statement, and
-    `read_timeouts` each quarantine read's."""
+    `read_timeouts` each quarantine read's. `locks` has the advisory lock keys each write took
+    before its insert (`definition_rows.lock_key`), and an insert of an id whose key its
+    transaction has not locked fails."""
 
     def __init__(
         self,
@@ -37,10 +40,13 @@ class Definitions:
         self.read_timeouts: list[int] = []
         self.fail_on = fail_on
         self.read_gate = read_gate
+        self.locks: list[list[int]] = []
         self._timeout: int | None = None
+        self._locked: set[int] = set()
 
     @contextmanager
     def transaction(self, *, deadline: float | None = None) -> Iterator[Definitions]:
+        self._locked = set()
         yield self
 
     def fetch_all(self, sql: str, params: Sequence[object]) -> list[dict[str, Any]]:
@@ -56,6 +62,12 @@ class Definitions:
         if "set_config('statement_timeout'" in sql:
             self._timeout = int(str(params[0]).removesuffix("ms"))
             return
+        if "pg_advisory_xact_lock" in sql:
+            keys = [int(cast(int, key)) for key in cast(Sequence[object], params[1])]
+            assert keys == sorted(keys), "definition row locks are taken in key order"
+            self.locks.append(keys)
+            self._locked |= set(keys)
+            return
         assert "INSERT INTO datasets.memo" in sql
         if self._timeout is not None:
             self.timeouts.append(self._timeout)
@@ -64,6 +76,9 @@ class Definitions:
             self.calls.append([])
             raise PoolTimeoutError("pool timed out")
         payloads = json.loads(str(params[1]))
+        assert {lock_key(spec_id) for spec_id in payloads} <= self._locked, (
+            "a definition row is inserted before its id's lock is taken"
+        )
         self.calls.append(sorted(payloads))
         self.rows |= payloads
 

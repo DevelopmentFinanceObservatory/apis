@@ -47,6 +47,22 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 429
         }
       ],
       "lifecycle": "active"
@@ -352,6 +368,16 @@
           ],
           "channel": "problem_details",
           "http_status": 400
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/components/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -375,6 +401,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -552,6 +585,39 @@
       "lifecycle": "active"
     },
     {
+      "code": "capacity_exhausted",
+      "classification": "refusal",
+      "definition": "The service has no free build seat or worker for this request now, so it is refused until one frees, after the wait the Retry-After header names.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "GET /v2/jobs/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 503
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "catalogue_index_drift",
       "classification": "warning",
       "definition": "The origin catalogue's schema for a variable the answer used disagrees with the packaged code index on five-tuple, constraint properties, or roles. The answer uses the catalogue's reading, and the code index needs re-exporting.",
@@ -570,6 +636,24 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "catalogue_question",
+      "classification": "refusal",
+      "definition": "The question asks what data the service holds rather than for figures, so the answer part names the catalogue read that answers it in place of a series.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -849,6 +933,28 @@
       "lifecycle": "active"
     },
     {
+      "code": "component_withdrawn",
+      "classification": "refusal",
+      "definition": "The component was withdrawn by its owner, so its drawing and data are no longer served.",
+      "owning_contract": "presentation",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /v2/components/{id}",
+            "PATCH /v2/components/{id}"
+          ],
+          "channel": "problem_details",
+          "http_status": 410
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "composed_unit_sum_unsupported",
       "classification": "refusal",
       "definition": "An analysis step adds values whose unit is a quotient, and quotients added together are not a quotient in that unit.",
@@ -886,6 +992,14 @@
           ],
           "doors": [
             "dataset_resubmit"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -1015,6 +1129,15 @@
           ],
           "channel": "problem_details",
           "http_status": 400
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "PATCH /v2/components/{id}",
+            "POST /v2/components"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -1201,6 +1324,60 @@
       "lifecycle": "active"
     },
     {
+      "code": "dataset_not_carried_over",
+      "classification": "refusal",
+      "definition": "The identity version 1 dataset has no identity version 2 dataset it maps to, so the version 2 routes cannot serve it.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 410
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "dataset_unknown",
+      "classification": "refusal",
+      "definition": "No dataset with this id is stored, so the request names a dataset the service cannot read; posting its definition stores it.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 404
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "date_coverage_partial",
       "classification": "warning",
       "definition": "The returned series' observations do not fully cover the requested window.",
@@ -1214,6 +1391,28 @@
             "POST /api/search/resolve"
           ],
           "channel": "diagnostics_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "deadline_exceeded",
+      "classification": "refusal",
+      "definition": "The request ran past its time budget before it finished, so it is refused and may succeed when sent again.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/graph/node",
+            "GET /v2/graph/node/detail",
+            "GET /v2/graph/node/members",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 504
         }
       ],
       "lifecycle": "active"
@@ -1279,6 +1478,15 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -1522,6 +1730,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -1548,6 +1763,63 @@
         }
       ],
       "lifecycle": "active"
+    },
+    {
+      "code": "derive_step_invalid",
+      "classification": "refusal",
+      "definition": "A step of a derived dataset cannot run over its inputs as stated. The problem's cause names the step's reason, such as join_output_collision or growth_gap_year, and its pointer the step member at fault.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active",
+      "causes": [
+        "breakdown_label_ambiguous",
+        "compare_no_key_matched",
+        "comparison_periods_disjoint",
+        "composed_unit_sum_unsupported",
+        "coverage_insufficient",
+        "cross_frame_facet_mismatch",
+        "cross_frame_unit_mismatch",
+        "cross_frame_unit_unbound",
+        "derived_input_ordinal",
+        "derived_input_unusable",
+        "facet_heterogeneous",
+        "filter_predicate_type_mismatch",
+        "filter_unit_conversion_unsupported",
+        "growth_gap_year",
+        "join_no_common_key_columns",
+        "join_output_collision",
+        "mixed_time_grain",
+        "non_finite_result",
+        "operation_uncovered",
+        "place_levels_mixed",
+        "quotient_of_no_key_matched",
+        "quotient_of_side_unit_unsupported",
+        "quotient_of_zero_denominator",
+        "role_ambiguous",
+        "rolling_anchor_unresolved",
+        "rolling_grain_unsupported",
+        "rolling_populations_differ",
+        "several_members",
+        "share_of_grain_mismatch",
+        "share_of_key_unknown",
+        "share_of_key_unmatched",
+        "share_of_zero_denominator",
+        "stat_var_unresolved",
+        "sum_of_no_key_matched",
+        "unit_heterogeneous"
+      ]
     },
     {
       "code": "derived_dataset_unavailable",
@@ -1626,6 +1898,24 @@
       "lifecycle": "active"
     },
     {
+      "code": "description_unavailable",
+      "classification": "refusal",
+      "definition": "The answer part has no description of its figure to give, because the description could not be written for it.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "direction_discarded",
       "classification": "warning",
       "definition": "A named place's flow direction could not be carried by the elected shape, so the direction was dropped and the place answered as the shape's own subject. The warning is minted only by the text pipeline's place-binding phase, which dataset_resubmit's identity and candidates entries do not run; those entries refuse with role_incompatible instead of discarding a direction.",
@@ -1694,6 +1984,25 @@
       "lifecycle": "active"
     },
     {
+      "code": "edit_changes_shape",
+      "classification": "refusal",
+      "definition": "The edit would change what the stored dataset measures, which an edit of a base cannot do; a new definition can.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "edit_conflict",
       "classification": "refusal",
       "definition": "The component's current revision is not the one the request reads or targets: a revise_component request names a revision that is no longer current, or the component has no current revision.",
@@ -1746,6 +2055,15 @@
           ],
           "channel": "problem_details",
           "http_status": 409
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "PATCH /v2/components/{id}"
+          ],
+          "channel": "problem_details",
+          "http_status": 412
         }
       ],
       "lifecycle": "active"
@@ -1927,6 +2245,13 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -1988,6 +2313,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -2033,6 +2365,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -2055,6 +2394,13 @@
             "parsed"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -2241,6 +2587,15 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -2332,6 +2687,15 @@
           "endpoint": "datasets.exports",
           "operations": [
             "POST /api/datasets/exports"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -2505,6 +2869,15 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -2593,6 +2966,36 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "forbidden",
+      "classification": "refusal",
+      "definition": "The caller is identified but may not make this request, such as a write to a resource it does not own or a request from an origin off the allow-list.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/presentation/catalogue",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 403
         }
       ],
       "lifecycle": "active"
@@ -2815,6 +3218,25 @@
       "lifecycle": "active"
     },
     {
+      "code": "idempotency_key_reused",
+      "classification": "refusal",
+      "definition": "The Idempotency-Key was sent before with a different request body, so the service refuses to treat the two requests as one.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/components"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "identity_collision",
       "classification": "refusal",
       "definition": "A registry write found byte-different content already held at this id.",
@@ -3016,6 +3438,17 @@
           ],
           "channel": "problem_details",
           "http_status": 500
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 409
         }
       ],
       "lifecycle": "active"
@@ -3261,6 +3694,68 @@
           ],
           "channel": "problem_details",
           "http_status": 500
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/presentation/catalogue",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}",
+            "GET /v/{cv}/data",
+            "GET /v2",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "GET /v2/graph/node",
+            "GET /v2/graph/node/detail",
+            "GET /v2/graph/node/members",
+            "GET /v2/jobs/{id}",
+            "GET /v2/openapi.json",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 500
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "invalid_api_key",
+      "classification": "refusal",
+      "definition": "The X-API-Key header names no active key, so the request is refused as if it carried a bad credential.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 401
         }
       ],
       "lifecycle": "active"
@@ -3316,6 +3811,16 @@
           "endpoint": "datasets.exports",
           "operations": [
             "POST /api/datasets/exports"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -3396,6 +3901,14 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}/versions/{cv}/data"
+          ],
+          "channel": "problem_details",
+          "http_status": 403
         }
       ],
       "lifecycle": "active"
@@ -3469,6 +3982,15 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -3605,6 +4127,25 @@
       "lifecycle": "active"
     },
     {
+      "code": "merge_unverified",
+      "classification": "refusal",
+      "definition": "The definition merges sources whose agreement the service could not verify, so it cannot store the merged dataset.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "method_not_allowed",
       "classification": "refusal",
       "definition": "The request's HTTP method is not supported for this path; the response's Allow header lists the methods that are.",
@@ -3665,6 +4206,29 @@
         }
       ],
       "lifecycle": "active"
+    },
+    {
+      "code": "model_unavailable",
+      "classification": "refusal",
+      "definition": "The language model the request needs cannot be called now, because its spend share is spent, reservations in flight hold it, or its price could not be read. The cause names which.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 503
+        }
+      ],
+      "lifecycle": "active",
+      "causes": [
+        "spend_in_flight",
+        "spend_share_spent"
+      ]
     },
     {
       "code": "multi_recipient_truncated",
@@ -3734,6 +4298,25 @@
       "lifecycle": "active"
     },
     {
+      "code": "no_family",
+      "classification": "refusal",
+      "definition": "The stated measure belongs to no family of variables the taxonomy holds, so the service cannot place the definition.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "no_matching_slice",
       "classification": "refusal",
       "definition": "The variable matched, but the requested combination of bindings was never published as a series.",
@@ -3752,6 +4335,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -3775,6 +4365,13 @@
             "dataset_resubmit"
           ],
           "channel": "flagged_match_gate"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -3798,6 +4395,13 @@
             "dataset_resubmit"
           ],
           "channel": "flagged_match_gate"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -3821,6 +4425,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -3980,6 +4591,35 @@
             "GET /api/graph/schema/terms/un_system",
             "GET /api/graph/schema/usage/base",
             "GET /api/graph/schema/usage/un_system"
+          ],
+          "channel": "problem_details",
+          "http_status": 404
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/presentation/catalogue",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}",
+            "GET /v/{cv}/data",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "GET /v2/graph/node",
+            "GET /v2/graph/node/detail",
+            "GET /v2/graph/node/members",
+            "GET /v2/jobs/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",
           "http_status": 404
@@ -4465,6 +5105,13 @@
             "parsed"
           ],
           "channel": "flagged_match_gate"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -4515,6 +5162,14 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -4758,6 +5413,24 @@
       "lifecycle": "active"
     },
     {
+      "code": "out_of_scope",
+      "classification": "refusal",
+      "definition": "The question asks for something outside the development finance data the service holds, so the answer part carries no figure.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "over_ceiling",
       "classification": "refusal",
       "definition": "This request exceeds the sync materialisation size ceiling.",
@@ -4947,6 +5620,19 @@
           ],
           "channel": "problem_details",
           "http_status": 413
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 413
         }
       ],
       "lifecycle": "active"
@@ -4969,6 +5655,25 @@
         }
       ],
       "lifecycle": "retired"
+    },
+    {
+      "code": "pinned_variable",
+      "classification": "refusal",
+      "definition": "The definition pins a variable the edit would replace, so the edit cannot apply to it.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
     },
     {
       "code": "pivot_not_homogeneous",
@@ -5169,6 +5874,25 @@
       "lifecycle": "retired"
     },
     {
+      "code": "placement_error",
+      "classification": "refusal",
+      "definition": "The definition's roles, facets or window break the identity rules, so the service cannot place it as a dataset.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "population_empty",
       "classification": "refusal",
       "definition": "The identity's own shape resolves to no StatVar population at all, from either the packaged code index or a graph enumeration.",
@@ -5186,6 +5910,35 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "precondition_required",
+      "classification": "refusal",
+      "definition": "The write needs an If-Match header naming the current ETag, and the request sent none.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "PATCH /v2/components/{id}"
+          ],
+          "channel": "problem_details",
+          "http_status": 428
         }
       ],
       "lifecycle": "active"
@@ -5250,6 +6003,14 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}/versions/{cv}/data"
+          ],
+          "channel": "problem_details",
+          "http_status": 403
         }
       ],
       "lifecycle": "active"
@@ -5365,6 +6126,13 @@
             "parsed"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -5561,6 +6329,15 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -5576,6 +6353,27 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /v2",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/jobs/{id}",
+            "GET /v2/openapi.json",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 429
         }
       ],
       "lifecycle": "active"
@@ -5690,6 +6488,15 @@
           "endpoint": "datasets.exports",
           "operations": [
             "POST /api/datasets/exports"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -6313,6 +7120,37 @@
           ],
           "channel": "problem_details",
           "http_status": 400
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/presentation/catalogue",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}/data",
+            "GET /v2",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "GET /v2/graph/node",
+            "GET /v2/graph/node/detail",
+            "GET /v2/graph/node/members",
+            "GET /v2/jobs/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 400
         }
       ],
       "lifecycle": "active"
@@ -6335,6 +7173,33 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "requires_analysis",
+      "classification": "refusal",
+      "definition": "The question needs a computation over data, such as a share or a growth, so the answer part offers the derive request that computes it.",
+      "owning_contract": "search",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -6395,6 +7260,15 @@
           ],
           "channel": "problem_details",
           "http_status": 400
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "PATCH /v2/components/{id}",
+            "POST /v2/components"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -6564,6 +7438,16 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -6587,6 +7471,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -6709,6 +7600,16 @@
           "endpoint": "datasets.exports",
           "operations": [
             "POST /api/datasets/exports"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -6871,6 +7772,15 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -6940,6 +7850,37 @@
           ],
           "doors": [
             "options"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "select_limit_exceeded",
+      "classification": "refusal",
+      "definition": "The component's selection names more series or values than a component draws.",
+      "owning_contract": "presentation",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /v2/components/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -7299,6 +8240,41 @@
             "GET /api/graph/schema/usage",
             "GET /api/graph/schema/usage/base",
             "GET /api/graph/schema/usage/un_system"
+          ],
+          "channel": "problem_details",
+          "http_status": 503
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/presentation/catalogue",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}",
+            "GET /v/{cv}/data",
+            "GET /v2",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/datasets/{id}/versions",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "GET /v2/graph/node",
+            "GET /v2/graph/node/detail",
+            "GET /v2/graph/node/members",
+            "GET /v2/jobs/{id}",
+            "GET /v2/openapi.json",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
           "http_status": 503
@@ -8227,6 +9203,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8250,6 +9233,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8273,6 +9263,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8296,6 +9293,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8319,6 +9323,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8684,6 +9695,27 @@
       "lifecycle": "active"
     },
     {
+      "code": "subject_inactive",
+      "classification": "refusal",
+      "definition": "The account, guest or owner the request acts for is no longer active.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components"
+          ],
+          "channel": "problem_details",
+          "http_status": 410
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "sum_of_no_key_matched",
       "classification": "refusal",
       "definition": "No member of a sum_of step's data side pairs with a member of its other side through the step's on mapping, so there is nothing to add.",
@@ -8768,6 +9800,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -8995,6 +10034,26 @@
       "lifecycle": "active"
     },
     {
+      "code": "too_many_rows",
+      "classification": "refusal",
+      "definition": "The build or file would pass a row or size ceiling, so it is refused; a narrower definition fits.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "tool_not_found",
       "classification": "refusal",
       "definition": "The request names a tool the server does not offer, either because the name is unknown or because the tool was removed from the public list in favour of another.",
@@ -9073,6 +10132,43 @@
       "lifecycle": "active"
     },
     {
+      "code": "unauthenticated",
+      "classification": "refusal",
+      "definition": "The request needs a credential and sent none, or an anonymous caller asked for more than an anonymous caller may build.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "DELETE /v2/components/{id}",
+            "GET /internal/graph/names",
+            "GET /internal/graph/nodes",
+            "GET /internal/presentation/catalogue",
+            "GET /internal/presentation/components/{id}/drawing",
+            "GET /internal/presentation/components/{id}/legacy",
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/jobs/{id}",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 401
+        }
+      ],
+      "lifecycle": "active",
+      "causes": [
+        "build_over_anonymous_cap"
+      ]
+    },
+    {
       "code": "unit_conversion_unavailable",
       "classification": "warning",
       "definition": "The API could not load its conversion catalogue, so this answer states no unit_conversion offer even though its data may convert. The absent offer says nothing about which conversions the data supports.",
@@ -9131,6 +10227,13 @@
             "parsed"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -9153,6 +10256,15 @@
             "parsed"
           ],
           "channel": "unsupported_code"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 422
         }
       ],
       "lifecycle": "active"
@@ -9175,6 +10287,30 @@
           ],
           "channel": "problem_details",
           "http_status": 400
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "unsupported_media_type",
+      "classification": "refusal",
+      "definition": "The request body's Content-Type is not one the route takes. The Accept-Post or Accept-Patch header names the one it does.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/mcp",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 415
         }
       ],
       "lifecycle": "active"
@@ -9458,6 +10594,39 @@
           ],
           "channel": "problem_details",
           "http_status": 502
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}/options",
+            "GET /v2/graph/node",
+            "GET /v2/graph/node/detail",
+            "GET /v2/graph/node/members",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 502
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "upstream_unavailable",
+      "classification": "refusal",
+      "definition": "An upstream source the request reads cannot be reached now, so it is refused until it can.",
+      "owning_contract": "platform",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /v2/datasets/{id}/options",
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
+          ],
+          "channel": "problem_details",
+          "http_status": 503
         }
       ],
       "lifecycle": "active"
@@ -9536,6 +10705,14 @@
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 503
         }
       ],
       "lifecycle": "active"
@@ -9559,6 +10736,13 @@
             "dataset_resubmit"
           ],
           "channel": "no_data_reason"
+        },
+        {
+          "endpoint": "v2",
+          "operations": [
+            "POST /v2/search/resolve"
+          ],
+          "channel": "answer_refusal"
         }
       ],
       "lifecycle": "active"
@@ -9634,6 +10818,58 @@
       "lifecycle": "active"
     },
     {
+      "code": "version_expired",
+      "classification": "refusal",
+      "definition": "The version's stored rows aged out of storage; rebuilding the version restores them.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components"
+          ],
+          "channel": "problem_details",
+          "http_status": 410
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "version_replaced",
+      "classification": "refusal",
+      "definition": "The version was replaced by a newer one, which the problem's next names.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}",
+            "GET /v/{cv}/data",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 410
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "version_required",
       "classification": "refusal",
       "definition": "A snapshot share of a v2 answer names a part without `version`, the version of its dataset the part was drawn from, which the snapshot keeps. The problem's pointer names the part, and its detail the version request, `POST /v2/datasets/{id}/versions`, that gives one.",
@@ -9648,6 +10884,34 @@
           ],
           "channel": "problem_details",
           "http_status": 409
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "version_withdrawn",
+      "classification": "refusal",
+      "definition": "The version was withdrawn and is no longer served.",
+      "owning_contract": "datasets",
+      "owner": "platform",
+      "introduced_in": "v2",
+      "mappings": [
+        {
+          "endpoint": "v2",
+          "operations": [
+            "GET /internal/presentation/datasets/{id}/versions/{cv}/drawing",
+            "GET /v/{cv}",
+            "GET /v/{cv}/data",
+            "GET /v2/components/{id}",
+            "GET /v2/datasets/{id}/versions/{cv}",
+            "GET /v2/datasets/{id}/versions/{cv}/data",
+            "PATCH /v2/components/{id}",
+            "POST /v2/components",
+            "POST /v2/datasets",
+            "POST /v2/datasets/{id}/versions"
+          ],
+          "channel": "problem_details",
+          "http_status": 410
         }
       ],
       "lifecycle": "active"

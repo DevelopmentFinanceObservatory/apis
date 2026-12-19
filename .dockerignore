@@ -331,6 +331,7 @@
 !packages/client-contract/src/dfo_client_contract/scenarios/search-place-ambiguous.json
 !packages/client-contract/src/dfo_client_contract/scenarios/search-proxy-invalid-api-key.json
 !packages/client-contract/src/dfo_client_contract/scenarios/search-proxy-rate-limited.json
+!packages/client-contract/src/dfo_client_contract/scenarios/search-proxy-route-removed.json
 !packages/client-contract/src/dfo_client_contract/scenarios/search-proxy-unavailable.json
 !packages/client-contract/src/dfo_client_contract/scenarios/search-refused-without-code.json
 !packages/client-contract/src/dfo_client_contract/scenarios/search-retry-after-503.json

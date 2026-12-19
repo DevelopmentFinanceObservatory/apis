@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/proxy-codes.schema.json",
   "title": "Proxy codes",
-  "description": "Each code the website proxy's own problem documents carry, with the HTTP status it answers and the condition, sorted by code. A client raises such a refusal with its code and the class its status maps to.",
+  "description": "Each code the website proxy's own problem documents carry, with the HTTP status it answers and the condition, sorted by code. A client raises such a refusal with its code and the class its status maps to, or the row's class where it names one.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -41,6 +41,11 @@
             "not": {
               "pattern": "\\n"
             }
+          },
+          "class": {
+            "description": "The error class a client raises for a code with no actions.json row, where it is not the class the status maps to. It is a class an actions.json action raises.",
+            "type": "string",
+            "minLength": 1
           }
         }
       }

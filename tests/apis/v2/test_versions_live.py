@@ -55,6 +55,7 @@ from dfo_apis.stores.database import definition_rows
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import DefinitionRow, write_definition_rows
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -107,6 +108,14 @@ _CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "identity-v2"
 _FIRST_PARTY = {"x-dfo-principal": "first-party-secret"}
 _SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
 _JSON = {"Content-Type": "application/json"}
+_BACKGROUND = '{"priority": "background"}'
+
+
+def _rebuild(version_id: str) -> str:
+    """The version request body that rebuilds `version_id`."""
+    return json.dumps({"rebuild": version_id})
+
+
 _NO_WAIT = {**_JSON, "Prefer": "wait=0"}
 
 
@@ -368,8 +377,8 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert created.headers["location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert created.headers["preference-applied"] == "wait=25"
     assert created.headers["cache-control"] == "no-store"
-    assert facts["dataset"] == rig.dataset
-    assert (facts["kept"], facts["permanent"]) == (False, False)
+    assert facts["dataset"] == {"id": rig.dataset, "href": f"/v2/datasets/{rig.dataset}"}
+    assert facts["retention"] == "temporary"
     assert facts["expires_at"].endswith("Z")
     assert facts["files"]["csv"]["state"] == "stored"
     assert facts["files"]["csv"]["href"] == (
@@ -383,6 +392,9 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
+    listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
+    assert [item["id"] for item in listed["items"]] == [cv]
+    assert not schema_errors("VersionPage", listed), schema_errors("VersionPage", listed)
 
 
 def test_class_mode_builds_in_the_bounded_worker_and_gets_a_class_page(
@@ -525,7 +537,7 @@ def test_format_answers_303_to_the_data_link(store, tmp_path):
 @pytest.mark.parametrize(
     ("headers", "body", "code"),
     [
-        ({"Content-Type": "text/plain"}, "{}", "request_invalid"),
+        ({"Content-Type": "text/plain"}, "{}", "unsupported_media_type"),
         ({}, '{"rebuild": true}', "request_invalid"),
         ({"Origin": "https://elsewhere.example"}, "{}", "forbidden"),
     ],
@@ -539,19 +551,23 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
 
 
 @pytest.mark.parametrize(
-    ("method", "query", "pointer"),
-    [("POST", "?rebuild=bad", "/rebuild"), ("GET", "?page_size=501", "/page_size")],
-    ids=["route-8-rebuild", "route-9-page-size"],
+    ("method", "query", "member", "named"),
+    [
+        ("POST", "?rebuild=bad", "parameter", "rebuild"),
+        ("POST", "?priority=background", "parameter", "priority"),
+        ("GET", "?page_size=501", "parameter", "page_size"),
+    ],
+    ids=["route-8-rebuild", "route-8-priority", "route-9-page-size"],
 )
-def test_a_query_parameter_the_route_refuses_is_named_by_the_pointer(
-    store, tmp_path, method, query, pointer
+def test_a_query_parameter_the_route_refuses_is_named(
+    store, tmp_path, method, query, member, named
 ):
     rig = _rig(store, tmp_path)
     response = rig.client.request(
         method, f"/v2/datasets/{rig.dataset}/versions{query}", content="{}", headers=_JSON
     )
     assert response.status_code == 400, response.text
-    assert (response.json()["code"], response.json()["pointer"]) == ("request_invalid", pointer)
+    assert (response.json()["code"], response.json()[member]) == ("request_invalid", named)
 
 
 @pytest.mark.parametrize("stored", [None, "spec1"], ids=["no-row", "version-1-row"])
@@ -570,7 +586,9 @@ def test_an_unregistered_dataset_answers_dataset_unknown_naming_the_definition_p
     assert _sql("SELECT 1 FROM datasets.spec_registry WHERE spec_id = %s", dataset_id) == []
     problem = response.json()
     assert (problem["code"], problem["action"]) == ("dataset_unknown", "fix")
-    assert problem["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert problem["next"] == [
+        {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+    ]
 
 
 def _imported(rig: _Rig) -> tuple[str, str, dict]:
@@ -608,7 +626,7 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     assert created.status_code == 201, created.text
     facts = created.json()
     assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
-    assert facts["dataset"] == dataset_id
+    assert facts["dataset"]["id"] == dataset_id
     assert _sql(
         "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
     ) == [("2",)]
@@ -646,7 +664,7 @@ def test_the_row_search_writes_for_a_minted_spec_is_built_by_route_8(store, tmp_
     created = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
 
     assert created.status_code == 201, created.text
-    assert created.json()["dataset"] == dataset_id
+    assert created.json()["dataset"]["id"] == dataset_id
     assert _sql(
         "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
     ) == [("2",)]
@@ -698,7 +716,7 @@ def test_a_spec1_definition_row_is_promoted_and_built(store, tmp_path, v2_identi
     )
 
     assert created.status_code == 201, created.text
-    assert created.json()["dataset"] == source.spec_id
+    assert created.json()["dataset"]["id"] == source.spec_id
     assert _sql(
         "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", source.spec_id
     ) == [("spec1",)]
@@ -1020,7 +1038,13 @@ def test_the_ceiling_refuses_every_caller_before_the_anonymous_cap(store, tmp_pa
     _estimate(monkeypatch, rows=100_001)
     anonymous = rig.post()
     assert (anonymous.status_code, anonymous.json()["code"]) == (401, "unauthenticated")
-    assert anonymous.json()["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert anonymous.json()["next"] == [
+        {"method": "POST", "href": "/v2/datasets", "body_schema": "DatasetCreateRequest"}
+    ]
+    assert (anonymous.json()["cause"], anonymous.json()["params"]) == (
+        "build_over_anonymous_cap",
+        {"rows_estimated": 100_001, "cap": 100_000},
+    )
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
@@ -1029,8 +1053,8 @@ def test_anonymous_background_is_unauthenticated_and_signed_in_background_answer
 ):
     rig = _rig(store, tmp_path)
 
-    anonymous = rig.post("?priority=background")
-    signed_in = rig.post("?priority=background", headers=_SIGNED_IN)
+    anonymous = rig.post(body=_BACKGROUND)
+    signed_in = rig.post(body=_BACKGROUND, headers=_SIGNED_IN)
 
     assert (anonymous.status_code, anonymous.json()["code"]) == (401, "unauthenticated")
     assert signed_in.status_code == 202
@@ -1044,7 +1068,7 @@ def test_a_foreground_request_joining_a_queued_background_build_moves_it_to_the_
 ):
     """The joined build stays queued for the worker, inline budget or not."""
     rig = _rig(store, tmp_path)
-    background = rig.post("?priority=background", headers=_SIGNED_IN)
+    background = rig.post(body=_BACKGROUND, headers=_SIGNED_IN)
 
     joined = rig.post(headers={**_FIRST_PARTY, "Prefer": "wait=0"})
 
@@ -1061,7 +1085,7 @@ def test_the_eleventh_anonymous_build_in_a_minute_is_rate_limited_and_a_signed_i
     responses = [rig.post() for _ in range(10)]
     assert [response.status_code for response in responses] == [201] + [200] * 9
 
-    refused = rig.post("?rebuild=cv_" + "0" * 32)
+    refused = rig.post(body=_rebuild("cv_" + "0" * 32))
 
     assert refused.status_code == 429
     problem = refused.json()
@@ -1158,7 +1182,7 @@ def test_an_anonymous_join_with_every_slot_busy_moves_a_queued_background_build_
 ):
     rig = _rig(store, tmp_path, slots=2)
     assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
-    background = rig.post("?priority=background", headers=_SIGNED_IN)
+    background = rig.post(body=_BACKGROUND, headers=_SIGNED_IN)
 
     joined = rig.post(headers={"Prefer": "wait=0"})
 
@@ -1238,11 +1262,11 @@ def test_following_next_of_an_expired_version_under_a_moved_dataset_rebuilds_it(
         )
     expired = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}")
     assert expired.status_code == 410, expired.text
-    href = expired.json()["next"][0]["href"]
+    (follow,) = expired.json()["next"]
 
-    rebuilt = rig.client.post(href, content="{}", headers=_JSON)
+    rebuilt = rig.client.post(follow["href"], content=json.dumps(follow["body"]), headers=_JSON)
     after_move = rig.client.post(
-        f"/v2/datasets/{moved_to}/versions?rebuild={cv}", content="{}", headers=_JSON
+        f"/v2/datasets/{moved_to}/versions", content=_rebuild(cv), headers=_JSON
     )
 
     assert rebuilt.status_code == 201, rebuilt.text
@@ -1279,7 +1303,7 @@ def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
     assert rig.runtime.job_store.queued_jobs(_SIGNED_IN["x-dfo-caller"]) == 4
 
     joined = rig.post(headers=headers)
-    refused = rig.post(f"?rebuild={cv}", headers=headers)
+    refused = rig.post(body=_rebuild(cv), headers=headers)
 
     assert joined.status_code == 202, joined.text
     assert joined.json()["id"] == first.json()["id"]
@@ -1367,7 +1391,7 @@ def test_a_rebuild_of_the_same_rows_returns_the_same_version(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
 
-    rebuilt = rig.post(f"?rebuild={cv}")
+    rebuilt = rig.post(body=_rebuild(cv))
 
     assert rebuilt.status_code == 201
     body = rebuilt.json()
@@ -1397,13 +1421,61 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
         cv,
     )
 
-    rebuilt = rig.post(f"?rebuild={old}")
+    rebuilt = rig.post(body=_rebuild(old))
 
     assert rebuilt.status_code == 201
     body = rebuilt.json()
     assert body["id"] == cv
     assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, [])
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
+
+
+def test_migration_1023_brings_old_stored_facts_to_the_stored_shape_and_runs_twice(store, tmp_path):
+    """Facts in the shapes stored before today's writers, with v1's `label` beside `name` on
+    each dimension, `trace` and `inputs`, no `facts_format`, and a derived build's `codes` file
+    in `files`, fail route 10 loudly on the missing `facts_format` and on `trace` and `inputs`;
+    `1023_v2_version_stored_facts.sql` rewrites them to the stored shape, `files` included,
+    after which route 10 is strict-valid, and a second run rewrites nothing."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    ((built,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    assert not schema_errors("StoredVersionFacts", built), schema_errors(
+        "StoredVersionFacts", built
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts - 'facts_format', "
+        "'{dimensions}', "
+        '\'[{"name": "financingRecipient", "label": "financingRecipient", '
+        '"count": 2}, {"name": "years", "label": "years", "count": 1}]\') '
+        '|| \'{"trace": {"release": "r"}, "inputs": {"aid": "cv_x"}}\' '
+        "WHERE id = %s",
+        cv,
+    )
+    _sql(
+        "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{files,codes}', %s::jsonb) "
+        "WHERE id = %s",
+        '{"bytes": 9, "sha256": "' + "c" * 64 + '"}',
+        cv,
+    )
+    path = f"/v2/datasets/{rig.dataset}/versions/{cv}"
+    unraised = TestClient(rig.client.app, raise_server_exceptions=False)
+    assert unraised.get(path).status_code == 500
+    statement = (MIGRATIONS_DIR / "1023_v2_version_stored_facts.sql").read_text()
+
+    _sql(statement)
+
+    facts = rig.client.get(path).json()
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert facts["dimensions"] == [
+        {"name": "financingRecipient", "count": 2},
+        {"name": "years", "count": 1},
+    ]
+    ((stored,),) = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv)
+    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
+        "StoredVersionFacts", stored
+    )
+    _sql(statement)
+    assert _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", cv) == [(stored,)]
 
 
 def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):
@@ -1418,7 +1490,7 @@ def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_pa
         b"incoming",
     )
 
-    response = rig.post(f"?rebuild={cv}")
+    response = rig.post(body=_rebuild(cv))
 
     assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
@@ -1426,7 +1498,7 @@ def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_pa
 
 def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
     rig = _rig(store, tmp_path)
-    response = rig.post(f"?rebuild=cv_{'f' * 32}")
+    response = rig.post(body=_rebuild("cv_" + "f" * 32))
     assert (response.status_code, response.json()["code"]) == (404, "dataset_unknown")
 
 
@@ -1453,7 +1525,7 @@ def test_version_tags_survive_build_reuse_and_conditional_reads(store, tmp_path)
         assert again.headers["cache-tag"] == cv
 
 
-def test_route_10_serves_the_stored_facts_with_a_strong_etag_and_cache_tag(store, tmp_path):
+def test_route_10_serves_route_8_s_facts_with_a_strong_etag_and_cache_tag(store, tmp_path):
     rig = _rig(store, tmp_path)
     live = _built(rig)
     cv = live["id"]
@@ -1462,16 +1534,16 @@ def test_route_10_serves_the_stored_facts_with_a_strong_etag_and_cache_tag(store
     response = rig.client.get(href)
 
     assert response.status_code == 200
-    assert response.headers["cache-control"] == "public, max-age=86400"
+    assert response.headers["cache-control"] == "public, max-age=0, must-revalidate, s-maxage=60"
     assert response.headers["cache-tag"] == cv
     etag = response.headers["etag"]
     assert etag.startswith('"')
     facts = response.json()
-    assert not schema_errors("StoredVersionFacts", facts), schema_errors(
-        "StoredVersionFacts", facts
-    )
-    assert not {"kept", "permanent", "expires_at"} & facts.keys()
-    assert "state" not in facts["files"]["csv"]
+    assert not schema_errors("VersionFacts", facts), schema_errors("VersionFacts", facts)
+    assert (facts["retention"], facts["expires_at"]) == (live["retention"], live["expires_at"])
+    assert facts["files"]["csv"]["state"] == "stored"
+    assert facts["facts_format"] == 1
+    assert facts["cite_as"] == f"https://site.example/v/{cv}"
     assert facts["files"]["csv"]["sha256"] == live["files"]["csv"]["sha256"]
     not_modified = rig.client.get(href, headers={"If-None-Match": etag})
     assert (not_modified.status_code, not_modified.content) == (304, b"")
@@ -1505,9 +1577,7 @@ def test_route_10_pages_series_past_500_with_a_token_bound_to_the_version(store,
         params={"page_token": first["next_page_token"]},
     )
 
-    assert not schema_errors("StoredVersionFacts", first), schema_errors(
-        "StoredVersionFacts", first
-    )
+    assert not schema_errors("VersionFacts", first), schema_errors("VersionFacts", first)
     assert first["series"] == series[:500]
     assert first["series_total"] == 501
     assert second["series"] == series[500:]
@@ -1531,7 +1601,11 @@ def test_an_expired_version_answers_410_with_the_rebuild_request(store, tmp_path
         assert response.status_code == 410
         problem = response.json()
         assert (problem["code"], problem["action"]) == ("version_expired", "fix")
-        assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions?rebuild={cv}"
+        assert problem["next"][0] == {
+            "method": "POST",
+            "href": f"/v2/datasets/{rig.dataset}/versions",
+            "body": {"rebuild": cv},
+        }
 
     # Route 8 builds again, and unchanged rows return the same version.
     assert rig.post().status_code == 201
@@ -1647,6 +1721,7 @@ def test_route_11_redirects_a_stored_file_and_pages_json_rows(store, tmp_path):
     assert first.headers["cache-tag"] == cv
     page = first.json()
     assert len(page["items"]) == 1
+    assert not schema_errors("RowPage", page), schema_errors("RowPage", page)
     second = rig.client.get(f"{base}?format=json&page_size=1&page_token={page['next_page_token']}")
     parquet = rig.files.objects.root / _version(store, cv).files["parquet"].object_name
     table_rows = pq.read_table(parquet).num_rows
@@ -1682,7 +1757,11 @@ def test_route_11_answers_a_recorded_object_that_is_gone_as_expired(store, tmp_p
     assert response.status_code == 410
     problem = response.json()
     assert (problem["code"], problem["action"]) == ("version_expired", "fix")
-    assert problem["next"][0]["href"] == f"/v2/datasets/{rig.dataset}/versions?rebuild={cv}"
+    assert problem["next"][0] == {
+        "method": "POST",
+        "href": f"/v2/datasets/{rig.dataset}/versions",
+        "body": {"rebuild": cv},
+    }
 
 
 def _keep_by_hand(store: LiveDatasetStore, rig: _Rig, cv: str) -> None:
@@ -1714,7 +1793,7 @@ def test_following_route_11_s_rebuild_for_a_gone_object_serves_the_file_again(
     assert gone.status_code == 410
     (follow,) = gone.json()["next"]
 
-    rebuilt = rig.client.post(follow["href"], content="{}", headers=_JSON)
+    rebuilt = rig.client.post(follow["href"], content=json.dumps(follow["body"]), headers=_JSON)
 
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, cv)
     served = rig.client.get(base)
@@ -1741,7 +1820,7 @@ def test_a_rebuild_whose_file_lookup_fails_fails_its_job_for_a_retry(store, tmp_
 
     monkeypatch.setattr(rig.files.objects, "exists", unreachable)
 
-    rig.post(f"?rebuild={cv}")
+    rig.post(body=_rebuild(cv))
 
     ((state, problem),) = _sql(
         "SELECT state, problem FROM datasets.operation WHERE kind = 'build' "
@@ -1767,7 +1846,7 @@ def test_a_rebuild_of_an_expired_version_looks_up_none_of_its_files(
     monkeypatch.setattr(rig.files.objects, "exists", recorded)
 
     with caplog.at_level(logging.WARNING, logger=v2_jobs.__name__):
-        rebuilt = rig.post(f"?rebuild={cv}")
+        rebuilt = rig.post(body=_rebuild(cv))
 
     assert (rebuilt.status_code, rebuilt.json()["id"]) == (201, cv)
     assert looked_up == []
@@ -1779,7 +1858,7 @@ def test_a_rebuild_of_a_whole_version_leaves_its_files(store, tmp_path):
     cv = _built(rig)["id"]
     before = _version(store, cv)
 
-    assert rig.post(f"?rebuild={cv}").status_code == 201
+    assert rig.post(body=_rebuild(cv)).status_code == 201
 
     assert _version(store, cv) == before
 
@@ -1880,7 +1959,8 @@ def test_a_written_file_is_stored_on_route_8_without_digests_and_redirects(store
         assert f"filename={cv}.{extension}&" in redirect.headers["location"]
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
     assert stored["files"]["xlsx"] == {
-        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "stored",
     }
 
 
@@ -1900,12 +1980,16 @@ def test_an_xlsx_over_the_ceiling_answers_too_many_rows_on_route_11(store, tmp_p
             "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet",
         }
     ]
-    assert "xlsx" not in rig.post().json()["files"]
-    # Route 10's body is cached for the version's life, so it keeps the link.
-    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
-    assert stored["files"]["xlsx"] == {
-        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx"
+    # A format the version can make with no file and no running job is pending, with no
+    # ready_in, on routes 8 and 10.
+    unmade = {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "pending",
     }
+    assert rig.post().json()["files"]["xlsx"] == unmade
+    stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
+    assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    assert stored["files"]["xlsx"] == unmade
     assert _file_job_count(cv, "xlsx") == 1
 
 
@@ -1956,9 +2040,14 @@ def test_recover_starts_the_file_job_of_a_version_that_has_none(store, tmp_path,
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     _sql("DELETE FROM datasets.operation WHERE kind <> 'build'")
-    assert file_format not in rig.post().json()["files"]
+    unmade = {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format={file_format}",
+        "state": "pending",
+    }
+    assert rig.post().json()["files"][file_format] == unmade
     stored = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}").json()
     assert set(stored["files"]) == {"csv", "parquet", "xlsx", "bundle"}
+    assert stored["files"][file_format] == unmade
     waiting = _data(rig, cv, file_format)
     assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
     assert waiting.headers["retry-after"] == _RECOVER_SECONDS
@@ -1991,7 +2080,10 @@ def test_recover_restarts_a_file_job_that_failed_with_action_retry(store, tmp_pa
     rig.runtime.job_store.fail(
         failed_id, attempt=claimed.attempt_count, problem=jobs_module.BUILD_INTERRUPTED
     )
-    assert "xlsx" not in rig.post().json()["files"]
+    assert rig.post().json()["files"]["xlsx"] == {
+        "href": f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=xlsx",
+        "state": "pending",
+    }
     waiting = _data(rig, cv, "xlsx")
     assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending")
     assert waiting.headers["retry-after"] == _RECOVER_SECONDS
@@ -2103,7 +2195,7 @@ def test_route_9_large_pages_fit_the_purge_header_without_losing_versions(store,
         assert page.status_code == 200
         tags = page.headers["cache-tag"]
         assert len(tags) < 8192
-        assert tags.split(",") == [item["version"] for item in page.json()["items"]]
+        assert tags.split(",") == [item["id"] for item in page.json()["items"]]
         versions.extend(tags.split(","))
         if "next" not in page.links:
             break
@@ -2135,29 +2227,31 @@ def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
     assert first.status_code == 200
     assert first.headers["cache-control"] == "public, max-age=0, must-revalidate, s-maxage=60"
     page = first.json()
-    assert [item["version"] for item in page["items"]] == [cv, older[0]]
-    assert {"kept", "permanent", "expires_at", "href"} <= page["items"][0].keys()
+    assert [item["id"] for item in page["items"]] == [cv, older[0]]
+    assert {"retention", "expires_at", "href"} <= page["items"][0].keys()
     assert 'rel="next"' in first.headers["link"]
     rest = rig.client.get(f"{href}?page_size=2&page_token={page['next_page_token']}").json()
-    assert [item["version"] for item in rest["items"]] == older[1:]
+    assert [item["id"] for item in rest["items"]] == older[1:]
     assert "next_page_token" not in rest
 
     since = rig.client.get(f"{href}?since={older[1]}").json()
-    assert [item["version"] for item in since["items"]] == [cv, older[0]]
+    assert [item["id"] for item in since["items"]] == [cv, older[0]]
     # A token is bound to the dataset and the since that issued it.
     other = "spec_" + "1" * 32
     for query in (f"{href}?since={older[2]}&", f"/v2/datasets/{other}/versions?"):
         foreign = rig.client.get(f"{query}page_size=2&page_token={page['next_page_token']}")
         assert (foreign.status_code, foreign.json()["code"]) == (400, "request_invalid")
-    one = rig.client.get(f"{href}?version={older[2]}").json()
-    assert [item["version"] for item in one["items"]] == [older[2]]
-    assert one["items"][0]["expires_at"].endswith("Z")
-    # A kept version has no expiry, and its item leaves `expires_at` out.
-    _sql(
-        "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = %s", older[2]
+    one = rig.client.get(f"{href}?version={older[2]}")
+    assert (one.status_code, one.json()["code"], one.json()["parameter"]) == (
+        400,
+        "request_invalid",
+        "version",
     )
-    kept = rig.client.get(f"{href}?version={older[2]}").json()["items"][0]
-    assert kept["kept"] is True
+    assert page["items"][0]["expires_at"].endswith("Z")
+    # A kept version is `kept` and its item leaves `expires_at` out.
+    _sql("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", older[2])
+    kept = rig.client.get(f"{href}?page_size=10").json()["items"][-1]
+    assert (kept["id"], kept["retention"]) == (older[2], "kept")
     assert "expires_at" not in kept
     etag = first.headers["etag"]
     assert rig.client.get(f"{href}?page_size=2", headers={"If-None-Match": etag}).status_code == 304
@@ -2258,10 +2352,11 @@ def test_route_9_leaves_a_withdrawn_or_replaced_version_out(store, tmp_path, rep
     href = f"/v2/datasets/{rig.dataset}/versions"
 
     listed = rig.client.get(href).json()
-    one = rig.client.get(f"{href}?version={cv}")
+    one = rig.client.get(f"{href}/{cv}")
 
-    assert [item["version"] for item in listed["items"]] == [older]
-    assert (one.status_code, one.json()["code"]) == (404, "not_found")
+    assert [item["id"] for item in listed["items"]] == [older]
+    expected = "version_withdrawn" if replaced_by is None else "version_replaced"
+    assert (one.status_code, one.json()["code"]) == (410, expected)
     # A withdrawn version still anchors `since=`, so its holder can find newer data.
     since = rig.client.get(f"{href}?since={cv}")
     assert (since.status_code, since.json()["items"]) == (200, [])

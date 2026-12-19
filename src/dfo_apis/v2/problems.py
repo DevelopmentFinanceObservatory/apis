@@ -45,9 +45,11 @@ def _rate_headers(request: Request) -> dict[str, str]:
 class ProblemError(Exception):
     """Raised inside a `/v2` request to answer with the problem for `code`.
 
-    `next_requests` is the problem's `next`, a list of ready requests, and `alternatives` its
-    `alternatives`, the edits a 422 offers in place of the request. `headers` adds response
-    headers, such as `Allow` on a 405.
+    `pointer` is the JSON Pointer to the body member at fault and `parameter` the name of the
+    query parameter at fault. `cause` narrows the code and `params` holds the values the
+    problem names. `next_requests` is the problem's `next`, a list of `next_request` items, and
+    `alternatives` its `alternatives`, the edits a 422 offers in place of the request. `headers`
+    adds response headers, such as `Allow` on a 405.
     """
 
     def __init__(
@@ -57,7 +59,9 @@ class ProblemError(Exception):
         detail: str | None = None,
         retry_after: int | None = None,
         pointer: str | None = None,
+        parameter: str | None = None,
         cause: str | None = None,
+        params: Mapping[str, Any] | None = None,
         current: str | None = None,
         next_requests: Sequence[Mapping[str, Any]] | None = None,
         alternatives: Sequence[Mapping[str, Any]] | None = None,
@@ -68,11 +72,72 @@ class ProblemError(Exception):
         self.detail = detail
         self.retry_after = retry_after
         self.pointer = pointer
+        self.parameter = parameter
         self.cause = cause
+        self.params = params
         self.current = current
         self.next_requests = next_requests
         self.alternatives = alternatives
         self.headers = headers
+
+
+_WRITE_METHODS = frozenset({"POST", "PATCH"})
+NEXT_METHODS = frozenset({"GET", "POST", "PATCH", "DELETE"})
+"""The methods a `next` item names."""
+
+
+def next_request(
+    method: str,
+    href: str,
+    *,
+    body: Mapping[str, Any] | None = None,
+    body_schema: str | None = None,
+) -> dict[str, Any]:
+    """One `next` item, the contract's `NextRequest`.
+
+    A POST or PATCH has exactly one of `body`, which makes it a ready request, and
+    `body_schema`, the name of the request schema whose body the caller writes, such as
+    `DatasetCreateRequest`. A GET or DELETE has neither.
+
+    Raises:
+        ValueError: the item breaks that rule.
+    """
+    item: dict[str, Any] = {"method": method, "href": href}
+    if body is not None:
+        item["body"] = dict(body)
+    if body_schema is not None:
+        item["body_schema"] = body_schema
+    return check_next_request(item)
+
+
+def check_next_request(item: object) -> dict[str, Any]:
+    """`item` as a `next` item, checked by the rule `next_request` states: an object with
+    exactly `NextRequest`'s members, a `method` of `NEXT_METHODS` and a text `href`.
+
+    Raises:
+        ValueError: `item` is not an object, lacks `method` or `href`, holds a member
+            `NextRequest` lacks or a `method` or `href` of another type or value, or breaks the
+            rule.
+    """
+    if not isinstance(item, Mapping):
+        raise ValueError(f"a next item is an object: {item!r}")
+    missing = {"method", "href"} - set(item)
+    if missing:
+        raise ValueError(f"a next item needs {sorted(missing)}: {item!r}")
+    extra = set(item) - {"method", "href", "body", "body_schema"}
+    if extra:
+        raise ValueError(f"a next item has no member {sorted(extra)}")
+    method, href = item["method"], item["href"]
+    if not isinstance(method, str) or method not in NEXT_METHODS:
+        raise ValueError(f"a next item's method is one of {sorted(NEXT_METHODS)}: {item!r}")
+    if not isinstance(href, str):
+        raise ValueError(f"a next item's href is text: {item!r}")
+    stated = ("body" in item) + ("body_schema" in item)
+    if method in _WRITE_METHODS and stated != 1:
+        raise ValueError(f"a next {method} has one of body and body_schema: {item!r}")
+    if method not in _WRITE_METHODS and stated:
+        raise ValueError(f"a next {method} has no body: {item!r}")
+    return dict(item)
 
 
 def problem_body(
@@ -81,7 +146,9 @@ def problem_body(
     detail: str | None = None,
     retry_after: int | None = None,
     pointer: str | None = None,
+    parameter: str | None = None,
     cause: str | None = None,
+    params: Mapping[str, Any] | None = None,
     current: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
@@ -106,14 +173,18 @@ def problem_body(
         body["retry_after"] = DEFAULT_RETRY_AFTER_SECONDS if retry_after is None else retry_after
     if cause is not None:
         body["cause"] = cause
+    if params:
+        body["params"] = dict(params)
     if current is not None:
         body["current"] = current
     if pointer is not None:
         body["pointer"] = pointer
+    if parameter is not None:
+        body["parameter"] = parameter
     if alternatives:
         body["alternatives"] = [dict(alternative) for alternative in alternatives]
     if next_requests:
-        body["next"] = [dict(request) for request in next_requests]
+        body["next"] = [check_next_request(request) for request in next_requests]
     body["trace_id"] = get_trace_id()
     return body
 
@@ -124,7 +195,9 @@ def problem_response(
     detail: str | None = None,
     retry_after: int | None = None,
     pointer: str | None = None,
+    parameter: str | None = None,
     cause: str | None = None,
+    params: Mapping[str, Any] | None = None,
     current: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
@@ -141,7 +214,9 @@ def problem_response(
         detail=detail,
         retry_after=retry_after,
         pointer=pointer,
+        parameter=parameter,
         cause=cause,
+        params=params,
         current=current,
         next_requests=next_requests,
         alternatives=alternatives,
@@ -206,7 +281,9 @@ async def _on_problem(request: Request, exc: Exception) -> Response:
         detail=exc.detail,
         retry_after=exc.retry_after,
         pointer=exc.pointer,
+        parameter=exc.parameter,
         cause=exc.cause,
+        params=exc.params,
         current=exc.current,
         next_requests=exc.next_requests,
         alternatives=exc.alternatives,
@@ -233,22 +310,32 @@ async def _on_http(request: Request, exc: Exception) -> Response:
     return problem_response("internal_error")
 
 
-def _pointer(loc: Sequence[int | str]) -> str | None:
-    """The JSON Pointer to the field a FastAPI error location names.
+def _located(loc: Sequence[int | str]) -> tuple[str | None, str | None]:
+    """The `pointer` and the `parameter` naming the field a FastAPI error location names.
 
-    The leading part (`body`, `query`, ...) says where the field is and is dropped, so
-    `("body", "definition", "rows")` is `/definition/rows` and `("query", "limit")` is `/limit`.
-    A location with no field, such as a body that is not JSON, has no pointer.
+    The leading part says where the field is. A body field is named by `pointer`, its JSON
+    Pointer, so `("body", "definition", "rows")` is `/definition/rows`. Any other field, a
+    query parameter or a header, is named by `parameter`, so `("query", "limit")` and
+    `("query", "id", 0)` are `limit` and `id`. A location with no field, such as a body that
+    is not JSON, names neither.
     """
+    if not loc[1:]:
+        return None, None
+    if loc[0] != "body":
+        return None, str(loc[1])
     path = [str(part).replace("~", "~0").replace("/", "~1") for part in loc[1:]]
-    return "".join(f"/{part}" for part in path) or None
+    return "".join(f"/{part}" for part in path), None
 
 
-async def _on_validation(_request: Request, exc: Exception) -> Response:
+async def _on_validation(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, RequestValidationError)
     errors = exc.errors()
+    pointer, parameter = _located(errors[0]["loc"]) if errors else (None, None)
     return problem_response(
-        "request_invalid", pointer=_pointer(errors[0]["loc"]) if errors else None
+        "request_invalid",
+        pointer=pointer,
+        parameter=parameter,
+        headers=_rate_headers(request),
     )
 
 

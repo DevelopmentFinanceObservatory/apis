@@ -10,8 +10,9 @@
    promotion whose derived definition names an input the store does not have answers
    `404 dataset_unknown`.
    Without one the request answers
-   `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
-   named version is read first, and a withdrawn or replaced one answers its `410`. The
+   `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For a body
+   `{"rebuild": "cv_..."}` the named version is read first, and a withdrawn or replaced one
+   answers its `410` at the pointer `/rebuild`. The
    rebuild runs under the dataset its row records, which the path names or the id map moved
    to the path's dataset, so the `next` of an expired version under a moved dataset rebuilds it
    after the `308`. A named version with no row of either answers `404 dataset_unknown`.
@@ -35,7 +36,7 @@
    the caller's tier (`v2_jobs.limit_problem`) refuse it next: over `CEILING_ROWS` or
    `CEILING_REQUESTS` `422 too_many_rows` for every caller, then an anonymous caller over
    `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS` `401 unauthenticated`. An anonymous caller asking
-   `priority=background` answers `401 unauthenticated` (`runs_after_request`). Every check
+   `"priority": "background"` answers `401 unauthenticated` (`runs_after_request`). Every check
    comes before the request joins a job.
 4. Under the synchronous budget (`within_sync_budget`), with every row of the tree counted, in
    the foreground, and for a request that waits for the job (a wait above zero with room in
@@ -48,7 +49,7 @@
    that finds no build seat joins the key's live job, for any tier, and with none answers
    `503 capacity_exhausted`. Any other signed-in or first-party caller's build goes to the
    worker: one past the budget, one with no slot, and one whose request does not wait
-   (`Prefer: wait=0`, `priority=background`, or no open-wait room). An anonymous caller never
+   (`Prefer: wait=0`, `"priority": "background"`, or no open-wait room). An anonymous caller never
    inserts a worker job: its inline build reaches the worker only through a hand-off, which
    meets the backlog and `CALLER_QUEUED_MAX` caps a worker insert meets. With no slot, past the budget, or not waiting, it joins the key's live
    job (`LiveJobStore.join_live`), raising a queued background build to the foreground as any
@@ -72,8 +73,8 @@
 
 The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
 the request has
-`priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
-`OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
+`"priority": "background"` or no room is left for the wait (`runtime.OpenWaits`). The caller
+already has `OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 
 An inline build runs only while its request is in flight, since the service has CPU only then.
 The build hands its own job to the worker (`v2_jobs.InlineStop`, `_hand_off`) once its
@@ -165,6 +166,7 @@ from dfo_apis.stores.specs.registry import (
     store_v2_definition,
 )
 from dfo_apis.stores.specs.runtime import mint_version
+from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
@@ -175,6 +177,7 @@ from dfo_apis.v2.work import blocking, class_full
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 
 logger = logging.getLogger(__name__)
@@ -260,7 +263,11 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     background refusal (`runs_after_request`)."""
     tier = _build_tier(caller)
     if (refused := limit_problem(estimate, tier=tier.value)) is not None:
-        raise stored_problem(refused)
+        problem = stored_problem(refused)
+        if problem.code == "unauthenticated":
+            # Only the anonymous rows and requests caps refuse with 401.
+            problem.headers = scope_challenge("builds")
+        raise problem
     if tier is Tier.ANONYMOUS and priority == "background":
         raise runs_after_request(background=True)
 
@@ -268,16 +275,19 @@ def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
 def runs_after_request(*, background: bool) -> ProblemError:
     """The `401 unauthenticated` of an anonymous build that would run after its request ends,
     which only the worker runs and an anonymous caller never starts: one asked at
-    `priority=background` (`admit`), and one asked with `Prefer: wait=0` that finds no live job
+    `"priority": "background"` (`admit`), and one asked with `Prefer: wait=0` that finds no live job
     to join (`_joined_only`)."""
     if background:
         return ProblemError(
-            "unauthenticated", detail="A background build needs a signed-in caller."
+            "unauthenticated",
+            detail="A background build needs a signed-in caller.",
+            headers=scope_challenge("builds"),
         )
     return ProblemError(
         "unauthenticated",
         detail="A build that runs after its request needs a signed-in caller. Send Prefer: "
         "wait=N with N above zero, or sign in.",
+        headers=scope_challenge("builds"),
     )
 
 
@@ -474,6 +484,7 @@ def _joined_only(
             detail="A build past the synchronous budget runs on the worker and needs a signed-in "
             "caller. Sign in, or post a narrower definition.",
             next_requests=[DEFINITION_POST],
+            headers=scope_challenge("builds"),
         )
     if declined:
         raise runs_after_request(background=False)
@@ -590,7 +601,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
             version 2 definition is derived and an input is not stored.
     """
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             row = definition_rows.read_definition_row(tx, dataset_id)
         if row is None:
             return None
@@ -609,7 +620,7 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     try:
         store_definition(store, dataset_id=dataset_id, canonical=canonical)
     except InputWithdrawn as withdrawn:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
@@ -650,7 +661,7 @@ def store_definition(store: DatasetStore, *, dataset_id: str, canonical: bytes) 
             answers at the input's pointer.
     """
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             stored = store_v2_definition(
                 tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
             )
@@ -705,7 +716,7 @@ def stored_dataset(store: DatasetStore, dataset_id: str) -> KnownDataset:
         DatasetMoved: the id map has `dataset_id`.
     """
     try:
-        with store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), store.transaction(deadline=bounded_deadline(None)) as tx:
             found = registered_dataset(tx, dataset_id)
             if found is not None and not dataset_stands(tx, found):
                 found = None
@@ -730,10 +741,10 @@ def _stored_state(
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
     stored_dataset(runtime.store, dataset_id)
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None
@@ -766,10 +777,10 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
-    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
-            raise withdrawal_problem(tx, withdrawal)
+            raise withdrawal_problem(tx, withdrawal, pointer="/rebuild")
         named = v2_versions.get_version(tx, version_id)
         moved = (
             None
@@ -779,7 +790,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     if named is not None and (
         named.dataset_id == dataset_id or (moved is not None and moved.new_id == dataset_id)
     ):
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)

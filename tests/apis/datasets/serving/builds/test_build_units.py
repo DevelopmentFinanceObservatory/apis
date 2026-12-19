@@ -137,7 +137,15 @@ class TestFiles:
         header, *lines = stored[prefix + "data.csv"].decode().splitlines()
         enrichment = tuple(
             f"recipient_{field}"
-            for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
+            for field in (
+                "label",
+                "code",
+                "code_system",
+                "party_kind",
+                "type",
+                "party_class",
+                "party_whole",
+            )
         )
         assert header == ",".join((*columns, *enrichment))
         assert len(lines) == len(_ROWS)
@@ -545,6 +553,45 @@ def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as
     (problem,) = jobs.problems
     assert settled is False
     assert (problem["code"], problem["action"]) == (code, "retry")
+
+
+@pytest.mark.parametrize(
+    ("derived_caller", "code"),
+    [("user:" + "a" * 32, "rate_limited"), ("user:" + "b" * 32, "capacity_exhausted")],
+    ids=["same-caller", "other-caller"],
+)
+def test_a_joined_input_failed_at_its_callers_queue_cap_raises_the_problem_its_caller_reads(
+    monkeypatch, derived_caller, code
+) -> None:
+    """The derived build joins its input's job, which failed at its own caller's queue cap:
+    the build raises the cap's `429` for that caller and the retryable `503` for any other
+    (`jobs.problem_for`)."""
+    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
+
+    joined = SimpleNamespace(
+        status="failed", state="failed", problem=CALLER_QUEUE_FULL, caller="user:" + "a" * 32
+    )
+
+    class _Store:
+        def create_or_join(self, **_):
+            return joined, False
+
+    monkeypatch.setattr(v2_jobs, "tree_estimate", lambda *_, **__: SimpleNamespace(estimate=None))
+    job = SimpleNamespace(build_rule="r1", priority="foreground", caller=derived_caller)
+
+    with pytest.raises(v2_jobs.InputBuildFailed) as failed:
+        v2_jobs._input_build(
+            "ds_input",
+            mode="latest",
+            job=job,  # ty: ignore[invalid-argument-type]
+            job_store=_Store(),  # ty: ignore[invalid-argument-type]
+            deps=None,  # ty: ignore[invalid-argument-type]
+            services=SimpleNamespace(store=None),  # ty: ignore[invalid-argument-type]
+            stop=None,
+        )
+
+    assert (failed.value.problem["code"], failed.value.problem["action"]) == (code, "retry")
 
 
 @dataclass(frozen=True)

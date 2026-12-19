@@ -73,7 +73,7 @@ logged with its traceback and counted as `error`, and the run goes on to the nex
 rerun takes it again. A map row naming another target, a keep in flight, a failed keep and
 an error are failures (`PinMigration.failed`), and the command exits 1 for any.
 
-The run ends with a `RunOutcome` (`PinMigration.outcome`): every pin is found, completed as
+The run ends with a `RunOutcome` (`PinMigration.outcome`). Every pin is found, completed as
 `migrated` or `already_migrated`, or left under its outcome. `revoked`, `withdrawn` and
 `holder_gone` are out of scope (`OUT_OF_SCOPE`), since they leave nothing to keep. Every other
 skip leaves a pin with no v2 home, and the command exits 1 for it unless `--accept-shortfall`
@@ -111,6 +111,7 @@ from dfo_apis.datasets.render.renditions import (
 )
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.facts import (
+    FACTS_FORMAT,
     citation_facts,
     coverage_facts,
     dimension_facts,
@@ -221,7 +222,7 @@ NO_PINS = "no_pins"
 
 ID_MAP_EMPTY = "id_map_empty"
 """The refusal of a run that finds a pin `dataset_unmapped` while the id map has no
-`spec_v1` row, as before `admin load-id-map` has run."""
+`spec_v1` row, such as before `admin load-id-map` has run."""
 
 
 CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
@@ -728,11 +729,12 @@ def pinned_facts(
     files: Mapping[FileFormat, RecordedFile],
 ) -> dict[str, object]:
     """The facts of a version kept from the pinned `frame` of the v1 record `stored`, read
-    with no graph read: `series` from the frame's statistics with each entry labelled by its
-    node ids and each continuation folded into the entry it continues, by the rule a build's
-    stored facts use (`facts.folded_series`), `coverage` with its span and count from the same statistics and its judgement
-    from the record's `incomplete_after`, and `citation`, `dimensions` and `warnings` from the
-    record's manifest."""
+    with no graph read, marked `facts_format` (`facts.FACTS_FORMAT`): `series` from the
+    frame's statistics with each entry labelled by its node ids and each continuation folded
+    into the entry it continues, by the rule a build's stored facts use
+    (`facts.folded_series`), `coverage` with its span and count from the same statistics and
+    its judgement from the record's `incomplete_after`, and `citation`, `dimensions` and
+    `warnings` from the record's manifest."""
     facts = stored.facts
     assert isinstance(facts, ManifestFacts)
     manifest = stored_manifest(stored)
@@ -746,6 +748,7 @@ def pinned_facts(
         continuing=continued_series_of_trace(facts.trace),
     )
     kept: dict[str, object] = {
+        "facts_format": FACTS_FORMAT,
         "rows_sha256": rows_sha256,
         "coverage": coverage_facts(
             manifest,

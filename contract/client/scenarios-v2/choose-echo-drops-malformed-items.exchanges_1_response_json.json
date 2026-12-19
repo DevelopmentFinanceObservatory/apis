@@ -58,44 +58,44 @@
      "about": "where:",
      "kind": "place",
      "label": "Kenya",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "measure",
      "label": "deaths rate",
      "node": "count",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "per 1,000 people",
      "node": "Per1000Persons",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "2013 to 2022",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "World Development Indicators",
      "node": "dc/base/WorldDevelopmentIndicators",
-     "role": "served"
+     "origin": "served"
     },
     {
      "kind": "place",
      "label": "Kenya",
      "node": "country/KEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "method",
      "label": "World Bank Weighted Average",
      "node": "WorldBankWeightedAverage",
-     "role": "assumed"
+     "origin": "assumed"
     }
    ],
    "question": "mortality",
@@ -383,21 +383,21 @@
      "kind": "measure",
      "label": "Net disbursements (bilateral flows)",
      "node": "amount",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "Kenya",
      "node": "country/KEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "origin:",
      "kind": "provider",
      "label": "official donors (DAC)",
      "node": "DACOfficialDonors",
-     "role": "assumed",
+     "origin": "assumed",
      "total_of": "DACOfficialDonors"
     },
     {
@@ -405,26 +405,26 @@
      "kind": "slot",
      "label": "official development assistance",
      "node": "DAC2aAidType206",
-     "role": "assumed"
+     "origin": "assumed"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "2013 to 2022",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD DAC2a",
      "node": "provenance/ONEDAC2aBilateral",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     }
    ],
    "question": "aid flows",

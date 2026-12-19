@@ -23,6 +23,9 @@ anonymous and ownerless, even when its relay has a Datasets grant.
 At the `RATE_WINDOW` site (`address_caller`), a refused request is counted for its rate headers
 under the address a relay names, else the client address. It names no caller to serve.
 
+A first-party operation under `/internal/presentation/` or `/internal/graph/` admits its
+caller by `admit_operation`: a Datasets principal proof holding the `refresh` grant.
+
 The caller key is what per-caller counts (queued jobs, open waits, daily counts) count under.
 It is a first-party principal's label, else the resolved caller key, with an anonymous caller's
 IPv6 address keyed by its /56 (`IPV6_PREFIX`). Otherwise it is `unresolved` for a caller the
@@ -51,6 +54,7 @@ from fastapi import Request
 
 from dfo_apis.datasets.admission.ledger import Tier
 from dfo_apis.datasets.admission.principals import Grant, Principal, Principals
+from dfo_apis.datasets.runtime.config import PrincipalSource
 from dfo_apis.v2.access import ADDRESS_KEY, Visitor, relayed, token_verifier, verify_bearer
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -162,7 +166,7 @@ SITE_RULES: Mapping[Site, tuple[Source, ...]] = MappingProxyType(
     }
 )
 """The sources each site reads, the first that names a caller winning. The sites disagree for
-the same headers: a Datasets grant is first-party at a route and vouches only for a visitor
+the same headers. A Datasets grant is first-party at a route and vouches only for a visitor
 address at a component write."""
 
 
@@ -414,6 +418,46 @@ def address_caller(
     return _memoised(request, Site.RATE_WINDOW, _Inputs(caller=settings, given_grants=grants))
 
 
+def resolved_caller(state: Mapping[str, object]) -> V2Caller | None:
+    """The caller a request resolved, read from its scope's `state`: the route's, else the
+    component writer's, else the address window's, or `None` when no site resolved one."""
+    memo = state.get(_STATE)
+    if not isinstance(memo, dict):
+        return None
+    for site in (Site.ROUTE, Site.COMPONENT_WRITE, Site.RATE_WINDOW):
+        if (found := memo.get(site)) is not None:
+            return found
+    return None
+
+
+def admit_operation(request: Request, *, principals: Principals) -> Principal:
+    """Admit `request` to a first-party operation under `/internal/presentation/` or
+    `/internal/graph/`, returning its principal: the Datasets principal proof `principals`
+    reads by `DATASETS_PRINCIPAL_SOURCE`, the `x-dfo-principal` secret or the
+    `x-dfo-service-token`, must hold the `refresh` grant. No relay header or visitor token
+    admits. The component drawing reads its visitor afterwards, through the route admission
+    (`resolve` at `Site.ROUTE`).
+
+    Raises:
+        ProblemError: `401 unauthenticated` for a request with no principal proof that passes
+            its check (no secret that matches a configured one, or no verified service account),
+            and `403 forbidden` for a proof without the `refresh` grant.
+    """
+    principal = principals.parse(request)
+    proved = (
+        principal.service_account is not None
+        if principal.source is PrincipalSource.ACCOUNT
+        else bool(principal.grants)
+    )
+    if not proved:
+        raise ProblemError(
+            "unauthenticated", detail="This operation needs a first-party principal proof."
+        )
+    if Grant.refresh not in principal.grants:
+        raise ProblemError("forbidden", detail="This operation needs the refresh grant.")
+    return principal
+
+
 def publishes(request: Request, caller: V2Caller, *, principals: Principals) -> bool:
     """Whether `caller` may use the first-party answer options: a first-party token, or a
     tokenless request with the `publish` grant."""
@@ -434,8 +478,10 @@ __all__ = [
     "Tier",
     "V2Caller",
     "address_caller",
+    "admit_operation",
     "component_caller",
     "publishes",
     "resolve",
+    "resolved_caller",
     "v2_caller",
 ]

@@ -34,7 +34,7 @@
     {
      "kind": "measure",
      "label": "Mortality",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "mortality",
@@ -87,7 +87,7 @@
     {
      "kind": "measure",
      "label": "Government education spending",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "government education spending",

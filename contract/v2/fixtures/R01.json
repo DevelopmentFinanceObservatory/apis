@@ -106,32 +106,32 @@
        {
         "kind": "place",
         "label": "Kenya",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "count",
         "label": "total population",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "1960 to 2024",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/KEN",
         "label": "Kenya",
-        "role": "asked"
+        "origin": "asked"
        }
       ],
       "coverage": {
@@ -298,20 +298,20 @@
        {
         "kind": "place",
         "label": "Togo",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "count",
         "label": "female population",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "place",
         "node": "country/TGO",
         "label": "Togo",
-        "role": "asked"
+        "origin": "asked"
        }
       ],
       "members": {
@@ -444,32 +444,32 @@
        {
         "kind": "place",
         "label": "Kenya",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "count",
         "label": "total population",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "1960 to 2024",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/KEN",
         "label": "Kenya",
-        "role": "asked"
+        "origin": "asked"
        }
       ],
       "coverage": {
@@ -664,39 +664,39 @@
        {
         "kind": "place",
         "label": "Kenya",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "amount",
         "label": "GDP",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "in 2020",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "unit",
         "node": "USDollar",
         "label": "Current US dollars",
-        "role": "asked",
+        "origin": "asked",
         "about": "unit:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/KEN",
         "label": "Kenya",
-        "role": "asked"
+        "origin": "asked"
        }
       ],
       "coverage": {
@@ -803,38 +803,38 @@
        {
         "kind": "place",
         "label": "Kenya",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "lifeExpectancy",
         "label": "life expectancy",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "1960 to 2023",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/KEN",
         "label": "Kenya",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "unit",
         "node": "Year",
         "label": "Year",
-        "role": "assumed"
+        "origin": "assumed"
        }
       ],
       "coverage": {
@@ -954,39 +954,39 @@
        {
         "kind": "place",
         "label": "Kenya",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "slot",
         "node": "Female",
         "label": "female",
-        "role": "asked",
+        "origin": "asked",
         "about": "how:gender"
        },
        {
         "kind": "measure",
         "node": "fertilityRate",
         "label": "fertility rate",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "1960 to 2023",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/KEN",
         "label": "Kenya",
-        "role": "asked"
+        "origin": "asked"
        }
       ],
       "coverage": {
@@ -1127,45 +1127,45 @@
        {
         "kind": "place",
         "label": "Kenya",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "amount",
         "label": "inward remittances",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "1970 to 2024",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "unit",
         "node": "USDollar",
         "label": "US dollars",
-        "role": "asked",
+        "origin": "asked",
         "about": "unit:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/KEN",
         "label": "Kenya",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "method",
         "node": "WorldBankEstimate",
         "label": "WorldBankEstimate",
-        "role": "assumed"
+        "origin": "assumed"
        }
       ],
       "departures": [
@@ -1293,32 +1293,32 @@
        {
         "kind": "place",
         "label": "Ethiopia",
-        "role": "asked",
+        "origin": "asked",
         "about": "where:"
        },
        {
         "kind": "measure",
         "node": "count",
         "label": "percent of internet users",
-        "role": "asked"
+        "origin": "asked"
        },
        {
         "kind": "period",
         "label": "1990 to 2021",
-        "role": "asked",
+        "origin": "asked",
         "about": "when:"
        },
        {
         "kind": "source",
         "node": "dc/base/WorldDevelopmentIndicators",
         "label": "World Development Indicators",
-        "role": "served"
+        "origin": "served"
        },
        {
         "kind": "place",
         "node": "country/ETH",
         "label": "Ethiopia",
-        "role": "asked"
+        "origin": "asked"
        }
       ],
       "coverage": {

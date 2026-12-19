@@ -40,18 +40,32 @@ def encoded(body: object) -> bytes:
     ).encode()
 
 
+_ENVELOPE_START = 2
+"""The bytes of the rows' enclosing brackets, from which `bounded_rows` counts."""
+
+
+def _row_bytes(row: Mapping[str, object]) -> int:
+    """One row's share of the row envelope: its encoding and its separator."""
+    return len(encoded(row)) + 1
+
+
+def envelope_bytes(rows: Iterable[Mapping[str, object]]) -> int:
+    """The size of `rows` as `bounded_rows` measures it against `ROW_ENVELOPE_BYTES`."""
+    return _ENVELOPE_START + sum(_row_bytes(row) for row in rows)
+
+
 def bounded_rows(
     rows: Iterable[dict[str, object]], *, limit: int | None = None
 ) -> list[dict[str, object]]:
     """Preserve selected frame order and enforce the rendered row and byte ceilings."""
     chosen: list[dict[str, object]] = []
-    size = 2
+    size = _ENVELOPE_START
     for row in rows if limit is None else islice(rows, limit):
         if len(chosen) == ROW_LIMIT:
             raise SelectionRejected(
                 "limit_exceeded", f"A component can draw at most {ROW_LIMIT} rows."
             )
-        size += len(encoded(row)) + 1
+        size += _row_bytes(row)
         if size > ROW_ENVELOPE_BYTES:
             raise SelectionRejected("limit_exceeded", "A component's rows must fit in 2 MiB.")
         chosen.append(row)

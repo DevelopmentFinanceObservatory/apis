@@ -44,13 +44,13 @@ class it then has. A keep that finds a prepared xlsx or bundle gone writes its f
 prepares the file without waiting for the `recover` task.
 
 A pair a pin with a live holder cites and whose class is `unresolved`, `objects_missing` (of
-an unkept version), `expired`, `kept_expired` or `rows_unproven` is kept from `ai`'s copy, as `migrate-pins`
-keeps it, for every holder its live citers need. One whose class is `pinned_in_apis` is left to
-`migrate-pins`, which keeps it with no byte moved. A pin `migrate-pins` skips before it reads
-bytes (an `ops_` subject, a rendering, no manifest facts, a revoked version, an unmapped
-dataset, or holders all gone) is refused the same way (`pin_migration.pin_basis`). A pin whose canonical
-frame is in apis' pinned bucket with the bytes of its digest and rows that mint the old `cv_`
-is refused as `pinned_in_apis`.
+an unkept version), `expired`, `kept_expired` or `rows_unproven` is kept from `ai`'s copy, as
+`migrate-pins` keeps it, for every holder its live citers need. One whose class is
+`pinned_in_apis` is left to `migrate-pins`, which keeps it with no byte moved. A pin
+`migrate-pins` skips before it reads bytes (an `ops_` subject, a rendering, no manifest facts,
+a revoked version, an unmapped dataset, or holders all gone) is refused the same way
+(`pin_migration.pin_basis`). A pin whose canonical frame is in apis' pinned bucket with the
+bytes of its digest and rows that mint the old `cv_` is refused as `pinned_in_apis`.
 Otherwise the frame is read from `ai`'s bucket through a read-only `NamedReads`. An absent
 object is refused as `objects_missing`. Its rows must read as a canonical frame and mint the old
 `cv_` (`pin_migration.proven_rows`), or the action is refused as `rows_unproven`.
@@ -858,7 +858,7 @@ def _backfill(
             )
         except PinSkipped:
             # No frame in apis' pinned bucket proves the rows, so `migrate-pins` cannot keep
-            # the pin: `ai`'s copy is the other source.
+            # the pin. `ai`'s copy is the other source.
             pass
         else:
             raise _Refused(

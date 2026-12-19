@@ -6,12 +6,16 @@ import hashlib
 import io
 import logging
 import os
+import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from time import monotonic
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from dfo_frame_grammar import VALUE_COLUMN
+from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.publication import Published
@@ -25,6 +29,12 @@ from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.artifacts.named import SourceObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphDeadlineExceededError,
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for, publish_registered
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
@@ -55,9 +65,14 @@ _OLD_KINDS = ("build", "xlsx", "bundle", "pass")
 
 def _publish(store, copies, jobs, version_id, *, series="region", groups=1, step=0):
     data = io.BytesIO()
-    pq.write_table(
-        pa.table({VALUE_COLUMN: list(range(groups)), series: [str(n) for n in range(groups)]}), data
-    )
+    # Each row carries the canonical columns a served frame row requires.
+    frame = {
+        STAT_VAR_COLUMN: ["Amount_ODA"] * groups,
+        TIME_PERIOD_COLUMN: ["2024"] * groups,
+        VALUE_COLUMN: list(range(groups)),
+        series: [str(n) for n in range(groups)],
+    }
+    pq.write_table(pa.table(frame), data)
     payload = data.getvalue()
     object_name = f"{version_id}/job_1.1/parquet"
     with copies.source.create(
@@ -96,6 +111,17 @@ def _component(presentation, store, copies, owner, *, drawn_on=_A, series="regio
     )
 
 
+class _NoLabels:
+    """An `EnrichmentLookup` that knows no node, so every label cell is empty."""
+
+    def lookup(self, refs, *, deadline=None):
+        return {ref: {} for ref in refs}
+
+
+PASS_LABELS = SimpleNamespace(enrichment=_NoLabels(), code_index=None, deadline=None)
+"""The label read a test pass projects rows through (`PassDeps.definition`)."""
+
+
 def _run(presentation, store, copies, jobs, published):
     assert published.pass_job is None
     pending = published.component_pass_job
@@ -103,7 +129,11 @@ def _run(presentation, store, copies, jobs, published):
     job = jobs.claim(pending.id, submission_count=pending.submission_count)
     assert job is not None
     deps = PassDeps(
-        presentation, store, copies, {Tier.working: copies.source, Tier.pinned: copies.target}
+        presentation,
+        store,
+        copies,
+        {Tier.working: copies.source, Tier.pinned: copies.target},
+        definition=PASS_LABELS,
     )
     assert run_component_pass(job=job, deps=deps)
     assert jobs.get(job.id).status == "succeeded"
@@ -335,7 +365,11 @@ def test_pass_retries_transient_keep_without_advancing_cursor(
     job = jobs.claim(pending.id, submission_count=pending.submission_count)
     assert job is not None
     deps = PassDeps(
-        presentation, store, copies, {Tier.working: copies.source, Tier.pinned: copies.target}
+        presentation,
+        store,
+        copies,
+        {Tier.working: copies.source, Tier.pinned: copies.target},
+        definition=PASS_LABELS,
     )
 
     def interrupted(*args, **kwargs):
@@ -353,9 +387,29 @@ def test_pass_retries_transient_keep_without_advancing_cursor(
     assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _B
 
 
-def test_pass_retries_failed_draw_after_visiting_later_batches(
-    presentation, store, copies, monkeypatch, caplog
-):
+class _FailingOnce(_NoLabels):
+    """A label reader whose first read raises `error`, and that records each read's
+    deadline."""
+
+    def __init__(self, error: GraphReadError) -> None:
+        self.error: GraphReadError | None = error
+        self.deadlines: list[float | None] = []
+
+    @property
+    def reads(self) -> int:
+        return len(self.deadlines)
+
+    def lookup(self, refs, *, deadline=None):
+        self.deadlines.append(deadline)
+        if (error := self.error) is not None:
+            self.error = None
+            raise error
+        return super().lookup(refs, deadline=deadline)
+
+
+def _two_cards(presentation, store, copies, monkeypatch):
+    """A job claimed for the pass to `_B` over two live components drawn on `_A`, one per
+    batch: the first owned by a guest, the second ownerless."""
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setattr(component_pass, "_BATCH", 1)
     jobs = LiveJobStore(store=store, backlog_max=20)
@@ -366,30 +420,113 @@ def test_pass_retries_failed_draw_after_visiting_later_batches(
     assert pending is not None
     job = jobs.claim(pending.id, submission_count=pending.submission_count)
     assert job is not None
-    deps = PassDeps(
-        presentation, store, copies, {Tier.working: copies.source, Tier.pinned: copies.target}
+    return jobs, job, first, later
+
+
+def _labelled(presentation, store, copies, labels, *, timeout=None):
+    return PassDeps(
+        presentation,
+        store,
+        copies,
+        {Tier.working: copies.source, Tier.pinned: copies.target},
+        definition=SimpleNamespace(enrichment=labels, code_index=None, deadline=None),
+        label_timeout_seconds=timeout,
     )
+
+
+@pytest.mark.parametrize("failure", ["frame", "graph_down"])
+def test_pass_retries_failed_draw_after_visiting_later_batches(
+    presentation, store, copies, monkeypatch, caplog, failure
+):
+    """A frame read that fails on the first component, or a label read that finds the graph
+    down, leaves it on its old drawing with no fallback recorded and retries it. A graph that
+    is down holds the later card too, without another read, and the run names the cause
+    once. Each label read stops at the pass's label timeout."""
+    jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
+    labels = _FailingOnce(GraphDeadlineExceededError("the graph read timed out"))
+    deps = (
+        replace(_labelled(presentation, store, copies, labels), definition=PASS_LABELS)
+        if failure == "frame"
+        else _labelled(presentation, store, copies, labels, timeout=5)
+    )
+    later_held = failure == "graph_down"
     original = component_pass._check_draw
 
     def interrupted(row, target, deps):
-        if row["id"] == first.component_id:
+        if failure == "frame" and row["id"] == first.component_id:
             raise OSError("the frame store is unavailable")
-        original(row, target, deps)
+        return original(row, target, deps)
 
+    started = monotonic()
     with monkeypatch.context() as patch:
         patch.setattr(component_pass, "_check_draw", interrupted)
-        with pytest.raises(OSError, match="the frame store is unavailable"):
+        with pytest.raises(OSError if failure == "frame" else GraphReadError):
             run_component_pass(job=job, deps=deps)
-    assert writer_fixtures._component(presentation, later.component_id)["drawn_on"] == _B
-    assert f"component={first.component_id} target={_B} outcome=failed" in caplog.text
-    assert writer_fixtures._component(presentation, first.component_id)["drawn_on"] == _A
+    outcome = "failed" if failure == "frame" else "held"
+    assert f"component={first.component_id} target={_B} outcome={outcome}" in caplog.text
+    for component, held in ((first, True), (later, later_held)):
+        drawn = writer_fixtures._component(presentation, component.component_id)
+        assert (drawn["drawn_on"], drawn["fallback"]) == (_A if held else _B, None)
+    if later_held:
+        (deadline,) = labels.deadlines
+        assert deadline is not None and started < deadline <= monotonic() + 5
+        assert caplog.text.count("graph=unavailable cause=") == 1
+        reasons = re.findall(r"outcome=held reason=(\S+)", caplog.text)
+        assert reasons == ["graph_unavailable"] * 2
     assert jobs.get(job.id).status == "running"
     with store.transaction() as tx:
         assert pass_cursor(tx, job.id) == 0
 
+    caplog.clear()
+    caplog.set_level(logging.INFO, logger=component_pass.logger.name)
+    monkeypatch.setattr(component_pass, "NEAR_BOUND_BYTES", 0)
     assert run_component_pass(job=job, deps=deps)
-    assert writer_fixtures._component(presentation, first.component_id)["drawn_on"] == _B
+    for component in (first, later):
+        drawn = writer_fixtures._component(presentation, component.component_id)
+        assert drawn["drawn_on"] == _B
+    near = {
+        component
+        for component, _ in re.findall(
+            r"component=(\S+) target=\S+ near_bound bytes=(\d+)", caplog.text
+        )
+    }
+    switched = {first.component_id, later.component_id} if later_held else {first.component_id}
+    assert near == switched
+    assert re.search(rf"component_pass_report .* near_bound={len(switched)} ", caplog.text)
     assert jobs.get(job.id).status == "succeeded"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        GraphReadError("the graph refused the read", upstream_status=400),
+        GraphOmittedDcidsError("left out", dcids=["country/KEN"]),
+        GraphNotAdvancingError("stuck", dcid="country/KEN", property="->name"),
+    ],
+    ids=["refused", "omitted", "not_advancing"],
+)
+def test_a_cards_own_label_fault_falls_back_and_the_pass_completes(
+    presentation, store, copies, monkeypatch, caplog, fault
+):
+    """A label read that fails for the first card's own rows records that card's fallback
+    with the fault named, switches the later card, and completes the job, so nothing
+    retries a fault that recurs."""
+    jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
+    labels = _FailingOnce(fault)
+
+    assert run_component_pass(job=job, deps=_labelled(presentation, store, copies, labels))
+    assert jobs.get(job.id).status == "succeeded"
+    assert labels.reads == 2
+    fallen = writer_fixtures._component(presentation, first.component_id)
+    assert (fallen["drawn_on"], fallen["fallback"]) == (
+        _A,
+        {"wanted": _B, "reason": "version_incompatible"},
+    )
+    assert writer_fixtures._component(presentation, later.component_id)["drawn_on"] == _B
+    assert f"component={first.component_id} target={_B} label_fault={type(fault).__name__}" in (
+        caplog.text
+    )
+    assert "outcome=held" not in caplog.text
 
 
 def test_pass_does_not_skip_an_expired_target_after_validating_its_frame(
@@ -404,7 +541,11 @@ def test_pass_does_not_skip_an_expired_target_after_validating_its_frame(
     job = jobs.claim(pending.id, submission_count=pending.submission_count)
     assert job is not None
     deps = PassDeps(
-        presentation, store, copies, {Tier.working: copies.source, Tier.pinned: copies.target}
+        presentation,
+        store,
+        copies,
+        {Tier.working: copies.source, Tier.pinned: copies.target},
+        definition=PASS_LABELS,
     )
 
     def missing_copy(_, object_name, **kwargs):

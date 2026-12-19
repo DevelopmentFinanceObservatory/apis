@@ -19,17 +19,7 @@
        {
         "code": "unit_default",
         "about": "unit",
-        "value": "current US dollars",
-        "edit": {
-         "base": "spec_44d00bf6094f45ae6e0dbdd40878547a",
-         "set": {
-          "unit": {
-           "currency": "USD",
-           "prices": "constant",
-           "base_year": 2022
-          }
-         }
-        }
+        "value": "current US dollars"
        }
       ],
       "coverage": {

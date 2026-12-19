@@ -1,8 +1,9 @@
 """The jobs route group: route 12, mounted by `DFO_V2_MOUNT_JOBS`.
 
 `GET /v2/jobs/{id}` reads the job row (`LiveJobStore.get`) and answers it as the contract's
-`Job`: its status (`pending` is `queued`, `done` is `succeeded`), progress, a succeeded job's
-`result` naming the exact version it published, and a failed job's `problem`. The problem is
+`Job`: its status (`pending` is `queued`, `done` is `succeeded`), `done`, true once the job
+ended, its dataset as a reference (`versions.dataset_ref`), progress, a succeeded job's
+`result` (`job_result`) and a failed job's `problem`. The problem is
 the stored body under its v2 code (`dfo_apis.v2.codes.stored_problem`), with its detail,
 pointer, cause, wait and `next`, so its status and action are the registry's whatever the row
 stored, and it is the problem route 8 answers for the same refusal.
@@ -56,7 +57,14 @@ from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.codes import error_body, stored_problem
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
-from dfo_apis.v2.versions import rebuild_changes, version_href, wire_time
+from dfo_apis.v2.versions import (
+    dataset_ref,
+    later_files,
+    rebuild_changes,
+    version_files,
+    version_href,
+    wire_time,
+)
 from dfo_apis.v2.work import blocking, wait_slot
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
@@ -100,26 +108,31 @@ def job_retry_after(job: Job) -> int:
     return ready_in(job)
 
 
-def job_problem(stored: Mapping[str, object] | None) -> dict[str, Any]:
+def job_problem(stored: Mapping[str, object] | None, *, job_id: str) -> dict[str, Any]:
     """A failed job's problem: the stored body under its v2 code, with its detail, pointer,
     cause, wait and `next`, and the registry's status and action (`codes.stored_problem`)."""
-    return error_body(stored_problem(stored))
+    return error_body(stored_problem(stored, job_id=job_id))
 
 
 def job_result(runtime: DatasetsRuntime, job: Job) -> dict[str, Any]:
-    """A succeeded job's `result`: the version it published, and for a rebuild that returned
-    another `cv_`, what changed."""
+    """A succeeded job's `result`: `kind` `version`, the version it published with its
+    `files` as routes 8 and 10 state them (`versions.version_files`), empty when the row is
+    gone, and for a rebuild that returned another `cv_`, what changed."""
     assert job.result_version is not None
     result: dict[str, Any] = {
+        "kind": "version",
         "version": job.result_version,
         "href": version_href(job.dataset, job.result_version),
+        "files": {},
     }
-    if job.mode.startswith(REBUILD_PREFIX):
-        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
-            built = v2_versions.get_version(tx, job.result_version)
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        built = v2_versions.get_version(tx, job.result_version)
+        if built is None:
+            return result
+        result["files"] = version_files(built, later=later_files(tx, built))
+        if job.mode.startswith(REBUILD_PREFIX):
             requested = v2_versions.get_version(tx, job.mode.removeprefix(REBUILD_PREFIX))
-            if built is not None:
-                result.update(rebuild_changes(tx, requested, built=built))
+            result.update(rebuild_changes(tx, requested, built=built))
     return result
 
 
@@ -129,15 +142,16 @@ def job_body(runtime: DatasetsRuntime, job: Job, *, caller: str | None) -> dict[
     body: dict[str, Any] = {
         "id": job.id,
         "kind": job.kind,
-        "dataset": job.dataset,
+        "dataset": dataset_ref(job.dataset),
         "status": job.status,
+        "done": job.status in ("succeeded", "failed"),
         "progress": {"rows_written": job.rows_written, "rows_estimated": job.estimate.rows},
         "created_at": wire_time(job.created_at),
     }
     if job.status == "succeeded" and job.result_version is not None:
         body["result"] = job_result(runtime, job)
     elif job.status == "failed":
-        body["problem"] = job_problem(problem_for(job, caller))
+        body["problem"] = job_problem(problem_for(job, caller), job_id=job.id)
     return body
 
 

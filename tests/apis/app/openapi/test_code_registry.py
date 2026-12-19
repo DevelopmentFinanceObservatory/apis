@@ -14,6 +14,8 @@ from dfo_apis.search.models.terms.vocab import NoDataReason
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,
+    V1_REGISTRY,
+    V2_ENDPOINT,
     CodeCollision,
     merge_catalogues,
 )
@@ -114,8 +116,14 @@ def test_a_graph_catalogue_code_resolves_with_the_registry_backed_body(client: T
     assert body["mappings"]
 
 
-def test_an_unknown_code_is_404_code_not_found(client: TestClient):
-    resp = client.get("/codes/this_code_exists_nowhere")
+@pytest.mark.parametrize(
+    "code", ["this_code_exists_nowhere", "derive_step_invalid"], ids=["unknown", "v2-only"]
+)
+def test_an_unknown_code_is_404_code_not_found(client: TestClient, code: str):
+    """A code the registry maps only onto `v2` is unknown to the v1 lookup."""
+    if code in REGISTRY:
+        assert {m.endpoint for m in REGISTRY[code].mappings} == {V2_ENDPOINT}
+    resp = client.get(f"/codes/{code}")
     assert resp.status_code == 404
     assert resp.json()["code"] == "code_not_found"
 
@@ -131,8 +139,10 @@ def test_every_no_data_reason_is_a_registry_code():
     assert {reason for reason in get_args(NoDataReason) if reason not in REGISTRY} == set()
 
 
-@pytest.mark.parametrize("code", sorted(REGISTRY.codes))
-def test_every_registry_code_resolves_200(client: TestClient, code: str):
+@pytest.mark.parametrize("code", sorted(V1_REGISTRY.codes))
+def test_every_v1_registry_code_resolves_200(client: TestClient, code: str):
+    """`/codes/{code}` serves the v1 view of the registry; `/v2` declares its codes in its own
+    document."""
     resp = client.get(f"/codes/{code}")
     assert resp.status_code == 200
     assert resp.json()["code"] == code

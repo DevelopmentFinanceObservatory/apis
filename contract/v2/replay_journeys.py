@@ -186,10 +186,10 @@ def journey_a(r: Replay) -> str | None:
 
 def journey_b(r: Replay) -> str | None:
     sid = IDS["sector"]
-    o = r.call("GET", f"/v2/datasets/{sid}/options", params={"role": "recipient", "page_size": 20})
+    o = r.call("GET", f"/v2/datasets/{sid}/options", params={"axis": "recipient", "page_size": 20})
     r.check(
         o.status_code == 200 and o.json()["items"][0]["id"] == "country/KEN",
-        "options role=recipient -> 200",
+        "options axis=recipient -> 200",
     )
     e = r.call(
         "POST",
@@ -356,7 +356,12 @@ def journey_g(r: Replay) -> str | None:
         p.status_code == 412 and p.json().get("current") == now and now != made,
         "PATCH with the ETag of revision 1 -> 412, current the ETag of revision 2",
     )
-    n = r.call("PATCH", f"/v2/components/{cid}", headers=TOKEN, json={"title": "x"})
+    n = r.call(
+        "PATCH",
+        f"/v2/components/{cid}",
+        headers={**TOKEN, "Content-Type": "application/merge-patch+json"},
+        content=json.dumps({"title": "x"}).encode(),
+    )
     r.check(n.status_code == 428, "PATCH without If-Match -> 428 precondition_required")
     page = r.create({"kind": "page", "items": [cid], "text": "Two charts"})
     opened = r.call("GET", f"/v2/components/{page.json()['id']}", params={"expand": "items"})
@@ -374,34 +379,32 @@ def journey_h(r: Replay) -> str | None:
         {"kind": "source", "source": {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}}
     )
     r.check(c.status_code == 201, "source component with a token -> 201")
-    listing = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions")
-    kept = next(i for i in listing.json()["items"] if i["version"] == IDS["ke_ug_cv"])
+    facts_href = f"/v2/datasets/{IDS['ke_ug']}/versions/{IDS['ke_ug_cv']}"
+    kept = r.call("GET", facts_href).json()
     r.check(
-        kept["kept"] is True and kept["permanent"] is False and "expires_at" in kept,
-        "the versions list shows the version kept, not permanent, with its expires_at",
+        kept["retention"] == "kept" and "expires_at" not in kept,
+        "the version's facts show it kept, with no expires_at",
     )
     source = {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}
-    guest = r.create({"kind": "source", "source": source, "cite": True}, headers={})
-    live = r.create({"kind": "source", "source": {"dataset": IDS["ke_ug"]}, "cite": True})
+    guest = r.create({"kind": "citation", "source": source}, headers={})
+    live = r.create({"kind": "citation", "source": {"dataset": IDS["ke_ug"]}})
     r.check(
-        guest.status_code == 400
+        guest.status_code == 401
+        and guest.json()["code"] == "unauthenticated"
         and live.status_code == 400
-        and guest.json()["code"] == live.json()["code"] == "request_invalid",
-        "cite true from a guest, and on a live source -> 400 request_invalid",
+        and live.json()["code"] == "request_invalid",
+        "a citation from a guest -> 401 unauthenticated, and on a live source -> 400 "
+        "request_invalid",
     )
-    cite = r.create({"kind": "source", "source": source, "cite": True})
-    one = r.call(
-        "GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"version": IDS["ke_ug_cv"]}
-    )
-    item = one.json()["items"][0]
+    cite = r.create({"kind": "citation", "source": source})
+    item = r.call("GET", facts_href).json()
     r.check(
         cite.status_code == 201
-        and cite.json()["cite"] is True
-        and item["permanent"] is True
-        and item["kept"] is True
+        and cite.json()["kind"] == "citation"
+        and item["retention"] == "permanent"
         and "expires_at" not in item,
-        "cite true on a fixed source with a token -> 201, versions?version= shows permanent, "
-        "kept, no expires_at",
+        "a citation on a fixed version with a token -> 201, the facts show it permanent, "
+        "no expires_at",
     )
     since = r.call(
         "GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"since": IDS["ke_ug_cv"]}

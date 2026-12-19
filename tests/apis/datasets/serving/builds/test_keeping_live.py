@@ -420,12 +420,11 @@ def test_the_last_release_starts_the_expiry_and_a_new_keep_stops_it(store, worki
     assert not keeping.release(store, version_id=_VERSION, holder=other)
 
     assert (held.expires_at, held.released_at) == (None, None)
-    assert retention(held) == {"kept": True, "permanent": False, "expires_at": None}
+    assert retention(held) == {"retention": "kept"}
     assert holds == []
     assert released.expires_at is not None
     assert retention(released) == {
-        "kept": False,
-        "permanent": False,
+        "retention": "temporary",
         "expires_at": released.expires_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     assert released.released_at is not None and released.expires_at is not None
@@ -453,7 +452,7 @@ def test_a_release_during_the_copy_leaves_the_version_kept_and_expiring(store, w
     assert holds == []
     assert version.kept_at is not None and version.released_at is not None
     assert version.expires_at == version.released_at + timedelta(days=30)
-    assert retention(version)["kept"] is False
+    assert retention(version)["retention"] == "temporary"
 
 
 def test_a_version_holding_a_pin_gets_no_expiry_when_its_last_component_leaves(

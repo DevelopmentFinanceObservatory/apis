@@ -46,10 +46,11 @@ from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.component_counts import CountRefused
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.v2.access import scope_challenge
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, component_caller
-from dfo_apis.v2.checks import json_body
-from dfo_apis.v2.component_render import LegacyFrames, version_payload
+from dfo_apis.v2.checks import _check_origin, json_body
+from dfo_apis.v2.component_render import LegacyFrames, stored_payload
 from dfo_apis.v2.components import (
     _get,
     _missing,
@@ -60,6 +61,7 @@ from dfo_apis.v2.components import (
     validator_cache_control,
 )
 from dfo_apis.v2.contract import document
+from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.known import dataset_unknown
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import (
@@ -203,14 +205,36 @@ def _source(
             drawn = head.dataset.latest_version
         version = available_version(tx, dataset_id=dataset, version_id=drawn)
     body["source"] = {"dataset": dataset} | ({"version": fixed} if fixed is not None else {})
-    if (
-        body["kind"] in {"line", "bar", "table", "key_number"}
-        and not version_payload(runtime, version, kind=body["kind"], state=body)["rows"]
-    ):
+    if body["kind"] in {"line", "bar", "table", "key_number"}:
+        _check_selection(runtime, version, kind=body["kind"], state=body)
+    return dataset, fixed, version.version_id
+
+
+def _check_selection(
+    runtime: DatasetsRuntime,
+    version: v2_versions.Version,
+    *,
+    kind: str,
+    state: dict[str, Any],
+    stored_selection: bool = False,
+) -> None:
+    """Refuse, before the write stores it, a selection that the component's read would refuse
+    on `version`: one that draws no value, or whose rows, projected and bounded as the read
+    sends them (`frame_rows.served_rows`), pass the row or byte bound.
+
+    Raises:
+        ProblemError: `binding_invalid` for a selection that draws no value,
+            `select_limit_exceeded` for one past the bound, and the label read's
+            `service_unavailable` when the graph read fails.
+    """
+    rows = stored_payload(
+        runtime, version, kind=kind, state=state, stored_selection=stored_selection
+    )["rows"]
+    if not rows:
         raise ProblemError(
             "binding_invalid", detail="The component selection draws no values.", pointer="/select"
         )
-    return dataset, fixed, version.version_id
+    served_rows(runtime, rows)
 
 
 def _visible_members(
@@ -277,19 +301,6 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="A component without an owner must be published."
         )
-    cited = body.get("cite") is True
-    if cited and (
-        kind != "source"
-        or not published
-        or owner is None
-        or owner.kind == "guest"
-        or not (body.get("source") or {}).get("version")
-    ):
-        raise ProblemError(
-            "request_invalid",
-            detail="A citation needs a published, fixed source owned by a signed-in or first-party caller.",
-            pointer="/cite",
-        )
     fallback = None
     saved: tuple[str, ...] = ()
     source = body.get("source") or {}
@@ -319,27 +330,13 @@ def _candidate(
         ):
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            if not version_payload(
-                runtime,
-                version,
-                kind=kind,
-                state=body,
-                stored_selection=not selection_changed,
-            )["rows"]:
-                raise ProblemError(
-                    "binding_invalid",
-                    detail="The component selection draws no values.",
-                    pointer="/select",
-                )
+            _check_selection(
+                runtime, version, kind=kind, state=body, stored_selection=not selection_changed
+            )
     else:
         dataset, fixed, drawn = _source(runtime, body)
     kept = owner is not None and owner.kind != "guest"
-    same_citation = (
-        current is not None
-        and current.editing_state.get("cite") is True
-        and prior.get("version") == fixed
-    )
-    cite_requested = cited and not same_citation
+    cite_requested = kind == "citation" and current is None
     return Edit(
         actor_key=_actor(caller),
         dedup_key=key,
@@ -487,12 +484,6 @@ def _authorized_edit(component: ComponentRevision, caller: V2Caller) -> None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
 
 
-def _check_origin(request: Request, origins: frozenset[str]) -> None:
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in origins:
-        raise ProblemError("forbidden", detail="This origin may not send this request.")
-
-
 def _creation_items(
     presentation: DatasetStore,
     datasets: DatasetStore,
@@ -521,10 +512,25 @@ def _creation_items(
         if not _owns(caller, member):
             raise ProblemError("forbidden", detail="Only the owner can save this drawing.")
         source = member.editing_state.get("source") or {}
+        if not source.get("dataset"):
+            if "version" in drawing:
+                raise ProblemError(
+                    "request_invalid",
+                    detail="A note or a page is saved by its revision alone.",
+                    pointer=f"/snapshot/{index}/version",
+                )
+            if member.revision != drawing["revision"]:
+                raise ProblemError(
+                    "request_invalid",
+                    detail="The item changed. Read it again.",
+                    pointer=f"/snapshot/{index}",
+                )
+            items.append(PageItem(id=member.id, revision=member.revision))
+            continue
         if (
             member.revision != drawing["revision"]
+            or "version" not in drawing
             or member.drawn_on != drawing["version"]
-            or not source.get("dataset")
         ):
             raise ProblemError(
                 "request_invalid",
@@ -561,6 +567,13 @@ def _create(
 ) -> Response:
     if caller.token and not caller.may("components"):
         raise ProblemError("forbidden", detail="The components scope is required.")
+    owner = _owner(caller)
+    if payload["kind"] == "citation" and (owner is None or owner[0] == "guest"):
+        raise ProblemError(
+            "unauthenticated",
+            detail="A citation needs a signed-in account or the website's first-party token.",
+            headers=scope_challenge("components"),
+        )
     _listed(caller, payload)
     key = _request_key({"key": _idempotency_key(request)})
     for _ in range(2):
@@ -597,9 +610,8 @@ def _create_or_replay(
     legacy_frames: Callable[[], LegacyFrames | None],
 ) -> Response:
     body = {"published": True, **payload}
-    for optional_flag in ("listed", "cite"):
-        if body.get(optional_flag) is False:
-            body.pop(optional_flag)
+    if body.get("listed") is False:
+        body.pop("listed")
     body_hash = _request_key(body)
     body.pop("snapshot", None)
     with _write_errors(runtime):
@@ -623,7 +635,9 @@ def _create_or_replay(
                 items=items,
             ).model_copy(update={"body_hash": body_hash})
             if "snapshot" in payload:
-                versions = {drawing["version"] for drawing in payload["snapshot"]}
+                versions = {
+                    drawing["version"] for drawing in payload["snapshot"] if "version" in drawing
+                }
                 args = args.model_copy(update={"versions": tuple(sorted(versions))})
             result = write_component(
                 presentation=presentation,
@@ -727,6 +741,24 @@ def _withdraw(
             **window.headers(),
         },
     )
+
+
+def _current_validator(read: Callable[[], Response]) -> tuple[str | None, bool]:
+    """The validator an owner's plain read gives, and whether that read drew the component. A
+    read that cannot draw it answers its problem with the withdrawal validator in `ETag` and
+    `current`. Any other problem raises."""
+    try:
+        return read().headers.get("etag"), True
+    except ProblemError as exc:
+        if exc.current and exc.headers and exc.headers.get("ETag") == exc.current:
+            return exc.current, False
+        raise
+
+
+def _recovers(patch: Mapping[str, Any]) -> bool:
+    """Whether a patch may revise a component whose drawing is gone: it replaces `source` or
+    `select`, or sets `published` false."""
+    return "source" in patch or "select" in patch or patch.get("published") is False
 
 
 def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]:
@@ -1020,6 +1052,10 @@ def _revise(
         _authorized_edit(component, caller)
     elif component.withdrawn_at is not None:
         raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
+    if component.kind == "citation":
+        raise ProblemError(
+            "request_invalid", detail="A citation is not revised. DELETE removes it."
+        )
     batch = component.kind == "page" and patch.get("fix") is True
     require_snapshot = patch.get("require_snapshot") is True
     if require_snapshot and not batch:
@@ -1056,8 +1092,8 @@ def _revise(
                 batch=batch,
             )
             if written is None:
-                current = plain().headers.get("etag")
-                if match != current:
+                current, drawable = _current_validator(plain)
+                if match != current or not (drawable or _recovers(patch)):
                     raise _conflict(component_id, current)
                 edits = _edit_batch(
                     runtime=runtime,
@@ -1076,7 +1112,7 @@ def _revise(
                     replay_key=key if batch else None,
                 )
     except (EditConflict, LegacyOutOfDate):
-        raise _conflict(component_id, plain().headers.get("etag")) from None
+        raise _conflict(component_id, _current_validator(plain)[0]) from None
     response = plain()
     if require_snapshot:
         # The page is the last result in a fix batch.
@@ -1098,11 +1134,12 @@ def component_writes_router(
     """The owner write routes, mounted only when writes have been enabled."""
     router = APIRouter()
     origins = frozenset(allowed_origins)
-    checked = json_body(allowed_origins=origins)
-    checked_patch = json_body(cross_site=False)
+    checked = json_body(check_origin=False)
+    checked_patch = json_body(check_origin=False, media_type="application/merge-patch+json")
 
     @router.post("/v2/components")
     async def create_component(request: Request) -> Response:
+        _check_origin(request, origins)
         runtime = datasets()
         admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
         payload = _validate(await checked(request), "ComponentCreateRequest")
@@ -1122,11 +1159,6 @@ def component_writes_router(
         _check_origin(request, origins)
         runtime = datasets()
         admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
-        media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if media != "application/merge-patch+json":
-            raise ProblemError(
-                "request_invalid", detail="Send Content-Type: application/merge-patch+json."
-            )
         patch = _validate(await checked_patch(request), "ComponentPatch")
         return await _run_read(
             _revise,

@@ -64,171 +64,171 @@
      "kind": "measure",
      "label": "GDP",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "place",
      "label": "the 19 Group of Twenty members",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "in 2015",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "USDollar",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "World Development Indicators",
      "node": "dc/base/WorldDevelopmentIndicators",
-     "role": "served"
+     "origin": "served"
     },
     {
      "kind": "place",
      "label": "Group of Twenty",
      "node": "groups/G20",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Argentina",
      "member_of": "groups/G20",
      "node": "country/ARG",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Australia",
      "member_of": "groups/G20",
      "node": "country/AUS",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Brazil",
      "member_of": "groups/G20",
      "node": "country/BRA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Canada",
      "member_of": "groups/G20",
      "node": "country/CAN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "China",
      "member_of": "groups/G20",
      "node": "country/CHN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Germany",
      "member_of": "groups/G20",
      "node": "country/DEU",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "France",
      "member_of": "groups/G20",
      "node": "country/FRA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "United Kingdom",
      "member_of": "groups/G20",
      "node": "country/GBR",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Indonesia",
      "member_of": "groups/G20",
      "node": "country/IDN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "India",
      "member_of": "groups/G20",
      "node": "country/IND",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Italy",
      "member_of": "groups/G20",
      "node": "country/ITA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Japan",
      "member_of": "groups/G20",
      "node": "country/JPN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "South Korea",
      "member_of": "groups/G20",
      "node": "country/KOR",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Mexico",
      "member_of": "groups/G20",
      "node": "country/MEX",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Russia",
      "member_of": "groups/G20",
      "node": "country/RUS",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Saudi Arabia",
      "member_of": "groups/G20",
      "node": "country/SAU",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "Turkey",
      "member_of": "groups/G20",
      "node": "country/TUR",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "United States",
      "member_of": "groups/G20",
      "node": "country/USA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "South Africa",
      "member_of": "groups/G20",
      "node": "country/ZAF",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "GDP",
@@ -314,12 +314,12 @@
     {
      "kind": "place",
      "label": "Germany",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "place",
      "label": "India",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "official development assistance",

@@ -1298,12 +1298,19 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
             _add_action(
                 {
                     "code": "spec_not_found",
-                    "class": "NotFoundError",
+                    "class": "InvalidRequestError",
                     "retryable": False,
                     "condition": "x",
                 }
             ),
-            "'spec_not_found' is also a code in actions.json",
+            "'spec_not_found' is also a code in registries/codes.json and actions.json with "
+            "another meaning",
+        ),
+        (
+            "client-codes.json",
+            _set_action("deadline_exceeded", retryable=False),
+            "'deadline_exceeded' is also a code in registries/codes.json and actions.json with "
+            "another meaning",
         ),
         (
             "client-codes.json",
@@ -1607,6 +1614,22 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
             "proxy-codes.json",
             _add_action({"code": "spec_not_found", "status": 404, "condition": "x"}),
             "'spec_not_found' is also a code in registries/codes.json",
+        ),
+        (
+            "proxy-codes.json",
+            _set_action("invalid_api_key", status=403),
+            "'invalid_api_key' is also a code in registries/codes.json",
+        ),
+        (
+            "proxy-codes.json",
+            _set_action("invalid_api_key", **{"class": "ContractError"}),
+            "'invalid_api_key' is also a code in registries/codes.json and actions.json with "
+            "another meaning",
+        ),
+        (
+            "proxy-codes.json",
+            _set_action("route_removed", **{"class": "GoneError"}),
+            "'route_removed' names the class 'GoneError', which no action raises",
         ),
         (
             "proxy-codes.json",
@@ -2540,6 +2563,7 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         "client-codes-unsorted",
         "client-code-repeated",
         "client-code-is-an-action-code",
+        "client-code-shares-a-registry-code-at-another-retryable-value",
         "client-code-is-a-registry-code",
         "client-code-raises-a-warning",
         "client-code-by-status-beside-refusal-without-code",
@@ -2600,6 +2624,9 @@ def _ends_in(error: dict[str, Any], keep: int) -> Callable[[Any], None]:
         "proxy-invalid-api-key-retryable",
         "accepted-operation-reads-done",
         "proxy-code-is-a-problem-registry-code",
+        "proxy-code-shares-a-v2-code-at-another-status",
+        "proxy-code-names-a-class-its-action-does-not-raise",
+        "proxy-code-names-a-class-no-action-raises",
         "proxy-code-is-a-no-data-registry-code",
         "proxy-code-is-a-warning-registry-code",
         "warning-code-ref-digest-changed-missing",

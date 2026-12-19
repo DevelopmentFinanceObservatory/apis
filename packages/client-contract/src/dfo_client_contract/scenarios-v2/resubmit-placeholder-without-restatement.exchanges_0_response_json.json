@@ -34,7 +34,7 @@
     {
      "kind": "measure",
      "label": "Mortality",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "mortality",

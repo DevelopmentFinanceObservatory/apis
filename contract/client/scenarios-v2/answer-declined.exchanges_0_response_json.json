@@ -8,6 +8,7 @@
   "detail": "The question asks for an argument and names no data to show.",
   "next": [
    {
+    "body_schema": "DatasetCreateRequest",
     "href": "/v2/datasets",
     "method": "POST"
    }

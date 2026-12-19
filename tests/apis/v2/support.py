@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,9 @@ if TYPE_CHECKING:
     from dfo_apis.v2.edit_checks import EditChecks
 
 CONTRACT = Path(__file__).resolve().parents[3] / "contract" / "v2" / "openapi.yaml"
+# The document with every response-only schema closed, so a member the contract does not
+# declare fails a check.
+STRICT_CONTRACT = CONTRACT.with_name("openapi.strict.json")
 
 
 @functools.cache
@@ -25,16 +29,21 @@ def contract() -> dict[str, Any]:
 
 
 @functools.cache
+def _strict_contract() -> dict[str, Any]:
+    return json.loads(STRICT_CONTRACT.read_text(encoding="utf-8"))
+
+
+@functools.cache
 def _validator(schema_name: str) -> jsonschema.Draft202012Validator:
     schema = {
         "$ref": f"#/components/schemas/{schema_name}",
-        "components": contract()["components"],
+        "components": _strict_contract()["components"],
     }
     return jsonschema.Draft202012Validator(schema)
 
 
 def schema_errors(schema_name: str, body: object) -> list[str]:
-    """Where `body` breaks the contract schema `schema_name`, one line per error."""
+    """Where `body` breaks the strict contract schema `schema_name`, one line per error."""
     errors = sorted(_validator(schema_name).iter_errors(body), key=str)
     return [f"{list(error.absolute_path)}: {error.message}" for error in errors]
 

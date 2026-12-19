@@ -2591,6 +2591,19 @@ _PROXY_INVALID_API_KEY = {
     ),
     "retryable": False,
 }
+# The proxy's 410 for a retired route: action stop, the row's detail and its
+# recovery requests, and not retryable, since the route stays retired.
+_PROXY_ROUTE_REMOVED = {
+    **_proxy_problem(
+        "route_removed",
+        410,
+        "Gone",
+        "Send the question or parts to POST /v2/search/resolve in the v2 request shape.",
+    ),
+    "retryable": False,
+    "action": "stop",
+    "next": [{"method": "GET", "href": "/v2/openapi.json"}],
+}
 
 
 @dataclass(frozen=True)
@@ -2694,6 +2707,19 @@ def _proxy_401(parent: dict[str, Any], ctx: Context) -> Derived:
     error = refusal_error(401, _PROXY_INVALID_API_KEY, ctx.actions, _PROXY_HEADERS).outcome(
         ctx.client_codes
     )
+    return Derived(copy.deepcopy(parent["call"]), [refused], [error])
+
+
+def _proxy_410(parent: dict[str, Any], ctx: Context) -> Derived:
+    """The proxy's 410 route_removed answers the search, which raises the
+    class its proxy-codes.json row names, unretried."""
+    first = parent["exchanges"][0]
+    refused = _refusal(first["request"], 410, dict(_PROXY_ROUTE_REMOVED), _PROXY_HEADERS)
+    rows = json.loads((PACKAGE_DIR / "proxy-codes.json").read_text())["codes"]
+    classes = {row["code"]: row["class"] for row in rows if "class" in row}
+    error = refusal_error(
+        410, _PROXY_ROUTE_REMOVED, ctx.actions, _PROXY_HEADERS, proxy_classes=classes
+    ).outcome(ctx.client_codes)
     return Derived(copy.deepcopy(parent["call"]), [refused], [error])
 
 
@@ -4667,9 +4693,9 @@ SYNTHETIC = (
         "search-place-ambiguous",
         "The website proxy's own 429 rate_limited problem document with Retry-After 2 answers "
         "the first search.",
-        "The proxy's 429 is a problem document like any other refusal: rate_limited has no "
-        "row in actions.json, so it is a RateLimitError by its status, and retryable true makes "
-        "the client wait the Retry-After seconds, retry, and reach the same answer.",
+        "The proxy's 429 is a problem document like any other refusal: rate_limited takes the "
+        "wait action in actions.json, so it is a RateLimitError, and retryable true makes the "
+        "client wait the Retry-After seconds, retry, and reach the same answer.",
         _proxy_429,
     ),
     Synthetic(
@@ -4693,6 +4719,17 @@ SYNTHETIC = (
         "another key: AuthenticationError, the class of its status, with its code, "
         "invalid_api_key, and its trace id.",
         _proxy_401,
+    ),
+    Synthetic(
+        "search-proxy-route-removed",
+        "search-place-ambiguous",
+        "The website proxy's 410 route_removed problem document for the retired POST "
+        "/api/search/resolve answers the search.",
+        "The website proxy answers a retired route with 410 route_removed, action stop, the "
+        "row's detail and its recovery requests, retryable false. route_removed has no row in "
+        "actions.json, so the client raises the class its proxy-codes.json row names, "
+        "ContractError, with no retry.",
+        _proxy_410,
     ),
     Synthetic(
         "fetch-retry-after-504",

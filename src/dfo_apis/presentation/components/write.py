@@ -169,10 +169,12 @@ class Edit(BaseModel):
             self.owner is None
             or self.owner.kind == "guest"
             or self.cite != self.source_version
-            or self.editing_state.get("kind") != "source"
+            or self.editing_state.get("kind") != "citation"
             or self.editing_state.get("published") is False
         ):
-            raise ValueError("a citation needs a published, authenticated fixed source")
+            raise ValueError(
+                "a citation is a published citation kind on a fixed version, with an owner"
+            )
         return self
 
 

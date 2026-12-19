@@ -7,6 +7,7 @@ import pytest
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.database import answer_memo
 from dfo_apis.stores.database.answer_memo import AnswerMemo
 from tests.apis.search.test_durable_memo import _run
 from tests.apis.search.test_response_cache_e2e import (
@@ -32,6 +33,8 @@ def test_cross_instance_model_pin_change(monkeypatch: pytest.MonkeyPatch) -> Non
     for key, value in live_params().items():
         monkeypatch.setenv(key.replace("MIGRATOR", "RUNTIME"), value)
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME", raising=False)
+    # The service's 0.1 s memo budgets would race the worker thread's start and a cold dial.
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
 
     def serve(query: str, revision: str):
         monkeypatch.setattr(settings(), "engine_model", revision)
@@ -40,7 +43,7 @@ def test_cross_instance_model_pin_change(monkeypatch: pytest.MonkeyPatch) -> Non
         cache.row_identities = True
         llm = PinnedReader()
         adapter = AnswerMemo()
-        cache.durable = Memo(adapter)
+        cache.durable = Memo(adapter, timeout=1.0)
         try:
             response = _run(make_request(query), llm=llm, cache=cache)
             assert cache.durable.failures == 0

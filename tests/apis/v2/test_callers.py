@@ -6,8 +6,15 @@ import pytest
 from pydantic import SecretStr
 from starlette.requests import Request
 
+from dfo_apis.datasets.admission.oidc import OidcRejected
 from dfo_apis.datasets.admission.principals import Grant, Principals
-from dfo_apis.v2.callers import Tier, component_caller, v2_caller
+from dfo_apis.datasets.runtime.config import PrincipalSource
+from dfo_apis.v2.callers import (
+    Tier,
+    admit_operation,
+    component_caller,
+    v2_caller,
+)
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
@@ -191,3 +198,93 @@ def test_a_tokenless_component_write_uses_its_end_address_even_with_a_grant():
             principals=_PRINCIPALS,
             caller=_SETTINGS,
         )
+
+
+_SERVICE = "site@dfo-test.iam.gserviceaccount.com"
+
+
+class _Verifier:
+    """A Google ID token verifier that accepts `good.id.token` as `_SERVICE`."""
+
+    def verified_email(self, token: str, *, audience: str) -> str:
+        if token != "good.id.token":
+            raise OidcRejected(reason="not a service token")
+        return _SERVICE
+
+
+_MODES = {
+    "secret": Principals(
+        header="x-dfo-principal",
+        secrets=(("live", Grant.refresh), ("pin", Grant.pin)),
+    ),
+    "account": Principals(
+        header="x-dfo-principal",
+        secrets=(("live", Grant.refresh),),
+        source=PrincipalSource.ACCOUNT,
+        accounts={Grant.refresh: frozenset({_SERVICE})},
+        audience="https://api.test",
+        verifier=_Verifier(),  # type: ignore[arg-type]  # a double of LiveOidcVerifier's one method
+    ),
+}
+_PINNED = Principals(
+    header="x-dfo-principal",
+    secrets=(),
+    source=PrincipalSource.ACCOUNT,
+    accounts={Grant.pin: frozenset({_SERVICE})},
+    audience="https://api.test",
+    verifier=_Verifier(),  # type: ignore[arg-type]  # a double of LiveOidcVerifier's one method
+)
+_PROOF = {
+    "secret": {"x-dfo-principal": "live"},
+    "account": {"x-dfo-service-token": "good.id.token"},
+}
+_RELAY = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+
+
+@pytest.mark.parametrize("mode", list(_MODES))
+@pytest.mark.parametrize(
+    ("headers", "code"),
+    [
+        ("proof", None),
+        ("proof-and-visitor", None),
+        ({}, "unauthenticated"),
+        ("visitor", "unauthenticated"),
+        (_RELAY, "unauthenticated"),
+        ({"x-dfo-principal": "wrong"}, "unauthenticated"),
+        ({"x-dfo-service-token": "other.id.token"}, "unauthenticated"),
+    ],
+)
+def test_a_first_party_operation_admits_only_the_refresh_proof_of_its_mode(
+    tmp_path, monkeypatch, mode, headers, code
+):
+    token = install_signer(tmp_path, monkeypatch)()
+    sent = (
+        {
+            "proof": _PROOF[mode],
+            "proof-and-visitor": {**token, **_PROOF[mode]},
+            "visitor": token,
+        }.get(headers, headers)
+        if isinstance(headers, str)
+        else headers
+    )
+    request = _request(sent)
+    if code is None:
+        principal = admit_operation(request, principals=_MODES[mode])
+        assert Grant.refresh in principal.grants
+        return
+    with pytest.raises(ProblemError) as refused:
+        admit_operation(request, principals=_MODES[mode])
+    assert refused.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("principals", "headers"),
+    [
+        (_MODES["secret"], {"x-dfo-principal": "pin"}),
+        (_PINNED, {"x-dfo-service-token": "good.id.token"}),
+    ],
+    ids=["secret", "account"],
+)
+def test_a_proof_without_the_refresh_grant_is_forbidden(principals, headers):
+    with pytest.raises(ProblemError, match="forbidden"):
+        admit_operation(_request(headers), principals=principals)
