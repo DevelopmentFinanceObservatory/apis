@@ -155,7 +155,7 @@ gcloud scheduler jobs pause "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --
 gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
 ```
 
-Once the rollback has moved traffic, wait until the two execution listings in [Cited frames](#cited-frames) print nothing, then run the proof block there. It runs the job once on the image the service serves and compares the identity the run logs with the one `current.json` holds. When it prints `published:`, the run logged `origin_catalogue_job_noop`, `origin_catalogue_job_published` or `origin_catalogue_job_un_retry_failed` with its identity published, and the trigger can resume. When it prints `stop` because the run logged `origin_catalogue_job_refused` or failed, leave the trigger paused and roll forward: the build in the target's format root that the rollback's candidate step verified keeps serving. On any other `stop`, settle it as that section says and run the block again. Resume the trigger after the proof, or after the roll forward's deploy, and check that `describe` prints `ENABLED`:
+Once the rollback has moved traffic, wait until the two execution listings in [Cited frames](#cited-frames) print nothing, then run the proof block there. It runs the job once on the image the service serves and looks for the format root whose `current.json` holds the identity the run logs, the target's own root included. When it prints `published:`, the run logged `origin_catalogue_job_noop`, `origin_catalogue_job_published` or `origin_catalogue_job_un_retry_failed` with its identity published, and the trigger can resume. When it prints `stop` because the run logged `origin_catalogue_job_refused` or failed, leave the trigger paused and roll forward: the build in the target's format root that the rollback's candidate step verified keeps serving. On any other `stop`, settle it as that section says and run the block again. A rollback that fails or is refused before traffic moves leaves the scheduled job on the serving image, since the job moves only after the traffic move, so resume the trigger at once. Otherwise resume it after the proof, or after the roll forward's deploy. Check that `describe` prints `ENABLED`:
 
 ```sh
 gcloud scheduler jobs resume "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
@@ -669,7 +669,7 @@ gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION"
   --limit=100 --format='value(name,status.completionTime)' | awk -F'\t' '$2 == ""'
 ```
 
-Then prove that `current.json` names the build the released image's job would make now. The deploy moves the scheduled job to the apis service's image after traffic moves, so the block first checks that the job runs the image the apis service serves. It reads that image with `.github/scripts/serving_image.sh`, the image of every revision `status.traffic` gives more than 0 percent, which exits 3 when those revisions run different images, and compares the job's image with it as `deploy_decide.sh` does. Run the block from a checkout of this repository. It then runs the job once and waits for the execution to end. A run whose identity `current.json` already holds logs `origin_catalogue_job_noop`, a run that builds logs `origin_catalogue_job_published` once `current.json` names its build, and a run that retries a carried-forward UN stage and fails logs `origin_catalogue_job_un_retry_failed` with its identity still published. Each of the three lines carries the run's `identity`, the hash the job computes over its inputs, its own code and the ISO week included. The block compares that identity with the `identity` in `current.json` at the newest format root of the job's bucket, `$JOB_ORIGIN_CATALOGUE-$PROJECT_ID` as `origin_catalogue.tf` names it. The identity hashes the format version too, so it can match only the pointer of the job's own format root. A run that skips (`origin_catalogue_job_skipped`, for a held ingestion lock, a held lease or an import that did not succeed), refuses (`origin_catalogue_job_refused`) or fails (`origin_catalogue_job_failed`) writes none of the three lines. The block reads what was published, so it stops on any of them whatever the execution's exit status.
+Then prove that `current.json` names the build the released image's job would make now. The deploy moves the scheduled job to the apis service's image after traffic moves, so the block first checks that the job runs the image the apis service serves. It reads that image with `.github/scripts/serving_image.sh`, the image of every revision `status.traffic` gives more than 0 percent, which exits 3 when those revisions run different images, and compares the job's image with it as `deploy_decide.sh` does. Run the block from a checkout of this repository. It then runs the job once and waits for the execution to end. A run whose identity `current.json` already holds logs `origin_catalogue_job_noop`, a run that builds logs `origin_catalogue_job_published` once `current.json` names its build, and a run that retries a carried-forward UN stage and fails logs `origin_catalogue_job_un_retry_failed` with its identity still published. Each of the three lines carries the run's `identity`, the hash the job computes over its inputs, its own code and the ISO week included. The block then reads the `current.json` of every format root, `format-<N>/` in the job's bucket `$JOB_ORIGIN_CATALOGUE-$PROJECT_ID` as `origin_catalogue.tf` names it, and passes when one holds that identity. Each image writes only its own format root, and the identity hashes the format version, so only the root of the job's own image can hold it, whether that image's format is the newest or, after a rollback, an older one. A run that skips (`origin_catalogue_job_skipped`, for a held ingestion lock, a held lease or an import that did not succeed), refuses (`origin_catalogue_job_refused`) or fails (`origin_catalogue_job_failed`) writes none of the three lines. The block reads what was published, so it stops on any of them whatever the execution's exit status.
 
 ```sh
 CATALOGUE_RUN=
@@ -683,9 +683,6 @@ fi
 if [ -n "$CATALOGUE_RUN" ]; then
   until [ -n "$(gcloud run jobs executions describe "$CATALOGUE_RUN" --region="$REGION" --project="$PROJECT_ID" \
     --format='value(status.completionTime)')" ]; do sleep 30; done
-  POINTER=$(gcloud storage ls "gs://$JOB_ORIGIN_CATALOGUE-$PROJECT_ID/format-*/current.json" |
-    awk -F/format- '{print $2 + 0, $0}' | sort -n | tail -1 | cut -d' ' -f2)
-  PUBLISHED=$(gcloud storage cat "$POINTER" | python3 -c 'import json, sys; print(json.load(sys.stdin)["identity"])')
   BUILT=
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
     BUILT=$(gcloud logging read "labels.\"run.googleapis.com/execution_name\"=\"$CATALOGUE_RUN\" AND jsonPayload.event=(\"origin_catalogue_job_noop\" OR \"origin_catalogue_job_published\" OR \"origin_catalogue_job_un_retry_failed\")" \
@@ -693,10 +690,17 @@ if [ -n "$CATALOGUE_RUN" ]; then
     [ -n "$BUILT" ] && break
     sleep 10
   done
-  if [ -n "$PUBLISHED" ] && [ "$BUILT" = "$PUBLISHED" ]; then
-    echo "published: $POINTER holds identity $PUBLISHED, which $CATALOGUE_RUN computed"
+  POINTERS=$(gcloud storage ls "gs://$JOB_ORIGIN_CATALOGUE-$PROJECT_ID/format-*/current.json")
+  POINTER=
+  while read -r CANDIDATE; do
+    [ -n "$BUILT" ] && [ -n "$CANDIDATE" ] || continue
+    HELD=$(gcloud storage cat "$CANDIDATE" </dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("identity", ""))')
+    [ "$HELD" = "$BUILT" ] && POINTER=$CANDIDATE
+  done <<< "$POINTERS"
+  if [ -n "$POINTER" ]; then
+    echo "published: $POINTER holds identity $BUILT, which $CATALOGUE_RUN computed"
   else
-    echo "stop: $CATALOGUE_RUN logged identity [$BUILT], $POINTER holds [$PUBLISHED]" >&2
+    echo "stop: $CATALOGUE_RUN logged identity [$BUILT], and no format root holds it" >&2
   fi
 else
   echo "stop: the job runs $CATALOGUE_IMAGE and $SERVICE_APIS serves [$SERVING_APIS], or the execution did not start" >&2
