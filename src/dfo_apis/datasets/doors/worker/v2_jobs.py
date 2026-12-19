@@ -157,6 +157,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     Job,
     JobKind,
     JobStore,
+    problem_for,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import NamedReads
@@ -735,7 +736,7 @@ def _waited_job_settled(
     if waited is None or waited.status == "succeeded":
         return True
     if waited.status == "failed":
-        problem = waited.problem or INTERNAL_ERROR
+        problem = problem_for(waited, job.caller) or INTERNAL_ERROR
         if is_period_gone(problem):
             problem = derived_period_gone_problem(
                 problem, input_name=_input_named_for(definition, waited, recorded)
@@ -983,7 +984,7 @@ def _input_build(
     if current.status == "succeeded" and current.result_version is not None:
         return current.result_version
     if current.status == "failed":
-        raise InputBuildFailed(current.problem or INTERNAL_ERROR)
+        raise InputBuildFailed(problem_for(current, job.caller) or INTERNAL_ERROR)
     if inserted and input_job.state == "pending" and services.dispatch is not None:
         # A foreground join that raised a queued background build dispatches it.
         services.dispatch(current)

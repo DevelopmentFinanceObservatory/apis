@@ -49,7 +49,9 @@ lock. Only an insert counts against either cap: a request that joins a live job 
 by them, and a worker request reads its key again once it has the lock, so one that lost the
 race to a same-key insert joins that job. The hand-off of an inline job to the worker
 (`hand_off`) meets both caps as a worker insert does, and fails the job at its attempt when it
-is over one. A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
+is over one. The caller cap is the starting caller's, so a job failed at it reads as that
+caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
+(`problem_for`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
 `foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
@@ -229,9 +231,21 @@ BACKLOG_FULL: Mapping[str, object] = {
 CALLER_QUEUE_FULL: Mapping[str, object] = {
     "status": 429,
     "code": "rate_limited",
+    "cause": "caller_queue_full",
     "action": "retry",
     "detail": f"A caller may have {CALLER_QUEUED_MAX} queued builds.",
     "retry_after": 60,
+}
+# The problem of a job failed with `CALLER_QUEUE_FULL` as any caller other than the job's own
+# reads it (`problem_for`): the cap was the starting caller's, and a retry by another caller
+# inserts a build of its own.
+JOINED_QUEUE_FULL: Mapping[str, object] = {
+    "status": 503,
+    "code": "capacity_exhausted",
+    "action": "retry",
+    "detail": "The build this request joined was stopped at its starting caller's queue cap. "
+    "Ask again to start a build of your own.",
+    "retry_after": 3,
 }
 FILES_REPLACED: Mapping[str, object] = {
     "status": 410,
@@ -1653,6 +1667,21 @@ def _queued_jobs(tx: Transaction, caller: str) -> int:
     return cast(int, row["n"]) if row is not None else 0
 
 
+def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
+    """The problem of the failed `job` as `caller`, a caller key, reads it: the stored problem,
+    or `JOINED_QUEUE_FULL` for a job failed at its own caller's queue cap
+    (`CALLER_QUEUE_FULL`) read by any other caller. Every reader of a job's problem other
+    than the job's own caller passes its key, so the cap's `429` reaches only that caller."""
+    problem = job.problem
+    if (
+        problem is not None
+        and problem.get("cause") == CALLER_QUEUE_FULL["cause"]
+        and caller != job.caller
+    ):
+        return JOINED_QUEUE_FULL
+    return problem
+
+
 def _caller_queue_full(tx: Transaction, caller: str) -> CallerQueueFull | None:
     """The refusal of a new worker job for `caller` at the cap. Runs under the backlog lock
     `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
@@ -1675,6 +1704,7 @@ __all__ = [
     "JOB_KINDS",
     "JOB_LEASE_SECONDS",
     "JOB_MAX_ATTEMPTS",
+    "JOINED_QUEUE_FULL",
     "OOM_ATTEMPTS_TO_FAIL",
     "OOM_MEMORY_FRACTION",
     "OOM_REPEAT_WINDOW",
@@ -1703,6 +1733,7 @@ __all__ = [
     "new_job_id",
     "pass_cursor",
     "pass_fingerprint",
+    "problem_for",
     "ready_in",
     "rebuild_mode",
     "recover_retries",

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import threading
 import time
 from collections.abc import Iterator
@@ -311,6 +312,10 @@ def test_an_inline_build_that_raises_after_its_wait_fails_only_for_a_final_probl
 def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(
     store, tmp_path, monkeypatch
 ):
+    """The starting caller has `CALLER_QUEUED_MAX` queued jobs, and a signed-in caller with
+    none joins the build. The hand-off fails the job at the starting caller's cap: that
+    caller is answered `429 rate_limited`, and the joiner, whose own queue is empty, the
+    retryable `503 capacity_exhausted`."""
     rig = _rig(store, tmp_path)
     caller = _SIGNED_IN["x-dfo-caller"]
     for n in range(CALLER_QUEUED_MAX):
@@ -325,16 +330,56 @@ def test_an_inline_build_of_a_caller_at_the_queue_cap_fails_at_hand_off(
             '{"mode": "latest", "build_rule": "r"}',
             caller,
         )
-    _running_until_stopped(monkeypatch)
+    started = _running_until_stopped(monkeypatch)
+    joiner = {**_SIGNED_IN, "x-dfo-caller": "user:" + "b" * 32}
+    answers: dict[str, httpx.Response] = {}
 
-    refused = rig.post(headers={**_SIGNED_IN, **_WAIT_ONE})
+    def post(name: str, headers: dict[str, str]) -> None:
+        answers[name] = rig.post(headers=headers)
 
+    # Each thread carries the test's bound release, as a request carries its scope's.
+    owner = threading.Thread(
+        target=contextvars.copy_context().run,
+        args=(post, "owner", {**_SIGNED_IN, **_WAIT_ONE}),
+    )
+    owner.start()
+    try:
+        assert started.wait(30)
+        post("joiner", {**joiner, "Prefer": "wait=10"})
+    finally:
+        owner.join()
+
+    refused, joined = answers["owner"], answers["joiner"]
     assert refused.status_code == 429, refused.text
     problem = refused.json()
     assert (problem["code"], problem["action"]) == ("rate_limited", "retry")
     assert refused.headers["retry-after"] == str(problem["retry_after"])
-    [(state,)] = _sql("SELECT state FROM datasets.operation WHERE dataset = %s", rig.dataset)
+    assert joined.status_code == 503, joined.text
+    assert (joined.json()["code"], joined.json()["action"]) == ("capacity_exhausted", "retry")
+    assert joined.headers["retry-after"] == str(joined.json()["retry_after"])
+    [(job_id, state)] = _sql(
+        "SELECT id, state FROM datasets.operation WHERE dataset = %s", rig.dataset
+    )
     assert state == "failed"
+    # The job read gives each caller the same problem as its build request. A credential
+    # that does not resolve reads as another caller, and the read still answers the job.
+    unresolved = {**_SIGNED_IN, "x-dfo-caller-principal": "not-the-secret"}
+    readers = (
+        ("owner", _SIGNED_IN),
+        ("joiner", joiner),
+        ("anonymous", {}),
+        ("unresolved", unresolved),
+    )
+    read = {}
+    for name, headers in readers:
+        answer = rig.client.get(f"/v2/jobs/{job_id}", headers=headers)
+        read[name] = (answer.status_code, answer.json()["problem"]["code"])
+    assert read == {
+        "owner": (200, "rate_limited"),
+        "joiner": (200, "capacity_exhausted"),
+        "anonymous": (200, "capacity_exhausted"),
+        "unresolved": (200, "capacity_exhausted"),
+    }
     assert rig.tasks.enqueued == []
     assert (_build_threads(), rig.runtime.slots.busy) == ([], 0)
 

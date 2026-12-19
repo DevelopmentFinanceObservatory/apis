@@ -477,7 +477,11 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
     from dfo_apis.datasets.doors.worker import v2_jobs
 
     waited = SimpleNamespace(
-        status="failed", dataset="ds_input", mode=mode, problem=_gone_problem("ds_input")
+        status="failed",
+        dataset="ds_input",
+        mode=mode,
+        problem=_gone_problem("ds_input"),
+        caller=None,
     )
 
     class _Store(_RecordingJobs):
@@ -485,7 +489,7 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
             return waited
 
     jobs = _Store()
-    job = SimpleNamespace(id="job_d", attempt_count=1, waiting_on="job_in")
+    job = SimpleNamespace(id="job_d", attempt_count=1, waiting_on="job_in", caller=None)
 
     settled = v2_jobs._waited_job_settled(
         job,  # ty: ignore[invalid-argument-type]
@@ -499,6 +503,48 @@ def test_a_deferred_failure_names_the_alias_of_the_failed_version(
     assert settled is False
     assert (problem["code"], "next" in problem) == ("version_replaced", False)
     assert f"'{named}'" in str(problem["detail"])
+
+
+@pytest.mark.parametrize(
+    ("derived_caller", "code"),
+    [("user:" + "a" * 32, "rate_limited"), ("user:" + "b" * 32, "capacity_exhausted")],
+    ids=["same-caller", "other-caller"],
+)
+def test_a_waited_input_failed_at_its_callers_queue_cap_fails_the_derived_job_as_its_caller_reads_it(
+    derived_caller, code
+) -> None:
+    """The input's job failed at its own caller's queue cap. A derived job of that caller
+    stores the cap's `429`; a derived job of another caller stores the retryable `503`
+    (`jobs.problem_for`)."""
+    from dfo_apis.datasets.doors.worker import v2_jobs
+    from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUE_FULL
+
+    waited = SimpleNamespace(
+        status="failed",
+        dataset="ds_input",
+        mode="latest",
+        problem=CALLER_QUEUE_FULL,
+        caller="user:" + "a" * 32,
+    )
+
+    class _Store(_RecordingJobs):
+        def get(self, _job_id):
+            return waited
+
+    jobs = _Store()
+    job = SimpleNamespace(id="job_d", attempt_count=1, waiting_on="job_in", caller=derived_caller)
+
+    settled = v2_jobs._waited_job_settled(
+        job,  # ty: ignore[invalid-argument-type]
+        definition={"inputs": {}},
+        recorded=None,
+        job_store=jobs,  # ty: ignore[invalid-argument-type]
+        services=None,  # ty: ignore[invalid-argument-type]
+    )
+
+    (problem,) = jobs.problems
+    assert settled is False
+    assert (problem["code"], problem["action"]) == (code, "retry")
 
 
 @dataclass(frozen=True)
