@@ -278,7 +278,7 @@ class FamilyUnplaced(identity.IdentityError):
     """A definition's five-tuple has families, and no single one holds what it reads.
 
     A question's part answers no_data `facet_not_available`. Any other search request answers
-    that code as a 422, with `detail`."""
+    that code as a 422, with `detail`, or naming the pin where it pins a source."""
 
     detail = "No one dataset holds all this answer reads. Name one source and ask again."
 
@@ -603,7 +603,8 @@ def canonical_projection(
         if family is None:
             raise _invalid(f"Unknown family {family_id!r} for this shape")
         if outside := {slot["property"] for slot in slots} - family.properties:
-            raise FamilyUnplaced(f"Properties outside family {family.id!r}: {sorted(outside)!r}")
+            # A posted identity's property names are the caller's text, and logs hold this message.
+            raise _invalid(f"Slot properties outside family {family.id!r}: {len(outside)}")
         projection["family"] = family.id
         if fixed := family.fixed_bindings(projection):
             slots = [

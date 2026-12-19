@@ -192,7 +192,12 @@ def export_taxonomy(
     its id and its rows. Where a five-tuple has several families, each records the constraint
     values of its variables (`Family.variables`), by position in the taxonomy's list of
     them, and the taxonomy records the codes a broader code reads among them
-    (`Family.expansions`), which an election between the families reads."""
+    (`Family.expansions`), which an election between the families reads.
+
+    Raises:
+        ValueError: `release` is blank, or a variable of `observers` has no row in any
+            family, so the taxonomy would not list the datasets observing it.
+    """
     if not release.strip():
         raise ValueError("A named release is required")
     index = parse_index(payload)
@@ -208,6 +213,7 @@ def export_taxonomy(
             tables = {r.dataset for r in recipe.components if r.role == "bilateral"}
         if len(tables) == 1:
             anchors[ref] = next(iter(tables))
+    unread = set(observers or {})
     families: list[dict] = []
     recorded: dict[str, set[tuple[tuple[str, str], ...]]] = {}
     declared = declared_datasets(index)
@@ -218,6 +224,7 @@ def export_taxonomy(
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
         for family in group:
             own = sorted(family.datasets)
+            unread.difference_update(row.dcid for row in family.rows)
             observing = {
                 index.dataset_of(provenance)
                 for row in family.rows
@@ -260,6 +267,8 @@ def export_taxonomy(
             )
             if len(group) > 1:
                 recorded[families[-1]["id"]] = {_key(row) for row in family.rows}
+    if unread:
+        raise ValueError(f"Observed variables in no family: {sorted(unread)}")
     # Each constraint map is listed once and families name theirs by position.
     table = sorted(set().union(*recorded.values()))
     position = {values: i for i, values in enumerate(table)}

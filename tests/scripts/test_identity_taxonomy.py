@@ -249,6 +249,10 @@ def test_a_dfo_provenance_observing_a_base_variable_joins_the_variables_family(p
     old.pop(people)
     assert new == old
     Taxonomy.model_validate(after).check_extension(Taxonomy.model_validate(before))
+    with pytest.raises(ValueError, match="Count_Nobody"):
+        export_taxonomy(
+            payload, "fixture", served=rows, observers={"Count_Nobody": ("provenance/New",)}
+        )
 
 
 def test_the_releases_series_name_the_provenances_observing_a_variable():

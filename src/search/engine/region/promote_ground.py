@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-from typing import cast
+import logging
+from typing import NoReturn, cast
 
 from dfo_spec_kit import identity as identity_core
 
@@ -68,6 +69,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInputError,
     MintedQueryMismatch,
 )
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -85,6 +87,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetBindingUnsupportedError,
     FacetNotAvailableError,
 )
+from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import inapplicable_slots_from_arcs, unresolved_slots_from_arcs
 from search.engine.region.convertibility import (
@@ -141,6 +144,7 @@ from search.engine.region.resubmit_request import (
     _facet_filter_from_bindings,
     _rebind_source_slot,
     _requested_window_for_id,
+    _source_dcids_from_facets_provenance,
     _unit_request_basis_from_facets,
     posted_definition_plan,
     resubmit_named_groups,
@@ -163,6 +167,8 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) -> None:
@@ -936,6 +942,27 @@ def _raise_unheld_facet_refusal(state: _PromoteState, mat_result: Materialised) 
         raise _facet_refusal
 
 
+def _refuse_unplaced(
+    state: _PromoteState, mat_result: Materialised, unplaced: FamilyUnplaced
+) -> NoReturn:
+    """Refuse a resubmit whose answer no dataset family holds. One that pins a source gets the
+    refusal of a pin its members lack (`_raise_facet_refusal`), else `facet_not_available` at
+    the pin, which it names. One that pins none raises `unplaced`, whose detail asks for a
+    source."""
+    pinned = _source_dcids_from_facets_provenance(state.inp.identity.facets)
+    if not pinned:
+        raise unplaced
+    logger.warning("resubmit with a pinned source placed in no dataset family: %s", unplaced)
+    _raise_facet_refusal(state, mat_result)
+    raise EngineInputError(
+        "no one dataset holds this answer under the requested facet binding(s) -- "
+        f"provenance: {named_capped(pinned)}",
+        code="facet_not_available",
+        status=422,
+        pointer="/input/facets/provenance",
+    ) from unplaced
+
+
 def _phase_ground_build(state: _PromoteState) -> RegionResult | None:
     """Decide unit convertibility, narrow facets, build the Spec, and apply gates.
 
@@ -995,7 +1022,10 @@ def _phase_ground_build(state: _PromoteState) -> RegionResult | None:
             if _unit_gate_passes(state, mat_result):
                 _convert_narrowed_answer(state, mat_result)
 
-    spec = _ground_and_build_spec(state, mat_result, state.place.roles.roles)
+    try:
+        spec = _ground_and_build_spec(state, mat_result, state.place.roles.roles)
+    except FamilyUnplaced as exc:
+        _refuse_unplaced(state, mat_result, exc)
     with timed_step(state, "ground_gates"):
         return _ground_build_gates(
             state, mat_result, spec, required=required, facet_checked=facet_checked
