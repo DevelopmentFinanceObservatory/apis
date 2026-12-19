@@ -765,8 +765,8 @@ jobs:
             (cd "$tree" && uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval)
           done
 
-      # These tests read the pre-v2 commit, which only this job's full clone holds; on a
-      # shallow ci.yml shard they skip, so here a skip fails the step.
+      # These tests read the pre-v2 commit and skip in a clone without it, so here a skip
+      # fails the step.
       - name: Build the committed pre-v2 manifests with git
         if: steps.layout.outputs.rehearse == 'true' && matrix.ref == 'merge-base'
         working-directory: head

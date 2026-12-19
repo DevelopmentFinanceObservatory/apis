@@ -72,10 +72,13 @@ def parse_role_tuple(role_tuple_text: str) -> tuple[tuple[str, str], ...]:
 _StubKey = tuple[str, tuple[tuple[str, str], ...], str]  # (variable, role_tuple, facet_id)
 
 
+@functools.cache
 def _load_observations_fixture() -> tuple[
     dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]], set[_StubKey]
 ]:
-    """Load observation facets and keys marked as one-point stubs."""
+    """Load observation facets and keys marked as one-point stubs, once per process. A
+    `FakeSdmxClient` copies the two outer mappings and the stub set it keeps; the facet lists
+    inside are shared, and the client only reads them (`Facet` is frozen)."""
     raw = _load_json("sdmx_obs.json")
     result: dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]] = {}
     stub_keys: set[_StubKey] = set()
@@ -271,8 +274,10 @@ class FakeSdmxClient:
             self._stub_keys = set(stub_keys) if stub_keys is not None else set()
         else:
             loaded_observations, loaded_stub_keys = _load_observations_fixture()
-            self._observations = loaded_observations
-            self._stub_keys = set(stub_keys) if stub_keys is not None else loaded_stub_keys
+            self._observations = {
+                variable: dict(by_roles) for variable, by_roles in loaded_observations.items()
+            }
+            self._stub_keys = set(stub_keys) if stub_keys is not None else set(loaded_stub_keys)
         self._availability = {
             k: list(v)
             for k, v in (

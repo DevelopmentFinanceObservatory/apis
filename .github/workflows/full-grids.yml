@@ -16,7 +16,7 @@
 # A failed nightly opens one issue, or comments on it when it is already open,
 # with the run link and pytest's summary line. A dispatched run alerts no one.
 #
-# Checkout, install and test environment copy ci.yml's test-shard job.
+# Install and test environment copy ci.yml's test-shard job.
 name: Full grids
 
 on:
