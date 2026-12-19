@@ -6,7 +6,7 @@ A door reads the v1 records first. When they have no such version (`SnapshotNotF
 `SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of
 `cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`, by
 `frame_record.resolve_frame`). The doors' dependencies bind `V2Files` only while
-`DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on (`frame_record.v2_serving_enabled`), so with
+`DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on (`v2_serving.v2_serving_enabled`), so with
 both off a door answers its v1 refusal and reads no row. A failed read of the row answers
 `503`, as a failed spec read does, while either setting is on, and the v1 refusal with both
 off. The row's `manifest` gives the version's facts as
@@ -108,7 +108,7 @@ def v1_or_v2[T](
 
     Raises:
         SpecRegistryUnavailable: The keyed v2 read had no connection free in time (retryable
-            503), with a v2 setting on (`frame_record.v2_serving_enabled`).
+            503), with a v2 setting on (`v2_serving.v2_serving_enabled`).
         SpecRegistryStoreError: The keyed v2 read failed otherwise (503), as the door answers a
             failed spec read.
     """

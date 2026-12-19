@@ -9,7 +9,7 @@ transaction advisory lock keyed on the holder id, taken in a dataset store trans
 keeps open across its steps. A process that dies frees it with its connection.
 
 `DFO_V2_LIVE_SLOT_PASS` (`live_slot_pass_enabled`, default off, read on each call) turns the slot
-pass on, and counts as off unless `DFO_V2_KEEPING` is on (`keeping.keeping_enabled`). With it on,
+pass on, and counts as off unless `DFO_V2_KEEPING` is on (`v2_serving.keeping_enabled`). With it on,
 a slot over a v2 frame (`slot_pass_keeps`) serves its stored check, and the pass moves it. With it
 off, a pass job finishes without moving any slot, share writes place no `hold` row, and
 `datasets-maintenance reconcile-slot-holds` ends every slot's `hold` rows.
@@ -33,11 +33,11 @@ from typing import NamedTuple, cast
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.keeping import (
     VERSION_LIFETIME,
     Holder,
     is_v2_version,
-    keeping_enabled,
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction

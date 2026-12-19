@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.datasets.serving.builds.keeping import keeping_enabled
+from dfo_apis.datasets.runtime.v2_serving import keeping_enabled
 from dfo_apis.datasets.serving.builds.permanent_bytes import PermanentBytesSettings
 from dfo_apis.presentation.shares.door import answer_shares_enabled
 from dfo_apis.search.runtime.response_cache import reduced_cache_layers

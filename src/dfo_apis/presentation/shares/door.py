@@ -73,7 +73,7 @@ share's next revision with them and the snapshot mode. A snapshot answers as it 
 replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live. On a door that
 stores answer shares, a live share of a v2 answer refuses 409 `share_not_convertible`, since its
 parts name no version. A snapshot of the answer is a new create naming every part's version. With
-the setting off, every live share converts, whatever its payload holds.
+the setting off, every live share converts, whatever its payload contains.
 
 The create, replace and snapshot conversion pin as the pin door does for a caller without the
 pin grant: each new pinned copy, a card's frame or a derived frame's root, spends one unit of the
@@ -282,6 +282,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinBudgetExhausted,
     PinUnitHeld,
 )
+from dfo_apis.datasets.runtime import v2_serving
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds import keeping
@@ -969,7 +970,7 @@ def _answer_share(
     if live:
         return create(None, payload)
     pins = deps.slot_pins
-    if pins is None or not keeping.keeping_enabled():
+    if pins is None or not v2_serving.keeping_enabled():
         raise FrameUnavailable(
             reason="unknown",
             detail="this deployment keeps no v2 version, so it stores no snapshot of a v2 answer",

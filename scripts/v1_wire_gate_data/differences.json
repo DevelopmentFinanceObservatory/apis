@@ -371,7 +371,7 @@
    "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
-   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.frame_record._MountSettings",
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.v2_serving._MountSettings",
    "base": "<absent>",
    "head": {
     "v2_mount_datasets": false
@@ -379,7 +379,7 @@
    "why": "`_MountSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   },
   {
-   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.keeping._KeepingSettings",
+   "pointer": "/static/settings/dfo_apis.datasets.runtime.v2_serving._KeepingSettings",
    "base": "<absent>",
    "head": {
     "v2_keeping": false

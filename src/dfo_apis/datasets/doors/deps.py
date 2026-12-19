@@ -59,8 +59,8 @@ from dfo_apis.datasets.runtime.generation import (
 )
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
-from dfo_apis.datasets.serving.builds.frame_record import v2_serving_enabled
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, keeping_enabled
+from dfo_apis.datasets.runtime.v2_serving import keeping_enabled, v2_serving_enabled
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import (

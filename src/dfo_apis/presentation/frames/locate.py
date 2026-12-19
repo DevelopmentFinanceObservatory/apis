@@ -12,7 +12,7 @@ stores them (`snapshot.manifest_facts_from_document`), and its canonical Parquet
 name from the bucket `keeping.file_location` gives, is its stored frame (`NamedFileLocation`). A
 `withdrawal` row refuses `revoked`, and a version past its `expires_at`, or whose Parquet has
 gone, refuses `expired`. A failed keyed read refuses `io` while a v2 setting is on
-(`frame_record.v2_serving_enabled`), and leaves the v1 refusal with both off.
+(`v2_serving.v2_serving_enabled`), and leaves the v1 refusal with both off.
 """
 
 from __future__ import annotations

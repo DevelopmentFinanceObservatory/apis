@@ -81,7 +81,7 @@ the `recover` task finishes or ends. `datasets-maintenance admin migrate-pins` a
 backfill-cited-frames` keep v1 pairs this way (`dfo_apis.maintenance.pin_migration`,
 `dfo_apis.maintenance.cited_frames`).
 
-`DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
+`DFO_V2_KEEPING` (`v2_serving.keeping_enabled`, default off) sends Presentation's v1 pin and share doors
 through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
 v1 miss (`dfo_apis.datasets.serving.builds.frame_record.resolve_frame`), Presentation's frame
 loads read a v2 version from its row and files (`dfo_apis.presentation.frames.locate`) and its
@@ -96,9 +96,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple
-
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
@@ -133,7 +130,6 @@ from dfo_apis.stores.database.v2_versions import (
     RecordedFile,
     Version,
 )
-from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 logger = logging.getLogger(__name__)
@@ -144,22 +140,6 @@ RECOVER_BATCH = 100
 # How long after a working-tier name's registration a version stored unkept from the object
 # under it may serve, as for a published version (`publication.WORKING_OBJECT_LIFETIME`).
 IMPORTED_OBJECT_LIFETIME = WORKING_OBJECT_LIFETIME
-
-
-class _KeepingSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DFO_")
-
-    v2_keeping: bool = False
-
-    @field_validator("v2_keeping", mode="before")
-    @classmethod
-    def _parse_flag(cls, value: object) -> object:
-        return lenient_bool(truthy=frozenset({"1", "true"}), strip=True)(value)
-
-
-def keeping_enabled() -> bool:
-    """Whether `DFO_V2_KEEPING` is on, read on each call. Only `1` and `true` turn it on."""
-    return _KeepingSettings().v2_keeping
 
 
 class Holder(NamedTuple):
@@ -679,7 +659,6 @@ __all__ = [
     "file_location",
     "is_v2_version",
     "keep",
-    "keeping_enabled",
     "recover_keeps",
     "release",
     "store_in_place",
