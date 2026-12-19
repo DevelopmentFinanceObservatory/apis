@@ -1,7 +1,7 @@
 """Match the countries a query names with the ones its parser reading names.
 
 `with_english_names` runs before the parser and writes each country the query names in another
-language, or misspells, under its English name, the form the parser reads best. Two checks run
+language under its English name, the form the parser reads best. Two checks run
 on the reading, against the query as the user wrote it: `unsupported_entities` finds the
 countries it names that the query does not, and `drops_every_place` a reading with no place for
 a query that names a country.
@@ -24,8 +24,10 @@ A misspelt word is first replaced by the word of a country's name closest to it 
 is never replaced, so "Austria" does not name Australia.
 
 `with_english_names` leaves a name that is already English as typed, adjectives and codes
-included, and a name two countries share ("Congo"). "DRC" is the one abbreviation it writes out
-(`_WRITTEN_OUT`): the parser reads "DRC's debt" as debt data from a source called DRC.
+included, and a name two countries share ("Congo"). It leaves a misspelt name too, since a word
+`_spelt` corrects can be an ordinary one: "salmon" is one letter from "Salomon". "DRC" is the one
+abbreviation it writes out (`_WRITTEN_OUT`): the parser reads "DRC's debt" as debt data from a
+source called DRC.
 
 Known and accepted: distant typos, typos in words of five letters or fewer, lower-case codes,
 shared names ("North and South Sudan"), a name with a comma ("Bonaire, Sint Eustatius and Saba")
@@ -84,6 +86,7 @@ _NOT_TYPOS = frozenset(
         "finish",
         "francs",
         "geberland",
+        "guayana",
         "guianas",
         "guyanas",
         "hungry",
@@ -104,6 +107,13 @@ _NOT_TYPOS = frozenset(
 # "Columbia University", "Islas Vírgenes").
 _LEFT_AS_TYPED = frozenset(
     {"chili", "columbia", "granada", "grenade", "islas virgenes", "marshall"}
+)
+# Longer names, folded, whose country words `with_english_names` leaves as typed.
+_LONGER_NAMES = (
+    "ocean indien",  # codespell:ignore
+    "ilhas virgens dos estados unidos",
+    "iles vierges des etats unis",
+    "islas virgenes de los estados unidos",
 )
 
 # What separates the places of a list.
@@ -272,16 +282,26 @@ def _countries_in(query: str) -> list[_Written]:
 
 
 def with_english_names(query: str) -> str:
-    """`query` with each country it names in another language, or misspells, under its English
-    name ("dette du Tchad" as "dette du Chad"), and "DRC" written out."""
+    """`query` with each country it names in another language under its English name ("dette du
+    Tchad" as "dette du Chad"), and "DRC" written out unless "Congo" is written too."""
     table = country_names()
-    for name in reversed(_countries_in(query)):
+    found = _countries_in(query)
+    folded = _fold(query)
+    longer = [name for name in _LONGER_NAMES if name in folded]
+    congo = any(name.key == "congo" for name in found)
+    for name in reversed(found):
         countries = table[name.key]
-        if name.key in _WRITTEN_OUT or (
-            len(countries) == 1
-            and len(name.key) > _SHORT_NAME
-            and name.typed not in countries[0].english | _LEFT_AS_TYPED
-        ):
+        if name.key in _WRITTEN_OUT:
+            foreign = not congo
+        else:
+            foreign = (
+                len(countries) == 1
+                and len(name.key) > _SHORT_NAME
+                and name.typed == name.key
+                and name.key not in countries[0].english | _LEFT_AS_TYPED
+                and not any(name.key in other for other in longer)
+            )
+        if foreign:
             query = query[: name.start] + countries[0].name + query[name.end :]
     return query
 

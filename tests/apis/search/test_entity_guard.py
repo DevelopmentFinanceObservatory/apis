@@ -153,7 +153,6 @@ def test_unsupported_entities_points_into_every_list():
     [
         ("dette du Tchad et de l'Éthiopie, 2020", "dette du Chad et de l'Ethiopia, 2020"),
         ("pib de Papúa Nueva Guinea (2021)", "pib de Papua New Guinea (2021)"),
-        ("gdp of Bangladseh", "gdp of Bangladesh"),
         ("DRC's external debt since 2000", "DR Congo's external debt since 2000"),
         ("aide à la RDC", "aide à la DR Congo"),
         ("U.S. aid to KEN and the German aid to Kenya", None),
@@ -161,11 +160,17 @@ def test_unsupported_entities_points_into_every_list():
         ("emprego no Chifre da África", None),
         ("dívida da Nigeria em dólares americanos", None),
         ("size of the Marshall Plan", None),
+        ("gdp of Bangladseh", None),
+        ("Norway salmon exports", None),
+        ("dette du Mali en dollars canadiens", None),
+        ("PIB de la Guayana Francesa", None),
+        ("Congo, DRC", None),
+        ("pêche dans l'océan Indien", None),  # codespell:ignore
+        ("desempleo en las Islas Vírgenes de los Estados Unidos", None),
     ],
     ids=[
         "two-names-and-punctuation",
         "longest-name",
-        "misspelt",
         "drc-possessive",
         "drc-in-french",
         "english-names-codes-and-adjectives",
@@ -173,6 +178,13 @@ def test_unsupported_entities_points_into_every_list():
         "word-one-letter-from-a-name",
         "currency",
         "name-inside-another-name",
+        "misspelt",
+        "word-near-a-foreign-name",
+        "currency-near-an-adjective",
+        "territory-near-another-country",
+        "drc-beside-congo",
+        "ocean",
+        "country-inside-a-territory",
     ],
 )
 def test_the_parser_reads_country_names_in_english(query, read_as):
