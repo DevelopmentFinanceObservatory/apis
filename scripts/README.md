@@ -332,7 +332,7 @@ python3 scripts/v1_wire_gate.py <base-tree> <head-tree>
 python3 scripts/v1_wire_gate.py record <base-tree> <leg> --credentials .env
 ```
 
-Each tree needs its own synced `.venv`. The database legs need a Postgres and a `fake-gcs-server` on loopback, named by `V1_WIRE_GATE_PG_HOST`, `V1_WIRE_GATE_PG_PORT`, `V1_WIRE_GATE_PG_PASSWORD` and `V1_WIRE_GATE_GCS_HOST`. `record` needs `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, `SEARCH_GRAPH_TOKEN` and `TYPESAFE_API_KEY` in the credentials file and Application Default Credentials for the graph's ID token; it writes `v1_wire_gate_data/recordings/<leg>.json.gz` on the pinned day in `recordings/DAY`, and refuses a recording that carries a credential.
+Each tree needs its own synced `.venv`. The database legs need a Postgres and a `fake-gcs-server` on loopback, named by `V1_WIRE_GATE_PG_HOST`, `V1_WIRE_GATE_PG_PORT`, `V1_WIRE_GATE_PG_PASSWORD` and `V1_WIRE_GATE_GCS_HOST`. Start the emulator with `-scheme http -public-host 127.0.0.1:<mapped port>`, since its download redirects point at that host and the probe reads artefacts from it. `record` needs `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE`, `SEARCH_GRAPH_TOKEN` and `TYPESAFE_API_KEY` in the credentials file and Application Default Credentials for the graph's ID token; it writes `v1_wire_gate_data/recordings/<leg>.json.gz` on the pinned day in `recordings/DAY`, and refuses a recording that carries a credential.
 
 State that only a v2 write can create, such as a withdrawn component, is the subject of the compatibility check (`component_withdrawals_present`), not of this gate.
 
