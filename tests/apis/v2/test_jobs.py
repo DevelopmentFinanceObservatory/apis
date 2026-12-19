@@ -407,7 +407,11 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
     monkeypatch.setattr(jobs, "later_files", lambda _tx, _version: {})
     monkeypatch.setattr(jobs, "version_files", lambda version, *, later: files)
 
-    body = jobs.job_body(SimpleNamespace(store=_Store()), job)  # ty: ignore[invalid-argument-type]
+    body = jobs.job_body(
+        SimpleNamespace(store=_Store()),  # ty: ignore[invalid-argument-type]
+        job,
+        caller=job.caller,
+    )
 
     assert not schema_errors("Job", body), schema_errors("Job", body)
     assert body["done"] is done
