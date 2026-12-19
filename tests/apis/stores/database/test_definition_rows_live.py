@@ -241,6 +241,71 @@ def test_confirm_rewrites_a_row_in_another_form_and_leaves_a_row_that_defines_no
         assert not _lasts_a_year(tx, _FIRST)
 
 
+def _as_stored(key: str, definition: object) -> object:
+    """A row check that reads every row as defining its key in its stored form."""
+    return definition
+
+
+@pytest.mark.parametrize("canonical", [None, _as_stored], ids=["no-check", "checked"])
+def test_a_confirm_of_a_fresh_canonical_row_locks_no_row(store, canonical):
+    """A replay naming a row that is fresh and canonical confirms it without locking it, so a
+    second connection takes the row's lock at once while the confirm's transaction is open."""
+    with store.transaction() as tx:
+        write_definition_rows(
+            tx, {_FIRST: DefinitionRow(identity_version=2, definition=_DEFINITION)}
+        )
+    other = connect_live()
+    try:
+        with store.transaction() as tx:
+            assert confirm_definitions(tx, [_FIRST], canonical=canonical) == {_FIRST}
+            cursor = other.cursor()
+            cursor.execute(
+                "SELECT key_hash FROM datasets.memo WHERE key_hash = %s FOR UPDATE NOWAIT",
+                (_FIRST,),
+            )
+            assert len(cursor.fetchall()) == 1
+            other.rollback()
+    finally:
+        other.close()
+
+
+def test_a_row_renewed_between_the_confirms_two_reads_is_renewed_once(store):
+    """A row due for renewal that another caller renews after the confirm's unlocked read is
+    left as that caller wrote it: the locked read finds it fresh."""
+    with store.transaction() as tx:
+        write_definition_rows(
+            tx, {_FIRST: DefinitionRow(identity_version=2, definition=_DEFINITION)}
+        )
+        _age(tx, _FIRST, "2 days")
+    other = connect_live()
+    other.autocommit = True
+    cursor = other.cursor()
+    # A wait on the confirm's lock fails instead of hanging the test.
+    cursor.execute("SET statement_timeout = '5s'")
+    renewed: list[object] = []
+
+    def renewed_by_another_caller(key: str, definition: object) -> object:
+        if not renewed:
+            cursor.execute(
+                "UPDATE datasets.memo SET expires_at = now() + interval '12 months 1 day' "
+                "WHERE key_hash = %s RETURNING expires_at",
+                (key,),
+            )
+            renewed.append(cursor.fetchall()[0][0])
+        return definition
+
+    try:
+        with store.transaction() as tx:
+            confirmed = confirm_definitions(tx, [_FIRST], canonical=renewed_by_another_caller)
+        cursor.execute("SELECT expires_at FROM datasets.memo WHERE key_hash = %s", (_FIRST,))
+        [[expires_at]] = cursor.fetchall()
+    finally:
+        other.close()
+
+    assert confirmed == {_FIRST}
+    assert expires_at == renewed[0]
+
+
 def test_purge_and_ageing_leave_definition_rows(store):
     async def write() -> None:
         async with aclosing(AnswerMemo()) as memo:

@@ -11,8 +11,9 @@ stored payload that differs, so a row stored in another form is repaired the nex
 names its dataset. `repair_definition_rows` rewrites an identity version 2 row whose canonical
 form hashes to its key to that form and deletes the rows that define no dataset.
 `confirm_definitions`, which reads the ids an answer names without minting them, makes a row
-canonical as the repair does when Search passes it the check, counts the answer as a use of each confirmed dataset with a
-dataset row, and moves its `last_used_at` as route 8 does. The memo's cleanup leaves the rows alone:
+canonical as the repair does when Search passes it the check, counts the answer as a use of
+each confirmed dataset with a dataset row, and moves its `last_used_at` as route 8 does. The
+memo's cleanup leaves the rows alone:
 `answer_memo.delete_expired_memos` skips them, and `answer_memo.purge` cannot match them,
 because they have no question and name no dataset in `datasets`. The daily delete of unused
 definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
@@ -173,42 +174,42 @@ def confirm_definitions(
     `last_used_at` moved to now when it is `LAST_USED_THROTTLE` old or older, as route 8 moves
     it (`v2_versions.touch_dataset`).
 
-    Rows are locked in id order, as `write_definition_rows` locks them.
+    The named rows are read without a lock. Only the rows that read due for renewal or for a
+    rewrite are locked, in id order as `write_definition_rows` locks them, and read again, and
+    the locked read decides: a row another caller renewed or rewrote in between is left as it
+    is. A confirm that finds every named row fresh and canonical locks no row.
     """
     if not dataset_ids:
         return set()
     ids = sorted(dataset_ids)
-    held = tx.fetch_all(
-        f"""
-        SELECT key_hash, convert_from(payload, 'UTF8') AS payload,
-               expires_at < now() + interval '{_RETENTION}' AS due
-          FROM datasets.memo
-         WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
-         ORDER BY key_hash FOR UPDATE
-        """,
-        (ids, KIND),
-    )
     confirmed: set[str] = set()
-    due: list[str] = []
+    pending: set[str] = set()
+    for key, payload, due, held in _named_rows(tx, ids, canonical=canonical, lock=False):
+        if held is None:
+            continue
+        if due or held != payload:
+            pending.add(key)
+        else:
+            confirmed.add(key)
+    renewals: list[str] = []
     rewrites: dict[str, dict[str, Any]] = {}
-    for row in held:
-        key = cast(str, row["key_hash"])
-        payload = json.loads(cast(str, row["payload"]))
-        if payload.get("identity_version") == 2 and canonical is not None:
-            held = canonical(key, payload.get("definition"))
+    if pending:
+        for key, payload, due, held in _named_rows(
+            tx, sorted(pending), canonical=canonical, lock=True
+        ):
             if held is None:
                 continue
-            if held != payload["definition"]:
+            confirmed.add(key)
+            if held != payload:
                 rewrites[key] = {"identity_version": 2, "definition": dict(held)}
-        confirmed.add(key)
-        if row["due"]:
-            due.append(key)
+            if due:
+                renewals.append(key)
     _rewrite_payloads(tx, rewrites)
-    if due:
+    if renewals:
         tx.execute(
             f"UPDATE datasets.memo SET expires_at = {_EXPIRY} "
             "WHERE kind = %s AND key_hash = ANY(%s)",
-            (KIND, due),
+            (KIND, renewals),
         )
     rows = tx.fetch_all(
         """
@@ -226,6 +227,35 @@ def confirm_definitions(
         confirmed |= _revive(tx, unconfirmed)
     _touch(tx, confirmed)
     return confirmed
+
+
+def _named_rows(
+    tx: Transaction, ids: list[str], *, canonical: Canonical | None, lock: bool
+) -> list[tuple[str, Any, bool, Any]]:
+    """Each unexpired row of `ids`, in id order, locked when `lock`: its key, its stored
+    definition, whether it is due for renewal, and the definition it should hold, its stored
+    one when `canonical` is `None` or the row is not identity version 2, else as `canonical`
+    reads it (`None` for a row that defines no dataset)."""
+    rows = tx.fetch_all(
+        f"""
+        SELECT key_hash, convert_from(payload, 'UTF8') AS payload,
+               expires_at < now() + interval '{_RETENTION}' AS due
+          FROM datasets.memo
+         WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
+         ORDER BY key_hash {"FOR UPDATE" if lock else ""}
+        """,
+        (ids, KIND),
+    )
+    read = []
+    for row in rows:
+        key = cast(str, row["key_hash"])
+        payload = json.loads(cast(str, row["payload"]))
+        definition = payload.get("definition")
+        held = definition
+        if payload.get("identity_version") == 2 and canonical is not None:
+            held = canonical(key, definition)
+        read.append((key, definition, bool(row["due"]), held))
+    return read
 
 
 def _revive(tx: Transaction, unconfirmed: list[str]) -> set[str]:
