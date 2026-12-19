@@ -116,6 +116,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     problem_for,
     ready_in,
 )
+from dfo_apis.presentation.components.row_projection import page_rows
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
@@ -131,7 +132,7 @@ from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.codes import stored_problem
-from dfo_apis.v2.frame_rows import page_enrichment, page_rows
+from dfo_apis.v2.frame_rows import page_enrichment
 from dfo_apis.v2.jobs import (
     job_body,
     job_href,

@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
     SelectionRejected,
     read_rows,
-    saved_card_rows,
 )
 from dfo_apis.presentation.components.selection import encoded as encoded
 from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailable
@@ -28,7 +28,7 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
-from dfo_apis.v2.frame_rows import served_rows, stored_rows
+from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -105,7 +105,7 @@ def version_payload(
 ) -> dict[str, Any]:
     """Validate writes and render reads with the same bounded selector as live refresh. The
     selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
-    serves are route 11's JSON rows of them (`frame_rows.served_rows`), read once the frame
+    serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded on the projected rows), read once the frame
     reader is free."""
     payload = stored_payload(
         runtime,
@@ -128,7 +128,7 @@ def stored_payload(
     stored_selection: bool = False,
 ) -> dict[str, Any]:
     """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
-    included (`frame_rows.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value."""
+    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -196,7 +196,7 @@ class LegacyFrames:
 
     def rows(self, component: ComponentRevision, frame: FrameRef) -> list[dict[str, Any]]:
         """The frame rows the saved card revision shows on `frame` (`component_shown_rows`),
-        in the card's order and in the Parquet's row form (`frame_rows.stored_rows`), which
+        in the card's order and in the Parquet's row form (`row_projection.stored_rows`), which
         `attach_drawing` serves as route 11's rows (`frame_rows.served_rows`)."""
         from dfo_apis.presentation.store.revisions import MappedRevisionStore
 
@@ -254,7 +254,7 @@ class LegacyFrames:
                 "version_expired", detail="The exact rows of this saved card are unavailable."
             ) from None
         try:
-            return stored_rows(saved_card_rows(shown))
+            return saved_card_rows(shown)
         except SelectionRejected as exc:
             raise _selection_problem(exc) from None
         except MemoryError:

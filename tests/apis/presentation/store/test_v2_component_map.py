@@ -50,12 +50,17 @@ from tests.apis.datasets.test_component_retention_live import (
     _holders,
 )
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.test_component_write_routes_live import SavedFrames, _writer_client
+from tests.apis.v2.test_component_write_routes_live import (
+    SAVED_FRAME_ROW,
+    SavedFrames,
+    _writer_client,
+)
 from tests.apis.v2.test_components_routes import _client
 from tests.apis.v2.token_support import install_signer
 
@@ -1120,7 +1125,14 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
                 "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
                 (_DERIVED, _DATASET),
             )
-        deps = PassDeps(presentation, store, copies, {}, legacy_draw=lambda *_: None)
+        deps = PassDeps(
+            presentation,
+            store,
+            copies,
+            {},
+            legacy_draw=lambda *_: [dict(SAVED_FRAME_ROW)],
+            definition=PASS_LABELS,
+        )
         assert (
             switch_component(deps=deps, component_id=slot, dataset_id=_DATASET, target=_DERIVED)
             == "switched"

@@ -1,6 +1,6 @@
 """Route 11's JSON page reads only the Parquet row groups that hold its rows
 (`dfo_apis.v2.datasets.page_table`) and states them with the CSV's columns and cells
-(`frame_rows.page_rows`), as a component's rows are (`frame_rows.served_rows`), within the instance's page reads (`PageReads`), and the page token and
+(`row_projection.page_rows`), as a component's rows are (`frame_rows.served_rows`), within the instance's page reads (`PageReads`), and the page token and
 `Prefer: wait=` readers refuse malformed values as `request_invalid`."""
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ from starlette.requests import Request
 
 from dfo_apis.datasets.serving.builds import files
 from dfo_apis.datasets.serving.builds.files import NO_ENRICHMENT, CsvEnrichment
+from dfo_apis.presentation.components.row_projection import page_rows
 from dfo_apis.presentation.components.selection import read_rows
 from dfo_apis.v2.datasets import page_table
-from dfo_apis.v2.frame_rows import page_enrichment, page_rows, served_rows
+from dfo_apis.v2.frame_rows import page_enrichment, served_rows
 from dfo_apis.v2.jobs import prefer_wait
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads

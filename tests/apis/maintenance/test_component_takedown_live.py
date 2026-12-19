@@ -47,6 +47,7 @@ from tests.apis.datasets.test_component_retention_live import (
     _holders,
 )
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.presentation.store import test_v2_component_map as map_fixtures
 from tests.apis.stores.database.live_database import (
@@ -845,7 +846,12 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
         worker._legacy_frames = SimpleNamespace(frame_store=frames)
         outcome = component_pass.switch_component(
             deps=component_pass.PassDeps(
-                presentation, store, copies, {}, legacy_draw=worker._draw_legacy
+                presentation,
+                store,
+                copies,
+                {},
+                legacy_draw=worker._draw_legacy,
+                definition=PASS_LABELS,
             ),
             component_id=slot,
             dataset_id=_DATASET,

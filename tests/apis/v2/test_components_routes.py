@@ -475,24 +475,48 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
 
 
 @pytest.mark.parametrize(
-    ("cell_bytes", "refused"), [(500_000, False), (800_000, True)], ids=["fits", "over"]
+    ("cell_bytes", "label_bytes", "refused", "near"),
+    [
+        (500_000, 0, False, False),
+        (500_000, 130_000, False, True),
+        (800_000, 0, True, False),
+        (500_000, 400_000, True, False),
+    ],
+    ids=["fits", "near-bound", "stored-over", "projected-over"],
 )
 def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
-    mapped_component, monkeypatch, cell_bytes, refused
+    mapped_component, monkeypatch, cell_bytes, label_bytes, refused, near
 ):
-    """Three rows of `cell_bytes` each: the pass's check of a mapped v1 card refuses it past
-    the 2 MiB row envelope exactly when the `/v2` read of its rows does."""
+    """Three rows of `cell_bytes` each, naming a recipient whose label has `label_bytes`: the
+    pass's check of a mapped v1 card refuses it past the 2 MiB row envelope exactly when the
+    `/v2` read of its rows does, measured on the rows the read sends, labels included. A card
+    it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with labels."""
     from dfo_apis.presentation.components import component_pass
-    from dfo_apis.presentation.components.selection import SelectionRejected
+    from dfo_apis.presentation.components.selection import SelectionRejected, envelope_bytes
     from dfo_apis.v2 import component_render
+    from dfo_apis.v2.frame_rows import served_rows
 
     _, legacy = mapped_component
     shown = ShownRows(
-        columns=("stat_var", "time_period", "value", "unit", "note"),
+        columns=("stat_var", "financingRecipient", "time_period", "value", "unit", "note"),
         rows=tuple(
-            ("dcid:Amount_ODA", str(year), 1.0, "USD", "x" * cell_bytes)
+            ("dcid:Amount_ODA", "country/KEN", str(year), 1.0, "USD", "x" * cell_bytes)
             for year in (2022, 2023, 2024)
         ),
+    )
+    labels = SimpleNamespace(
+        enrichment=SimpleNamespace(
+            lookup=lambda refs, **_: {
+                ref: {"label": "K" * label_bytes} if ref == "country/KEN" and label_bytes else {}
+                for ref in refs
+            }
+        ),
+        code_index=None,
+        deadline=None,
+    )
+    runtime = SimpleNamespace(
+        definition_deps=lambda: labels,
+        settings=SimpleNamespace(definition_timeout_seconds=30),
     )
     monkeypatch.setattr(component_render, "component_shown_rows", lambda **_: shown)
     monkeypatch.setattr(component_pass, "component_shown_rows", lambda **_: shown)
@@ -500,10 +524,15 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
     monkeypatch.setattr(checker, "_presentation_store", lambda: None)
     checker._legacy_frames = SimpleNamespace(frame_store=None)
     state = {"legacy_component_id": OLD, "legacy_revision": 2}
+    deps = component_pass.PassDeps(
+        None, None, None, {}, legacy_draw=checker._draw_legacy, definition=labels
+    )
+
+    results: list[object] = []
 
     def outcome(read) -> str | None:
         try:
-            read()
+            results.append(read())
         except SelectionRejected as exc:
             return exc.reason
         except ProblemError as exc:
@@ -511,20 +540,29 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
         return None
 
     passed = outcome(
-        lambda: checker._draw_legacy(
-            state, SimpleNamespace(dataset_id="spec_example", version_id="version_next")
+        lambda: component_pass._check_draw(
+            {"kind": "table", "editing_state": state},
+            SimpleNamespace(dataset_id="spec_example", version_id="version_next"),
+            deps,
         )
     )
     served = outcome(
-        lambda: legacy.rows(
-            SimpleNamespace(editing_state=state),
-            FrameRef(spec_id="spec_example", content_version="version_example"),
+        lambda: served_rows(
+            runtime,
+            legacy.rows(
+                SimpleNamespace(editing_state=state),
+                FrameRef(spec_id="spec_example", content_version="version_example"),
+            ),
         )
     )
 
     assert (passed, served) == (
         ("limit_exceeded", "select_limit_exceeded") if refused else (None, None)
     )
+    if not refused:
+        size, rows = results
+        assert size == envelope_bytes(rows)
+        assert (size > component_pass.NEAR_BOUND_BYTES) == near
 
 
 @pytest.mark.parametrize(

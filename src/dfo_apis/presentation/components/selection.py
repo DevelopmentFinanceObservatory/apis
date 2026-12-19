@@ -6,14 +6,11 @@ import json
 from collections.abc import Iterable, Mapping
 from heapq import nlargest
 from itertools import islice
-from typing import TYPE_CHECKING, BinaryIO, Literal
+from typing import BinaryIO, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, parse_time_period
-
-if TYPE_CHECKING:
-    from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 
 type FallbackReason = Literal["value_unmatched", "limit_exceeded", "version_incompatible"]
 
@@ -43,11 +40,18 @@ def encoded(body: object) -> bytes:
     ).encode()
 
 
-def saved_card_rows(shown: ShownRows) -> list[dict[str, object]]:
-    """The rows a saved v1 card shows (`component_shown_rows`), as `bounded_rows` bounds them:
-    the one measure the `/v2` read of a mapped card and the component pass's check of it
-    share."""
-    return bounded_rows(dict(zip(shown.columns, row, strict=True)) for row in shown.rows)
+_ENVELOPE_START = 2
+"""The bytes of the rows' enclosing brackets, from which `bounded_rows` counts."""
+
+
+def _row_bytes(row: Mapping[str, object]) -> int:
+    """One row's share of the row envelope: its encoding and its separator."""
+    return len(encoded(row)) + 1
+
+
+def envelope_bytes(rows: Iterable[Mapping[str, object]]) -> int:
+    """The size of `rows` as `bounded_rows` measures it against `ROW_ENVELOPE_BYTES`."""
+    return _ENVELOPE_START + sum(_row_bytes(row) for row in rows)
 
 
 def bounded_rows(
@@ -55,13 +59,13 @@ def bounded_rows(
 ) -> list[dict[str, object]]:
     """Preserve selected frame order and enforce the rendered row and byte ceilings."""
     chosen: list[dict[str, object]] = []
-    size = 2
+    size = _ENVELOPE_START
     for row in rows if limit is None else islice(rows, limit):
         if len(chosen) == ROW_LIMIT:
             raise SelectionRejected(
                 "limit_exceeded", f"A component can draw at most {ROW_LIMIT} rows."
             )
-        size += len(encoded(row)) + 1
+        size += _row_bytes(row)
         if size > ROW_ENVELOPE_BYTES:
             raise SelectionRejected("limit_exceeded", "A component's rows must fit in 2 MiB.")
         chosen.append(row)
