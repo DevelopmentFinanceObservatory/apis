@@ -1,7 +1,6 @@
 """Round trips, contention and maintenance against a migrated Postgres clone."""
 
 import asyncio
-import gc
 import os
 from contextlib import aclosing
 from datetime import timedelta
@@ -10,6 +9,7 @@ import pg8000
 import pytest
 
 from dfo_apis.maintenance.cli import main
+from dfo_apis.stores.database import answer_memo
 from dfo_apis.stores.database.answer_memo import (
     AnswerMemo,
     delete_expired_memos,
@@ -39,21 +39,19 @@ EXTRACTION = "c" * 64
 
 @pytest.fixture
 def store(monkeypatch):
-    """Each memo call has 100 ms. The test session holds no heap freeze, so one full
-    collection over the collected heap takes 60 to 90 ms on a laptop and longer on a CI
-    runner. The collector stays off while a test runs, and garbage is collected beforehand."""
+    """Each memo call has 1 s, where the service gives it 0.1 s: the budget covers the worker
+    thread's start, a cold dial and a full garbage collection on a loaded runner. The tests
+    that refuse a call refuse it by a statement timeout or a purge lock, not the budget."""
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
     role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
     params = live_params()
     for key, value in params.items():
         monkeypatch.setenv(key.replace("MIGRATOR", "RUNTIME"), value)
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME", raising=False)
     pool = ConnectionPool(connect=connect_live_as(role) if role else connect_live, size=1)
-    gc.collect()
-    gc.disable()
     try:
         yield LiveDatasetStore(connections=pool)
     finally:
-        gc.enable()
         pool.close_all()
 
 

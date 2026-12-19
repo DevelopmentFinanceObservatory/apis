@@ -15,6 +15,8 @@ from tests.apis.stores.database.conftest import RecordingConnection
 
 
 def test_unconfigured_store_does_not_block_startup(monkeypatch):
+    # The worker raises the configuration error; 0.1 s could end before the thread starts.
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
     monkeypatch.delenv("DATASET_STORE_RUNTIME_DB_USER", raising=False)
 
     async def run():
@@ -26,6 +28,9 @@ def test_unconfigured_store_does_not_block_startup(monkeypatch):
 
 
 def test_late_dials_cannot_write_or_starve_the_shared_pool(monkeypatch):
+    # The budget outlasts a worker thread's start on a loaded runner, so the dial is under
+    # way when the put times out; at 0.1 s the put could end before the dial began.
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
     release = threading.Event()
     entered = threading.Event()
     closed = []

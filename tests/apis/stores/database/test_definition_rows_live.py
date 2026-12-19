@@ -8,6 +8,7 @@ from contextlib import aclosing
 
 import pytest
 
+from dfo_apis.stores.database import answer_memo
 from dfo_apis.stores.database.answer_memo import AnswerMemo, delete_expired_memos, purge
 from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
@@ -306,7 +307,10 @@ def test_a_row_renewed_between_the_confirms_two_reads_is_renewed_once(store):
     assert expires_at == renewed[0]
 
 
-def test_purge_and_ageing_leave_definition_rows(store):
+def test_purge_and_ageing_leave_definition_rows(store, monkeypatch):
+    # The memo's 0.1 s budget would race the worker thread's start and a cold dial.
+    monkeypatch.setattr(answer_memo, "_REQUEST_SECONDS", 1.0)
+
     async def write() -> None:
         async with aclosing(AnswerMemo()) as memo:
             await memo.put("d" * 64, b"answer", question="aid to Kenya", datasets=(_FIRST,))
