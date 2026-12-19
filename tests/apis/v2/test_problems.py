@@ -22,6 +22,22 @@ from dfo_apis.v2.problems import (
 )
 from tests.apis.v2.support import contract
 
+# `_app()` builds its routes for these tests alone; the service serves none of these paths.
+pytestmark = pytest.mark.conformance_exempt(
+    "the routes are test-built, to carry the problem handlers",
+    paths=(
+        "/v2/things",
+        "/v2/typed",
+        "/v2/raise",
+        "/v2/fail",
+        "/v2/borrow",
+        "/v2/counted/problem",
+        "/v2/counted/validation",
+        "/v2/counted/borrow",
+        "/v2/counted/unhandled",
+    ),
+)
+
 
 def _registry() -> dict[str, dict]:
     return {
