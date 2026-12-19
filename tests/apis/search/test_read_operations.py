@@ -221,7 +221,7 @@ def _matches(derived: set[tuple[str, str | None]], expected: list[dict]) -> bool
 
 def test_the_cue_lists_on_the_recorded_reader_bank():
     """The operations read from every recorded resolution reading of `corpus/readers.jsonl`,
-    the exp9-D-all bank (956 readings), against the 168 readings whose corpus case states its
+    the exp9-D-all bank (962 readings), against the 168 readings whose corpus case states its
     operations: 165 match on verb and rank axis. The three misses read a forecast the corpus
     does not want, since WEO publishes those years: "what will GDP per capita PPP in Japan
     be in 2029" in both years, and "how much will Zambia have to pay on its debts in coming
@@ -243,4 +243,4 @@ def test_the_cue_lists_on_the_recorded_reader_bank():
         if row["query"] in expected:
             stated += 1
             matched += _matches(derived, expected[row["query"]])
-    assert (readings, stated, matched) == (956, 168, 165)
+    assert (readings, stated, matched) == (962, 168, 165)

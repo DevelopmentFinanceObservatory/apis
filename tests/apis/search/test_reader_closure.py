@@ -50,7 +50,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 _GAPS = {
     # A reader's role the query does not word is unstated (`DoorRole.stated`); a client's
     # role text states its direction.
-    "stated roles": 349,
+    "stated roles": 355,
     # Scope words the query writes outside every field of the part.
     "scope entries": 26,
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
@@ -59,8 +59,8 @@ _GAPS = {
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
-_READ = 1512
-_COMPARED = 1444
+_READ = 1518
+_COMPARED = 1450
 
 
 def _corpus_queries() -> set[str]:
