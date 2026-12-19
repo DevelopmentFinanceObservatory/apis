@@ -1889,6 +1889,9 @@ def test_a_part_route_4_named_no_dataset_for_reads_no_route_7():
     assert (out, evidenced) == ([], set())
 
 
+_ROUTE_7_PARAMETERS = frozenset({"axis", "currency", "page_size", "page_token"})
+
+
 def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
     """Two pages of the slot menu's role, followed by its token, partial when either page
     is, and a problem for the currency, each kept as route 7 answered it."""
@@ -1900,7 +1903,13 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
         query = dict(request.url.params)
         seen.append(query)
         assert request.url.path == "/v2/datasets/spec_x/options"
-        if query["role"] == "currency":
+        # Route 7 refuses a query without `axis` and a name it does not take.
+        unknown = sorted(set(query) - _ROUTE_7_PARAMETERS)
+        if unknown or "axis" not in query:
+            return httpx.Response(
+                400, json={"code": "request_invalid", "parameter": (unknown or ["axis"])[0]}
+            )
+        if query["axis"] == "currency":
             return httpx.Response(503, json={"code": "service_unavailable"})
         if "page_token" not in query:
             return httpx.Response(
