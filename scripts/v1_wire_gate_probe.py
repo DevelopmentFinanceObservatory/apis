@@ -43,6 +43,39 @@ LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 
 # Hosts a replay tried to reach without the recorder, in the order refused.
 REFUSED: list[str] = []
+# The path templates of the routes that answered the current request, innermost last.
+ROUTED: list[str] = []
+
+
+def track_routes() -> None:
+    """Record the path template of each route FastAPI selects, so each answer names the
+    route that answered it. FastAPI reports the selected route through
+    `fastapi.routing._route_selected`; without that hook the probe stops, because coverage
+    reads the answering route of every answer."""
+    from fastapi import routing
+
+    selected = getattr(routing, "_route_selected", None)
+    if selected is None:
+        raise SystemExit("fastapi.routing has no _route_selected; answers cannot name a route")
+
+    def recorded(*, scope: Any, path: str | None, mount: bool = False) -> None:
+        # `path` is the route's path format, `{id}` for `{id:dfo_spec_id}`; the selected
+        # route's own path restores each parameter's convertor, which tells apart routes
+        # one format shares.
+        route = scope.get("route")
+        own_format, own_path = getattr(route, "path_format", None), getattr(route, "path", None)
+        if path is not None and own_format and own_path and path.endswith(own_format):
+            ROUTED.append(path.removesuffix(own_format) + own_path)
+        elif path is not None:
+            ROUTED.append(path)
+        selected(scope=scope, path=path, mount=mount)
+
+    routing._route_selected = recorded
+
+
+def routed(method: str) -> str | None:
+    """The answering route of the request just sent, as `METHOD /template`."""
+    return f"{method.upper()} {ROUTED[-1]}" if ROUTED else None
 
 
 def refuse(address: object, kind: str) -> OSError:
@@ -190,6 +223,7 @@ def worker_app() -> Any:
 
 
 def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
+    ROUTED.clear()
     try:
         response = client.request(
             request["method"],
@@ -205,6 +239,7 @@ def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
         body = response.text
     return {
         "status": response.status_code,
+        "route": routed(request["method"]),
         "headers": {
             name: value
             for name, value in sorted(response.headers.items())
@@ -216,21 +251,41 @@ def answer(client: Any, request: dict[str, Any]) -> dict[str, Any]:
 
 def fetched(client: Any, path: str) -> dict[str, Any]:
     """The bytes `path` answers with, as digests: the whole body's sha256, and for a zip
-    each member's, so a change inside an artefact names the member."""
+    each member's, so a change inside an artefact names the member. A redirect, as a file
+    read answers with a signed storage URL, is recorded as its target without the query,
+    whose signature differs per request, and the bytes come from that target on loopback."""
     import hashlib
     import io
+    import urllib.parse
+    import urllib.request
     import zipfile
 
+    ROUTED.clear()
     try:
-        response = client.get(path)
+        response = client.get(path, follow_redirects=False)
+        route = routed("GET")
+        redirect = None
+        if response.is_redirect:
+            location = response.headers["location"]
+            redirect = urllib.parse.urlsplit(location)._replace(query="").geturl()
+            # urllib, which the replay transport leaves alone: the storage emulator
+            # is live on loopback, and no recording holds its answers.
+            if urllib.parse.urlsplit(location).hostname not in ("127.0.0.1", "localhost"):
+                raise ValueError(f"a redirect off loopback: {redirect}")
+            with urllib.request.urlopen(location, timeout=30) as stored:
+                status, headers, body = stored.status, stored.headers, stored.read()
+        else:
+            status, headers, body = response.status_code, response.headers, response.content
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
-    body = response.content
     result: dict[str, Any] = {
-        "status": response.status_code,
-        "content-type": response.headers.get("content-type"),
+        "status": status,
+        "route": route,
+        "content-type": headers.get("content-type"),
         "sha256": hashlib.sha256(body).hexdigest(),
     }
+    if redirect is not None:
+        result["redirect"] = redirect
     if zipfile.is_zipfile(io.BytesIO(body)):
         with zipfile.ZipFile(io.BytesIO(body)) as bundle:
             result["members"] = {
@@ -376,13 +431,48 @@ def replay_leg(data: Path, work: Path, leg: str, *, recording: bool) -> list[dic
     return answers
 
 
-SECRET_NAME = re.compile(r"key|token|secret|password|credential", re.I)
+SECRET_NAME = re.compile(r"key|token|secret|password|credential|principal|hmac|dsn", re.I)
+CREDENTIALS_IN_URL = re.compile(r"://[^/@\s]+@")
+
+
+def settings_values(model: Any) -> Any:
+    """A settings model's values as JSON, with each secret replaced by its kind: a field
+    typed `SecretStr` or `SecretBytes`, a value whose name says it is a key, token,
+    secret, password, credential, principal, HMAC key or DSN, and a URL carrying
+    credentials. Nested models, dicts and lists are walked."""
+    from pydantic import BaseModel, SecretBytes, SecretStr
+    from pydantic_core import to_jsonable_python
+
+    def walk(name: str, value: Any) -> Any:
+        if isinstance(value, SecretStr | SecretBytes):
+            return f"<{type(value).__name__}>"
+        if isinstance(value, BaseModel):
+            return {field: walk(field, getattr(value, field)) for field in type(value).model_fields}
+        if isinstance(value, dict):
+            return {str(key): walk(str(key), item) for key, item in value.items()}
+        if isinstance(value, list | tuple | set | frozenset):
+            items = [walk(name, item) for item in value]
+            return sorted(items, key=json.dumps) if isinstance(value, set | frozenset) else items
+        if (
+            isinstance(value, str)
+            and value
+            and (SECRET_NAME.search(name) or CREDENTIALS_IN_URL.search(value))
+        ):
+            return "<str>"
+        jsonable = to_jsonable_python(value, fallback=str)
+        if isinstance(jsonable, str) and CREDENTIALS_IN_URL.search(jsonable):
+            return f"<{type(value).__name__}>"
+        if jsonable and SECRET_NAME.search(name) and not isinstance(jsonable, bool | int | float):
+            return f"<{type(value).__name__}>"
+        return jsonable
+
+    return walk("", model)
 
 
 def settings_models() -> dict[str, Any]:
     """Every pydantic settings model the built apps imported, read at the gate
-    environment: each field's value, a secret replaced by its kind, or the error and the
-    missing fields when the model refuses that environment."""
+    environment: its values with secrets replaced by their kind (`settings_values`), or
+    the refused fields when the model refuses that environment."""
     from pydantic import ValidationError
     from pydantic_settings import BaseSettings
 
@@ -398,36 +488,44 @@ def settings_models() -> dict[str, Any]:
         if "<locals>" in name or not name.startswith(("dfo_apis.", "search.", "dfo_data_tools.")):
             continue
         try:
-            # pydantic dumps a SecretStr as asterisks; a plain str named like a secret is
-            # replaced by its kind below.
-            values = cls().model_dump(mode="json")
+            models[name] = settings_values(cls())
         except ValidationError as exc:
             models[name] = {"refused": sorted(".".join(map(str, e["loc"])) for e in exc.errors())}
-            continue
         except Exception as exc:  # a model that cannot read this environment at all
             models[name] = {"refused": type(exc).__name__}
-            continue
-        models[name] = {
-            field: f"<{type(value).__name__}>"
-            if SECRET_NAME.search(field) and isinstance(value, str) and value
-            else value
-            for field, value in values.items()
-        }
     return models
+
+
+V2_BEHAVIOUR = frozenset(
+    {
+        "DFO_ADMISSION",
+        "DATASETS_PRINCIPAL_SOURCE",
+        "DFO_SEARCH_CACHE_LAYERS",
+        "DFO_EDGE_PURGE_DATASET_FILES",
+        "DFO_EMIT_V2_PATHS",
+    }
+)
+
+
+def refuse_v2_settings(when: str) -> None:
+    """Stop the dump when a setting that selects v2 behaviour is in this process's
+    environment, as one a tree's `.env` loader adds when the app is imported."""
+    leaked = sorted(n for n in os.environ if n.startswith("DFO_V2") or n in V2_BEHAVIOUR)
+    if leaked:
+        raise SystemExit(f"v2 settings reached the probe {when}: {', '.join(leaked)}")
 
 
 def dump(release_dir: Path, data: Path, work: Path, out: Path) -> None:
     from fastapi.testclient import TestClient
 
-    leaked = sorted(name for name in os.environ if name.startswith("DFO_V2"))
-    if leaked:
-        raise SystemExit(f"v2 settings reached the probe: {leaked}")
+    refuse_v2_settings("before the app was built")
     result: dict[str, Any] = {"python": sys.version.split()[0]}
     with bound_inputs(release_dir):
         for flag in V1_SURFACE_FLAGS:
             os.environ[f"DFO_{flag}_SURFACE"] = "1"
-        app = deployed_app()
         REFUSED.clear()
+        app = deployed_app()
+        refuse_v2_settings("while the app was built")
         result["static"] = {
             "deployed": app_wire(app),
             "worker": app_wire(worker_app()),
@@ -474,6 +572,7 @@ def main() -> None:
     mode, release_dir = sys.argv[1], Path(sys.argv[2])
     if mode != "record":
         deny_network()
+    track_routes()
     try:
         if mode == "seed":
             seed(release_dir)

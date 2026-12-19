@@ -111,24 +111,12 @@
    "why": "a random per-request trace id"
   },
   {
-   "pattern": "/replay/datasets/mint-population-kenya/0/body/artifacts/0/artifact_digest",
-   "why": "the digest of the CSV bundle, whose zip entries carry the write time"
-  },
-  {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/artifacts/0/created_at",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
-   "pattern": "/replay/datasets/mint-population-kenya/0/body/artifacts/0/url",
-   "why": "a URL holding a random share id or the bundle's per-run digest"
-  },
-  {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/artifacts/1/created_at",
    "why": "the wall-clock time an artefact was written in this run"
-  },
-  {
-   "pattern": "/replay/datasets/mint-population-kenya/0/body/prepared_at",
-   "why": "the wall-clock time the mint ran"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/0/body/retention/held_until",
@@ -139,24 +127,12 @@
    "why": "the wall-clock time the mint was confirmed"
   },
   {
-   "pattern": "/replay/datasets/mint-population-kenya/1/body/artifacts/0/artifact_digest",
-   "why": "the digest of the CSV bundle, whose zip entries carry the write time"
-  },
-  {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/artifacts/0/created_at",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
-   "pattern": "/replay/datasets/mint-population-kenya/1/body/artifacts/0/url",
-   "why": "a URL holding a random share id or the bundle's per-run digest"
-  },
-  {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/artifacts/1/created_at",
    "why": "the wall-clock time an artefact was written in this run"
-  },
-  {
-   "pattern": "/replay/datasets/mint-population-kenya/1/body/prepared_at",
-   "why": "the wall-clock time the mint ran"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/1/body/retention/held_until",
@@ -171,16 +147,8 @@
    "why": "the ETag of a manifest holding per-run times and digests"
   },
   {
-   "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/0/artifact_digest",
-   "why": "the digest of the CSV bundle, whose zip entries carry the write time"
-  },
-  {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/0/created_at",
    "why": "the wall-clock time an artefact was written in this run"
-  },
-  {
-   "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/0/url",
-   "why": "a URL holding a random share id or the bundle's per-run digest"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/1/created_at",
@@ -189,10 +157,6 @@
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/artifacts/2/created_at",
    "why": "the wall-clock time an artefact was written in this run"
-  },
-  {
-   "pattern": "/replay/datasets/mint-population-kenya/2/body/prepared_at",
-   "why": "the wall-clock time the mint ran"
   },
   {
    "pattern": "/replay/datasets/mint-population-kenya/2/body/retention/held_until",
@@ -219,24 +183,12 @@
    "why": "a random per-request trace id"
   },
   {
-   "pattern": "/replay/presentation/frame-taken-down/0/body/artifacts/0/artifact_digest",
-   "why": "the digest of the CSV bundle, whose zip entries carry the write time"
-  },
-  {
    "pattern": "/replay/presentation/frame-taken-down/0/body/artifacts/0/created_at",
    "why": "the wall-clock time an artefact was written in this run"
   },
   {
-   "pattern": "/replay/presentation/frame-taken-down/0/body/artifacts/0/url",
-   "why": "a URL holding a random share id or the bundle's per-run digest"
-  },
-  {
    "pattern": "/replay/presentation/frame-taken-down/0/body/artifacts/1/created_at",
    "why": "the wall-clock time an artefact was written in this run"
-  },
-  {
-   "pattern": "/replay/presentation/frame-taken-down/0/body/prepared_at",
-   "why": "the wall-clock time the mint ran"
   },
   {
    "pattern": "/replay/presentation/frame-taken-down/0/body/retention/held_until",
@@ -333,6 +285,50 @@
   {
    "pattern": "/static/settings/dfo_data_tools.indexes.entity_resolution.shared._ResolverEnv/cache_dir",
    "why": "the probe's per-run scratch directory for resolvekit packs"
+  },
+  {
+   "pattern": "/replay/datasets/mint-background-tanzania/*/body/artifacts/*/created_at",
+   "why": "the wall-clock time an artefact was written in this run"
+  },
+  {
+   "pattern": "/replay/datasets/mint-background-tanzania/*/body/retention/held_until",
+   "why": "a retention time counted from the mint's wall-clock time"
+  },
+  {
+   "pattern": "/replay/datasets/mint-background-tanzania/0/body/trace/confirmed_at",
+   "why": "the wall-clock time the mint was confirmed"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-two-places/0/body/artifacts/*/created_at",
+   "why": "the wall-clock time an artefact was written in this run"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-two-places/0/body/retention/held_until",
+   "why": "a retention time counted from the mint's wall-clock time"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-two-places/0/body/trace/confirmed_at",
+   "why": "the wall-clock time the mint was confirmed"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-kenya/5/body/trace/confirmed_at",
+   "why": "the wall-clock time the mint was confirmed"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-kenya/8/body/trace_id",
+   "why": "a random per-request trace id"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-kenya/11/body/created_at",
+   "why": "the wall-clock time the rendering was written in this run"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-kenya/15/body/pinned/pinned_at",
+   "why": "the wall-clock time of the pin"
+  },
+  {
+   "pattern": "/replay/datasets/mint-population-kenya/2/body/trace/confirmed_at",
+   "why": "the wall-clock time the mint was confirmed"
   }
  ]
 }

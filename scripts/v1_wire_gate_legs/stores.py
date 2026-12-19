@@ -2,8 +2,9 @@
 
 The gate passes `V1_WIRE_GATE_PG_HOST`, `V1_WIRE_GATE_PG_PORT` and
 `V1_WIRE_GATE_PG_PASSWORD` (the `postgres` superuser's password) through to the probe.
-Each tree creates its own `datasets_<tree>` and `presentation_<tree>` databases, runs its
-own migrate modules on them, and points its runtime settings at them. The roles are shared by both trees.
+Each tree drops and recreates the `datasets` and `presentation` databases, runs its own
+migrate modules on them, and points its runtime settings at them. The trees run one after
+the other, so both read stores of the same names; the roles are shared by both trees.
 """
 
 from __future__ import annotations
@@ -96,9 +97,13 @@ def runtime_env(prefix: str, database: str, user: str) -> dict[str, str]:
     }
 
 
-def datasets_database(tree: str) -> dict[str, str]:
-    """This tree's migrated Datasets database, as runtime settings."""
-    name = f"datasets_{tree}"
+DATASETS_DATABASE = "datasets"
+PRESENTATION_DATABASE = "presentation"
+
+
+def datasets_database() -> dict[str, str]:
+    """The Datasets database, recreated and migrated by this tree, as runtime settings."""
+    name = DATASETS_DATABASE
     create_database(name)
     migrate(
         "dfo_apis.stores.database.migrate",
@@ -112,9 +117,9 @@ def datasets_database(tree: str) -> dict[str, str]:
     return runtime_env("DATASET_STORE", name, "runtime-placeholder@ci.dev")
 
 
-def presentation_database(tree: str) -> dict[str, str]:
-    """This tree's migrated Presentation database, as runtime settings."""
-    name = f"presentation_{tree}"
+def presentation_database() -> dict[str, str]:
+    """The Presentation database, recreated and migrated by this tree, as runtime settings."""
+    name = PRESENTATION_DATABASE
     create_database(name)
     migrate(
         "dfo_apis.presentation.store.migrate",

@@ -15,3 +15,5 @@ DFO_CALLER_HMAC_KEY=v1-wire-gate-placeholder-not-a-secret
 SEARCH_BINDER=jev
 # The Jev binder refuses to start without a key; this placeholder is no real key.
 TYPESAFE_API_KEY=v1-wire-gate-placeholder-not-a-key
+# A placeholder principal the Datasets pin row sends as x-dfo-principal.
+DATASETS_PIN_FIRST_PARTY_PRINCIPAL=v1-wire-gate-pin-placeholder

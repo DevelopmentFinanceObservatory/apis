@@ -220,7 +220,10 @@ def judge(
         notes.append(f"allowed ({entries[hit][0]}) {pointer}: {entries[hit][1]['why']}")
     for n, (kind, entry) in enumerate(entries):
         if n in landed:
-            notes.append(f"landed, ignored: strict entry {entry['pointer']} is the base value")
+            notes.append(
+                f"::warning title=v1 wire gate landed entry::strict entry {entry['pointer']} "
+                "has landed: the base holds its head value. Remove this entry."
+            )
         elif kind == "pending":
             if n not in matched:
                 notes.append(
@@ -244,62 +247,76 @@ def shown(value: Any) -> str:
     return text if len(text) <= 600 else f"{text[:600]}... ({len(text)} characters)"
 
 
-HTTP_METHODS = ("get", "put", "post", "delete", "patch", "head", "options")
-FILLED = re.compile(r"\{/[^{}]*\}")
+EVERY_METHOD = frozenset({"DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"})
 
 
-def served_operations(dump: Mapping[str, Any]) -> list[str]:
-    """Each v1 operation of the deployed app's OpenAPI document, as `METHOD /path`."""
-    paths = dump["static"]["deployed"]["openapi"].get("paths", {})
-    return sorted(
-        f"{method.upper()} {path}"
-        for path, item in paths.items()
-        if not path.startswith("/v2")
-        for method in item
-        if method in HTTP_METHODS
-    )
+def operations_of(dump: Mapping[str, Any]) -> dict[tuple[str, str], str]:
+    """Each v1 operation of the deployed app's routes table, hidden routes included, keyed
+    by each method and path template that reaches it. An operation is `METHOD /path`; a
+    route that takes every method is one operation, `* /path`, and the HEAD a GET route
+    takes is part of its GET."""
+    found: dict[tuple[str, str], str] = {}
+    for row in dump["static"]["deployed"]["routes"]:
+        path, methods = row["path"], set(row["methods"])
+        if path.startswith("/v2") or not methods:
+            continue
+        for method in methods:
+            if methods >= EVERY_METHOD:
+                operation = f"* {path}"
+            elif method == "HEAD" and "GET" in methods:
+                operation = f"GET {path}"
+            else:
+                operation = f"{method} {path}"
+            found.setdefault((method, path), operation)
+    return found
 
 
-def corpus_requests(corpus: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """Each method and path the corpus sends, `then` reads included, with each value
-    filled from an earlier answer standing for one segment."""
-    rows = list(corpus["probe"]) + [row for rows in corpus["replay"].values() for row in rows]
-    sent = []
-    for row in rows:
-        for step in [row, *row.get("then", [])]:
-            if "method" in step or "fetch" in step:
-                path = FILLED.sub("*", step.get("path", step.get("fetch", ""))).split("?", 1)[0]
-                sent.append((step.get("method", "GET").upper(), path))
-    return sent
-
-
-def covers(template: str, path: str) -> bool:
-    want, got = template.split("/"), path.split("/")
-    return len(want) == len(got) and all(
-        w == g or g == "*" or (w.startswith("{") and w.endswith("}"))
-        for w, g in zip(want, got, strict=True)
-    )
-
-
-def coverage_failures(
-    base_dump: Mapping[str, Any], corpus: Mapping[str, Any], uncovered: Mapping[str, str]
-) -> list[str]:
-    """Each v1 operation the base serves with neither a corpus request nor a reason in
-    `uncovered.json`, and each `uncovered.json` entry the corpus covers or the base does
-    not serve."""
-    served = served_operations(base_dump)
-    sent = corpus_requests(corpus)
-    failures = []
-    for operation in served:
-        method, template = operation.split(" ", 1)
-        hit = any(m == method and covers(template, path) for m, path in sent)
-        if hit and operation in uncovered:
-            failures.append(f"uncovered.json lists {operation}, which the corpus covers")
-        elif not hit and operation not in uncovered:
-            failures.append(f"v1 operation {operation} has no corpus request and no reason")
+def coverage_failures(base_dump: Mapping[str, Any], uncovered: Mapping[str, Any]) -> list[str]:
+    """Each v1 operation of the base's routes table that no base answer covers and that
+    `uncovered.json` does not explain, and each `uncovered.json` entry the answers
+    contradict. An answer covers the operation of the route that answered it when its
+    status is 2xx. An operation reached only by other statuses is reached by misses, and
+    its entry says `"reached_by": "misses"`; one nothing reaches says `"nothing"`."""
+    operations = operations_of(base_dump)
+    answers = [answer for row in base_dump["probe"] for answer in row["answers"]] + [
+        answer for rows in base_dump["replay"].values() for row in rows for answer in row["answers"]
+    ]
+    covered, missed, failures = set(), set(), []
+    for answer in answers:
+        if answer.get("route") is None:
+            continue
+        method, path = answer["route"].split(" ", 1)
+        if path.startswith("/v2"):
+            continue
+        operation = operations.get((method, path))
+        if operation is None:
+            if not any(known == path for _, known in operations):
+                failures.append(f"an answer names route {answer['route']}, which the table lacks")
+            # A method the route does not take answers 405 and reaches no operation.
+        elif 200 <= answer.get("status", 0) < 300:
+            covered.add(operation)
+        else:
+            missed.add(operation)
+    for operation in sorted(set(operations.values())):
+        entry = uncovered.get(operation)
+        reached = "misses" if operation in missed else "nothing"
+        if operation in covered:
+            if entry is not None:
+                failures.append(f"uncovered.json lists {operation}, which the corpus covers")
+        elif entry is None:
+            failures.append(
+                f"v1 operation {operation} is reached only by a miss and has no reason"
+                if reached == "misses"
+                else f"v1 operation {operation} has no corpus request and no reason"
+            )
+        elif entry["reached_by"] != reached:
+            failures.append(
+                f"uncovered.json says {entry['reached_by']} reaches {operation}, "
+                f"but {'a miss does' if reached == 'misses' else 'nothing does'}"
+            )
     failures += [
         f"uncovered.json lists {operation}, which the base does not serve"
-        for operation in sorted(set(uncovered) - set(served))
+        for operation in sorted(set(uncovered) - set(operations.values()))
     ]
     return failures
 
@@ -318,24 +335,34 @@ def exchange_counts(path: Path) -> str:
 
 
 def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
-    """What in the gate's own inputs the head changes against the base tree: its code,
-    mask patterns, allowances, corpus rows and recordings. The head supplies all of
-    them, so a reviewer must see each one."""
+    """What in the gate's own inputs the head changes against the base tree: its code and
+    tests, environment file, mask patterns, allowances (`differences.json` entries and
+    `uncovered.json` reasons, added or with an edited reason), corpus rows removed or
+    changed, and recordings. The head supplies all of them, so a reviewer must see each."""
     base_data, head_data = base_tree / "scripts" / "v1_wire_gate_data", DATA
     if not base_data.exists():
         return ["the base tree has no v1 wire gate: every gate input is new in the head"]
     lines = []
+
+    def changed(relative: Path) -> bool:
+        before, after = base_tree / relative, head_tree / relative
+        return not before.exists() or before.read_bytes() != after.read_bytes()
+
     code = sorted(
         str(path.relative_to(head_tree))
         for path in [
             *(head_tree / "scripts").glob("v1_wire_gate*.py"),
             *(head_tree / "scripts" / "v1_wire_gate_legs").glob("*.py"),
         ]
-        if not (base_tree / path.relative_to(head_tree)).exists()
-        or (base_tree / path.relative_to(head_tree)).read_bytes() != path.read_bytes()
+        if changed(path.relative_to(head_tree))
     )
     if code:
         lines.append(f"gate code changed: {', '.join(code)}")
+    tests = Path("tests/ci/test_v1_wire_gate.py")
+    if (head_tree / tests).exists() and changed(tests):
+        lines.append(f"gate tests changed: {tests}")
+    if changed(head_data.relative_to(head_tree) / "env"):
+        lines.append("environment file changed")
 
     def masks_of(data: Path) -> set[str]:
         document = read_json(data / "masks.json") or {}
@@ -347,52 +374,84 @@ def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
 
     lines += [f"mask added: {mask}" for mask in sorted(masks_of(head_data) - masks_of(base_data))]
 
-    def entries_of(data: Path) -> set[str]:
+    def entries_of(data: Path) -> dict[str, str]:
+        """Each allowance keyed by what it allows, with its reason."""
         document = read_json(data / "differences.json") or {}
-        return {
-            f"{kind} {json.dumps(entry, sort_keys=True)}"
+        found = {
+            f"{kind} {json.dumps({k: v for k, v in entry.items() if k != 'why'}, sort_keys=True)}": (
+                entry.get("why", "")
+            )
             for kind in ("strict", "pending")
             for entry in document.get(kind, [])
         }
+        operations = (read_json(data / "uncovered.json") or {}).get("operations", {})
+        for operation, entry in operations.items():
+            found[f"uncovered {operation}"] = json.dumps(entry, sort_keys=True)
+        return found
 
-    lines += [
-        f"allowance added: {entry}"
-        for entry in sorted(entries_of(head_data) - entries_of(base_data))
-    ]
+    before, after = entries_of(base_data), entries_of(head_data)
+    lines += [f"allowance added: {entry}" for entry in sorted(after.keys() - before.keys())]
+    for entry in sorted(after.keys() & before.keys()):
+        if after[entry] != before[entry]:
+            pointer = entry.split(" ", 1)[1]
+            if entry.startswith(("strict ", "pending ")):
+                pointer = json.loads(pointer)["pointer"]
+            lines.append(f"allowance reason edited: {pointer}")
 
-    def rows_of(data: Path) -> set[str]:
+    def rows_of(data: Path) -> dict[str, str]:
         return {
-            f"{path.stem}/{row['id']}"
+            f"{path.stem}/{row['id']}": json.dumps(row, sort_keys=True)
             for path in (data / "corpus").glob("*.json")
             for row in read_json(path)
         }
 
+    rows_before, rows_after = rows_of(base_data), rows_of(head_data)
     lines += [
-        f"corpus row removed: {row}" for row in sorted(rows_of(base_data) - rows_of(head_data))
+        f"corpus row removed: {row}" for row in sorted(rows_before.keys() - rows_after.keys())
+    ]
+    lines += [
+        f"corpus row changed: {row}"
+        for row in sorted(rows_before.keys() & rows_after.keys())
+        if rows_before[row] != rows_after[row]
     ]
     for path in sorted((head_data / "recordings").glob("*.json.gz")):
-        before = base_data / "recordings" / path.name
-        if not before.exists():
+        previous = base_data / "recordings" / path.name
+        if not previous.exists():
             lines.append(f"recording added: {path.name} ({exchange_counts(path)})")
-        elif before.read_bytes() != path.read_bytes():
+        elif previous.read_bytes() != path.read_bytes():
             lines.append(
-                f"recording replaced: {path.name} ({exchange_counts(before)} -> {exchange_counts(path)})"
+                f"recording replaced: {path.name} "
+                f"({exchange_counts(previous)} -> {exchange_counts(path)})"
             )
     return lines
 
 
-def report_input_changes(lines: list[str]) -> None:
-    """Print the changed inputs as warnings, and into the job summary on GitHub."""
-    heading = "v1 wire gate: the head changes the gate's own inputs"
+def new_settings_models(base: Mapping[str, Any], head: Mapping[str, Any]) -> list[str]:
+    """Each settings model only the head has, with its defaults at the gate environment.
+    The comparison fails on each one that no `differences.json` entry names."""
+    known = base["static"].get("settings", {})
+    return [
+        f"settings model new in the head: {name} = {json.dumps(values, sort_keys=True)}"
+        for name, values in sorted(head["static"].get("settings", {}).items())
+        if name not in known
+    ]
+
+
+def report_input_changes(
+    lines: list[str], heading: str = "the head changes the gate's own inputs"
+) -> None:
+    """Print each line as a warning, and into the job summary on GitHub under `heading`."""
     if not lines:
         print("v1 wire gate: the head changes none of the gate's own inputs")
         return
     for line in lines:
-        print(f"::warning title=v1 wire gate input changed::{line}")
+        print(f"::warning title=v1 wire gate::{line}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
-            out.write(f"## {heading}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n")
+            out.write(
+                f"## v1 wire gate: {heading}\n\n" + "".join(f"- {line}\n" for line in lines) + "\n"
+            )
 
 
 def check_base(dump: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[str]:
@@ -504,6 +563,10 @@ def run_probe(tree: Path, env: Mapping[str, str], home: Path, *args: str) -> Non
     python = tree / ".venv" / "bin" / "python"
     if not python.exists():
         raise GateError(f"{tree} has no .venv/bin/python")
+    if (tree / ".env").exists():
+        # The search config loads the tree's `.env` into the environment on import,
+        # past `env -i`, so a run could read real credentials and v2 settings.
+        raise GateError(f"{tree / '.env'} exists; the gate reads a tree with no .env")
     env = {**env, "V1_WIRE_GATE_DAY": recorded_day()}
     command = [
         "env",
@@ -635,13 +698,9 @@ def main(argv: list[str] | None = None) -> int:
         for leg, error in dump.get("leg_errors", {}).items()
     ]
     failures += check_base(dumps["base"], corpus)
-    failures += coverage_failures(
-        dumps["base"], corpus, read_json(DATA / "uncovered.json")["operations"]
-    )
-    base_models = dumps["base"]["static"].get("settings", {})
-    for name in sorted(set(dumps["head"]["static"].get("settings", {})) - set(base_models)):
-        print(f"settings model new in the head, not compared: {name}")
-        del dumps["head"]["static"]["settings"][name]
+    failures += coverage_failures(dumps["base"], read_json(DATA / "uncovered.json")["operations"])
+    if models := new_settings_models(dumps["base"], dumps["head"]):
+        report_input_changes(models, "settings models new in the head, with their defaults")
     found, notes = judge(
         comparable(dumps["base"]),
         comparable(dumps["head"]),

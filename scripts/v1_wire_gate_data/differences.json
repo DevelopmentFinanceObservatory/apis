@@ -249,6 +249,12 @@
    "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
   },
   {
+   "pointer": "/replay/presentation/healthz/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
    "pointer": "/replay/presentation/share-create-answer/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
    "head": "pres_dc8b19fe76ee9a5a",
@@ -327,6 +333,14 @@
    "why": "`v2_mount_service` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
+   "pointer": "/static/settings/dfo_apis.datasets.admission.classes.AdmissionSettings",
+   "base": "<absent>",
+   "head": {
+    "admission": "modules"
+   },
+   "why": "`AdmissionSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
    "pointer": "/static/settings/dfo_apis.datasets.doors.worker.app.RetryQueueSettings/tasks_background_queue",
    "base": "<absent>",
    "head": null,
@@ -341,7 +355,7 @@
   {
    "pointer": "/static/settings/dfo_apis.datasets.runtime.config.DatasetsBuildSettings/principal_source",
    "base": "<absent>",
-   "head": "secret",
+   "head": "<str>",
    "why": "`principal_source` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
@@ -363,16 +377,96 @@
    "why": "`tasks_background_queue` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
+   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.frame_record._MountSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_mount_datasets": false
+   },
+   "why": "`_MountSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.keeping._KeepingSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_keeping": false
+   },
+   "why": "`_KeepingSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.permanent_bytes.PermanentBytesSettings",
+   "base": "<absent>",
+   "head": {
+    "permanent_bytes_budget": 500000000000
+   },
+   "why": "`PermanentBytesSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.datasets.serving.builds.share_holds._SlotPassSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_live_slot_pass": false
+   },
+   "why": "`_SlotPassSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.presentation.shares.door._AnswerShareSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_answer_shares": false
+   },
+   "why": "`_AnswerShareSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.search.runtime.response_cache._CacheLayerSettings",
+   "base": "<absent>",
+   "head": {
+    "cache_layers": "all"
+   },
+   "why": "`_CacheLayerSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.stores.specs.runtime.IdentitySettings",
+   "base": "<absent>",
+   "head": {
+    "v2_identity": false
+   },
+   "why": "`IdentitySettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
    "pointer": "/static/settings/dfo_data_tools.platform.generation.config.GraphGenerationSettings/generation_follows_release",
    "base": "<absent>",
    "head": false,
    "why": "`generation_follows_release` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
   },
   {
+   "pointer": "/static/settings/dfo_data_tools.platform.memo._Settings",
+   "base": "<absent>",
+   "head": {
+    "v2_answer_memo": false
+   },
+   "why": "`_Settings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
    "pointer": "/static/settings/dfo_data_tools.platform.runtime.config.PublicSiteSettings/emit_v2_paths",
    "base": "<absent>",
    "head": false,
    "why": "`emit_v2_paths` is a setting new in the head, read here at its default; every replay leg answers as the base with it at that default."
+  },
+  {
+   "pointer": "/static/settings/dfo_data_tools.platform.runtime.config.RouteEmissionSettings",
+   "base": "<absent>",
+   "head": {
+    "emit_v2_paths": false
+   },
+   "why": "`RouteEmissionSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/search.engine.definition_rows._Settings",
+   "base": "<absent>",
+   "head": {
+    "v2_definition_rows": false
+   },
+   "why": "`_Settings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   }
  ],
  "pending": []

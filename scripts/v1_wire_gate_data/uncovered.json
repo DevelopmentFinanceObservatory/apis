@@ -1,57 +1,228 @@
 {
  "operations": {
-  "DELETE /api/presentation/shares/{share_id}": "No corpus row yet. A share write after create; the share row covers create, read, snapshot and history.",
-  "GET /api/datasets/derived/{id}/{content_version}": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "GET /api/datasets/derived/{id}/{content_version}/file": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "GET /api/datasets/derived/{id}/{content_version}/files/{digest}": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "GET /api/datasets/frames/{spec_id}/{content_version}/recipe": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "GET /api/datasets/recipes/replays/{replay_key}": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "GET /api/datasets/{id}/renderings/{content_version}": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/datasets/{id}/{content_version}/definition": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/datasets/{id}/{content_version}/description": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/datasets/{id}/{content_version}/description/values": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/datasets/{id}/{content_version}/file": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/datasets/{id}/{content_version}/files/{digest}": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/datasets/{id}/{content_version}/observations": "No corpus row yet. A read of a minted version; the mint row's then-reads cover the manifest only.",
-  "GET /api/graph/documentation/{dcid}": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema/node/{dcid}": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema/search": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema/terms/un_system": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema/usage": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema/usage/base": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/schema/usage/un_system": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/sources": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/variables": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/graph/variables/table": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "GET /api/presentation/components/{component_id}/revisions/{revision}/data": "No corpus row yet. The operation needs a component, which no Presentation row creates.",
-  "GET /api/presentation/components/{component_id}/revisions/{revision}/render/data": "No corpus row yet. The operation needs a component, which no Presentation row creates.",
-  "GET /api/presentation/healthz": "No corpus row yet. A Presentation read with no row in the corpus.",
-  "GET /api/presentation/release": "No corpus row yet. A Presentation read with no row in the corpus.",
-  "GET /api/presentation/share-sample": "No corpus row yet. A Presentation read with no row in the corpus.",
-  "GET /api/presentation/shares/{share_id}/slots/{slot}": "No corpus row yet. A slot read needs a share with a slot naming a minted frame.",
-  "GET /api/presentation/shares/{share_id}/slots/{slot}/data": "No corpus row yet. A slot read needs a share with a slot naming a minted frame.",
-  "GET /api/skills": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording.",
-  "GET /api/skills/healthz": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording.",
-  "GET /api/skills/{skill_id}": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording.",
-  "GET /api/skills/{skill_id}/resources/{path}": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording.",
-  "PATCH /api/presentation/components/{component_id}": "No corpus row yet. The operation needs a component, which no Presentation row creates.",
-  "POST /api/datasets/analysis": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "POST /api/datasets/analysis/anchor": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "POST /api/datasets/exports": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/datasets/frames/publish": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/datasets/frames/refresh": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/datasets/register": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/datasets/{id}/members": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/datasets/{id}/options": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/datasets/{id}/{content_version}/pin": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold.",
-  "POST /api/graph/resolve": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "POST /api/graph/schema/check": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes.",
-  "POST /api/presentation/components": "No corpus row yet. The operation needs a component, which no Presentation row creates.",
-  "POST /api/presentation/components/{component_id}/revisions/{revision}/render": "No corpus row yet. The operation needs a component, which no Presentation row creates.",
-  "POST /api/search/stated-scope": "No corpus row yet. The Search leg's recording holds no stated-scope reads.",
-  "PUT /api/datasets/frames/{spec_id}/{content_version}/recipe": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates.",
-  "PUT /api/presentation/shares/{share_id}": "No corpus row yet. A share write after create; the share row covers create, read, snapshot and history.",
-  "PUT /api/presentation/shares/{share_id}/import": "No corpus row yet. A share write after create; the share row covers create, read, snapshot and history."
+  "* /api/datasets/{id:dfo_malformed_subject_id_excluding_meta_literals}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "* /api/datasets/{id:dfo_malformed_subject_id_excluding_two_segment_literals}/options": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "* /api/datasets/{id:dfo_malformed_subject_id_excluding_two_segment_literals}/{content_version}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "* /api/datasets/{id:dfo_malformed_subject_id}/{content_version}/definition": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "* /api/datasets/{id:dfo_malformed_subject_id}/{content_version}/file": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "* /api/datasets/{id:dfo_malformed_subject_id}/{content_version}/observations": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "* /api/datasets/{id:dfo_malformed_subject_id}/{content_version}/pin": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A hidden route that answers every method on a malformed Datasets subject id with a problem; no corpus row sends a malformed id."
+  },
+  "DELETE /api/presentation/shares/{share_id}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A share write after create; the share row covers create, read, snapshot and history."
+  },
+  "GET /api/datasets/derived/{id:dfo_derived_id}/{content_version}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "GET /api/datasets/derived/{id:dfo_derived_id}/{content_version}/file": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "GET /api/datasets/derived/{id:dfo_derived_id}/{content_version}/files/{digest}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "GET /api/datasets/exports/{export_id}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. An export read needs an export, which no Datasets row starts."
+  },
+  "GET /api/datasets/frames/{spec_id}/{content_version}/recipe": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "GET /api/datasets/operations/{operation_id}": {
+   "reached_by": "misses",
+   "why": "Reached by misses only: the operation-miss row reads an unknown operation id, and no Datasets row starts an asynchronous build."
+  },
+  "GET /api/datasets/recipes/replays/{replay_key}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "GET /api/graph/documentation/{dcid:dcid}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema/node/{dcid:dcid}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema/search": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema/terms/un_system": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema/usage": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema/usage/base": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/schema/usage/un_system": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/sources": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/variables": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/graph/variables/table": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "GET /api/presentation/components/{component_id}": {
+   "reached_by": "misses",
+   "why": "Reached by misses only: the component-miss row reads an unknown component, and no Presentation row writes a component."
+  },
+  "GET /api/presentation/components/{component_id}/revisions/{revision}/data": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a component, which no Presentation row creates."
+  },
+  "GET /api/presentation/components/{component_id}/revisions/{revision}/render/data": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a component, which no Presentation row creates."
+  },
+  "GET /api/presentation/share-sample": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A Presentation read with no row in the corpus."
+  },
+  "GET /api/presentation/shares/{share_id}/slots/{slot}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A slot read needs a share with a slot naming a minted frame."
+  },
+  "GET /api/presentation/shares/{share_id}/slots/{slot}/data": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A slot read needs a share with a slot naming a minted frame."
+  },
+  "GET /api/skills": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording."
+  },
+  "GET /api/skills/healthz": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording."
+  },
+  "GET /api/skills/{skill_id:dfo_skill_id}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording."
+  },
+  "GET /api/skills/{skill_id:dfo_skill_id}/resources/{path:path}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Skills surface has no replay leg; its reads need the Skills index from the graph recording."
+  },
+  "GET /docs": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A FastAPI documentation route hidden from the schema; no probe reads it."
+  },
+  "GET /docs/oauth2-redirect": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A FastAPI documentation route hidden from the schema; no probe reads it."
+  },
+  "GET /openapi.json": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A FastAPI documentation route hidden from the schema; no probe reads it."
+  },
+  "GET /redoc": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A FastAPI documentation route hidden from the schema; no probe reads it."
+  },
+  "PATCH /api/presentation/components/{component_id}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a component, which no Presentation row creates."
+  },
+  "POST /api/datasets/analysis": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "POST /api/datasets/analysis/anchor": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "POST /api/datasets/exports": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold."
+  },
+  "POST /api/datasets/frames/publish": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold."
+  },
+  "POST /api/datasets/frames/refresh": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold."
+  },
+  "POST /api/datasets/register": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold."
+  },
+  "POST /api/datasets/{id:dfo_spec_id}/options": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A Datasets write whose upstream reads the Datasets recording does not hold."
+  },
+  "POST /api/graph/resolve": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "POST /api/graph/schema/check": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Graph leg answers from its recording, which does not hold the reads this operation makes."
+  },
+  "POST /api/presentation/components": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a component, which no Presentation row creates."
+  },
+  "POST /api/presentation/components/{component_id}/revisions/{revision}/render": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a component, which no Presentation row creates."
+  },
+  "POST /api/search/stated-scope": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The Search leg's recording holds no stated-scope reads."
+  },
+  "PUT /api/datasets/frames/{spec_id}/{content_version}/recipe": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. The operation needs a derived dataset or analysis recipe, which no Datasets row creates."
+  },
+  "PUT /api/presentation/shares/{share_id}": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A share write after create; the share row covers create, read, snapshot and history."
+  },
+  "PUT /api/presentation/shares/{share_id}/import": {
+   "reached_by": "nothing",
+   "why": "No corpus row yet. A share write after create; the share row covers create, read, snapshot and history."
+  }
  }
 }

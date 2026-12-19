@@ -398,7 +398,7 @@ STRICT = {"pointer": "/probe/a/0/body/value", "base": 1, "head": 2, "why": "w"}
 def test_a_strict_entry_whose_head_value_the_base_holds_has_landed() -> None:
     failures, notes = gate.judge(leaf_dump(2), leaf_dump(2), masks=[], allowed={"strict": [STRICT]})
     assert failures == []
-    assert any(note.startswith("landed, ignored") for note in notes)
+    assert any(note.startswith("::warning") and "Remove this entry" in note for note in notes)
 
 
 def test_a_strict_entry_matching_nothing_while_the_base_holds_its_base_value_is_stale() -> None:
@@ -414,41 +414,94 @@ def test_a_landed_entry_allows_no_other_change() -> None:
     assert failures and failures[0].startswith("difference at /probe/a/0/body/value")
 
 
-def coverage_dump(*operations: str) -> dict:
-    paths: dict = {}
-    for operation in operations:
-        method, path = operation.split(" ", 1)
-        paths.setdefault(path, {})[method.lower()] = {}
-    return {"static": {"deployed": {"openapi": {"paths": paths}}}}
-
-
-def test_every_served_v1_operation_needs_a_request_or_a_reason() -> None:
-    dump = coverage_dump("GET /api/x/{id}", "POST /api/y", "GET /v2/z")
-    corpus = {
-        "probe": [
-            {
-                "method": "POST",
-                "path": "/api/q",
-                "then": [{"method": "GET", "path": "/api/x/{/body/id}"}],
+def routes_dump(*routes: tuple[list[str], str, bool], answers: list[dict]) -> dict:
+    return {
+        "static": {
+            "deployed": {
+                "routes": [
+                    {"methods": methods, "path": path, "include_in_schema": shown}
+                    for methods, path, shown in routes
+                ]
             }
-        ],
+        },
+        "probe": [{"id": "p", "answers": answers}],
         "replay": {},
     }
-    assert gate.coverage_failures(dump, corpus, {}) == [
-        "v1 operation POST /api/y has no corpus request and no reason"
+
+
+ROUTES = (
+    (["GET", "HEAD"], "/api/x/operations/{op}", True),
+    (["GET"], "/api/x/{id}/{version}", True),
+    (["POST"], "/api/y", True),
+    (["POST"], "/api/hidden", False),
+    (sorted(gate.EVERY_METHOD), "/api/x/{id:malformed}", False),
+    (["GET"], "/v2/z", True),
+)
+
+
+def test_only_a_2xx_answer_from_the_operations_own_route_covers_it() -> None:
+    answers = [
+        {"status": 404, "route": "GET /api/x/operations/{op}"},
+        {"status": 201, "route": "POST /api/y"},
+        {"status": 200, "route": "GET /api/x/{id}/{version}"},
+        {"status": 200, "route": "POST /api/hidden"},
+        {"status": 400, "route": "PATCH /api/x/{id:malformed}"},
+        {"status": 200, "route": None},
+        {"status": 405, "route": "DELETE /api/y"},
     ]
-    assert gate.coverage_failures(dump, corpus, {"POST /api/y": "why"}) == []
-    assert gate.coverage_failures(dump, corpus, {"POST /api/y": "w", "GET /api/x/{id}": "w"}) == [
-        "uncovered.json lists GET /api/x/{id}, which the corpus covers"
+    dump = routes_dump(*ROUTES, answers=answers)
+    nothing = {"why": "w", "reached_by": "nothing"}
+    misses = {"why": "w", "reached_by": "misses"}
+    explained = {"GET /api/x/operations/{op}": misses, "* /api/x/{id:malformed}": misses}
+    assert gate.coverage_failures(dump, {}) == [
+        "v1 operation * /api/x/{id:malformed} is reached only by a miss and has no reason",
+        "v1 operation GET /api/x/operations/{op} is reached only by a miss and has no reason",
     ]
-    assert gate.coverage_failures(dump, corpus, {"POST /api/y": "w", "GET /api/gone": "w"}) == [
+    assert gate.coverage_failures(dump, explained) == []
+    assert gate.coverage_failures(dump, {**explained, "GET /api/x/operations/{op}": nothing}) == [
+        "uncovered.json says nothing reaches GET /api/x/operations/{op}, but a miss does"
+    ]
+    hidden_unanswered = routes_dump(*ROUTES, answers=[a for a in answers if "hidden" not in str(a)])
+    assert gate.coverage_failures(hidden_unanswered, explained) == [
+        "v1 operation POST /api/hidden has no corpus request and no reason"
+    ]
+    assert gate.coverage_failures(dump, {**explained, "POST /api/y": nothing}) == [
+        "uncovered.json lists POST /api/y, which the corpus covers"
+    ]
+    assert gate.coverage_failures(dump, {**explained, "GET /api/gone": nothing}) == [
         "uncovered.json lists GET /api/gone, which the base does not serve"
     ]
+    stray = routes_dump(*ROUTES, answers=[*answers, {"status": 200, "route": "GET /api/q"}])
+    assert gate.coverage_failures(stray, explained) == [
+        "an answer names route GET /api/q, which the table lacks"
+    ]
 
 
-def test_the_committed_corpus_covers_or_explains_each_listed_operation() -> None:
+def test_each_answer_names_the_route_that_answered_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import APIRouter, FastAPI, routing
+    from fastapi.testclient import TestClient
+
+    from scripts import v1_wire_gate_probe as probe
+
+    monkeypatch.setattr(routing, "_route_selected", routing._route_selected)
+    probe.track_routes()
+    inner = APIRouter()
+    inner.add_api_route("/x/{a:int}", lambda a: {}, methods=["GET"])
+    app = FastAPI()
+    app.include_router(inner, prefix="/api")
+    client = TestClient(app)
+    assert probe.answer(client, {"method": "GET", "path": "/api/x/1"})["route"] == (
+        "GET /api/x/{a:int}"
+    )
+    assert probe.answer(client, {"method": "GET", "path": "/nope"})["route"] is None
+
+
+def test_the_committed_uncovered_entries_give_a_reason() -> None:
     uncovered = json.loads((gate.DATA / "uncovered.json").read_text(encoding="utf-8"))
-    assert all(why.strip() for why in uncovered["operations"].values())
+    assert all(
+        entry["why"].strip() and entry["reached_by"] in ("nothing", "misses")
+        for entry in uncovered["operations"].values()
+    )
 
 
 def test_input_changes_name_each_changed_gate_input(tmp_path: Path) -> None:
@@ -575,7 +628,9 @@ def test_a_connection_the_app_absorbs_fails_the_leg(
         probe.replay_leg(tmp_path, tmp_path, "leg", recording=False)
 
 
-def test_a_fetch_step_answers_the_digest_of_each_zip_member() -> None:
+def test_a_fetch_step_answers_the_digest_of_each_zip_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import hashlib
     import io
     import zipfile
@@ -591,18 +646,229 @@ def test_a_fetch_step_answers_the_digest_of_each_zip_member() -> None:
         def request(self, method: str, path: str, **_: object) -> httpx.Response:
             return httpx.Response(200, json={"url": "/files/z"})
 
-        def get(self, path: str) -> httpx.Response:
-            assert path == "/files/z"
-            return httpx.Response(200, content=zipped, headers={"content-type": "application/zip"})
+        def get(self, path: str, *, follow_redirects: bool) -> httpx.Response:
+            assert (path, follow_redirects) == ("/files/z", False)
+            signed = "http://127.0.0.1:4443/bucket/z?X-Goog-Signature=abc"
+            return httpx.Response(302, headers={"location": signed})
+
+    class Stored(io.BytesIO):
+        status, headers = 200, {"content-type": "application/zip"}
+
+    def stored(url: str, **_: object) -> Stored:
+        assert url == "http://127.0.0.1:4443/bucket/z?X-Goog-Signature=abc"
+        return Stored(zipped)
+
+    import urllib.request
+
+    monkeypatch.setattr(urllib.request, "urlopen", stored)
 
     rows = probe.answer_all(
         Client(), [{"id": "m", "method": "POST", "path": "/m", "then": [{"fetch": "{/body/url}"}]}]
     )
     fetched = rows[0]["answers"][1]
+    assert fetched["status"] == 200
+    assert fetched["redirect"] == "http://127.0.0.1:4443/bucket/z"
     assert fetched["sha256"] == hashlib.sha256(zipped).hexdigest()
     assert fetched["members"] == {"data.csv": hashlib.sha256(b"a,b\n1,2\n").hexdigest()}
-    corpus = {
-        "probe": [{"method": "POST", "path": "/m", "then": [{"fetch": "/files/{/body/x}"}]}],
-        "replay": {},
+
+
+def test_a_tree_holding_a_dotenv_is_refused(tmp_path: Path) -> None:
+    python = tmp_path / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    python.chmod(0o755)
+    (tmp_path / ".env").write_text("DFO_V2_IDENTITY=1\n", encoding="utf-8")
+    with pytest.raises(gate.GateError, match=r"\.env"):
+        gate.run_probe(tmp_path, {}, tmp_path, "dump")
+
+
+def static_dump(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: object) -> dict:
+    from fastapi import FastAPI
+
+    from scripts import v1_wire_gate_probe as probe
+
+    def deployed() -> FastAPI:
+        built()
+        return FastAPI()
+
+    monkeypatch.setattr(probe, "bound_inputs", lambda _release: contextlib.nullcontext())
+    monkeypatch.setattr(probe, "deployed_app", deployed)
+    monkeypatch.setattr(probe, "worker_app", FastAPI)
+    monkeypatch.setattr(probe, "code_registries", dict)
+    monkeypatch.setattr(probe, "settings_models", dict)
+    monkeypatch.setattr(probe, "corpus_rows", lambda *_: [])
+    monkeypatch.setattr(probe, "leg_names", lambda _data: [])
+    for flag in probe.V1_SURFACE_FLAGS:
+        monkeypatch.setenv(f"DFO_{flag}_SURFACE", "0")
+    out = tmp_path / "dump.json"
+    probe.dump(tmp_path, tmp_path, tmp_path, out)
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name", ["DFO_V2_IDENTITY", "DFO_ADMISSION"])
+def test_a_v2_setting_the_app_loads_while_it_builds_stops_the_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit, match=name):
+        static_dump(tmp_path, monkeypatch, lambda: os.environ.__setitem__(name, "1"))
+    os.environ.pop(name, None)
+
+
+def test_a_connection_refused_while_the_deployed_app_builds_fails_the_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import v1_wire_gate_probe as probe
+
+    monkeypatch.setattr(probe, "REFUSED", probe.REFUSED)
+    probe.REFUSED.clear()
+    dumped = static_dump(tmp_path, monkeypatch, lambda: probe.REFUSED.append("203.0.113.9"))
+    assert "203.0.113.9" in dumped["leg_errors"]["static-and-probes"]
+    probe.REFUSED.clear()
+
+
+def test_settings_values_redact_secrets_by_type_and_name_at_any_depth() -> None:
+    from pydantic import BaseModel, SecretStr
+    from pydantic_settings import BaseSettings
+
+    from scripts import v1_wire_gate_probe as probe
+
+    class Site(BaseModel):
+        signing: SecretStr = SecretStr("s3cr3t-sign")
+        upstream: str = "https://user:p4ss@host.example/x"
+        public: str = "https://host.example/x"
+
+    class Model(BaseSettings):
+        api_key: str = "k3y-value"
+        first_party_principal: str = "svc@project.iam"
+        caller_hmac: str = "hm4c-value"
+        store_dsn: str = "postgresql://u:pw@db/x"
+        site: Site = Site()
+        accounts: dict[str, str] = {"token": "t0ken-value", "label": "kept"}
+        timeout_s: float = 2.5
+
+    values = probe.settings_values(Model())
+    text = json.dumps(values)
+    for secret in (
+        "k3y-value",
+        "svc@project.iam",
+        "hm4c-value",
+        "pw@db",
+        "s3cr3t",
+        "p4ss",
+        "t0ken",
+    ):
+        assert secret not in text
+    assert values["timeout_s"] == 2.5
+    assert values["site"]["public"] == "https://host.example/x"
+    assert values["accounts"]["label"] == "kept"
+
+
+def test_input_changes_report_env_uncovered_rows_tests_and_edited_reasons(tmp_path: Path) -> None:
+    import shutil
+
+    head = gate.DATA.parent.parent
+    base = tmp_path / "base"
+    shutil.copytree(gate.DATA, base / "scripts" / "v1_wire_gate_data")
+    for name in ("v1_wire_gate.py", "v1_wire_gate_probe.py"):
+        shutil.copy(head / "scripts" / name, base / "scripts" / name)
+    shutil.copytree(head / "scripts" / "v1_wire_gate_legs", base / "scripts" / "v1_wire_gate_legs")
+    (base / "tests" / "ci").mkdir(parents=True)
+    (base / "tests" / "ci" / "test_v1_wire_gate.py").write_text("# older\n", encoding="utf-8")
+    data = base / "scripts" / "v1_wire_gate_data"
+    (data / "env").write_text("TZ=UTC\n", encoding="utf-8")
+    uncovered = json.loads((data / "uncovered.json").read_text(encoding="utf-8"))
+    dropped = sorted(uncovered["operations"])[0]
+    del uncovered["operations"][dropped]
+    (data / "uncovered.json").write_text(json.dumps(uncovered), encoding="utf-8")
+    corpus = json.loads((data / "corpus" / "datasets.json").read_text(encoding="utf-8"))
+    corpus[0]["path"] += "?changed"
+    (data / "corpus" / "datasets.json").write_text(json.dumps(corpus), encoding="utf-8")
+    differences = json.loads((data / "differences.json").read_text(encoding="utf-8"))
+    differences["strict"][0]["why"] = "an older reason"
+    (data / "differences.json").write_text(json.dumps(differences), encoding="utf-8")
+    lines = gate.input_changes(base, head)
+    assert "environment file changed" in lines
+    assert f"allowance added: uncovered {dropped}" in lines
+    assert f"corpus row changed: datasets/{corpus[0]['id']}" in lines
+    assert "gate tests changed: tests/ci/test_v1_wire_gate.py" in lines
+    assert f"allowance reason edited: {differences['strict'][0]['pointer']}" in lines
+    assert not any(line.startswith("allowance added: strict") for line in lines)
+
+
+def test_a_settings_model_only_the_head_has_fails_unless_named() -> None:
+    def dump(models: dict) -> dict:
+        return {"static": {"settings": models}}
+
+    base, head = dump({}), dump({"pkg.NewSettings": {"enabled": True}})
+    failures, _ = gate.judge(base, head, masks=[], allowed={})
+    assert failures and failures[0].startswith("difference at /static/settings/pkg.NewSettings")
+    entry = {
+        "pointer": "/static/settings/pkg.NewSettings",
+        "base": gate.ABSENT,
+        "head": {"enabled": True},
+        "why": "w",
     }
-    assert ("GET", "/files/*") in gate.corpus_requests(corpus)
+    assert gate.judge(base, head, masks=[], allowed={"strict": [entry]})[0] == []
+    assert gate.new_settings_models(base, head) == [
+        'settings model new in the head: pkg.NewSettings = {"enabled": true}'
+    ]
+
+
+def test_a_push_compares_with_its_old_tip_only_when_that_tip_is_an_ancestor(
+    tmp_path: Path,
+) -> None:
+    import yaml
+
+    workflow = yaml.safe_load((gate.DATA.parents[1] / ".github/workflows/ci.yml").read_text())
+    (script,) = [
+        step["run"]
+        for step in workflow["jobs"]["v1-wire-gate"]["steps"]
+        if step.get("name") == "Compute the base commit"
+    ]
+
+    def git(*args: str, cwd: Path) -> str:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    origin, head = tmp_path / "origin", tmp_path / "head"
+    git("init", "-q", "-b", "dev", str(origin), cwd=tmp_path)
+    for name in ("user.name", "user.email"):
+        git("config", name, "gate", cwd=origin)
+    (origin / "a").write_text("a", encoding="utf-8")
+    git("add", "a", cwd=origin)
+    git("commit", "-qm", "a", cwd=origin)
+    dev = git("rev-parse", "HEAD", cwd=origin)
+    git("clone", "-q", str(origin), str(head), cwd=tmp_path)
+    for name in ("user.name", "user.email"):
+        git("config", name, "gate", cwd=head)
+    git("checkout", "-qb", "feature", cwd=head)
+    git("commit", "-q", "--allow-empty", "-m", "rewritten", cwd=head)
+    rewritten = git("rev-parse", "HEAD", cwd=head)
+    git("reset", "-q", "--hard", dev, cwd=head)
+    (head / "b").write_text("b", encoding="utf-8")
+    git("add", "b", cwd=head)
+    git("commit", "-qm", "b", cwd=head)
+    old_tip = git("rev-parse", "HEAD", cwd=head)
+    git("commit", "-q", "--allow-empty", "-m", "same tree", cwd=head)
+
+    def base_for(before: str) -> tuple[str, str]:
+        output = tmp_path / "output"
+        output.write_text("", encoding="utf-8")
+        env = {"PATH": os.environ["PATH"], "EVENT": "push", "BEFORE": before}
+        done = subprocess.run(
+            ["bash", "-c", script],
+            cwd=head,
+            env={**env, "GITHUB_OUTPUT": str(output), "HOME": str(tmp_path)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return output.read_text(encoding="utf-8").strip(), done.stdout
+
+    sha, printed = base_for(old_tip)
+    assert sha == f"sha={old_tip}"
+    assert "identical trees" in printed
+    sha, printed = base_for(rewritten)
+    assert sha == f"sha={dev}"
+    assert "identical trees" not in printed

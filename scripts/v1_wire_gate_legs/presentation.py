@@ -1,5 +1,5 @@
-"""Presentation leg: v1 Presentation requests over this tree's own migrated Datasets and
-Presentation databases, with the Datasets surface mounted beside it as in production."""
+"""Presentation leg: v1 Presentation requests over the Datasets and Presentation databases
+this tree migrates, with the Datasets surface mounted beside it as in production."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def seed(work: Path, name: str, fields: dict[str, str]) -> None:
     `datasets.version_revocation` row, which a v1 request cannot write."""
     if name != "revoke":
         raise ValueError(f"no seed named {name!r}")
-    connection = stores.connect(f"datasets_{work.name}")
+    connection = stores.connect(stores.DATASETS_DATABASE)
     try:
         connection.run(
             "INSERT INTO datasets.version_revocation"

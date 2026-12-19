@@ -336,9 +336,9 @@ Each tree needs its own synced `.venv`. The database legs need a Postgres and a 
 
 State that only a v2 write can create, such as a withdrawn component, is the subject of the compatibility check (`component_withdrawals_present`), not of this gate.
 
-Every v1 operation the base serves needs a corpus request or a reason in `v1_wire_gate_data/uncovered.json`. The gate prints, and writes to the CI job summary, each of its own inputs the head changes: its code, masks, allowances, removed corpus rows and replaced recordings.
+Every v1 operation in the base's routes table, hidden routes included, needs a base answer with a 2xx status from that operation's own route, or an entry in `v1_wire_gate_data/uncovered.json` with a reason and `reached_by`: `misses` when only non-2xx answers reach it, `nothing` otherwise. A route that takes every method counts as one operation, `* /path`. A settings model only the head has fails the gate unless `differences.json` names it, and its defaults go to the job summary. The gate prints, and writes to the CI job summary, each of its own inputs the head changes: its code and tests, the environment file, masks, allowances added or with an edited reason, corpus rows removed or changed, and replaced recordings. It refuses a tree whose root holds a `.env` file, since the search config loads that file on import.
 
-The `v1-wire-gate` CI job runs it against the pull request's merge base with dev, or on a push against the branch tip before the push. By hand, run `record` on the base tree after a change to what a leg reads upstream. When the head legitimately sends a new upstream request with the v1 wire unchanged, run `record` on the head tree too: it merges the head's new exchanges into the same recording.
+The `v1-wire-gate` CI job runs it against the pull request's merge base with dev, or on a push against the branch tip before the push when that tip is an ancestor of the new one. It notes when the base and head trees are identical. By hand, run `record` on the base tree after a change to what a leg reads upstream. When the head legitimately sends a new upstream request with the v1 wire unchanged, run `record` on the head tree too: it merges the head's new exchanges into the same recording.
 
 ## `warm_resolvekit_cache.py`
 

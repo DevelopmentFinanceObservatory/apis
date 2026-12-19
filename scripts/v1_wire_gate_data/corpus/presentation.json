@@ -1,5 +1,21 @@
 [
  {
+  "id": "healthz",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/presentation/healthz"
+ },
+ {
+  "id": "release",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/api/presentation/release"
+ },
+ {
   "id": "capabilities",
   "expect": [
    200,
