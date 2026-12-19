@@ -337,21 +337,24 @@ def _unapproved_pending_file(store: LiveDatasetStore):
     return fault
 
 
-def _recorded_file_the_image_lacks(store: LiveDatasetStore):
-    """A file an earlier deploy applied and a later commit removed: `up` refuses it."""
+def _recorded_file_the_image_lacks(store: LiveDatasetStore, *, served: bool):
+    """A file an earlier deploy applied and a later commit removed: `up` refuses it, whether
+    or not the serving image (`served`) still holds it."""
 
-    def fault(_other: dict[str, str], _monkeypatch) -> tuple[str, str]:
+    def fault(other: dict[str, str], _monkeypatch) -> tuple[str, str]:
         with store.transaction() as tx:
             tx.execute(
                 f"INSERT INTO {_BOOKKEEPING_TABLE} (version, content_sha256) "
                 f"VALUES ('1099_gone.sql', '{'0' * 64}')"
             )
+        if served:
+            other["1099_gone.sql"] = "0" * 64
         return "migration_absent", "1099_gone.sql"
 
     return fault
 
 
-@pytest.mark.parametrize("fault", ["digest", "approval", "absent"])
+@pytest.mark.parametrize("fault", ["digest", "approval", "absent", "absent-served"])
 def test_a_forward_deploy_still_refuses_a_digest_or_approval_fault(store, fault, monkeypatch):
     _v2_job(store)
     other = read_manifest(
@@ -360,7 +363,8 @@ def test_a_forward_deploy_still_refuses_a_digest_or_approval_fault(store, fault,
     make = {
         "digest": _changed_digest,
         "approval": _unapproved_pending_file(store),
-        "absent": _recorded_file_the_image_lacks(store),
+        "absent": _recorded_file_the_image_lacks(store, served=False),
+        "absent-served": _recorded_file_the_image_lacks(store, served=True),
     }[fault]
     expected = make(other, monkeypatch)
 
