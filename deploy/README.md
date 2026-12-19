@@ -148,6 +148,20 @@ gh workflow run deploy-v2.yml --repo DevelopmentFinanceObservatory/apis --ref v2
 
 The run takes its workflow and scripts from the tip and builds the target. The serving image runs the compatibility check against the target before the build, again right before the target's apis revision is staged, and a third time after the warm probe, before the worker, the maintenance job and traffic move. The run applies no migration and runs no migration job of the target, so the store keeps the newer schema, and the target's app, worker and maintenance tasks run on it. A run that fails or is cancelled before traffic moves returns every job it moved, and a moved worker, to the serving image.
 
+A rollback points the scheduled origin catalogue job at the target's image after traffic moves, and the workflow pauses no schedule. The job's build identity covers its own code (`JOB_MODULES` in `packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/build/job_identity.py`), so on the target's image it computes another identity and builds on its next tick, reading the graph the service reads. A build that image refuses is built and refused again on every tick. So pause the trigger before every apis rollback, dispatched or by hand, and check that `describe` prints `PAUSED`:
+
+```sh
+gcloud scheduler jobs pause "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
+gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
+```
+
+Once the rollback has moved traffic, wait until the two execution listings in [Cited frames](#cited-frames) print nothing, then run the proof block there. It runs the job once on the image the service serves and compares the identity the run logs with the one `current.json` holds. When it prints `published:`, the run logged `origin_catalogue_job_noop`, `origin_catalogue_job_published` or `origin_catalogue_job_un_retry_failed` with its identity published, and the trigger can resume. When it prints `stop` because the run logged `origin_catalogue_job_refused` or failed, leave the trigger paused and roll forward: the build in the target's format root that the rollback's candidate step verified keeps serving. On any other `stop`, settle it as that section says and run the block again. Resume the trigger after the proof, or after the roll forward's deploy, and check that `describe` prints `ENABLED`:
+
+```sh
+gcloud scheduler jobs resume "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
+gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
+```
+
 Before the second check, nothing moves onto the target that can write to either store or that a caller or a schedule can reach. Three jobs are the exception, since the stage needs the files they build in the target's format:
 
 - `JOB_ORIGIN_CATALOGUE_CANDIDATE` has no schedule and builds the origin catalogue into a bucket. Its job definition in `infra` (`origin_catalogue.tf`) carries no secret, and its identity holds no Postgres credential.
