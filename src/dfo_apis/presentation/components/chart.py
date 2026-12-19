@@ -53,6 +53,7 @@ from dfo_data_tools.materialise.output.formats import (
     canonical_frame_document,
     read_canonical_frame_table,
 )
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
     from dfo_apis.stores.database.store import DatasetStore
@@ -309,8 +310,6 @@ def _read_frame(
         )
     table = read_canonical_frame_table(data)
     document = canonical_frame_document(table)
-    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-
     # The lineage read keeps the bound request deadline, as the label read below does.
     manifest = chart_manifest(version, datasets=datasets, deadline=bounded_deadline(None))
     continuation = frame_continuation(manifest=manifest)
@@ -340,7 +339,6 @@ def _labels(frame: Frame, *, enrichment: EnrichmentLookup | None) -> dict[str, s
     if enrichment is None:
         return {}
     from dfo_apis.datasets.serving.builds.facts import frame_refs
-    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
     refs = frame_refs(lambda: iter((frame,)))
     try:
