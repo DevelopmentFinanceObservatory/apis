@@ -136,7 +136,7 @@ def needs_fallback(query: str, saved: Mapping[str, Any]) -> bool:
     """Whether the app reads `query` through the Gemini fallback when the parser service
     answers `saved`, a banked reply: a 422, a target the contract refuses, a reading that
     names a country the query does not (`entity_guard.unsupported_entities`) or has no place
-    though the query names one (`entity_guard.drops_every_place`), or a reading the parsed door
+    though the query has one (`entity_guard.drops_every_place`), or a reading the parsed door
     refuses before any read (`parser_read.read_query`)."""
     from pydantic import ValidationError
 
