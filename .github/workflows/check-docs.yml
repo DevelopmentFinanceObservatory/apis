@@ -1,0 +1,11 @@
+name: Check dfo-docs
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: DevelopmentFinanceObservatory/docs/.github/workflows/check-source-docs.yml@dev
