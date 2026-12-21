@@ -984,6 +984,61 @@ def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
     assert (gone.status_code, gone.json()["code"]) == (410, "component_withdrawn")
 
 
+def test_a_retry_of_an_unsettled_write_answers_from_the_stored_state(
+    store, presentation, tmp_path, monkeypatch
+):
+    """A retry of a write that committed and has yet to settle answers 204 with the same tag
+    when the settlement fails again, and 412 once another write has changed the state."""
+    from dfo_apis.datasets.serving.builds import component_retention
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "First"}, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+
+    def fails(*_args, **_kwargs):
+        raise RuntimeError("the store failed")
+
+    monkeypatch.setattr(component_retention, "settle", fails)
+    first, retry = (_patch(client, path, {"title": "Second"}, owner, etag=etag) for _ in range(2))
+    assert (first.status_code, retry.status_code) == (204, 204), retry.text
+    assert retry.headers["etag"] == first.headers["etag"]
+    later = _patch(client, path, {"title": "Third"}, owner, etag=first.headers["etag"])
+    assert later.status_code == 204, later.text
+    stale = _patch(client, path, {"title": "Second"}, owner, etag=etag)
+    assert (stale.status_code, stale.json()["code"]) == (412, "edit_conflict")
+    assert stale.headers["etag"] == stale.json()["current"] == later.headers["etag"]
+
+
+def test_a_takedown_that_reaches_the_settlement_of_an_edit_is_not_answered_as_stored(
+    store, presentation, tmp_path, monkeypatch
+):
+    """A version withdrawn between an edit's commit and its settlement withdraws the component,
+    so the edit answers 410 and the next read finds the component withdrawn."""
+    from dfo_apis.datasets.serving.builds import component_retention
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    created = client.post(_PATH, json=table, headers=owner)
+    path, component = created.headers["location"], created.json()["id"]
+    settle = component_retention.settle
+
+    def after_a_takedown(*args, **kwargs):
+        assert _current_state(presentation, component)["title"] == "Stored"
+        with store.transaction() as tx:
+            insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
+        return settle(*args, **kwargs)
+
+    with monkeypatch.context() as raced:
+        raced.setattr(component_retention, "settle", after_a_takedown)
+        answer = _patch(client, path, {"title": "Stored"}, owner, etag=created.headers["etag"])
+    assert (answer.status_code, answer.json()["code"]) == (410, "version_withdrawn")
+    read = client.get(path, headers=owner)
+    assert (read.status_code, read.json()["code"]) == (410, "component_withdrawn")
+
+
 @pytest.mark.parametrize(
     ("takes", "status", "code"),
     [("unpublish", 404, "not_found"), ("delete", 410, "component_withdrawn")],
@@ -1053,28 +1108,69 @@ def test_a_write_takes_one_strong_tag_with_an_exact_state_part(
     assert client.get(path, headers=owner).headers["etag"] == tag
 
 
-def test_an_unpublish_is_not_counted_against_the_daily_component_count(
+@pytest.mark.parametrize(
+    ("kind", "published", "change", "counted"),
+    [
+        ("note", True, {"published": False}, 0),
+        ("note", False, {"published": False}, 1),
+        ("note", True, {"published": False, "text": "Edited"}, 1),
+        ("page", True, {"published": False}, 0),
+        ("page", True, {"published": False, "fix": True}, 1),
+    ],
+    ids=["takedown", "already_private", "with_text", "page_takedown", "page_with_fix"],
+)
+def test_only_a_bare_takedown_of_a_published_component_is_not_counted(
+    store, presentation, tmp_path, monkeypatch, kind, published, change, counted
+):
+    """`{"published": false}` alone on a published component is not in the daily count. The
+    same patch on a private one counts, and so does an unpublish with any other member."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    body = {"kind": "note", "text": "First"}
+    if kind == "page":
+        source = {"dataset": rig.dataset, "version": rig.post().json()["id"]}
+        card = client.post(_PATH, json={"kind": "source", "source": source}, headers=owner)
+        body = {"kind": "page", "items": [card.json()["id"]]}
+    created = client.post(_PATH, json={**body, "published": published}, headers=owner)
+    assert created.status_code == 201, created.text
+
+    def count() -> int:
+        ((value,),) = _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'")
+        return value
+
+    before = count()
+    path, etag = created.headers["location"], created.headers["etag"]
+    answer = _patch(client, path, change, owner, etag=etag)
+    assert answer.status_code == 204, answer.text
+    assert count() - before == counted
+
+
+def test_the_listed_scope_alone_curates_a_public_component(
     store, presentation, tmp_path, monkeypatch
 ):
-    """An unpublish that keeps the drawing counts nothing, a title beside it included. Any
-    other edit counts one."""
-    owner = install_signer(tmp_path, monkeypatch)()
+    """A token with `listed` and without `components` gets the two-part tag on a read, and its
+    patch of `listed` alone takes that tag. Any other write of it answers 403."""
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    curator = mint(tier="first-party", sub="curator", scope="listed")
     client, _ = _writer_client(store, presentation, tmp_path)
-    created = client.post(_PATH, json={"kind": "note", "title": "First"}, headers=owner)
-    path, etag = created.headers["location"], created.headers["etag"]
-    counted = []
-    for change in (
-        {"published": False},
-        {"published": True},
-        {"published": False, "title": "Second"},
-        {"title": "Third"},
+    created = client.post(_PATH, json={"kind": "note", "title": "Public"}, headers=owner)
+    path = created.headers["location"]
+    read = client.get(path, headers=curator)
+    assert _state_of(read.headers["etag"]) == _state_of(created.headers["etag"])
+    tag = read.headers["etag"]
+    for refused in (
+        _patch(client, path, {"title": "Changed"}, curator, etag=tag),
+        _patch(client, path, {"listed": True, "title": "Changed"}, curator, etag=tag),
+        client.delete(path, headers={**curator, "If-Match": tag}),
     ):
-        answer = _patch(client, path, change, owner, etag=etag)
-        assert answer.status_code in (200, 204), answer.text
-        etag = answer.headers["etag"]
-        ((count,),) = _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'")
-        counted.append(count)
-    assert counted == [1, 2, 2, 3]
+        assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+    listed = _patch(client, path, {"listed": True}, curator, etag=tag)
+    assert listed.status_code == 200 and listed.json()["listed"] is True, listed.text
+    hidden = _patch(client, path, {"published": False}, owner, etag=listed.headers["etag"])
+    assert hidden.status_code == 204, hidden.text
+    private = _patch(client, path, {"listed": True}, curator, etag=hidden.headers["etag"])
+    assert (private.status_code, private.json()["code"]) == (404, "not_found")
 
 
 @pytest.mark.parametrize(

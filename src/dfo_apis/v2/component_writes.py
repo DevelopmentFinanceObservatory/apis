@@ -469,7 +469,9 @@ async def _answer_write(
     try:
         return await _run_read(write, component_id=component_id, stored=stored, **kwargs)
     except Exception as exc:
-        if stored.response is None:
+        # The write's thread may outlive the timeout and change `stored`, so it is read once.
+        answer = stored.response
+        if answer is None:
             raise
         logger.warning(
             "component_write_answered_undrawn component=%s cause=%s",
@@ -477,7 +479,7 @@ async def _answer_write(
             exc.code if isinstance(exc, ProblemError) else type(exc).__name__,
             exc_info=not isinstance(exc, ProblemError),
         )
-        return stored.response
+        return answer
 
 
 def _success(
@@ -1102,8 +1104,9 @@ def _edit_batch(
                 "snapshot_versions": tuple(sorted(saved.union(versions))),
             }
         )
-    if patch.get("published") is False and not root.retention_checked:
-        # A takedown is not counted, as a DELETE is not.
+    if component.public and patch == {"published": False}:
+        # A takedown is not counted, as a DELETE is not. Any other member stores an edit, and a
+        # repeat on a private component takes nothing down, so both count.
         root = root.model_copy(update={"counts": ()})
     # The page's foreign keys can refer to an item revision this batch inserted.
     return [*edits, root]
@@ -1121,10 +1124,12 @@ def _revise(
     legacy_frames: Callable[[], LegacyFrames | None],
     stored: StoredAnswer,
 ) -> Response:
-    _required_owner(caller)
     _listed(caller, patch)
+    curates = patch.keys() == {"listed"}
+    if not curates:
+        _required_owner(caller)
     component = _existing(presentation, component_id)
-    curator = patch.keys() == {"listed"} and caller.may("listed") and component.public
+    curator = curates and component.public
     if not curator:
         _authorized_edit(component, caller)
     elif component.withdrawn_at is not None:
@@ -1146,7 +1151,13 @@ def _revise(
 
     def committed(results: tuple[WriteResult, ...]) -> None:
         # A page is the last result of its fix batch.
-        stored.response = _stored_answer(results[-1], window=window)
+        result = results[-1]
+        if result.replayed:
+            # An earlier request stored this change. It is confirmed only while it still stands.
+            current = _current(presentation, caller, component_id)
+            if current.state_seq != result.state_seq:
+                raise _conflict(component_id, withdrawal_validator(component_id, current.state_seq))
+        stored.response = _stored_answer(result, window=window)
 
     try:
         with _write_errors(runtime):
@@ -1182,19 +1193,15 @@ def _revise(
                         on_commit=committed,
                     )
             except keeping.VersionWithdrawn:
-                # A takedown of a drawn version reached the settlement, which withdrew the
-                # component, so no stored change is left to confirm.
+                # A takedown of a drawn version reached the settlement, which withdrew a
+                # component of the batch, so the write is not confirmed. The item edits of a
+                # page fix stay stored when the page itself is withdrawn.
                 stored.response = None
                 raise
     except (EditConflict, LegacyOutOfDate):
         raise _stale(presentation, caller, component_id) from None
     result = written[-1]
-    if result.replayed:
-        # An earlier request stored this change. It is confirmed only while it still stands.
-        current = _current(presentation, caller, component_id)
-        if current.state_seq != result.state_seq:
-            raise _conflict(component_id, withdrawal_validator(component_id, current.state_seq))
-    answer = stored.response = _stored_answer(result, window=window)
+    answer = _stored_answer(result, window=window)
     if patch.get("published") is False:
         # An unpublish answers from its own result, so a takedown never waits for a drawing.
         return answer

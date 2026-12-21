@@ -192,7 +192,7 @@ class WriteResult:
 
 
 type OnCommit = Callable[[tuple[WriteResult, ...]], None]
-"""Called with a batch's results once its Presentation commit has returned and before it settles."""
+"""Called with a batch's results once the batch is known to be committed and before it settles."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,8 +272,10 @@ def write_components(
     `time.monotonic` instant, when one is given. A batch cut there before its commit stays
     pending until its lease lapses. A committed batch cut while it settles answers as written,
     and its intents stay committed until `recover_component_writes` settles them. `on_commit`
-    is called when this call commits the batch, so a caller knows the edits are stored even when
-    the settlement then fails. A batch another call committed does not call it.
+    is called once the batch is committed, by this call or an earlier one, so a caller knows the
+    edits are stored even when the settlement then fails. The results of a batch another call
+    committed are `replayed`. An exception it raises leaves the settlement to
+    `recover_component_writes`.
     """
     if not edits:
         return ()
@@ -317,8 +319,6 @@ def _run_intents(
                     )
             intents, committed_here = _commit_batch(presentation, intents[0].batch_id, deadline)
             replayed = replayed or not committed_here
-            if committed_here and on_commit is not None:
-                on_commit(_written(intents, replayed))
         except (
             EditConflict,
             IntentAbandoned,
@@ -350,6 +350,8 @@ def _run_intents(
                 raise
             replayed = True
 
+    if on_commit is not None and all(intent.state in _COMMITTED for intent in intents):
+        on_commit(_written(intents, replayed))
     try:
         results = _close_batch(presentation, datasets, intents, deadline=deadline)
     except PoolTimeoutError:
@@ -405,7 +407,7 @@ def replay_component_write(
 
     A create passes its `owner`, who must still be active for the key to be read at all.
     Its Presentation transactions run under `deadline`, as `write_components` runs them, and
-    `on_commit` is called when the replay is what commits a pending batch.
+    `on_commit` is called as `write_components` calls it.
 
     Raises:
         SubjectInactive: `owner` was deleted or its components moved to an account.
