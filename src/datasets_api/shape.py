@@ -57,9 +57,11 @@ class StatVarShape:
     batch-read standing: their `typeOf` is unchecked.
     `component` is the component of a composite identity the shape was resolved for
     (`code_index.composites.component_identities`), and `None` for a plain identity's shape.
-    `stat_type` and `measurement_denominator` are the `StatVar`'s arcs as `resolve_shape` reads
-    them, which the trace states for the move facts (`code_index.additivity`); `None` on a
-    shape member resolution builds, whose arcs the identity or the code index states.
+    `stat_type` and `measurement_denominator` are the `StatVar`'s arcs, `None` when it has none.
+    Neither has a default, so every builder of a shape states both: `resolve_shape` as the graph
+    reads them, and member resolution as the described identity's five-tuple does, which each
+    member matches on every arc. A mint reads the unit of a row with none from `stat_type`
+    (`materialise.stated_unit`). A denominator the identity leaves unresolved is `None` here.
     """
 
     stat_var: str
@@ -67,13 +69,13 @@ class StatVarShape:
     slots: tuple[tuple[str, str | None], ...]
     measured_property: str | None
     population_type: str | None
+    stat_type: str | None
+    measurement_denominator: str | None
     dataset: ElectedDataset | None = None
     family: MemberFamily | None = None
     stub_candidates: tuple[str, ...] = ()
     multi_valued_candidates: tuple[str, ...] = ()
     component: ComponentIdentity | None = field(default=None, compare=False)
-    stat_type: str | None = None
-    measurement_denominator: str | None = None
 
 
 def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:

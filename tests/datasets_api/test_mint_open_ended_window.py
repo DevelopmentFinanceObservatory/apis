@@ -219,6 +219,8 @@ def _shape(*roles: str) -> StatVarShape:
         slots=(),
         measured_property=None,
         population_type=None,
+        stat_type=None,
+        measurement_denominator=None,
     )
 
 

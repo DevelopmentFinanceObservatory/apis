@@ -134,8 +134,8 @@ class MaterialisationRequest:
     component: ComponentRole | None = None
     # The `StatVar`'s `statType` and `measurementDenominator` as the graph read of a pinned
     # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), passed into the trace's
-    # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
-    # definition's identity states.
+    # `resolved_stat_vars` entry. None on a request of a described identity, which states its
+    # members' arcs itself; `stated_unit` is set from the `statType` on both.
     stat_type: str | None = None
     measurement_denominator: str | None = None
     # The unit the mint writes into a row whose facet states none, read from the `StatVar`'s

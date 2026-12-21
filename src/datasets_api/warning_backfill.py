@@ -110,6 +110,7 @@ from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
 from artifact_publication.jobs import emit
+from code_index.additivity import stat_var_five_tuples
 from code_index.members import absent_reads_zero_in
 from code_index.query import CodeIndex
 from dataset_store import DatasetStore
@@ -170,6 +171,7 @@ from materialise.group_facets import (
 )
 from materialise.pipeline import MaterialisationRequest
 from materialise.place_scope import AvailabilityReader, PlaceScopeReadError
+from materialise.trace import stated_five_tuples
 from materialise.window import AppliedWindow, RequestedWindow
 from origin_catalogue import recording_un_blocked_places
 from series_coverage.index import CoverageIndex
@@ -1273,6 +1275,10 @@ def _request(
     and, for a definition the code index resolves, the dataset the trace's provenance
     selection elected with every dataset the index records the member under."""
     stat_var = cast(str, entry["ref"])
+    # `None` for a pinned `StatVar` with no index row whose trace predates entries stating arcs.
+    (five_tuple,) = stat_var_five_tuples(
+        readers.code_index, (stat_var,), identity=identity, stated=stated_five_tuples((entry,))
+    )
     request = to_materialisation_request(
         identity,
         shape=StatVarShape(
@@ -1281,6 +1287,10 @@ def _request(
             slots=(),
             measured_property=None,
             population_type=None,
+            stat_type=five_tuple.stat_type if five_tuple is not None else None,
+            measurement_denominator=(
+                five_tuple.measurement_denominator if five_tuple is not None else None
+            ),
         ),
         code_index=readers.code_index,
     )
