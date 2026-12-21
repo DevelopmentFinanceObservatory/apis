@@ -107,6 +107,12 @@ def deref(node: dict) -> dict:
     return node
 
 
+# The component problems whose ETag only the owner's failed plain JSON read carries.
+VALIDATOR_AT_TIMES = tuple(
+    SPEC["components"]["responses"][name] for name in ("ComponentReadProblem", "ComponentReadRetry")
+)
+
+
 def header_errors(where: str, method: str, response: dict, headers: dict[str, str]) -> list[str]:
     """Each declared header: present when it is always sent, and valid against its schema."""
     errors = []
@@ -114,6 +120,8 @@ def header_errors(where: str, method: str, response: dict, headers: dict[str, st
         schema = deref(deref(declared).get("schema", {}))
         value = headers.get(name.lower())
         always = name.lower() in ALWAYS_SENT or MEDIA_HEADER.get(method) == name.lower()
+        if name == "ETag" and response in VALIDATOR_AT_TIMES:
+            always = False
         if value is None:
             if always:
                 errors.append(f"{where}: no {name} header")
@@ -332,6 +340,7 @@ def run_probes(base: str, world: str) -> None:
         cid = made.json()["id"]
         call("GET", "/v2/components", params={"owner": "me"}, headers=TOKEN)
         etag = call("GET", f"/v2/components/{cid}", headers=TOKEN).headers["etag"]
+        call("GET", f"/v2/components/{cid}", params={"view": "full"}, headers=TOKEN)
         patch = TOKEN | {"If-Match": etag}
         call("PATCH", f"/v2/components/{cid}", json={"title": "x"}, headers=patch)
         merge = patch | {"Content-Type": "application/merge-patch+json"}
@@ -354,6 +363,7 @@ def run_probes(base: str, world: str) -> None:
         call("GET", f"/v/{cv}", headers={"Accept": "text/html"})
         call("GET", f"/v/{cv}")
         call("GET", f"/v/{cv}/data", params={"format": "csv"})
+        call("GET", f"/v/{cv}/data", params={"format": "pdf"})
         for path in (
             "/internal/presentation/catalogue",
             f"/internal/presentation/components/{cid}/drawing",

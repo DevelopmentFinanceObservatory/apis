@@ -717,8 +717,9 @@ def _constant(
 
 
 def _years(window: TimeWindow | None) -> dict[str, int] | None:
-    """`window` as a `ConversionPrices.coverage`, which states both years, or `None` where
-    `window` is absent or lacks either year, so the price basis it covers is not offered."""
+    """`window` as an `OptionCoverage`, which states both years, or `None` where `window` is
+    absent or lacks either year. An option then states no coverage, and a price basis is not
+    offered."""
     if window is None or window.start_year is None or window.end_year is None:
         return None
     return {"from": window.start_year, "to": window.end_year}
@@ -781,8 +782,8 @@ def _item(option: SlotOption, *, with_counts: bool) -> dict[str, Any]:
     assert ref is not None  # `_named` keeps only options with a node
     item: dict[str, Any] = {"id": ref.ref, "label": ref.label}
     window = option.coverage.window if option.coverage is not None else None
-    if window is not None:
-        item["coverage"] = _years(window)
+    if (years := _years(window)) is not None:
+        item["coverage"] = years
     if with_counts:
         if option.served_rows is not None:
             item["rows"] = option.served_rows

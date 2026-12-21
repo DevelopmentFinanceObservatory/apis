@@ -1553,7 +1553,9 @@ def test_route_10_serves_route_8_s_facts_with_a_strong_etag_and_cache_tag(store,
 def test_route_10_pages_series_past_500_with_a_token_bound_to_the_version(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
-    series = [{"label": f"Series {n}"} for n in range(501)]
+    point = {"period": "2020", "value": 1.0}
+    points = dict.fromkeys(("first", "latest", "lowest", "highest"), point)
+    series = [{"label": f"Series {n}", **points} for n in range(501)]
     _sql(
         "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
         json.dumps({"series": series, "series_total": 501}),

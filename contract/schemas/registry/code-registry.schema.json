@@ -164,6 +164,22 @@
             "pattern": "^(DELETE|GET|PATCH|POST|PUT) /\\S*$"
           }
         },
+        "documents": {
+          "description": "The documents that own a mapping onto platform.any, sorted: v1 for the version 1 contracts, v2 for the version 2 document (src/dfo_apis/v2/openapi.json). Required on platform.any, which both map codes onto, and absent on every other endpoint, whose name says whose it is.",
+          "type": "array",
+          "enum": [
+            [
+              "v1"
+            ],
+            [
+              "v2"
+            ],
+            [
+              "v1",
+              "v2"
+            ]
+          ]
+        },
         "doors": {
           "description": "The request doors this mapping applies to. Omitted when the code applies regardless of door.",
           "type": "array",
@@ -1405,6 +1421,16 @@
             "not": {
               "required": [
                 "operations"
+              ]
+            },
+            "required": [
+              "documents"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "documents"
               ]
             }
           }

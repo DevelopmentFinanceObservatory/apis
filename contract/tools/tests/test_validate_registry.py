@@ -409,9 +409,12 @@ def schema_validator() -> Draft202012Validator:
     return Draft202012Validator(schema["$defs"]["mapping"])
 
 
-def _operations(endpoint: str) -> dict[str, Any]:
-    """The `operations` member that names every operation the real schema gives `endpoint`,
-    or nothing for an endpoint that takes none."""
+def _required_members(endpoint: str) -> dict[str, Any]:
+    """What the real schema requires of a mapping onto `endpoint` beside its channel:
+    `documents` on `platform.any`, else every operation the schema gives the endpoint, or
+    nothing for an endpoint that takes neither."""
+    if endpoint == "platform.any":
+        return {"documents": ["v1"]}
     schema = json.loads(_SCHEMA_PATH.read_text())
     for clause in schema["$defs"]["mapping"]["allOf"]:
         const = clause["if"].get("properties", {}).get("endpoint", {}).get("const")
@@ -441,7 +444,7 @@ def test_schema_rejects_doors_on_non_search_endpoint(
 ) -> None:
     mapping = {
         "endpoint": endpoint,
-        **_operations(endpoint),
+        **_required_members(endpoint),
         "channel": "problem_details",
         "http_status": 400,
     }
@@ -462,7 +465,7 @@ def test_schema_rejects_invalid_search_doors(
 ) -> None:
     mapping = {
         "endpoint": endpoint,
-        **_operations(endpoint),
+        **_required_members(endpoint),
         "channel": "problem_details",
         "http_status": 400,
     }
@@ -484,7 +487,9 @@ def test_schema_rejects_invalid_search_doors(
             False,
             id="another-endpoints-operation",
         ),
-        pytest.param({"endpoint": "platform.any"}, True, id="platform-any-names-none"),
+        pytest.param(
+            {"endpoint": "platform.any", "documents": ["v1"]}, True, id="platform-any-names-none"
+        ),
         pytest.param(
             {"endpoint": "platform.any", "operations": [_SHARE_CREATE]},
             False,
@@ -996,7 +1001,12 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
         {"endpoint": "v2", "operations": ["POST /v2/answer"], "channel": "answer_refusal"}
     ]
     assert mappings["method_not_allowed"] == [
-        {"endpoint": "platform.any", "channel": "problem_details", "http_status": 405}
+        {
+            "endpoint": "platform.any",
+            "channel": "problem_details",
+            "http_status": 405,
+            "documents": ["v2"],
+        }
     ]
     assert mappings["widget_missing"] == _OLD_MAPPINGS
     causes = {entry["code"]: entry.get("causes") for entry in entries}
@@ -1007,6 +1017,59 @@ def test_v2_mappings_place_each_document_code_on_its_routes_channel_and_status()
         "widget_missing": None,
     }
     assert validate_registry.check_v2_codes(entries, document, _V2_SCHEMA) == []
+
+
+def _routeless(status: int, *documents: str) -> dict[str, Any]:
+    return {
+        "endpoint": "platform.any",
+        "channel": "problem_details",
+        "http_status": status,
+        "documents": list(documents),
+    }
+
+
+@pytest.mark.parametrize(
+    ("held", "listed", "written"),
+    [
+        pytest.param(["v1"], False, ["v1"], id="v1 alone, off the document"),
+        pytest.param(["v1"], True, ["v1", "v2"], id="v1 alone, on the document"),
+        pytest.param(["v1", "v2"], False, ["v1"], id="shared, left the document"),
+        pytest.param(["v2"], False, None, id="v2 alone, left the document"),
+    ],
+)
+def test_a_v2_rewrite_of_a_shared_endpoint_changes_only_its_own_ownership(
+    held: list[str], listed: bool, written: list[str] | None
+) -> None:
+    """A v1 mapping survives each rewrite, and a mapping the document owns fails the check
+    until a rewrite once the document stops listing its code."""
+    codes = {"method_not_allowed": {"status": 405, "action": "fix"}} if listed else {}
+    document = _v2_document(codes, {})
+    entries = [_entry([_routeless(405, *held)], code="method_not_allowed")]
+    before = validate_registry.check_v2_codes(entries, document, _V2_SCHEMA)
+    assert bool(before) is (written != held), before
+
+    validate_registry.write_v2_mappings(entries, document)
+
+    expected = [] if written is None else [_routeless(405, *written)]
+    assert entries[0]["mappings"] == expected
+    assert validate_registry.check_v2_codes(entries, document, _V2_SCHEMA) == []
+
+
+@pytest.mark.parametrize(
+    ("mapping", "valid"),
+    [
+        (_routeless(404, "v1"), True),
+        (_routeless(404, "v1", "v2"), True),
+        ({k: v for k, v in _routeless(404).items() if k != "documents"}, False),
+        (_routeless(404), False),
+        ({"endpoint": "mcp.tools", "channel": "mcp_refusal", "documents": ["v1"]}, False),
+    ],
+    ids=["one", "both", "absent", "empty", "another-endpoint"],
+)
+def test_only_a_shared_endpoints_mapping_names_its_documents(
+    schema_validator: Draft202012Validator, mapping: dict[str, Any], valid: bool
+) -> None:
+    assert schema_validator.is_valid(mapping) is valid
 
 
 @pytest.mark.parametrize(

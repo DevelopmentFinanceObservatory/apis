@@ -26,11 +26,13 @@ import dfo_tool
 import gen_identity_schemas
 import httpx
 import jsonschema
+import mock_server
 import score_run
 import trial_server
 import validate_mock
 import yaml
 from referencing import Registry, Resource
+from starlette.testclient import TestClient
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -863,18 +865,101 @@ def test_a_revision_sends_the_etag_it_read():
 def test_a_component_etag_is_a_digest_of_the_body():
     name = world("R01")
     made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
-    read = httpx.get(f"{base()}/{name}/v2/components/{made.structured['id']}")
+    here = f"{base()}/{name}/v2/components/{made.structured['id']}"
+    read = httpx.get(here)
     digest = hashlib.sha256(read.content).hexdigest()
     assert read.headers["etag"] == f'"{digest}"', read.headers["etag"]
+    # The owner's tag puts the stored-state part before the same digest.
+    owned = httpx.get(here, headers={"Authorization": "Bearer trial-signed-in-user"})
+    assert owned.content == read.content
+    assert re.fullmatch(rf'"[0-9a-f]{{16}}{digest}"', owned.headers["etag"]), owned.headers["etag"]
+
+
+def test_a_write_compares_the_stored_state_and_an_unpublish_answers_204():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    here = f"{base()}/{name}/v2/components/{made.structured['id']}"
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    merge = {**owner, "Content-Type": "application/merge-patch+json"}
+    public = httpx.get(here).headers["etag"]
+    refused = httpx.patch(here, json={"title": "x"}, headers={**merge, "If-Match": public})
+    assert refused.status_code == 412, refused.text
+    assert refused.json()["current"] == refused.headers["etag"]
+    unpublished = httpx.patch(
+        here, json={"published": False}, headers={**merge, "If-Match": refused.json()["current"]}
+    )
+    assert (unpublished.status_code, unpublished.content) == (204, b""), unpublished.text
+    gone = httpx.delete(here, headers={**owner, "If-Match": unpublished.headers["etag"]})
+    assert gone.status_code == 204, gone.text
+
+
+def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expired_version():
+    """The mock runs in process, since only its state can expire a version it has drawn."""
+    name = world("R01")
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{name}/v2/")
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    source = {"dataset": R01["roles"]}
+    made = client.post(
+        "components",
+        json={"kind": "line", "source": source, "select": {"limit": 3}},
+        headers=owner | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert made.status_code == 201, made.text
+    here = f"components/{made.json()['id']}"
+    held = made.json()["drawn_on"]["version"]
+    mock_server.WORLDS[name].version(held)["state"] = "expired"
+    tag = made.headers["etag"]
+
+    def patch(body):
+        sent = owner | {"If-Match": tag, "Content-Type": "application/merge-patch+json"}
+        return client.patch(here, json=body, headers=sent)
+
+    for body in (
+        {"title": "x"},
+        {"published": False, "source": source | {"version": held}},
+        {"published": False, "select": {"limit": 2}},
+        {"published": False, "fix": True},
+    ):
+        refused = patch(body)
+        assert refused.status_code == 410, (body, refused.text)
+        assert refused.json()["code"] == "version_expired", refused.text
+    kept = patch({"published": False, "title": "x", "source": source})
+    assert (kept.status_code, kept.content) == (204, b""), kept.text
+    tag = kept.headers["etag"]
+    assert patch({"published": True}).status_code == 410
+
+    # A page of the live component: fix fixes its version, and a change of items does not.
+    page = client.post(
+        "components",
+        json={"kind": "page", "items": [made.json()["id"]]},
+        headers=owner | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert page.status_code == 201, page.text
+    here, tag = f"components/{page.json()['id']}", page.headers["etag"]
+    refused = patch({"published": False, "fix": True})
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_expired")
+    emptied = patch({"published": False, "items": []})
+    assert emptied.status_code == 204, emptied.text
+    tag = emptied.headers["etag"]
+    assert patch({"published": False, "fix": True}).status_code == 204
+
+
+def test_only_a_route_that_reads_a_credential_refuses_an_api_key_header():
+    name = world("R01")
+    here, key = f"{base()}/{name}/v2/datasets/{R01['roles']}", {"X-API-Key": "k"}
+    assert httpx.get(here, headers=key).status_code == 200
+    refused = httpx.get(f"{here}/options", headers=key)
+    assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
 
 
 def test_a_revise_cannot_change_kind():
     name = world("R01")
     made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
     here = f"{base()}/{name}/v2/components/{made.structured['id']}"
-    etag = httpx.get(here).headers["etag"]
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    etag = httpx.get(here, headers=owner).headers["etag"]
     headers = {
-        "Authorization": "Bearer trial-signed-in-user",
+        **owner,
         "If-Match": etag,
         "Content-Type": "application/merge-patch+json",
     }
@@ -891,7 +976,8 @@ def test_a_stale_revision_is_refused_with_the_current_etag():
     cid = made.structured["id"]
     run("chart", {"component": cid, "revision": 1, "title": "First"}, name, token=True)
     r = run("chart", {"component": cid, "revision": 1, "title": "Second"}, name, token=True)
-    current = httpx.get(f"{base()}/{name}/v2/components/{cid}").headers["etag"]
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    current = httpx.get(f"{base()}/{name}/v2/components/{cid}", headers=owner).headers["etag"]
     assert "edit_conflict" in r.text and f"Current: {current}." in r.text, r.text
     assert "Current revision 2." in r.text and "Next: describe" in r.text
     assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
@@ -910,7 +996,7 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
         return made.json()["id"]
 
     def patch(id, body):
-        etag = httpx.get(f"{collection}/{id}").headers["etag"]
+        etag = httpx.get(f"{collection}/{id}", headers=owner).headers["etag"]
         sent = {**owner, "If-Match": etag, "Content-Type": "application/merge-patch+json"}
         return httpx.patch(f"{collection}/{id}", json=body, headers=sent)
 

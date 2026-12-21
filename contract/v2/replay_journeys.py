@@ -332,8 +332,8 @@ def journey_g(r: Replay) -> str | None:
     c = r.create(body, key=key)
     made = c.headers.get("etag", "")
     r.check(
-        c.status_code == 201 and re.fullmatch(r'"[0-9a-f]{64}"', made) is not None,
-        "create component -> 201, ETag a digest of the body",
+        c.status_code == 201 and re.fullmatch(r'"[0-9a-f]{80}"', made) is not None,
+        "create component -> 201, ETag the stored-state part and a digest of the body",
     )
     cid = c.json()["id"]
     again, reused = r.create(body, key=key), r.create({**body, "title": "Other"}, key=key)
@@ -353,8 +353,8 @@ def journey_g(r: Replay) -> str | None:
     )
     now = r.call("GET", f"/v2/components/{cid}", headers=TOKEN).headers.get("etag")
     r.check(
-        p.status_code == 412 and p.json().get("current") == now and now != made,
-        "PATCH with the ETag of revision 1 -> 412, current the ETag of revision 2",
+        p.status_code == 412 and p.json().get("current") == f'"{now[1:17]}"' and now != made,
+        "PATCH with the ETag of revision 1 -> 412, current the stored-state part of revision 2",
     )
     n = r.call(
         "PATCH",

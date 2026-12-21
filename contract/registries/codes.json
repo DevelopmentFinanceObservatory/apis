@@ -933,6 +933,21 @@
       "lifecycle": "active"
     },
     {
+      "code": "component_stored_unread",
+      "classification": "refusal",
+      "definition": "A write to a component, a create or a change, was stored, and the component could not be read back afterwards. The write stands, so a client reads the component and does not write it again: a repeated create would store a second component. The refusal's fix carries stored_component, the component's id, url, its address, and tool, the tool that reads it.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "component_withdrawn",
       "classification": "refusal",
       "definition": "The component was withdrawn by its owner, so its drawing and data are no longer served.",
@@ -2874,7 +2889,8 @@
           "endpoint": "v2",
           "operations": [
             "POST /v2/datasets",
-            "POST /v2/datasets/{id}/versions"
+            "POST /v2/datasets/{id}/versions",
+            "POST /v2/search/resolve"
           ],
           "channel": "problem_details",
           "http_status": 422
@@ -3464,7 +3480,10 @@
         {
           "endpoint": "platform.any",
           "channel": "problem_details",
-          "http_status": 500
+          "http_status": 500,
+          "documents": [
+            "v1"
+          ]
         },
         {
           "endpoint": "datasets.mint",
@@ -4156,7 +4175,11 @@
         {
           "endpoint": "platform.any",
           "channel": "problem_details",
-          "http_status": 405
+          "http_status": 405,
+          "documents": [
+            "v1",
+            "v2"
+          ]
         }
       ],
       "lifecycle": "active"
@@ -4517,7 +4540,10 @@
         {
           "endpoint": "platform.any",
           "channel": "problem_details",
-          "http_status": 404
+          "http_status": 404,
+          "documents": [
+            "v1"
+          ]
         },
         {
           "endpoint": "presentation.write",
@@ -9822,7 +9848,10 @@
         {
           "endpoint": "platform.any",
           "channel": "problem_details",
-          "http_status": 504
+          "http_status": 504,
+          "documents": [
+            "v1"
+          ]
         },
         {
           "endpoint": "presentation.write",

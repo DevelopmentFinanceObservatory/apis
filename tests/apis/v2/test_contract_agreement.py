@@ -1,0 +1,117 @@
+"""Answers the `/v2` document states that no other offline test reaches: route 6 reads no
+credential and no query parameter, a whole create's answer always has `whole`, and an option
+states a coverage only with both its years."""
+
+from __future__ import annotations
+
+import json
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from dfo_apis.search.models.spec.options import SlotOption
+from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
+from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
+from dfo_apis.search.retrieval.plans.read_plan import confirming_years, plan_standard
+from dfo_apis.stores.specs.registry import V2Stored
+from dfo_apis.v2 import definitions, options
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from tests.apis.v2.support import contract, schema_errors
+
+_DATASET = f"spec_{'0' * 32}"
+
+
+@pytest.mark.parametrize(
+    ("headers", "query"),
+    [
+        ([("Authorization", "Bearer not-a-token")], ""),
+        ([("Authorization", "Bearer a"), ("Authorization", "Bearer b")], ""),
+        ([("X-API-Key", "k")], ""),
+        ([], "?view=full&nonesuch=1"),
+    ],
+    ids=["bad-token", "repeated-authorization", "x-api-key", "unknown-parameters"],
+)
+def test_route_6_reads_no_credential_and_no_query_parameter(headers, query) -> None:
+    """Each request reaches the id check, which refuses the malformed id, so the document
+    lists neither 401 unauthenticated nor 400 request_invalid on the route."""
+    app = build_v2_app([RouteGroup.DATASETS], datasets=SimpleNamespace())  # type: ignore[arg-type]
+    response = TestClient(app).get(f"/v2/datasets/not-an-id{query}", headers=headers)
+
+    assert (response.status_code, response.json()["code"]) == (404, "not_found")
+    operation = contract()["paths"]["/v2/datasets/{id}"]["get"]
+    assert "Authorization" not in operation["x-reads-headers"]
+    assert not {"unauthenticated", "request_invalid"} & set(operation["x-problem-codes"])
+
+
+@pytest.mark.parametrize(
+    ("stored", "status"), [(V2Stored.NEW, 201), (V2Stored.EXISTING, 200)], ids=str
+)
+def test_a_whole_create_always_answers_with_the_whole(monkeypatch, stored, status) -> None:
+    whole = {
+        "axis": "recipient",
+        "kind": "sum_of_members",
+        "option": {"id": "sum_of_members", "label": "All recipients"},
+    }
+    body = {
+        "id": _DATASET,
+        "kind": "base",
+        "latest_version": None,
+        "links": {"versions": f"/v2/datasets/{_DATASET}/versions"},
+    }
+    monkeypatch.setattr(definitions, "_whole_edited", lambda *_: (_DATASET, b"{}", whole))
+    monkeypatch.setattr(definitions, "store_definition", lambda *_, **__: stored)
+    monkeypatch.setattr(definitions, "serving_release", lambda _: None)
+    monkeypatch.setattr(definitions, "served_definition", lambda *_: None)
+    monkeypatch.setattr(definitions, "dataset_body", lambda *_, **__: dict(body))
+    runtime = SimpleNamespace(store=SimpleNamespace(transaction=lambda **_: nullcontext()))
+    request = {"base": _DATASET, "whole": {"axis": "recipient"}}
+
+    response = definitions._post(runtime, request, {})  # type: ignore[arg-type]
+
+    answer = json.loads(response.body)
+    assert (response.status_code, answer.get("whole")) == (status, whole)
+    assert schema_errors("Dataset", answer) == []
+
+
+@pytest.mark.parametrize(
+    ("window", "coverage"),
+    [
+        (TimeWindow(end_year=2015), None),
+        (TimeWindow(start_year=2010, end_year=2015), {"from": 2010, "to": 2015}),
+    ],
+    ids=["open-start", "closed"],
+)
+def test_an_option_of_a_half_open_window_states_no_coverage(window, coverage) -> None:
+    """A place whose one observation has a date with no year in it has data under a range, and
+    its coverage states the range's own years, so a range with no start leaves one year."""
+    no_year = Facet(
+        obs_count=1,
+        earliest_date="undated",
+        latest_date="undated",
+        facet_id="f",
+        provenance_id="p",
+        dates=("undated",),
+        values=(1.0,),
+    )
+    plan = plan_standard(
+        {("sv", "country/KEN"): [no_year]},
+        members=["sv"],
+        years=confirming_years(DateRequest(window=window, latest=False)),
+        places=("country/KEN",),
+        deadline=None,
+        declared={},
+    )
+    option = SlotOption(
+        value=SlotValue(ref=GraphRef(ref="country/KEN", label="Kenya"), value_kind="entity"),
+        coverage=answer_coverage(plan, CoverageForm()),
+    )
+    assert option.coverage is not None and option.coverage.has_data
+
+    item = options._item(option, with_counts=False)
+
+    assert item.get("coverage", "absent") == (coverage or "absent")
+    assert schema_errors("OptionEntity", {"kind": "entity", **item}) == []

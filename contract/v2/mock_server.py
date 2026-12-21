@@ -142,8 +142,30 @@ def canonical(obj: Any) -> str:
 
 
 def digest_tag(content: bytes) -> str:
-    """A component's ETag: the quoted hex digest of the response body (the contract design section 5)."""
+    """A component's ETag for a reader other than the owner: the quoted hex digest of the
+    response body."""
     return f'"{hashlib.sha256(content).hexdigest()}"'
+
+
+STATE_HEX = 16
+OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
+
+
+def state_part(component: dict) -> str:
+    """The stored-state part of an owner's validators: a digest of the id and the count of
+    stored writes, which a drawing that changes leaves as it is."""
+    seq = component.get("state_seq", 1)
+    return sha(f"withdraw|{component['id']}|{seq}")[:STATE_HEX]
+
+
+def withdrawal_validator(component: dict) -> str:
+    """The owner's withdrawal validator, the stored-state part alone as one strong tag."""
+    return f'"{state_part(component)}"'
+
+
+def stored_write(component: dict) -> None:
+    """Count one stored write, which moves the stored-state part."""
+    component["state_seq"] = component.get("state_seq", 1) + 1
 
 
 def ulid(prefix: str, seed: str) -> str:
@@ -324,12 +346,16 @@ class Ctx:
         headers: dict | None = None,
         etag: str | None = None,
         digest: bool = False,
+        state: str | None = None,
     ) -> Response:
-        """`digest` sets the ETag to the digest of the body sent, as a component read has it."""
+        """`digest` sets the ETag to the digest of the body sent, as a component read has it,
+        after the stored-state part `state` on an owner's response."""
         content = json.dumps(self.rewrite(body), ensure_ascii=False).encode()
         extra = dict(headers or {})
         if digest:
             etag = digest_tag(content)
+            if state is not None:
+                etag = f'"{state}{etag[1:]}'
             extra["Cache-Control"] = (
                 COMPONENT_STORED_CACHE if cache == "stored" else f"{CACHE[cache]}, no-transform"
             )
@@ -631,6 +657,7 @@ def facts(world: World, vid: str, entry: dict) -> dict:
         "trace": {
             "release": RELEASE,
             "sources": [{"source": entry["source"], "revision": "2026-11", "known_by": "release"}],
+            "facets": [],
         },
         "warnings": entry.get("warnings", []),
         "next": [STORE_DEFINITION],
@@ -2009,7 +2036,10 @@ def post_components(ctx: Ctx) -> Response:
                 "This Idempotency-Key is bound to the other body you sent it with. "
                 "Send a new key to create another component.",
             )
-        return ctx.json(component_view(ctx.world, ctx.world.components[made]), digest=True)
+        replayed = ctx.world.components[made]
+        return ctx.json(
+            component_view(ctx.world, replayed), digest=True, state=owner_state(ctx, replayed)
+        )
     if not owner and ctx.world.components_today >= 50:
         return ctx.problem(
             "allowance_exhausted",
@@ -2064,6 +2094,7 @@ def post_components(ctx: Ctx) -> Response:
         status=201,
         headers={"Location": f"/v2/components/{cid}"},
         digest=True,
+        state=owner_state(ctx, component),
     )
     if (
         ctx.world.fixture.get("components", {}).get("conflict_once")
@@ -2075,6 +2106,7 @@ def post_components(ctx: Ctx) -> Response:
         later = {**copy.deepcopy(body), "revision": 2, "text": "Edited in another session."}
         component["revs"].append(later)
         component["revision"] = 2
+        stored_write(component)
     return response
 
 
@@ -2101,7 +2133,18 @@ def get_component(ctx: Ctx, id: str) -> Response:
         return ctx.problem("not_found", f"No component has the id {id}.")
     expand = ctx.query.get("expand") == "items"
     historical = revision is not None and revision != component["revision"]
-    cache = "no-store" if not published else ("stored" if historical and not expand else "short")
+    # An older revision's PNG of a chart or table draws its rows, whose labels are live.
+    rows = ctx.query.get("format") == "png" and body.get("kind") in {
+        "line",
+        "bar",
+        "table",
+        "key_number",
+    }
+    cache = (
+        "no-store"
+        if not published
+        else ("stored" if historical and not expand and not rows else "short")
+    )
     if ctx.query.get("format") == "png":
         image = tiny_png(f"{id}/{body['revision']}")
         headers = ctx.headers(
@@ -2115,14 +2158,12 @@ def get_component(ctx: Ctx, id: str) -> Response:
             for i in body["items"]
             if i in ctx.world.components
         ]
-    return ctx.json(body, cache=cache, digest=True)
+    return ctx.json(body, cache=cache, digest=True, state=owner_state(ctx, component))
 
 
-def plain_etag(ctx: Ctx, component: dict) -> str:
-    """The ETag of the plain JSON read of a component, the one If-Match takes."""
-    return digest_tag(
-        json.dumps(ctx.rewrite(component_view(ctx.world, component)), ensure_ascii=False).encode()
-    )
+def owner_state(ctx: Ctx, component: dict) -> str | None:
+    """The stored-state part an owner's response's ETag starts with; None for another reader."""
+    return state_part(component) if ctx.token and component["owner"] else None
 
 
 def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
@@ -2143,12 +2184,13 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
         return None, ctx.problem(
             "precondition_required", "Send If-Match with the ETag of the revision you change."
         )
-    current = plain_etag(ctx, component)
-    if match != current:
+    # Only the stored-state part counts, so a write never draws the component to compare.
+    named = OWNER_TAG.fullmatch(match.strip())
+    if named is None or named.group(1) != state_part(component):
         return None, ctx.problem(
             "edit_conflict",
             "The component changed since you read it. Read it again, then send the change.",
-            current=current,
+            current=withdrawal_validator(component),
             next=[next_request("GET", f"/v2/components/{id}")],
         )
     return component, None
@@ -2235,17 +2277,33 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             body[k] = v if "intent" in v or "intent" in prior else {**prior, **v}
         else:
             body[k] = v
-    if "source" in data or "select" in data:
+    prior = component["revs"][-1]
+    changed = any(body.get(k) != prior.get(k) for k in ("source", "select"))
+    if changed and ("source" in data or "select" in data):
         drawn, bad = draw(ctx, body)
         if bad:
             return bad
         drawn.pop("_expires", None)
         body.update(drawn)
+    elif "source" in body and (changed or body.get("published", True)):
+        # An unpublish that keeps source and select is stored whatever the version's state.
+        dataset, version = body["source"]["dataset"], body["drawn_on"]["version"]
+        _, bad = version_or_problem(ctx, dataset, version)
+        if bad:
+            return bad
     if body["kind"] == "page":
         kept = body.get("items", [])
         body["_pins"] = {i: r for i, r in body.get("_pins", {}).items() if i in kept}
         if fix:
-            body["_pins"] = fixed_pins(ctx, body, component["owner"])
+            fixed = fixed_pins(ctx, body, component["owner"])
+            for item in fixed.keys() - body["_pins"].keys():
+                latest = ctx.world.components[item]["revs"][-1]
+                if is_live(latest):
+                    drawn_on = latest["drawn_on"]["version"]
+                    _, bad = version_or_problem(ctx, latest["source"]["dataset"], drawn_on)
+                    if bad:
+                        return bad
+            body["_pins"] = fixed
         if strict and has_live_item(ctx.world, kept, body["_pins"]):
             return ctx.problem(
                 "request_invalid",
@@ -2264,7 +2322,15 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             member["revision"] = revision
     component["revs"].append(body)
     component["revision"] = body["revision"]
-    return ctx.json(component_view(ctx.world, component), digest=True)
+    stored_write(component)
+    if data.get("published") is False:
+        # A patch that unpublishes answers 204: stored, with no representation sent.
+        headers = {
+            "ETag": withdrawal_validator(component),
+            "Cache-Control": f"{CACHE['no-store']}, no-transform",
+        }
+        return Response(status_code=204, headers=ctx.headers("no-store", headers))
+    return ctx.json(component_view(ctx.world, component), digest=True, state=state_part(component))
 
 
 def delete_component(ctx: Ctx, id: str) -> Response:
@@ -2316,12 +2382,29 @@ def get_citation(ctx: Ctx, cv: str) -> Response:
     return Response(status_code=303, headers=ctx.headers("short", vary | {"Location": location}))
 
 
+CITATION_FORMATS = tuple(
+    next(
+        p["schema"]["enum"]
+        for p in SPEC["paths"]["/v/{cv}/data"]["get"]["parameters"]
+        if p.get("name") == "format"
+    )
+)
+
+
 def get_citation_data(ctx: Ctx, cv: str) -> Response:
-    """/v/{cv}/data: 303 to the version's data link in the same format."""
+    """/v/{cv}/data: 303 to the version's data link in the same format, and 400 for a format
+    the data link does not serve."""
+    fmt = ctx.query.get("format", "csv")
+    if fmt not in CITATION_FORMATS:
+        return ctx.problem(
+            "request_invalid",
+            f"format is one of {', '.join(CITATION_FORMATS)}.",
+            parameter="format",
+        )
     entry, bad = cited_version(ctx, cv)
     if bad:
         return bad
-    location = data_href(entry["dataset"], cv, ctx.query.get("format", "csv"))
+    location = data_href(entry["dataset"], cv, fmt)
     return Response(
         status_code=303, headers=ctx.headers("short", {"Vary": "Accept", "Location": location})
     )
@@ -2425,7 +2508,18 @@ BODY_MEDIA = {
     "post_mcp": "application/json",
     "patch_component": "application/merge-patch+json",
 }
-VIEW_REFUSED = frozenset({"get_service", "get_version", "get_nodes", "get_node_detail"})
+# The routes that read a credential, by handler. Any other ignores X-API-Key and Authorization.
+READS_CREDENTIAL = frozenset(
+    handler.__name__
+    for path, item in SPEC["paths"].items()
+    for method, operation in item.items()
+    if isinstance(operation, dict) and "Authorization" in operation.get("x-reads-headers", ())
+    for verb, pattern, handler in ROUTES
+    if verb == method.upper() and pattern.fullmatch(re.sub(r"\{\w+\}", "x", path).lstrip("/"))
+)
+VIEW_REFUSED = frozenset(
+    {"get_service", "get_version", "get_nodes", "get_node_detail", "get_component"}
+)
 BODY_KIB = SPEC["x-input-bounds"]["body_kib"]
 
 
@@ -2433,13 +2527,14 @@ def request_checks(ctx: Ctx, handler: Any) -> Response | None:
     """The checks a request meets before its route reads it, in the service's order: the
     credential header, view=, Origin, then Content-Type, then the body's size."""
     headers, name = ctx.request.headers, handler.__name__
-    if "x-api-key" in headers:
+    reads_credential = name in READS_CREDENTIAL
+    if reads_credential and "x-api-key" in headers:
         return ctx.problem(
             "request_invalid",
             "/v2 reads its credential from Authorization alone.",
             parameter="X-API-Key",
         )
-    if len(headers.getlist("authorization")) > 1:
+    if reads_credential and len(headers.getlist("authorization")) > 1:
         return ctx.problem(
             "request_invalid", "Send one Authorization header.", parameter="Authorization"
         )

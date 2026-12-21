@@ -21,7 +21,7 @@
   "origin": "A request to routes 4, 8, 16, 19 or 20 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the Content-Type check. A caller outside a browser sends no Origin and is unaffected.",
   "body": "A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.",
   "cors": "Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.",
-  "credentials": "A request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone. A repeated Authorization header answers 400 request_invalid.",
+  "credentials": "On a route whose x-reads-headers lists Authorization, a request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone, and a repeated Authorization header answers 400 request_invalid. Every other route reads neither header and answers the same whatever they hold.",
   "mcp": "/v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden."
  },
  "x-input-bounds": {
@@ -120,12 +120,14 @@
   "spend": "When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5."
  },
  "x-common-problem-codes": {
-  "description": "Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row.",
+  "description": "Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.",
   "codes": [
    "internal_error",
    "service_unavailable",
    "rate_limited",
-   "upstream_unavailable"
+   "upstream_unavailable",
+   "not_found",
+   "method_not_allowed"
   ]
  },
  "x-warning-codes": {
@@ -907,6 +909,7 @@
      "invalid_role_ref",
      "role_incompatible",
      "role_signature_incompatible",
+     "facet_not_available",
      "unsupported_media_type"
     ],
     "responses": {
@@ -978,7 +981,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaType"
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
@@ -1159,7 +1162,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaType"
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
@@ -1274,6 +1277,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -1351,6 +1357,7 @@
       "description": "A page of options.",
       "headers": {
        "Cache-Control": {
+        "required": true,
         "description": "The short class, or no-store on a page with partial true.",
         "schema": {
          "type": "string",
@@ -1682,7 +1689,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaType"
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
@@ -1808,6 +1815,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -1914,6 +1924,9 @@
      },
      "500": {
       "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2261,6 +2274,7 @@
       "description": "One of three shapes, by mode.",
       "headers": {
        "Cache-Control": {
+        "required": true,
         "description": "The short class, or no-store when built from a cut read.",
         "schema": {
          "type": "string",
@@ -2388,6 +2402,9 @@
      "502": {
       "$ref": "#/components/responses/ProblemRetry"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -2448,6 +2465,7 @@
       "description": "The node. Any view= answers 400 request_invalid naming the parameter.",
       "headers": {
        "Cache-Control": {
+        "required": true,
         "description": "The short class, or no-store when built from a cut read.",
         "schema": {
          "type": "string",
@@ -2497,6 +2515,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
@@ -2597,6 +2618,7 @@
       "description": "A page of members.",
       "headers": {
        "Cache-Control": {
+        "required": true,
         "description": "The short class, or no-store when built from a cut read.",
         "schema": {
          "type": "string",
@@ -2649,6 +2671,9 @@
       "$ref": "#/components/responses/Problem"
      },
      "502": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
+     "429": {
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
@@ -2798,19 +2823,19 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentReadProblem"
      },
      "410": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentReadProblem"
      },
      "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaType"
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
      },
      "422": {
-      "$ref": "#/components/responses/Problem"
+      "$ref": "#/components/responses/ComponentReadProblem"
      },
      "429": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -2819,7 +2844,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "503": {
-      "$ref": "#/components/responses/ProblemRetry"
+      "$ref": "#/components/responses/ComponentReadRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -2899,6 +2924,7 @@
       "description": "A page of components.",
       "headers": {
        "Cache-Control": {
+        "required": true,
         "description": "no-store for owner=me, short for listed=true",
         "schema": {
          "type": "string"
@@ -2956,11 +2982,11 @@
      },
      {
       "class": "stored",
-      "when": "published and an older revision without expansion"
+      "when": "published and an older revision without expansion that carries no rows"
      },
      {
       "class": "short",
-      "when": "published and current or expanded"
+      "when": "published and current, expanded, or carrying rows, as an older revision's CSV or PNG of a chart or table does"
      }
     ],
     "x-caller": "any with the id; owner when unpublished, and 404 not_found to anyone else",
@@ -3101,7 +3127,7 @@
       "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
-      "$ref": "#/components/responses/ProblemRetry"
+      "$ref": "#/components/responses/ComponentReadRetry"
      },
      "default": {
       "$ref": "#/components/responses/Problem"
@@ -3114,7 +3140,7 @@
      "components"
     ],
     "summary": "Revise",
-    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match, by a patch that replaces source or select or sets published false; the new state is validated, and any other patch with that validator answers 412 edit_conflict. When the drawn version has itself expired or been withdrawn, the recoveries are a patch that replaces source, or DELETE; published false is validated against that version and answers 410.",
+    "description": "application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match. A patch that replaces source or select draws the new selection before it stores anything, and can answer 422 or 503 with nothing stored. A patch that changes neither reads no label from the graph before it stores, so with the graph unavailable it is stored, and answers 204 where the component's rows then cannot be read back. version_expired and version_withdrawn apply when the result is published, when the patch changes source or select, and when fix fixes the version drawn by a live component, or by a live item the caller owns on a page. A patch that sets published false and does none of these is stored and answers 204 whatever the state of the version. A change of a page's items without fix is stored too. An expired or withdrawn drawing already saved on the page does not refuse it. When the drawn version has itself expired or been withdrawn, a published result needs a patch that replaces source. A 204 means the change is stored and no representation is sent; read the component to see it.",
     "x-route": 19,
     "x-cache-class": "no-store",
     "x-caller": "owner",
@@ -3180,7 +3206,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The revised component, with its new ETag. A write that commits while the owner read of the new state still cannot draw it, such as published false on a selection that no longer binds, answers that read's problem in place of the 200, 404 not_found, 410 version_expired, version_replaced or version_withdrawn, or 422 binding_invalid or select_limit_exceeded. Its ETag and current carry the withdrawal validator of the new state, which the next PATCH or DELETE sends as If-Match. A new state whose validation refuses the write, such as published false while the drawn version has expired, answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, or 422 binding_invalid, writes no revision, and carries no validator. The withdrawal validator sent with a patch that neither replaces source or select nor sets published false answers 412 edit_conflict, with that validator in ETag and current.",
+      "description": "The revised component, with its new ETag. A published result, or a new source or selection, that cannot be drawn, such as one on a version that has expired, answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.",
       "headers": {
        "Cache-Control": {
         "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -3206,6 +3232,26 @@
        }
       }
      },
+     "204": {
+      "description": "The change is stored and no representation is sent; read the component to see it. A stored patch that sets published false always answers 204, whatever else it sets, and so does any other patch whose change is stored when the drawing of the new state then fails. ETag is the withdrawal validator of the stored state, which the next PATCH or DELETE sends as If-Match.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/ComponentCacheNoStore"
+       },
+       "x-dfo-commit": {
+        "$ref": "#/components/headers/DfoCommit"
+       },
+       "x-dfo-trace-id": {
+        "$ref": "#/components/headers/DfoTraceId"
+       },
+       "Server-Timing": {
+        "$ref": "#/components/headers/ServerTiming"
+       },
+       "ETag": {
+        "$ref": "#/components/headers/ComponentETag"
+       }
+      }
+     },
      "400": {
       "$ref": "#/components/responses/Problem"
      },
@@ -3216,22 +3262,22 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "412": {
       "$ref": "#/components/responses/ComponentEditConflict"
      },
      "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaType"
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePatch"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
      },
      "422": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "428": {
       "$ref": "#/components/responses/Problem"
@@ -3256,7 +3302,7 @@
      "components"
     ],
     "summary": "Withdraw",
-    "description": "An owner withdraws a component whose drawing is unavailable with the validator its read's problem returns. Withdrawing a citation leaves its version permanent.",
+    "description": "The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a citation leaves its version permanent.",
     "x-route": 20,
     "x-cache-class": "no-store",
     "x-caller": "owner",
@@ -3297,7 +3343,12 @@
     ],
     "responses": {
      "204": {
-      "description": "Withdrawn."
+      "description": "Withdrawn.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       }
+      }
      },
      "401": {
       "$ref": "#/components/responses/ProblemUnauthenticated"
@@ -3306,10 +3357,10 @@
       "$ref": "#/components/responses/Problem"
      },
      "404": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "410": {
-      "$ref": "#/components/responses/ComponentReadProblem"
+      "$ref": "#/components/responses/Problem"
      },
      "412": {
       "$ref": "#/components/responses/ComponentEditConflict"
@@ -3496,7 +3547,7 @@
       "$ref": "#/components/responses/Problem"
      },
      "415": {
-      "$ref": "#/components/responses/ProblemUnsupportedMediaType"
+      "$ref": "#/components/responses/ProblemUnsupportedMediaTypePost"
      },
      "413": {
       "$ref": "#/components/responses/Problem"
@@ -3601,6 +3652,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -3684,6 +3738,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -3751,6 +3808,9 @@
      },
      "500": {
       "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -3844,6 +3904,9 @@
      },
      "500": {
       "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4067,6 +4130,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -4152,6 +4218,9 @@
      },
      "500": {
       "$ref": "#/components/responses/Problem"
+     },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
      },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
@@ -4250,6 +4319,9 @@
      "500": {
       "$ref": "#/components/responses/Problem"
      },
+     "429": {
+      "$ref": "#/components/responses/ProblemRetry"
+     },
      "503": {
       "$ref": "#/components/responses/ProblemRetry"
      },
@@ -4327,7 +4399,7 @@
     "name": "If-Match",
     "in": "header",
     "required": false,
-    "description": "Takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required. When the owner's read cannot draw the component, its problem carries a withdrawal validator in ETag and current. DELETE accepts it, and PATCH accepts it for a patch that replaces source or select or sets published false; any other patch with it answers 412 edit_conflict. When the drawn version has itself expired or been withdrawn, only a patch that replaces source, or DELETE, recovers the component.",
+    "description": "One strong tag from an owner's response, an owner read's ETag or a withdrawal validator. A write compares only its stored-state part with the stored component, so a change in labels or drawing alone never refuses a write, and no write draws the component to compare. A tag with no stored-state part, such as the ETag a reader other than the owner gets, a stale one, a weak tag, a list or *, answers 412 edit_conflict with the current withdrawal validator in ETag and current. A PATCH or DELETE without If-Match answers 428 precondition_required. When the drawn version has itself expired or been withdrawn, a patch that replaces source, one that sets published false, leaves source and select alone and fixes nothing live, and DELETE still go through.",
     "schema": {
      "type": "string"
     }
@@ -4368,18 +4440,21 @@
   },
   "headers": {
    "CacheStored": {
+    "required": true,
     "schema": {
      "type": "string",
      "const": "public, max-age=86400"
     }
    },
    "CacheShort": {
+    "required": true,
     "schema": {
      "type": "string",
      "const": "public, max-age=0, must-revalidate, s-maxage=60"
     }
    },
    "CacheNoStore": {
+    "required": true,
     "schema": {
      "type": "string",
      "const": "no-store"
@@ -4404,31 +4479,35 @@
     }
    },
    "ComponentCacheNoStore": {
+    "required": true,
     "schema": {
      "type": "string",
      "const": "no-store, no-transform"
     }
    },
    "ComponentCacheStored": {
+    "required": true,
     "schema": {
      "type": "string",
      "const": "public, max-age=60, s-maxage=86400, no-transform"
     }
    },
    "ComponentReadCache": {
+    "required": true,
     "description": "A stored response uses a 60-second browser TTL and a one-day shared-cache TTL. A response with a strong validator includes no-transform.",
     "schema": {
      "type": "string"
     }
    },
    "ComponentETag": {
-    "description": "A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand. When the owner's default GET cannot draw the component, its problem has an ETag for the current component state that DELETE accepts. Responses with this header use no-transform to keep the validator strong.",
+    "description": "A strong entity tag, which clients treat as opaque. A reader other than the owner gets the quoted digest of the response body for that format, so a change the body does not show, such as an unpublish and a republish, leaves it as it was. The owner gets a tag with two parts, the component's stored state and the body digest. Anything that changes the body changes the tag, a fallback note included. A page read with expand=items has a separate tag, from the expanded body. Every component read returns one, an owner's read of an unpublished component included, so no-store component responses have it too. If-None-Match compares the whole tag. The owner's withdrawal validator is the stored-state part alone, as a tag of its own. Every problem on an owner's read carries it in ETag and current, 503 included, as does a 412 edit_conflict and a PATCH's 204. Responses with this header use no-transform to keep the tag strong.",
     "schema": {
      "type": "string",
      "pattern": "^\"[0-9a-f]+\"$"
     }
    },
    "Location": {
+    "required": true,
     "schema": {
      "type": "string"
     }
@@ -4441,7 +4520,7 @@
     }
    },
    "DfoTraceId": {
-    "description": "The trace id of the request, the same as a problem's trace_id. Every origin response has it.",
+    "description": "The trace id of the request, the same as a problem's trace_id. Every origin response has it except one whose Cache-Control is public, which a shared cache can serve to many requests.",
     "schema": {
      "type": "string"
     }
@@ -4459,18 +4538,21 @@
     }
    },
    "WwwAuthenticate": {
+    "required": true,
     "description": "RFC 6750. Bearer realm=\"dfo\" with error=\"invalid_token\" for a credential that fails a check or is missing where one is needed, or error=\"insufficient_scope\", scope=\"builds\" (scope=\"components\" on a component write) for a guest or a caller without a token over what it may do.",
     "schema": {
      "type": "string"
     }
    },
    "AcceptPost": {
+    "required": true,
     "description": "The media types the route takes, on a 415 of a POST.",
     "schema": {
      "type": "string"
     }
    },
    "AcceptPatch": {
+    "required": true,
     "description": "The media types the route takes, on a 415 of a PATCH.",
     "schema": {
      "type": "string"
@@ -4489,6 +4571,7 @@
     }
    },
    "RetryAfter": {
+    "required": true,
     "schema": {
      "type": "integer",
      "minimum": 0
@@ -4534,6 +4617,7 @@
       "$ref": "#/components/headers/ETag"
      },
      "Cache-Control": {
+      "required": true,
       "description": "The cache class of the response the request would have had.",
       "schema": {
        "type": "string"
@@ -4575,9 +4659,10 @@
     }
    },
    "ComponentReadProblem": {
-    "description": "A component read problem. When an owner reads unavailable plain JSON, ETag and current carry the validator for withdrawing it.",
+    "description": "A problem of a component read, or of a create whose component is stored and then cannot be read back. When the owner's plain JSON read fails, ETag and current carry the withdrawal validator of the stored state, and Cache-Control is no-store, no-transform. Every other problem has no ETag and is no-store.",
     "headers": {
      "Cache-Control": {
+      "required": true,
       "schema": {
        "type": "string",
        "enum": [
@@ -4616,8 +4701,54 @@
      }
     }
    },
+   "ComponentReadRetry": {
+    "description": "A 503 of a component read, or of a create whose component is stored and then cannot be read back. When the owner's plain JSON read fails, ETag and current carry the withdrawal validator of the stored state, which PATCH and DELETE accept as If-Match, and Cache-Control is no-store, no-transform. Every other 503 has no ETag and is no-store.",
+    "headers": {
+     "Cache-Control": {
+      "required": true,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "no-store",
+        "no-store, no-transform"
+       ]
+      }
+     },
+     "ETag": {
+      "$ref": "#/components/headers/ComponentETag"
+     },
+     "x-dfo-commit": {
+      "$ref": "#/components/headers/DfoCommit"
+     },
+     "x-dfo-trace-id": {
+      "$ref": "#/components/headers/DfoTraceId"
+     },
+     "Server-Timing": {
+      "$ref": "#/components/headers/ServerTiming"
+     },
+     "Retry-After": {
+      "$ref": "#/components/headers/RetryAfter"
+     },
+     "X-RateLimit-Limit": {
+      "$ref": "#/components/headers/RateLimitLimit"
+     },
+     "X-RateLimit-Remaining": {
+      "$ref": "#/components/headers/RateLimitRemaining"
+     },
+     "X-RateLimit-Reset": {
+      "$ref": "#/components/headers/RateLimitReset"
+     }
+    },
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/Problem"
+      }
+     }
+    }
+   },
    "ComponentEditConflict": {
-    "description": "The component changed. The ETag names the current plain JSON representation.",
+    "description": "The component changed. ETag and current carry the withdrawal validator of the stored state.",
     "headers": {
      "Cache-Control": {
       "$ref": "#/components/headers/ComponentCacheNoStore"
@@ -4688,8 +4819,8 @@
      }
     }
    },
-   "ProblemUnsupportedMediaType": {
-    "description": "RFC 9457 problem unsupported_media_type, with the media types the route takes.",
+   "ProblemUnsupportedMediaTypePost": {
+    "description": "RFC 9457 problem unsupported_media_type on a POST, with the media types the route takes.",
     "headers": {
      "Cache-Control": {
       "$ref": "#/components/headers/CacheNoStore"
@@ -4705,6 +4836,30 @@
      },
      "Accept-Post": {
       "$ref": "#/components/headers/AcceptPost"
+     }
+    },
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/Problem"
+      }
+     }
+    }
+   },
+   "ProblemUnsupportedMediaTypePatch": {
+    "description": "RFC 9457 problem unsupported_media_type on a PATCH, with the media types the route takes.",
+    "headers": {
+     "Cache-Control": {
+      "$ref": "#/components/headers/CacheNoStore"
+     },
+     "x-dfo-commit": {
+      "$ref": "#/components/headers/DfoCommit"
+     },
+     "x-dfo-trace-id": {
+      "$ref": "#/components/headers/DfoTraceId"
+     },
+     "Server-Timing": {
+      "$ref": "#/components/headers/ServerTiming"
      },
      "Accept-Patch": {
       "$ref": "#/components/headers/AcceptPatch"
@@ -5356,7 +5511,8 @@
      },
      "code": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]*$"
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "A code the client does not know is read by its action, and by its status where it has none."
      },
      "action": {
       "$ref": "#/components/schemas/Action"
@@ -5367,7 +5523,7 @@
      },
      "cause": {
       "type": "string",
-      "description": "A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable; the reason of a derive_step_invalid; spend_share_spent or spend_in_flight under model_unavailable; and build_over_anonymous_cap under unauthenticated. x-problem-registry lists each code's causes, and a cause can be added to any code."
+      "description": "A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable; the reason of a derive_step_invalid; spend_share_spent or spend_in_flight under model_unavailable; and build_over_anonymous_cap under unauthenticated. x-problem-registry lists each code's causes, and a cause can be added to any code. A client that does not know a cause ignores it and reads the code."
      },
      "params": {
       "type": "object",
@@ -5403,7 +5559,7 @@
      },
      "current": {
       "type": "string",
-      "description": "The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable, which DELETE and a repairing PATCH accept as If-Match."
+      "description": "The owner's withdrawal validator of the component's stored state, on a 412 edit_conflict and on every problem of an owner's read, which PATCH and DELETE accept as If-Match."
      },
      "trace_id": {
       "type": "string"
@@ -5594,7 +5750,7 @@
     ]
    },
    "Part": {
-    "description": "Split by status, each with the members it requires. A part of any status may have alternatives. Only a definite part has open_axes and licence.",
+    "description": "Split by status, each with the members it requires. A part of any status may have alternatives. Only a definite part has open_axes and licence. A part whose status the client does not know is one it cannot read, and is not a part with no data. The client shows its sentence where it has one and still reads the other parts.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/PartDefinite"
@@ -6284,7 +6440,8 @@
     ],
     "properties": {
      "code": {
-      "type": "string"
+      "type": "string",
+      "description": "A client that does not know the code shows detail."
      },
      "about": {
       "type": "string"
@@ -6337,7 +6494,8 @@
     ],
     "properties": {
      "code": {
-      "type": "string"
+      "type": "string",
+      "description": "A client that does not know the code shows detail."
      },
      "about": {
       "type": "string"
@@ -6462,6 +6620,9 @@
    },
    "Members": {
     "type": "object",
+    "required": [
+     "count"
+    ],
     "properties": {
      "count": {
       "type": "integer",
@@ -6619,6 +6780,10 @@
    "PartPreview": {
     "type": "object",
     "description": "The latest reading of a definite part, one object. It is read from the observations after the answer.",
+    "required": [
+     "period",
+     "value"
+    ],
     "properties": {
      "label": {
       "type": "string"
@@ -6645,7 +6810,8 @@
     ],
     "properties": {
      "code": {
-      "type": "string"
+      "type": "string",
+      "description": "A code the client does not know is read by its action, and by its status where it has none."
      },
      "action": {
       "$ref": "#/components/schemas/Action"
@@ -6691,7 +6857,8 @@
     ],
     "properties": {
      "code": {
-      "type": "string"
+      "type": "string",
+      "description": "A client that does not know the code shows detail."
      },
      "severity": {
       "description": "How much the warning weighs. A severity the client does not know reads as warn.",
@@ -6795,7 +6962,7 @@
     ]
    },
    "Alternative": {
-    "description": "One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members, which its branch of this schema lists. Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.",
+    "description": "One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members, which its branch of this schema lists. Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base. A client leaves out an alternative whose relation it does not know.",
     "oneOf": [
      {
       "$ref": "#/components/schemas/AlternativeMeasure"
@@ -7886,6 +8053,12 @@
    },
    "Dataset": {
     "type": "object",
+    "required": [
+     "id",
+     "kind",
+     "latest_version",
+     "links"
+    ],
     "properties": {
      "id": {
       "$ref": "#/components/schemas/SpecId"
@@ -7925,6 +8098,9 @@
      },
      "links": {
       "type": "object",
+      "required": [
+       "versions"
+      ],
       "properties": {
        "versions": {
         "type": "string"
@@ -7935,7 +8111,8 @@
       }
      },
      "whole": {
-      "$ref": "#/components/schemas/DatasetWhole"
+      "$ref": "#/components/schemas/DatasetWhole",
+      "description": "The whole the dataset sums. Every answer to a whole create ({base, whole}) has it, whether the dataset is new or stored already, and no other answer does."
      }
     }
    },
@@ -9887,6 +10064,10 @@
    "OptionCoverage": {
     "type": "object",
     "description": "The first and last years the option has data for.",
+    "required": [
+     "from",
+     "to"
+    ],
     "properties": {
      "from": {
       "type": "integer"
@@ -10323,6 +10504,10 @@
         },
         "noun": {
          "type": "object",
+         "required": [
+          "singular",
+          "plural"
+         ],
          "description": "The words a sentence names the dimension's members with, such as singular and plural.",
          "properties": {
           "singular": {
@@ -10338,6 +10523,11 @@
      },
      "trace": {
       "type": "object",
+      "required": [
+       "release",
+       "sources",
+       "facets"
+      ],
       "description": "How a base version was built, rendered at read from the version's recorded manifest.",
       "properties": {
        "release": {
@@ -10348,6 +10538,11 @@
         "description": "The sources the build read.",
         "items": {
          "type": "object",
+         "required": [
+          "source",
+          "revision",
+          "known_by"
+         ],
          "properties": {
           "source": {
            "$ref": "#/components/schemas/NodeId"
@@ -10365,11 +10560,19 @@
        },
        "window_end": {
         "type": "object",
+        "required": [
+         "window",
+         "origin"
+        ],
         "description": "The end of the window the build read, and what set it.",
         "properties": {
          "window": {
           "type": "object",
-          "description": "The window as the build recorded it, such as {kind all, origin default, start_year 2015, end_year 2016}.",
+          "required": [
+           "start_year",
+           "end_year"
+          ],
+          "description": "The window as the build recorded it, such as {kind all, origin default, start_year 2015, end_year 2016}. A window whose end the clock set states its years alone, without kind and origin.",
           "properties": {
            "kind": {
             "type": "string"
@@ -10503,6 +10706,13 @@
    },
    "Series": {
     "type": "object",
+    "required": [
+     "label",
+     "first",
+     "latest",
+     "lowest",
+     "highest"
+    ],
     "properties": {
      "label": {
       "type": "string"
@@ -10554,6 +10764,9 @@
    "Citation": {
     "type": "object",
     "description": "One source the version reads, as a citation names it.",
+    "required": [
+     "source"
+    ],
     "properties": {
      "source": {
       "type": "string"
@@ -10724,6 +10937,10 @@
      },
      "progress": {
       "type": "object",
+      "required": [
+       "rows_written",
+       "rows_estimated"
+      ],
       "properties": {
        "rows_written": {
         "type": "integer",
@@ -10771,6 +10988,10 @@
      },
      "progress": {
       "type": "object",
+      "required": [
+       "rows_written",
+       "rows_estimated"
+      ],
       "properties": {
        "rows_written": {
         "type": "integer",
@@ -10819,6 +11040,10 @@
      },
      "progress": {
       "type": "object",
+      "required": [
+       "rows_written",
+       "rows_estimated"
+      ],
       "properties": {
        "rows_written": {
         "type": "integer",
@@ -10870,6 +11095,10 @@
      },
      "progress": {
       "type": "object",
+      "required": [
+       "rows_written",
+       "rows_estimated"
+      ],
       "properties": {
        "rows_written": {
         "type": "integer",
@@ -10921,6 +11150,10 @@
      },
      "progress": {
       "type": "object",
+      "required": [
+       "rows_written",
+       "rows_estimated"
+      ],
       "properties": {
        "rows_written": {
         "type": "integer",
@@ -10991,6 +11224,7 @@
      },
      "changed": {
       "type": "array",
+      "description": "Names what moved, as the version request's changed does. A name the client does not know still means that thing moved, and the client shows it as written.",
       "items": {
        "type": "string"
       }
@@ -12012,6 +12246,9 @@
      "drawn_on": {
       "type": "object",
       "description": "The current read's drawing, not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.",
+      "required": [
+       "version"
+      ],
       "properties": {
        "version": {
         "$ref": "#/components/schemas/VersionId"
@@ -12045,10 +12282,12 @@
            },
            "reason": {
             "type": "string",
+            "description": "labels_unreadable means the labels of the wanted version's rows could not be read, so the component keeps its old drawing, and the pass tries it again only after those rows change.",
             "enum": [
              "value_unmatched",
              "limit_exceeded",
-             "version_incompatible"
+             "version_incompatible",
+             "labels_unreadable"
             ]
            }
           }
@@ -12092,6 +12331,10 @@
       "type": "array",
       "items": {
        "type": "object",
+       "required": [
+        "revision",
+        "created_at"
+       ],
        "properties": {
         "revision": {
          "type": "integer",
@@ -12126,6 +12369,9 @@
      },
      "payload": {
       "type": "object",
+      "required": [
+       "rows"
+      ],
       "properties": {
        "rows": {
         "type": "array",
@@ -12657,6 +12903,11 @@
      "limits": {
       "type": "object",
       "description": "The limits per tier of x-limits, by tier, and the response caps a client can size against.",
+      "required": [
+       "answer_parts",
+       "series_page",
+       "scope_option_id"
+      ],
       "properties": {
        "answer_parts": {
         "type": "integer",
@@ -13015,6 +13266,9 @@
     "properties": {
      "payload": {
       "type": "object",
+      "required": [
+       "rows"
+      ],
       "properties": {
        "chart": {
         "$ref": "#/components/schemas/ChartDrawing"

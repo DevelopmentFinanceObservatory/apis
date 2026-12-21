@@ -134,6 +134,7 @@ def test_platform_any_mapping_names_no_operations() -> None:
         m for m in REGISTRY["internal_error"].mappings if m.endpoint == "platform.any"
     )
     assert mapping.operations is None
+    assert mapping.documents == ("v1",)
 
 
 def test_registry_loader_refuses_another_format_version() -> None:
