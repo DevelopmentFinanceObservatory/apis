@@ -21,7 +21,12 @@ from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_apis.datasets.doors.minting import definition as definition_module
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.publication import Published
-from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS, LiveJobStore, pass_cursor
+from dfo_apis.datasets.serving.operations.jobs import (
+    JOB_LEASE_SECONDS,
+    JOB_MAX_ATTEMPTS,
+    LiveJobStore,
+    pass_cursor,
+)
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance.upkeep import run_refresh_live_components
 from dfo_apis.presentation.components import component_pass
@@ -36,6 +41,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.datacommons.graph.reads import node_arcs as node_arcs_module
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for, publish_registered
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
@@ -388,19 +394,25 @@ def test_pass_retries_transient_keep_without_advancing_cursor(
     assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _B
 
 
-def _two_cards(presentation, store, copies, monkeypatch):
-    """A job claimed for the pass to `_B` over two live components drawn on `_A`, one per
-    batch: the first owned by a guest, the second ownerless."""
+def _cards(presentation, store, copies, monkeypatch, *, owners):
+    """A job claimed for the pass to `_B` over a live component drawn on `_A` for each of
+    `owners`, one per batch."""
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     monkeypatch.setattr(component_pass, "_BATCH", 1)
     jobs = LiveJobStore(store=store, backlog_max=20)
     _publish(store, copies, jobs, _A)
-    first = _component(presentation, store, copies, Owner(kind="guest", subject="visitor"))
-    later = _component(presentation, store, copies, None)
+    cards = [_component(presentation, store, copies, owner) for owner in owners]
     pending = _publish(store, copies, jobs, _B, step=1).component_pass_job
     assert pending is not None
     job = jobs.claim(pending.id, submission_count=pending.submission_count)
     assert job is not None
+    return jobs, job, cards
+
+
+def _two_cards(presentation, store, copies, monkeypatch):
+    """`_cards` for two components: the first owned by a guest, the second ownerless."""
+    owners = (Owner(kind="guest", subject="visitor"), None)
+    jobs, job, (first, later) = _cards(presentation, store, copies, monkeypatch, owners=owners)
     return jobs, job, first, later
 
 
@@ -410,7 +422,12 @@ def _labelled(presentation, store, copies, labels, *, timeout=None):
         store,
         copies,
         {Tier.working: copies.source, Tier.pinned: copies.target},
-        definition=SimpleNamespace(enrichment=labels, code_index=None, deadline=None),
+        definition=SimpleNamespace(
+            enrichment=labels,
+            code_index=None,
+            deadline=None,
+            graph=labels._graph if isinstance(labels, EnrichmentLookup) else None,
+        ),
         label_timeout_seconds=timeout,
     )
 
@@ -454,18 +471,26 @@ def test_pass_retries_failed_draw_after_visiting_later_batches(
 
 
 class _Graph:
-    """A graph's `/v2/node` endpoint, for `httpx.MockTransport`: it answers each request with
-    the next of `faults`, then names every node a request asks for."""
+    """A graph's `/v2/node` endpoint, for `httpx.MockTransport`: it answers each label request
+    with the next of `faults`, then names every node a request asks for. It answers every
+    confirming read with `confirming`, or as a graph that is up when that is `None`."""
 
-    def __init__(self, *faults) -> None:
+    def __init__(self, *faults, confirming=None) -> None:
         self.faults = list(faults)
+        self.confirming = confirming
         self.requests = 0
+        self.confirms = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests += 1
-        if self.faults:
-            return self.faults.pop(0)(request)
         nodes = json.loads(request.content)["nodes"]
+        if nodes == [component_pass.CONFIRMING_DCID]:
+            self.confirms += 1
+            if self.confirming is not None:
+                return self.confirming(request)
+        else:
+            self.requests += 1
+            if self.faults:
+                return self.faults.pop(0)(request)
         return httpx.Response(
             200,
             json={
@@ -504,6 +529,14 @@ def _unreachable(request: httpx.Request) -> httpx.Response:
     raise httpx.ConnectError("connection refused", request=request)
 
 
+def _timed_out(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("no answer", request=request)
+
+
+def _unminted(request: httpx.Request) -> httpx.Response:
+    raise CloudRunAuthError("cannot mint an ID token", request=request)
+
+
 def _front_door(request: httpx.Request) -> httpx.Response:
     page = f"<html>{transport_module._FRONT_DOOR_REFUSAL_PAGE_MARKER}</html>"
     return httpx.Response(403, text=page, headers={"content-type": "text/html"})
@@ -527,6 +560,20 @@ class _CapOnce(_NoLabels):
         return super().lookup(refs, deadline=deadline)
 
 
+def _count_opened(monkeypatch, copies) -> list[str]:
+    """The objects the working tier opens for reading from now on."""
+    opened: list[str] = []
+    reads = type(copies.source)
+    original = reads.open_reader
+
+    def counting(self, object_name, *args, **kwargs):
+        opened.append(object_name)
+        return original(self, object_name, *args, **kwargs)
+
+    monkeypatch.setattr(reads, "open_reader", counting)
+    return opened
+
+
 _CARD, _DOWN, _HOLD = "card", "graph_down", "hold"
 _FAULTS = [
     pytest.param(_CARD, (_status(400),), id="400"),
@@ -542,6 +589,7 @@ _FAULTS = [
     pytest.param(_DOWN, (_status(500),), id="500"),
     pytest.param(_DOWN, (_status(503),), id="503"),
     pytest.param(_DOWN, (_unreachable,), id="transport"),
+    pytest.param(_DOWN, (_unminted,), id="mint_failed"),
     pytest.param(_HOLD, (_status(404),), id="404"),
     pytest.param(_HOLD, (_unreadable,), id="unreadable_2xx"),
     # The batch is refused, then the first of its halves alone.
@@ -554,15 +602,19 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
     presentation, store, copies, monkeypatch, caplog, request, expected, faults
 ):
     """The worker's label read fails on the first card, through `GraphClient`. A fault proven
-    the card's own falls back as `labels_unreadable` and the job completes. A graph that is
-    down holds both cards with one read and defers the job, and a refused credential logs an
-    error line naming the job and the status. Any other fault holds the first
-    card alone, by name, and the attempt ends retryable. The later card is visited in each."""
+    the card's own falls back as `labels_unreadable` and the job completes. A fault an outage
+    gives, which the confirming read meets too, holds both cards with one label read, opens no
+    frame for the later one and defers the job, and a refused credential logs an error line
+    naming the job and the refusal. Any other fault holds the first card alone, by name, and the
+    attempt ends retryable: the next one switches that card once its read answers. The later
+    card is visited in each."""
     caplog.set_level(logging.INFO, logger=component_pass.logger.name)
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
-    graph = _CapOnce() if faults is None else _Graph(*faults)
+    confirming = faults[0] if expected == _DOWN else None
+    graph = _CapOnce() if faults is None else _Graph(*faults, confirming=confirming)
     labels = graph if faults is None else _graph_labels(graph)
     deps = _labelled(presentation, store, copies, labels)
+    opened = _count_opened(monkeypatch, copies)
 
     if expected == _HOLD:
         with pytest.raises(component_pass.LabelsHeld):
@@ -596,23 +648,87 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
             (later.component_id, "graph_unavailable"),
         ]
         assert caplog.text.count("graph=unavailable cause=") == 1
-        assert graph.requests == len(faults)
+        assert (graph.requests, graph.confirms, len(opened)) == (1, 1, 1)
         assert report.groups() == ("1", "unavailable")
         assert (current.state, cursor) == ("pending", 0)
         assert current.attempt_count - current.deferrals == 0
         refused = re.findall(
-            r"component_pass_graph_credential_refused job=(\S+) target=\S+ status=(\d+) "
+            r"component_pass_graph_credential_refused job=(\S+) target=\S+ status=(\w+) "
             r"deferrals=(\d+)",
             caplog.text,
         )
-        status = request.node.callspec.id
-        assert refused == ([(job.id, status, "1")] if status in {"401", "403"} else [])
+        fault = request.node.callspec.id
+        credential = {"401", "403", "mint_failed"}
+        assert refused == ([(job.id, fault, "1")] if fault in credential else [])
     else:
         assert (fallen["drawn_on"], fallen["fallback"]) == (_A, None)
         assert later_row["drawn_on"] == _B
         assert held == [(first.component_id, "label_read_failed")]
         assert report.groups() == ("2", "ok")
         assert (current.state, cursor) == ("running", 0)
+        assert graph.confirms == 0
+        assert run_component_pass(job=job, deps=deps)
+        assert writer_fixtures._component(presentation, first.component_id)["drawn_on"] == _B
+
+
+@pytest.mark.parametrize(
+    "fault", [_timed_out, _status(500), _status(403)], ids=["timeout", "500", "403"]
+)
+@pytest.mark.parametrize(("reuse_seconds", "confirms"), [(None, 1), (0, 2)], ids=["reuse", "each"])
+def test_a_card_whose_read_fails_as_an_outage_does_is_held_alone_while_the_graph_answers(
+    presentation, store, copies, monkeypatch, caplog, fault, reuse_seconds, confirms
+):
+    """The first two of three cards fail their label read as an outage does while the graph
+    answers the confirming read: they are held by name, the third switches, and the attempt is
+    counted. The next attempt reads the held cards alone and switches the one whose read
+    answers, and the last switches the other. An answered confirming read stands for
+    `CONFIRMATION_REUSE_SECONDS`, so two failures in a row send one."""
+    caplog.set_level(logging.INFO, logger=component_pass.logger.name)
+    if reuse_seconds is not None:
+        monkeypatch.setattr(component_pass, "CONFIRMATION_REUSE_SECONDS", reuse_seconds)
+    owners = (Owner(kind="guest", subject="visitor"), Owner(kind="user", subject="account"), None)
+    jobs, job, cards = _cards(presentation, store, copies, monkeypatch, owners=owners)
+
+    def run(graph):
+        caplog.clear()
+        labels = _graph_labels(graph)
+        return run_component_pass(job=job, deps=_labelled(presentation, store, copies, labels))
+
+    def drawn():
+        rows = [writer_fixtures._component(presentation, card.component_id) for card in cards]
+        assert [row["fallback"] for row in rows] == [None] * 3
+        return [row["drawn_on"] for row in rows]
+
+    def held():
+        return re.findall(
+            r"component=(\S+) target=\S+ outcome=held reason=label_read_failed "
+            r".*the graph answered the confirming read",
+            caplog.text,
+        )
+
+    graph = _Graph(fault, fault)
+    with pytest.raises(component_pass.LabelsHeld):
+        run(graph)
+    assert drawn() == [_A, _A, _B]
+    assert held() == [card.component_id for card in cards[:2]]
+    assert (graph.requests, graph.confirms) == (3, confirms)
+    assert "graph=unavailable" not in caplog.text
+    assert "component_pass_graph_credential_refused" not in caplog.text
+    current = jobs.get(job.id)
+    assert (current.state, current.attempt_count, current.deferrals) == ("running", 1, 0)
+
+    graph = _Graph(fault)
+    with pytest.raises(component_pass.LabelsHeld):
+        run(graph)
+    assert drawn() == [_A, _B, _B]
+    assert held() == [cards[0].component_id]
+    assert graph.requests == 2
+
+    graph = _Graph()
+    assert run(graph)
+    assert drawn() == [_B, _B, _B]
+    assert graph.requests == 1
+    assert jobs.get(job.id).status == "succeeded"
 
 
 def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answers(
@@ -622,7 +738,7 @@ def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answer
     counted, where the `recover` task finds it, so an outage longer than `JOB_MAX_ATTEMPTS`
     attempts ends with every card switched once the graph answers."""
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
-    graph = _Graph(*[_status(503)] * (JOB_MAX_ATTEMPTS + 1))
+    graph = _Graph(*[_status(503)] * (JOB_MAX_ATTEMPTS + 1), confirming=_status(503))
     labels = _graph_labels(graph)
     for _ in range(JOB_MAX_ATTEMPTS + 1):
         assert not run_component_pass(job=job, deps=_labelled(presentation, store, copies, labels))
@@ -633,6 +749,7 @@ def test_a_graph_down_past_the_attempt_cap_leaves_the_job_queued_until_it_answer
         job = jobs.claim(job.id, submission_count=queued.submission_count)
         assert job is not None
 
+    graph.confirming = None
     assert run_component_pass(job=job, deps=_labelled(presentation, store, copies, labels))
     assert jobs.get(job.id).status == "succeeded"
     for component in (first, later):
@@ -657,24 +774,29 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
     presentation, store, copies, monkeypatch, caplog
 ):
     """A graph that never answers, through the worker's `GraphClient` (30 s requests, three
-    attempts), shows as `graph=unavailable` within the pass's 60 s label timeout, on a clock
-    the test moves, though its three attempts would take 92.5 s unbounded."""
+    attempts), shows as `graph=unavailable` within the pass's label timeout, half the job's
+    120 s lease, and the confirming read's 10 s, on a clock the test moves, though the label
+    read's three attempts would take 92.5 s unbounded. A read that starts at the end of a
+    batch's third of the lease so ends inside the lease."""
     caplog.set_level(logging.INFO, logger=component_pass.logger.name)
     jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
     clock = _Clock()
     fake_time = SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
     for module in (transport_module, node_arcs_module, definition_module):
         monkeypatch.setattr(module, "time", fake_time)
+    monkeypatch.setattr(component_pass, "monotonic", clock.monotonic)
+    timeout = component_pass.LiveComponentPass()._label_timeout_seconds()
 
     def hang(request: httpx.Request) -> httpx.Response:
         clock.now += request.extensions["timeout"]["read"]
         raise httpx.ReadTimeout("no answer", request=request)
 
-    graph = _Graph(*[hang] * 3)
+    graph = _Graph(*[hang] * 3, confirming=hang)
     started = clock.now
-    deps = _labelled(presentation, store, copies, _graph_labels(graph, max_attempts=3), timeout=60)
+    labels = _graph_labels(graph, max_attempts=3)
+    deps = _labelled(presentation, store, copies, labels, timeout=timeout)
     assert not run_component_pass(job=job, deps=deps)
-    assert clock.now - started <= 60
+    assert clock.now - started <= JOB_LEASE_SECONDS * 2 / 3
     assert caplog.text.count("graph=unavailable cause=") == 1
     assert re.search(r"component_pass_report .* graph=unavailable", caplog.text)
     held = re.findall(r"component=(\S+) target=\S+ outcome=held reason=(\S+)", caplog.text)
@@ -682,8 +804,9 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
         (first.component_id, "graph_unavailable"),
         (later.component_id, "graph_unavailable"),
     ]
-    # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 28.5 s.
-    assert graph.requests == 2
+    # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 28.5 s. The
+    # confirming read's one attempt is cut at 10 s.
+    assert (graph.requests, graph.confirms) == (2, 1)
     assert jobs.get(job.id).state == "pending"
 
 

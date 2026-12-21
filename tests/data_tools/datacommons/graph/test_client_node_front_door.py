@@ -141,6 +141,32 @@ def test_a_refusal_naming_one_dcid_fails_the_read():
     assert server.posted[-1] == ["undata/sdg/SERIES-EN_ATM_CO2"]
 
 
+def test_a_refused_page_of_one_dcid_fails_the_read_from_the_refusal():
+    posted: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        posted.append(payload)
+        if "nextToken" in payload:
+            return httpx.Response(
+                403, text=_FRONT_DOOR_PAGE, headers={"content-type": "text/html; charset=UTF-8"}
+            )
+        page = {dcid: {"arcs": {"name": {"nodes": [{"value": "a"}]}}} for dcid in payload["nodes"]}
+        return httpx.Response(200, json={"data": page, "nextToken": "next"})
+
+    client = GraphClient(
+        base_url=_BASE_URL,
+        transport=httpx.MockTransport(answer),
+        generation=FakeGeneration(token="rev-1"),
+    )
+
+    with pytest.raises(GraphReadError) as excinfo:
+        client.node_all_arc_targets_many(["undata/sdg/SERIES-EN_ATM_CO2"], max_bytes=1_000_000)
+    assert excinfo.value.upstream_status == 403
+    assert isinstance(excinfo.value.__cause__, FrontDoorRefused)
+    assert len(posted) == 2
+
+
 @pytest.mark.parametrize(
     ("status", "page", "content_type"),
     [

@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from threading import Lock
 from time import monotonic
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
 import httpx
 from pyarrow import ArrowInvalid
@@ -72,8 +72,9 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphOmittedDcidsError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
+from dfo_data_tools.datacommons.graph.transport import NODE_PATH, FrontDoorRefused
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
@@ -93,8 +94,8 @@ envelope, is reported as near the bound: a label that grows can take it past the
 
 type LabelFault = Literal["card", "graph_down", "hold"]
 """What a failed label read proves (`label_fault`): `card`, a fault of the drawing's own rows
-that every later read of them repeats; `graph_down`, a graph that answers no read of this run;
-`hold`, neither proven."""
+that every later read of them repeats; `graph_down`, a fault an outage of the graph gives, which
+one request or one backend alone can also give, so `LabelReads` confirms it; `hold`, neither."""
 
 type HeldReason = Literal["no_label_reader", "graph_unavailable", "label_read_failed"]
 
@@ -106,9 +107,19 @@ GRAPH_DOWN_STATUSES = frozenset({401, 403, 408, 429})
 refused credential, a timeout and a rate limit. Every 5xx counts as well."""
 
 
+def _causes(exc: BaseException) -> list[BaseException]:
+    """`exc` and each exception it was raised from (`__cause__`)."""
+    links: list[BaseException] = []
+    link: BaseException | None = exc
+    while link is not None and link not in links:
+        links.append(link)
+        link = link.__cause__
+    return links
+
+
 def label_fault(exc: BaseException) -> LabelFault:
     """What the failed label read `exc` proves, read off `exc` and each exception it was raised
-    from (`__cause__`), since `GraphClient` raises its read error from the typed fault.
+    from (`_causes`), since `GraphClient` raises its read error from the typed fault.
 
     - `card`: a link is a paged read that does not advance (`GraphNotAdvancingError`), dcids
       the graph omits again when asked for them alone (`GraphOmittedDcidsError`), a read past
@@ -116,15 +127,11 @@ def label_fault(exc: BaseException) -> LabelFault:
     - `hold`: otherwise, a link is the UN front door's refusal of a dcid (`FrontDoorRefused`),
       which answers 403 for the dcid alone and not for the caller.
     - `graph_down`: otherwise, a link is a deadline (`GraphDeadlineExceededError`), a
-      transport failure (`httpx.TransportError`, timeouts included), or a graph answer in
-      `GRAPH_DOWN_STATUSES` or 5xx.
+      transport failure (`httpx.TransportError`, timeouts included), an ID token that could
+      not be minted (`CloudRunAuthError`), or a graph answer in `GRAPH_DOWN_STATUSES` or 5xx.
     - `hold`: anything else, a 404, a 3xx and an unreadable 2xx body among them.
     """
-    links: list[BaseException] = []
-    link: BaseException | None = exc
-    while link is not None and link not in links:
-        links.append(link)
-        link = link.__cause__
+    links = _causes(exc)
     statuses = {
         link.upstream_status
         for link in links
@@ -141,7 +148,8 @@ def label_fault(exc: BaseException) -> LabelFault:
         statuses & GRAPH_DOWN_STATUSES
         or any(status >= 500 for status in statuses)
         or any(
-            isinstance(link, GraphDeadlineExceededError | httpx.TransportError) for link in links
+            isinstance(link, GraphDeadlineExceededError | httpx.TransportError | CloudRunAuthError)
+            for link in links
         )
     ):
         return "graph_down"
@@ -149,21 +157,44 @@ def label_fault(exc: BaseException) -> LabelFault:
 
 
 CREDENTIAL_REFUSED_STATUSES = frozenset({401, 403})
-"""Graph statuses that refuse this service's credential: a graph-down run whose cause carries one
-logs `component_pass_graph_credential_refused` at error on each deferral."""
+"""Graph statuses that refuse this service's credential."""
 
 
-def _refused_credential(exc: BaseException) -> int | None:
-    """The status in `CREDENTIAL_REFUSED_STATUSES` that `exc` or an exception it was raised from
-    carries, or `None`."""
-    link: BaseException | None = exc
-    seen: list[BaseException] = []
-    while link is not None and link not in seen:
-        seen.append(link)
+def _refused_credential(exc: BaseException) -> str | None:
+    """How the graph credential failed in `exc` or an exception it was raised from: the status
+    in `CREDENTIAL_REFUSED_STATUSES`, or `mint_failed` for an ID token that could not be minted
+    (`CloudRunAuthError`). `None` for a failure of anything else. A deferred run whose confirming
+    read failed so logs `component_pass_graph_credential_refused` at error."""
+    for link in _causes(exc):
+        if isinstance(link, CloudRunAuthError):
+            return "mint_failed"
         if isinstance(link, GraphReadError) and link.upstream_status in CREDENTIAL_REFUSED_STATUSES:
-            return link.upstream_status
-        link = link.__cause__
+            return str(link.upstream_status)
     return None
+
+
+CONFIRMING_DCID: Final = "Class"
+"""The node the confirming read names (`LabelReads`): the type of every class in the Data Commons
+schema, which any mixer holds. The read decides on the answer's arrival and not on its arcs."""
+
+CONFIRMING_READ_SECONDS: Final = 10.0
+"""The confirming read's deadline, its retries included. With the label timeout and the time a
+batch of draws may take before its last one starts, it ends inside the job's lease."""
+
+CONFIRMATION_REUSE_SECONDS: Final = 30.0
+"""How long an answered confirming read vouches for the graph within one run, so cards that fail
+one after another share a confirming read."""
+
+LABEL_READ_MAX_SECONDS: Final = JOB_LEASE_SECONDS / 2
+"""The longest one label read of the pass may take, whatever the `/v2` read's own budget: the
+lease is renewed between batches of draws and not during a read."""
+
+
+class _GraphPost(Protocol):
+    """The uncached POST of `GraphClient` and `OriginGraphClient`. `OriginGraphClient` sends it
+    to our mixer, whatever the payload names."""
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
 
 class LabelsUnreadable(Exception):
@@ -173,26 +204,39 @@ class LabelsUnreadable(Exception):
 
 class LabelsHeld(Exception):
     """A drawing's labels were not read and the drawing keeps its drawing for a later attempt:
-    the pass has no label reader (`no_label_reader`), the graph answers no read of this run
-    (`graph_unavailable`, `cause` the read that found it so), or the read failed in a way that
-    proves neither (`label_read_failed`, `cause` its error)."""
+    the pass has no label reader (`no_label_reader`), the graph is down for this run
+    (`graph_unavailable`, `cause` the failed confirming read's error), or the drawing's own read
+    failed in another way (`label_read_failed`, `cause` its error). `graph_answered` says that
+    the read failed as an outage does while the graph answered the confirming read."""
 
-    def __init__(self, reason: HeldReason, *, cause: BaseException | None = None) -> None:
+    def __init__(
+        self,
+        reason: HeldReason,
+        *,
+        cause: BaseException | None = None,
+        graph_answered: bool = False,
+    ) -> None:
         super().__init__(reason if cause is None else f"{reason}: {type(cause).__name__}: {cause}")
         self.reason: HeldReason = reason
         self.cause = cause
+        self.graph_answered = graph_answered
 
 
 class LabelReads:
-    """One pass run's label reader over `definition` (`enrichment`, `code_index`,
+    """One pass run's label reader over `definition` (`enrichment`, `code_index`, `graph`,
     `deadline`). Each read stops at `deadline`: `timeout_seconds` from the read's start, taken
     as the `/v2` read's label read takes `definition_timeout_seconds`
     (`definition.sdmx_deadline`), or `definition.deadline` without one. A failed read raises
     by what it proves (`label_fault`): `LabelsUnreadable` for the rows' own fault, and
-    `LabelsHeld` otherwise. After a read finds the graph down (`down`), every later read raises
-    `LabelsHeld("graph_unavailable")` naming that cause without reading, so a graph that is
-    down costs the run one read's deadline. `reads` counts the reads it passed to the graph's
-    lookup."""
+    `LabelsHeld` otherwise.
+
+    A read that fails as an outage does (`graph_down`) is followed by one confirming read of our
+    mixer (`_outage`). When that read answers, the fault belongs to the drawing's request or to
+    another backend, and only that drawing is held (`label_read_failed`). When it fails as an
+    outage does too, the graph is down for the run: `down` holds that error, and every later
+    read raises `LabelsHeld("graph_unavailable")` naming it without reading, so a graph that is
+    down costs the run one label read and one confirming read. `reads` counts the reads passed
+    to the graph's lookup, and `confirming_reads` the confirming reads sent."""
 
     def __init__(
         self, definition: DefinitionDeps | None, *, timeout_seconds: float | None = None
@@ -201,6 +245,8 @@ class LabelReads:
         self._timeout_seconds = timeout_seconds
         self.down: BaseException | None = None
         self.reads = 0
+        self.confirming_reads = 0
+        self._answered_at: float | None = None
 
     @property
     def code_index(self) -> CodeIndex | None:
@@ -213,13 +259,17 @@ class LabelReads:
             return sdmx_deadline(self._timeout_seconds)
         return None if self._definition is None else self._definition.deadline
 
+    def require_graph(self) -> None:
+        """Raises `LabelsHeld("graph_unavailable")` once the run has found the graph down."""
+        if self.down is not None:
+            raise LabelsHeld("graph_unavailable", cause=self.down)
+
     def lookup(
         self, refs: Iterable[str], *, deadline: float | None = None
     ) -> Mapping[str, Mapping[str, str]]:
         if self._definition is None:
             raise LabelsHeld("no_label_reader")
-        if self.down is not None:
-            raise LabelsHeld("graph_unavailable", cause=self.down)
+        self.require_graph()
         self.reads += 1
         try:
             return self._definition.enrichment.lookup(refs, deadline=deadline)
@@ -228,18 +278,42 @@ class LabelReads:
             if fault == "card":
                 raise LabelsUnreadable(f"{type(exc).__name__}: {exc}") from exc
             if fault == "graph_down":
-                self.down = exc
-                raise LabelsHeld("graph_unavailable", cause=exc) from exc
-            raise LabelsHeld("label_read_failed", cause=exc) from exc
+                self.down = self._outage(self._definition)
+                self.require_graph()
+            raise LabelsHeld(
+                "label_read_failed", cause=exc, graph_answered=fault == "graph_down"
+            ) from exc
+
+    def _outage(self, definition: DefinitionDeps) -> GraphReadError | None:
+        """The error of a confirming read that fails as an outage does (`label_fault`), or
+        `None` when the graph answers it, a refusal of the request included. The read is one
+        uncached POST for one arc of `CONFIRMING_DCID`, within `CONFIRMING_READ_SECONDS`,
+        through the label read's own client and credential. An answer stands for
+        `CONFIRMATION_REUSE_SECONDS`, in which no other confirming read is sent."""
+        now = monotonic()
+        if self._answered_at is not None and now - self._answered_at < CONFIRMATION_REUSE_SECONDS:
+            return None
+        self.confirming_reads += 1
+        try:
+            cast("_GraphPost", definition.graph).post(
+                NODE_PATH,
+                {"nodes": [CONFIRMING_DCID], "property": "->typeOf"},
+                deadline=now + CONFIRMING_READ_SECONDS,
+            )
+        except GraphReadError as exc:
+            if label_fault(exc) == "graph_down":
+                return exc
+        self._answered_at = monotonic()
+        return None
 
 
 @dataclass(frozen=True, slots=True)
 class PassDeps:
     """Stores and frame reads for the component pass. `definition` gives the label read
     (`enrichment`, `code_index`, `deadline`) that projects a drawing's rows as the `/v2` read
-    serves them; without it every drawing is held. `label_timeout_seconds` bounds each label
-    read (`LabelReads`). `labels` is the run's reader over both, which `run_component_pass`
-    sets for one run."""
+    serves them, and the `graph` its confirming read asks; without it every drawing is held.
+    `label_timeout_seconds` bounds each label read (`LabelReads`). `labels` is the run's reader
+    over both, which `run_component_pass` sets for one run."""
 
     presentation: DatasetStore
     datasets: DatasetStore
@@ -261,11 +335,14 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
             that fails for the rows' own fault (`LabelsUnreadable`) falls back as
             `labels_unreadable`, since every later read of the rows fails the same way.
         LabelsHeld: the labels were not read for another reason. The pass holds the drawing
-            and retries it, so a drawing is never switched on rows it did not measure.
+            and retries it, so a drawing is never switched on rows it did not measure. In a run
+            that found the graph down it raises before the frame is opened.
     """
     kind = cast(str, row["kind"])
     if kind not in {"line", "bar", "table", "key_number"}:
         return None
+    labels = deps.labels if deps.labels is not None else _label_reads(deps)
+    labels.require_graph()
     state = cast(dict[str, object], row["editing_state"])
     if "legacy_component_id" in state:
         if deps.legacy_draw is None:
@@ -277,7 +354,6 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
         rows = _native_rows(kind, state, target, deps)
     if not rows:
         raise SelectionRejected("value_unmatched", "The frame contains no selected observations.")
-    labels = deps.labels if deps.labels is not None else _label_reads(deps)
     # `LabelReads` reads as an `EnrichmentLookup` does, through its `lookup`.
     lookup = cast("EnrichmentLookup", labels)
     try:
@@ -433,14 +509,16 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
     A drawing whose label read fails for its rows' own fault (`label_fault`) falls back as
     `labels_unreadable`, and the log names the fault (`label_fault=`). A drawing whose labels
     are not read for another reason is held (`LabelsHeld`): it keeps its drawing, the log names
-    it with the reason (`outcome=held reason=`), and the scan goes on. Once a read finds the
-    graph down, the run logs that cause once and holds every later drawing that needs labels
-    without reading again (`LabelReads`). A held or failed drawing keeps the cursor, so its
-    next attempt draws only the drawings not yet on the target. The run ends with one
-    `component_pass_report` line counting each outcome. A run that found the graph down then
-    returns the job to `pending` with no attempt counted (`jobs.defer_job`), so the `recover`
-    task runs it again however long the outage lasts. Any other held or failed drawing ends
-    the attempt with its error, which a later attempt retries.
+    it with the reason (`outcome=held reason=`), and the scan goes on. A read that fails as an
+    outage does holds its own drawing alone while the graph answers a confirming read. Once a
+    confirming read fails, the graph is down for the run, which logs that cause once and holds
+    every later drawing that needs labels without opening its frame or reading again
+    (`LabelReads`). A held or failed drawing keeps the cursor, so its next attempt draws only
+    the drawings not yet on the target. The run ends with one `component_pass_report` line
+    counting each outcome. A run that found the graph down then returns the job to `pending`
+    with no attempt counted (`jobs.defer_job`), so the `recover` task runs it again however
+    long the outage lasts. Any other held or failed drawing ends the attempt with its error,
+    which a later attempt retries.
 
     Returns whether the job completed: `False` when the run deferred it, or when another
     attempt took it."""
@@ -456,13 +534,15 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
 
     def report() -> None:
         logger.info(
-            "component_pass_report dataset=%s target=%s %s near_bound=%d label_reads=%d graph=%s",
+            "component_pass_report dataset=%s target=%s %s near_bound=%d label_reads=%d graph=%s "
+            "confirming_reads=%d",
             job.dataset,
             target,
             " ".join(f"{outcome}={count}" for outcome, count in sorted(outcomes.items())),
             len(near_bound),
             labels.reads,
             "unavailable" if labels.down is not None else "ok",
+            labels.confirming_reads,
         )
 
     while True:
@@ -495,13 +575,13 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                             deferred.deferrals,
                             deferred.attempt_count - deferred.deferrals,
                         )
-                        if (status := _refused_credential(labels.down)) is not None:
+                        if (refusal := _refused_credential(labels.down)) is not None:
                             logger.error(
                                 "component_pass_graph_credential_refused job=%s target=%s "
-                                "status=%d deferrals=%d",
+                                "status=%s deferrals=%d: the confirming read failed",
                                 job.id,
                                 target,
-                                status,
+                                refusal,
                                 deferred.deferrals,
                             )
                     return False
@@ -529,8 +609,8 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                 if exc.reason == "graph_unavailable" and not outage_logged:
                     outage_logged = True
                     logger.error(
-                        "component_pass target=%s graph=unavailable cause=%s: %s; holding "
-                        "every later drawing that needs labels",
+                        "component_pass target=%s graph=unavailable cause=%s: %s; the "
+                        "confirming read failed, holding every later drawing that needs labels",
                         target,
                         type(exc.cause).__name__,
                         exc.cause,
@@ -542,7 +622,8 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                     exc.reason,
                     ""
                     if exc.reason != "label_read_failed"
-                    else f" error={type(exc.cause).__name__}: {exc.cause}",
+                    else f" error={type(exc.cause).__name__}: {exc.cause}"
+                    + ("; the graph answered the confirming read" if exc.graph_answered else ""),
                 )
                 if retry_error is None:
                     retry_error = exc
@@ -643,10 +724,14 @@ class LiveComponentPass:
         )
 
     def _label_timeout_seconds(self) -> float:
-        """The budget of the `/v2` read's label read, `definition_timeout_seconds`."""
+        """The budget of the `/v2` read's label read, `definition_timeout_seconds`, up to
+        `LABEL_READ_MAX_SECONDS`."""
         with self._lock:
             if self._label_timeout is None:
-                self._label_timeout = DatasetsBuildSettings.from_env().definition_timeout_seconds
+                self._label_timeout = min(
+                    DatasetsBuildSettings.from_env().definition_timeout_seconds,
+                    LABEL_READ_MAX_SECONDS,
+                )
             return self._label_timeout
 
     def _presentation_store(self) -> LiveDatasetStore:
