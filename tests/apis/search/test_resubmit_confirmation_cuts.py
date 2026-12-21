@@ -1,5 +1,6 @@
 """A transport cut that drops a posted group must reach the caller and the part memo."""
 
+import logging
 from typing import cast
 
 import pytest
@@ -46,7 +47,8 @@ def _recorded() -> AskedSet:
 
 @pytest.mark.parametrize("read", ["labels", "types", "members"])
 @pytest.mark.parametrize("transport", [True, False])
-def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport) -> None:
+def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport, caplog) -> None:
+    caplog.set_level(logging.INFO)
     graph = cast(
         EngineGraphClient,
         _GroupGraph(("a",), fail=read, error=_failure(transport=transport)),
@@ -64,6 +66,9 @@ def test_confirmation_distinguishes_transport_and_optional_cuts(read, transport)
     assert dropped == ({recorded.group.ref} if transport else set())
     assert lost.degraded is transport
     assert not lost.storable
+    # The lost read confirmed no id, so no line names the posted one.
+    assert caplog.records
+    assert repr(recorded.group.ref) not in caplog.text
 
 
 @pytest.mark.parametrize("read", ["labels", "types", "members"])

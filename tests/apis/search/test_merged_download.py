@@ -429,8 +429,8 @@ def test_a_merge_of_two_sources_cites_the_one_its_rows_come_from(
 @pytest.mark.parametrize("pinned", [False, True], ids=["elected-source", "bound-source"])
 def test_a_merge_of_one_source_states_the_dates_of_the_group_it_elects(monkeypatch, mode, pinned):
     """Sector A's USD grants run over 2019 to 2021 and sector B's EUR grants over 2023 and
-    2024, both from one source. The merged answer elects the USD group alone, and a source the
-    caller bound stays stated as bound."""
+    2024, both from one source. The merged answer elects the USD group alone and states its unit,
+    and a source the caller bound stays stated as bound."""
     patch_coverage(
         monkeypatch,
         [
@@ -457,6 +457,8 @@ def test_a_merge_of_one_source_states_the_dates_of_the_group_it_elects(monkeypat
     assert dates == DateRange(start="2019", end="2021")
     assert provenance is not None
     assert (provenance.ref, provenance.basis == "bound") == (grid.BROAD, pinned)
+    assert merged.resolved.facets == alone.resolved.facets
+    assert merged.resolved.facets["unit"].ref == "USD"
 
 
 _USD = FacetMetadata(provenance_id=grid.BROAD, unit="USD", observation_period="P1Y")

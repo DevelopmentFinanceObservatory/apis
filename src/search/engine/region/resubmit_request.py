@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
+from typing import Final
 
 from dfo_spec_kit.identity import IdentityError
 
@@ -126,6 +127,10 @@ from search.engine.region.result import FacetAxisFilter
 from search.engine.region.whole_totals import containing_reading, with_containing_total
 
 logger = logging.getLogger(__name__)
+
+UNCONFIRMED: Final = "unconfirmed"
+"""What a log line names a posted group or set by when neither the graph nor the registry
+holds its id, which is then the caller's text."""
 
 
 def _describe_shape(shape: IdentityShape) -> str:
@@ -716,7 +721,8 @@ def _registry_named_group(
 def _note_confirmation_loss(
     name: str, dcids: list[str], exc: BaseException, *, cut_members: set[str] | None = None
 ) -> None:
-    logger.warning("resubmit lost %s for %s: %s", name, dcids, exc)
+    # The ids are the caller's until the lost read confirms them, and the error can quote them.
+    logger.warning("resubmit lost %s for %d posted ids: %s", name, len(dcids), type(exc).__name__)
     # The part memo checks for cuts before posted sets mark their regions degraded.
     note_lost_read(name, exc)
     if graph_read_cut(exc):
@@ -730,7 +736,9 @@ def _confirmation_read(
     name: str, dcids: list[str], *, cut_members: set[str] | None = None
 ) -> Generator[None]:
     """Keep the optional metadata budget, but report a transport cut that drops membership."""
-    with fail_open_reads(name, budget_s=settings().fail_open_read_budget_s, about={"dcids": dcids}):
+    with fail_open_reads(
+        name, budget_s=settings().fail_open_read_budget_s, about={"posted ids": len(dcids)}
+    ):
         try:
             yield
         except GraphDeadlineExceededError as exc:
@@ -772,8 +780,9 @@ def resubmit_named_groups(
     The posted dcids' types, and the labels of those read as their members, are read side by
     side, one batch each, under the fail-open budget (`degraded_reads.fail_open_reads`), and
     the members after the types, under the request's deadline. Each dropped group is logged
-    at info with the reason. A lost type read, or a `GraphInfraError` on the members read,
-    drops the groups it covers. A lost label read drops the groups read as their members and
+    at info with its role and the reason, and with its id only where the graph or the registry
+    holds it, since a posted label or id is the caller's text. A lost type read, or a
+    `GraphInfraError` on the members read, drops the groups it covers. A lost label read drops the groups read as their members and
     keeps those read as their total. Each lost read is logged at warning and noted
     (`degraded_reads.note_lost_read`), and the role's entities still bind.
 
@@ -789,7 +798,7 @@ def resubmit_named_groups(
     posted identity left open, so a resubmit of `"ODA from DAC donor countries"` keeps the
     group its first answer named.
     """
-    kept: list[tuple[str, EntityGroup, frozenset[str], str | None]] = []
+    kept: list[tuple[str, str, EntityGroup, frozenset[str], str | None]] = []
     whole = _whole_named_groups(inp.identity, posted=inp.entity_groups or {})
     named: list[NamedGroup] = list(whole.values())
     entities = inp.identity.entities
@@ -802,15 +811,13 @@ def resubmit_named_groups(
             continue
         if group.whole_of and group.total is not None:
             logger.info(
-                "resubmit dropped group %r on role %s: the identity does not read it whole",
-                group.label,
+                "resubmit dropped 1 group on role %s: the identity does not read it whole",
                 role,
             )
             continue
         if role not in entities:
             logger.info(
-                "resubmit dropped group %s on role %s: the identity binds no entity there",
-                group.ref or repr(group.label),
+                "resubmit dropped 1 group on role %s: the identity binds no entity there",
                 role,
             )
             continue
@@ -824,11 +831,9 @@ def resubmit_named_groups(
         total = _bound_total(group, role, role_entities)
         if group.total is not None and total is None:
             logger.info(
-                "resubmit dropped group %r on role %s: the code index does not tie its total "
-                "%s to the group on the role's flow axis, or the role binds more than it",
-                group.label,
+                "resubmit dropped 1 group on role %s: the code index does not tie its total "
+                "to the group on the role's flow axis, or the role binds more than it",
                 role,
-                group.total,
             )
             continue
         if group.ref is None:
@@ -849,17 +854,17 @@ def resubmit_named_groups(
                 named.append(plain)
             else:
                 logger.info(
-                    "resubmit dropped group %r on role %s: it names no graph node",
-                    group.label,
+                    "resubmit dropped 1 group on role %s: it names no graph node",
                     role,
                 )
             continue
-        kept.append((group.ref, group, role_entities if total is not None else role_members, total))
+        members = role_entities if total is not None else role_members
+        kept.append((group.ref, role, group, members, total))
     if not kept:
         return tuple(named)
-    dcids = sorted({dcid for dcid, _, _, _ in kept})
+    dcids = sorted({dcid for dcid, *_ in kept})
     # A group read as its total takes the total's label, so only the others read a label.
-    read_as_members = sorted({dcid for dcid, _, _, total in kept if total is None})
+    read_as_members = sorted({dcid for dcid, *_, total in kept if total is None})
     membership = shared_membership_policy()
     group_members = _policy_members(read_as_members, membership)
     member_dcids = [dcid for dcid in read_as_members if dcid not in group_members]
@@ -890,7 +895,7 @@ def resubmit_named_groups(
         labels = labels_read.result()
     if types is None:
         return tuple(named)
-    for dcid, group, members, total in kept:
+    for dcid, role, group, members, total in kept:
         if total is not None:
             label = total_label(total)
         elif labels is not None:
@@ -911,8 +916,9 @@ def resubmit_named_groups(
             )
             continue
         logger.info(
-            "resubmit dropped group %s: %s (role entities %d)",
-            dcid,
+            "resubmit dropped group %s on role %s: %s (role entities %d)",
+            dcid if dcid in types or dcid in (labels or {}) else UNCONFIRMED,
+            role,
             "the members read is incomplete"
             if held is None
             else f"members differ (held members {len(held)})",
@@ -954,7 +960,7 @@ def confirmed_named_sets(
         elif group.group_id is not None:
             confirmed[index] = _registry_set(item)
         else:
-            logger.info("resubmit dropped set %r: it names no graph node or group", group.label)
+            logger.info("resubmit dropped 1 set: it names no graph node or group")
     if not by_ref:
         return confirmed
     dcids = sorted(by_ref)
@@ -977,7 +983,11 @@ def confirmed_named_sets(
         for index in indices:
             item = recorded[index]
             if members.get(dcid) != frozenset(item.members):
-                logger.info("resubmit dropped set %s: the graph does not confirm it", dcid)
+                logger.info(
+                    "resubmit dropped set %s of %d members: the graph does not confirm it",
+                    dcid if dcid in types or dcid in labels else UNCONFIRMED,
+                    len(item.members),
+                )
                 continue
             # A node the graph does not give any label keeps the posted one, as `resubmit_named_groups`
             # keeps it: the first answer used the question's words for it, and nowhere else.
@@ -1003,7 +1013,11 @@ def _registry_set(item: AskedSet) -> AskedSet | None:
         or not isinstance(held, tuple)
         or frozenset(held) != set(item.members)
     ):
-        logger.info("resubmit dropped set %s: the registry does not confirm it", group_id)
+        logger.info(
+            "resubmit dropped set %s of %d members: the registry does not confirm it",
+            UNCONFIRMED if registry_group is None else group_id,
+            len(item.members),
+        )
         return None
     return item.model_copy(
         update={"group": EntityGroup(label=registry_group.label, group_id=group_id)}

@@ -88,6 +88,7 @@ from typing import TYPE_CHECKING, Literal
 import cachetools
 
 from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_resolved
+from dfo_data_tools.indexes.statvar_members.logged import logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
@@ -897,8 +898,9 @@ def _later(deadline: float | None, full_read_deadline: float | None) -> float | 
 
 
 def _five_tuple_label(five_tuple: FiveTuple) -> str:
-    """The five arcs joined by `/`, `-` for an absent arc and `?` for an unresolved
-    denominator."""
+    """The five arcs a log line may name (`logged_five_tuple`), joined by `/`, `-` for an absent
+    arc and `?` for an unresolved denominator."""
+    five_tuple = logged_five_tuple(five_tuple)
     denominator = (
         "?" if five_tuple.denominator_unresolved else five_tuple.measurement_denominator or "-"
     )

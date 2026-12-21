@@ -249,10 +249,11 @@ def engine_bytes(document: Mapping[str, Any]) -> bytes:
 
 def check_posted_identity(document: Mapping[str, Any]) -> None:
     """Refuse an engine-shaped version 2 identity a caller posts unless it is well formed and
-    each slot it states, bound or unbound, is its family's.
+    each slot it states, bound or unbound, is its family's. One naming no family may leave
+    unbound only a property some family declares (`check_posted_slots`).
 
     Raises:
-        IdentityError: as `engine_bytes` raises, and for a slot outside the family.
+        IdentityError: as `engine_bytes` raises, and for a slot refused so.
     """
     engine_bytes(document)
     check_posted_slots(document, rules=enabled_rules())

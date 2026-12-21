@@ -14,8 +14,9 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import nullcontext
+from functools import partial
 from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_apis.search.families.values.measure_election import (
@@ -70,10 +71,12 @@ from dfo_apis.search.retrieval.plans.coverage import (
     citable_source_ids,
 )
 from dfo_apis.search.retrieval.plans.held_back import merged_held_back
-from dfo_apis.search.retrieval.plans.read_plan import opted_in, served_dates
+from dfo_apis.search.retrieval.plans.read_plan import opted_in, served_dates, serves_nothing
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
+from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -83,7 +86,7 @@ from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
-from search.engine.region.facets import answer_facets, cited_facets
+from search.engine.region.facets import answer_facet_dcids, answer_facets, cited_facets
 from search.engine.region.observations.dispatch import PreviewRead, _attach_observations
 from search.engine.region.option_coverage import (
     count_slot_options,
@@ -618,27 +621,55 @@ def _citing_plan(
 ) -> AnswerIdentity:
     """`answer` citing the sources the merged read plan `plan` serves. The plan elects once over
     every member's groups, so it may serve fewer than `read`, the sources the members elected
-    apart. The identity stays the one minted over `read`, whose dataset family publishes every
-    member's source."""
+    apart, and one no member elected. The identity stays the one minted over `read`, whose
+    dataset family publishes every source `plan` serves (`_merged_counts`)."""
     served = provenance_refs(citable_source_ids(cited_facets(plan)), _source_labels(read))
     return dataclasses.replace(answer, resolved_sources=elected_sources(served, answer.identity))
 
 
-def _with_plan_provenance(
-    facets: Mapping[str, ResolvedFacet], plan: ReadPlan, labels: Mapping[str, str]
+def _with_plan_facets(
+    facets: Mapping[str, ResolvedFacet],
+    plan: ReadPlan,
+    group: Sequence[RegionResult],
+    *,
+    bound_axes: Collection[str],
+    source_labels: Mapping[str, str],
+    qualifier: str | None,
+    reads: ComponentReads,
 ) -> dict[str, ResolvedFacet]:
-    """`facets` with the provenance axis the merged read plan `plan` serves, as a resolve of
-    the merged identity states it (`facets.answer_facets`)."""
-    served = answer_facets(
+    """`facets` with every axis the caller left unbound as the merged read plan `plan` serves
+    it, which is how a resolve of the merged identity states it (`facets.answer_facets`). An
+    axis no served facet declares is left out. The labels and currencies are read through
+    `reads.graph` under the fail-open budget: a lost read leaves the methods and units
+    unlabelled, with no currency or price basis, and notes a degraded read."""
+    state = partial(
+        answer_facets,
         plan,
-        labels,
         bound_axes={},
         request_basis=None,
         unit_request=None,
-        currency_of=lambda _ref: None,
-    ).get("provenance")
-    kept = {axis: facet for axis, facet in facets.items() if axis != "provenance"}
-    return kept if served is None else {**kept, "provenance": served}
+        qualifier=qualifier,
+        member_facts=_previewed_facts(group),
+    )
+    served: dict[str, ResolvedFacet] | None = None
+    dcids = sorted(answer_facet_dcids(plan, None))
+    with fail_open_reads(
+        "merged facet labels",
+        budget_s=settings().fail_open_read_budget_s,
+        about={"dcids": dcids},
+    ):
+        labels = reads.graph.node_labels_batch(dcids) if dcids else {}
+        served = state(
+            {**labels, **source_labels},
+            currency_of=partial(unit_currency, reads.graph, deadline=reads.deadline),
+            prices_of=partial(unit_prices, reads.graph, deadline=reads.deadline),
+        )
+    if served is None:
+        served = state(source_labels, currency_of=lambda _ref: None)
+    return {
+        **{axis: facet for axis, facet in facets.items() if axis in bound_axes},
+        **{axis: facet for axis, facet in served.items() if axis not in bound_axes},
+    }
 
 
 def _dated_by_plan(stat_vars: Sequence[StatVar], plan: ReadPlan) -> list[StatVar]:
@@ -1293,6 +1324,7 @@ def _merged_counts(
     window: RequestedWindow | None,
     diff_key: tuple[str, str | None] | None,
     reads: ComponentReads | None,
+    definition: DefinitionPlan,
 ) -> _MergedCounts | None:
     """The read plan a resolve of the merged identity builds, rebuilt in memory from the
     plans of `group`, the members whose codes that identity keeps (`_read_members`), and the
@@ -1309,6 +1341,11 @@ def _merged_counts(
 
     The plans are read under `window`, the merged answer's (`_merged_window`), whose opt-in
     each states (`read_plan.opted_in`).
+
+    `definition` is the merged identity's definition plan. The merged plan elects only among
+    the facets it admits (`DefinitionPlan.admits_facet`), those of the datasets its family
+    publishes, as a resubmit of the identity does (`resubmit_request.plan_scoped_reads`).
+    Raises `_RefuseMerge` when none of them serves a row, so the members answer apart.
 
     The result is None, and the merged spec states the coverage, excluded runs, unserved
     entities and members, data years and continuation the members state (`_merge_coverage`,
@@ -1342,9 +1379,13 @@ def _merged_counts(
     plan = merged_read_plan(
         [opted_in(region.served_plans[0], include) for region in read],
         coverage_index=coverage_index,
+        admits_source=definition.admits_facet if definition.scopes_facets else None,
+        deadline=reads.deadline,
     )
     if plan is None:
         return None
+    if definition.scopes_facets and serves_nothing(plan):
+        raise _RefuseMerge
     date_request = (
         None
         if window is None
@@ -1358,6 +1399,16 @@ def _merged_counts(
         headline=answer_headline(plan, coverage_index, date_request=date_request),
         coverage_index=coverage_index,
     )
+
+
+def _previewed_facts(group: Sequence[RegionResult]) -> dict[str, MemberFacts]:
+    """The facts of every member the answers of `group` preview, by StatVar."""
+    return {
+        dcid: facts
+        for region in group
+        if region.preview_read is not None
+        for dcid, facts in (region.preview_read.member_facts or {}).items()
+    }
 
 
 def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRead | None:
@@ -1384,9 +1435,6 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
     ):
         return None
     every = (first, *rest)
-    member_facts = {
-        dcid: facts for read in every for dcid, facts in (read.member_facts or {}).items()
-    }
     return PreviewRead(
         sv_dcids=tuple(dict.fromkeys(sv for read in every for sv in read.sv_dcids)),
         obs_entities={
@@ -1396,7 +1444,7 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
         plan=plan,
         facet_filter=first.facet_filter,
         bulk_places=first.bulk_places,
-        member_facts=member_facts or None,
+        member_facts=_previewed_facts(group) or None,
         unit_request=first.unit_request,
         elected=first.elected,
         years=None,
@@ -1963,17 +2011,6 @@ def _merge_group(
     read_members = _read_members(group, merged_slots, diff_key)
     # The members share the years they ask for and opt in to the kinds any of them does.
     requested_window = _merged_window(group)
-    counted = (
-        None
-        if read_members is None
-        else _merged_counts(
-            read_members,
-            base_spec,
-            window=requested_window,
-            diff_key=diff_key,
-            reads=preview_reads,
-        )
-    )
     text_recognized, grouped, measure_elected, defaulted = _merge_slot_filter_properties(group)
     measure_partition, measure_siblings = _merge_measure_partition(group)
     open_axis_facts = _union_open_axis_facts(group)
@@ -1993,11 +2030,6 @@ def _merge_group(
     facet_bindings = base_spec.definition.identity.facets
     facets = _merge_resolved_facets(group, bound_facet_axes)
     resolved_sources = _union_sources(group)
-    plan = counted.plan if counted is not None else None
-    if plan is not None:
-        all_stat_vars = _dated_by_plan(all_stat_vars, plan)
-        if "provenance" not in bound_facet_axes:
-            facets = _with_plan_provenance(facets, plan, _source_labels(resolved_sources))
     # A member's group survives on a role the merge leaves unchanged.
     named_groups = [named for region in group for named in spec_named_groups(region.spec)]
     answer = answer_identity(
@@ -2011,12 +2043,37 @@ def _merge_group(
         facet_bindings=facet_bindings,
         facets=facets,
         resolved_sources=resolved_sources,
-        plan=plan,
+        plan=None,
         pin_scope=None,
         named_groups=named_groups,
     )
-    if plan is not None:
-        answer = _citing_plan(answer, plan, resolved_sources)
+    # The identity decides which sources the merged plan reads, so it is minted first.
+    counted = (
+        None
+        if read_members is None
+        else _merged_counts(
+            read_members,
+            base_spec,
+            window=requested_window,
+            diff_key=diff_key,
+            reads=preview_reads,
+            definition=definition_plan(answer.identity.model_dump(mode="json", exclude_none=True)),
+        )
+    )
+    plan = counted.plan if counted is not None else None
+    if plan is not None and preview_reads is not None:
+        all_stat_vars = _dated_by_plan(all_stat_vars, plan)
+        qualifier = merged_shape.measurement_qualifier
+        facets = _with_plan_facets(
+            facets,
+            plan,
+            group,
+            bound_axes=bound_facet_axes,
+            source_labels=_source_labels(resolved_sources),
+            qualifier=None if qualifier is None else qualifier.ref,
+            reads=preview_reads,
+        )
+        answer = _citing_plan(dataclasses.replace(answer, facets=facets), plan, resolved_sources)
     composite = (
         _merged_composite(answer.identity, base_spec, reads=preview_reads)
         if _binds_composite(base_spec)

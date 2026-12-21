@@ -632,13 +632,26 @@ def _refuse_outside(properties: Set[str], family: Family) -> None:
 def check_posted_slots(definition: Mapping[str, Any], *, rules: IdentityRules) -> None:
     """Refuse a slot the posted `definition` states outside its family, an unbound one
     included. `canonical_projection`, which must accept `definition` first, leaves unbound
-    slots out, since an omitted family property is unbound."""
+    slots out, since an omitted family property is unbound.
+
+    A definition naming no family is refused for an unbound slot on a property no family of
+    its shape declares, or no family at all where its shape has none. No stored definition
+    is, since its canonical form holds no unbound slot. Its other slots are left to the read,
+    which a stored definition may state."""
     family_id = definition.get("family")
-    if family_id is None:
-        return
-    family = next(family for family in rules.working.families if family.id == family_id)
-    stated = {normalize("NFC", slot["property"]) for slot in definition["slots"]}
-    _refuse_outside({rules.aliases.get(prop, prop) for prop in stated}, family)
+    stated = {
+        normalize("NFC", slot["property"])
+        for slot in definition["slots"]
+        if family_id is not None or slot["binding"]["state"] == "unbound"
+    }
+    properties = {rules.aliases.get(prop, prop) for prop in stated}
+    if family_id is not None:
+        family = next(family for family in rules.working.families if family.id == family_id)
+        _refuse_outside(properties, family)
+    elif properties:
+        families = rules.working.families_for(definition["shape"]) or rules.working.families
+        if outside := properties.difference(*(family.properties for family in families)):
+            raise _invalid(f"Unbound slot properties outside every family: {len(outside)}")
 
 
 def _role_dcid(value: str) -> str:

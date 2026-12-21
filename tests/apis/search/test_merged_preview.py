@@ -48,6 +48,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
+from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import (
     ProvenanceRef,
 )
@@ -304,7 +305,10 @@ def test_a_merged_answer_previews_the_read_of_its_identity(resubmits, streamed):
         pytest.param(None, "no_data", OBSERVATIONS_PROBE_FAILED, id="no-data"),
     ],
 )
-def test_a_lost_merged_read_omits_the_preview_and_warns(resubmits, streamed, failure, status, code):
+def test_a_lost_merged_read_omits_the_preview_and_warns(
+    resubmits, streamed, failure, status, code, caplog
+):
+    """A failed read is logged by the merged spec_id, without the identity's own text."""
     resubmits.failure = failure
     resubmits.status = status
 
@@ -314,6 +318,12 @@ def test_a_lost_merged_read_omits_the_preview_and_warns(resubmits, streamed, fai
     assert observations.omitted is not None
     assert observations.omitted.reason == code
     assert warnings == [(code, "merged")]
+    logged = [r.getMessage() for r in caplog.records if r.name == composite_answer.__name__]
+    identity = _spec("merged").definition.identity
+    lost = failure is not None and not isinstance(failure, EngineInputError)
+    assert [identity_spec_id(identity) in line for line in logged] == [True] * lost
+    posted = repr(identity.model_dump(mode="json", exclude_none=True))
+    assert not any(posted in line for line in logged)
 
 
 def test_a_merged_read_failing_on_a_code_fault_raises(resubmits):

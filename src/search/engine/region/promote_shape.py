@@ -36,8 +36,8 @@ from dfo_apis.search.runtime.errors import (
     RoleSignatureError,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.statvar_members.logged import logged_five_tuple
 from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
 from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
@@ -50,8 +50,6 @@ from search.engine.region.promote_state import _PromoteState
 from search.engine.region.result import RegionResult
 
 logger = logging.getLogger(__name__)
-
-_UNINDEXED_PROPERTY = "unindexed"
 
 
 def _confirm_axes_against_family(
@@ -105,18 +103,6 @@ def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
     return not shape.slot_taxonomy_index_sourced
 
 
-def _logged_property(measured_property: str | None) -> str:
-    """`measured_property` where the code index has a StatVar measuring it, else
-    `_UNINDEXED_PROPERTY`: any other is the caller's text, which logs do not hold."""
-    index = get_index()
-    if measured_property is not None and any(
-        five_tuple.measured_property == measured_property
-        for five_tuple in (*index.datasets_by_five_tuple, *index.listed_by_five_tuple)
-    ):
-        return measured_property
-    return _UNINDEXED_PROPERTY
-
-
 def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]]:
     """Sample the values of `axes` across the shape's five-tuple family with one
     `node_subjects` and one `node_arcs_many` read, returning the confirmed non-empty ones
@@ -133,7 +119,7 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
         "promote family axis sample %s",
         json.dumps(
             {
-                "family_lead": _logged_property(state.ft.measured_property),
+                "family_lead": logged_five_tuple(state.ft).measured_property or "",
                 "unconfirmed_axes": len(axes),
             },
             separators=(",", ":"),

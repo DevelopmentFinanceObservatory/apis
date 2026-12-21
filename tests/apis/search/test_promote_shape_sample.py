@@ -11,6 +11,7 @@ sample.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import time
@@ -20,13 +21,17 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.families.values.bound_values import served_members
+from dfo_apis.search.families.values.measure_families import log_refused_election
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
+from dfo_data_tools.indexes.statvar_members.logged import UNINDEXED, logged_five_tuple
+from dfo_data_tools.indexes.statvar_members.types import FIVE_TUPLE_MEMBERS, FiveTuple
 from search.engine.region import promote_shape
 from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -353,12 +358,24 @@ def test_a_shape_the_index_does_not_carry_still_samples_its_family(
     assert {option.value.ref.ref for option in gender_options.options} == {"Male", "Female"}
 
 
-@pytest.mark.parametrize(
-    ("measured_property", "logged"),
-    [("amount", "amount"), ("callerTypedThisText", "unindexed")],
-    ids=["indexed", "unknown"],
-)
-def test_the_family_sample_logs_only_a_property_the_index_knows(
-    measured_property: str, logged: str
+@pytest.mark.parametrize("member", FIVE_TUPLE_MEMBERS)
+def test_a_log_line_names_only_the_five_tuple_members_the_index_knows(member: str):
+    """A member no indexed StatVar states can be the caller's text, whichever member it is."""
+    indexed = next(iter(get_index().datasets_by_five_tuple))
+
+    assert logged_five_tuple(indexed) == indexed
+    assert logged_five_tuple(FiveTuple()) == FiveTuple()
+    posted = dataclasses.replace(indexed, **{member: "callerTypedThisText"})
+    assert logged_five_tuple(posted) == dataclasses.replace(indexed, **{member: UNINDEXED})
+
+
+@pytest.mark.parametrize("indexed", [True, False], ids=["indexed", "unknown"])
+def test_a_refused_election_logs_only_a_source_the_index_knows(
+    caplog: pytest.LogCaptureFixture, indexed: bool
 ):
-    assert promote_shape._logged_property(measured_property) == logged
+    source = min(get_index().datasets) if indexed else "callerTypedThisText"
+
+    log_refused_election(SourceNotInFamily(source=source, candidates=("dc/base/Published",)))
+
+    (record,) = caplog.records
+    assert (source in record.getMessage()) is indexed

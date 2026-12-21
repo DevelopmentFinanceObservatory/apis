@@ -29,6 +29,7 @@ from dfo_data_tools.indexes.code_index.model.five_tuples import (
     datasets_by_five_tuple,
     enrichment_digest,
     families_by_five_tuple,
+    five_tuple_values,
     fold_text,
     fold_word,
     partly_stated_by_five_tuple,
@@ -117,6 +118,7 @@ class CodeIndex:
         "enrichment_digest",
         "families_by_five_tuple",
         "family_by_dcid",
+        "five_tuple_values",
         "implied_values",
         "listed_by_five_tuple",
         "listed_statvars",
@@ -395,6 +397,11 @@ class CodeIndex:
         )
         """The provenances of the datasets publishing each five-tuple's rows, in serving
         order (`DatasetDeclaration.rank`), across the five-tuple's families."""
+        self.five_tuple_values: Mapping[str, frozenset[str]] = five_tuple_values(
+            (*self.datasets_by_five_tuple, *self.listed_by_five_tuple)
+        )
+        """The values the rows' five-tuples state for each `FiveTuple` member, by its field
+        name."""
         self.families_by_five_tuple: dict[FiveTuple, tuple[IndexFamily, ...]] = (
             families_by_five_tuple(self.statvars, self.datasets)
         )
