@@ -32,7 +32,7 @@ from tests.fixtures import FakeGraph
 
 
 def _failure(*, transport: bool) -> GraphDeadlineFailure:
-    failure = GraphDeadlineFailure("graph budget expired")
+    failure = GraphDeadlineFailure(f"graph budget expired reading {_recorded().group.ref!r}")
     failure.read_budget_exhausted = transport
     return failure
 

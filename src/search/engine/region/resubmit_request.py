@@ -737,7 +737,10 @@ def _confirmation_read(
 ) -> Generator[None]:
     """Keep the optional metadata budget, but report a transport cut that drops membership."""
     with fail_open_reads(
-        name, budget_s=settings().fail_open_read_budget_s, about={"posted ids": len(dcids)}
+        name,
+        budget_s=settings().fail_open_read_budget_s,
+        about={"posted ids": len(dcids)},
+        log_error_text=False,
     ):
         try:
             yield

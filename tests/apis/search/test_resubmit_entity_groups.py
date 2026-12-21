@@ -31,6 +31,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -542,8 +543,8 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
     assert [(g.dcid, g.label, g.total, g.member_dcids) for g in named] == expected
 
 
-class _LabelsTimeOut(FakeGraph):
-    """`_AFRICA_GRAPH`'s nodes, whose label read runs out of time. Records each read."""
+class _LabelsFail(FakeGraph):
+    """`_AFRICA_GRAPH`'s nodes, whose label read fails, quoting its ids. Records each read."""
 
     def __init__(self) -> None:
         super().__init__(nodes=_AFRICA_GRAPH._nodes)
@@ -551,7 +552,7 @@ class _LabelsTimeOut(FakeGraph):
 
     def node_labels_batch(self, dcids):
         self.label_reads.append(list(dcids))
-        raise TimeoutError("the label read ran out of time")
+        raise GraphInfraError(f"no labels for {dcids}")
 
 
 @pytest.mark.parametrize(
@@ -576,7 +577,7 @@ def test_a_lost_label_read_keeps_a_group_read_as_its_total(
         identity=identity,
         entity_groups={"destination": EntityGroup(ref="africa", label="Posted")},
     )
-    graph = _LabelsTimeOut()
+    graph = _LabelsFail()
 
     named = resubmit_named_groups(payload, graph=graph, deadline=None)
 

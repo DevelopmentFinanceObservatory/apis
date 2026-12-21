@@ -271,7 +271,11 @@ def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) ->
 
 @contextmanager
 def fail_open_reads(
-    name: str, *, budget_s: float, about: Mapping[str, object] | None = None
+    name: str,
+    *,
+    budget_s: float,
+    about: Mapping[str, object] | None = None,
+    log_error_text: bool = True,
 ) -> Generator[float]:
     """Bound every read made in the block, and swallow the one it loses.
 
@@ -292,7 +296,9 @@ def fail_open_reads(
     and noted as cut, so the answer stands without it unwarned and no cache stores it. The
     warning logged for a lost read names what the read covered, `about` (the variables,
     places or groups it was to read), and includes the traceback unless the read ran past a
-    deadline, whose exception says nothing more. Every other exception propagates. A read
+    deadline, whose exception says nothing more. With `log_error_text` unset, for a read of a
+    caller's ids, which the error can quote, a lost read's log line gives the error's type
+    alone, with no traceback. Every other exception propagates. A read
     whose failure fails the request keeps the request's deadline and stays outside such a
     block, as `convertibility._dated_plan` does."""
     bound = time.monotonic() + budget_s
@@ -307,26 +313,27 @@ def fail_open_reads(
         with request_deadline(deadline):
             yield deadline
     except LOST_READ_ERRORS as exc:
+        kind = type(exc).__name__
+        error = f"{kind}: {exc}" if log_error_text else kind
         if scope.ran_out(exc):
             logger.info(
-                "%s dropped for %s: graph read cut within %.1f s scope: %s: %s"
+                "%s dropped for %s: graph read cut within %.1f s scope: %s"
                 if graph_read_cut(exc)
-                else "%s dropped for %s: its %.1f s budget ran out: %s: %s",
+                else "%s dropped for %s: its %.1f s budget ran out: %s",
                 name,
                 dict(about or {}),
                 budget_s,
-                type(exc).__name__,
-                exc,
+                error,
             )
             _note_cut_read(name)
             return
         logger.warning(
-            "%s lost for %s: %s: %s",
+            "%s lost for %s: %s",
             name,
             dict(about or {}),
-            type(exc).__name__,
-            exc,
-            exc_info=not isinstance(exc, TimeoutError | GraphDeadlineExceededError),
+            error,
+            exc_info=log_error_text
+            and not isinstance(exc, TimeoutError | GraphDeadlineExceededError),
         )
         note_degraded_read(name)
     finally:

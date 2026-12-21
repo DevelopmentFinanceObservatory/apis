@@ -34,6 +34,7 @@ from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
+from dfo_apis.search.models.terms.grammar import BindingValue
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
@@ -327,6 +328,41 @@ def test_a_latest_merge_across_places_counts_the_year_each_variable_elects_over_
     assert merged.resolved.download == alone.resolved.download
     assert merged.resolved.coverage == alone.resolved.coverage
     assert merged.resolved.headline == alone.resolved.headline
+
+
+def _time_slot(spec: Spec) -> list[tuple[int | None, int | None]]:
+    """The years each time window slot of `spec` states."""
+    bindings = [slot.binding for slot in spec.resolved.slots if slot.key.axis == "when"]
+    windows = [b.value.time_window for b in bindings if isinstance(b, BindingValue)]
+    return [(w.start_year, w.end_year) for w in windows if w is not None]
+
+
+@pytest.mark.usefixtures("index")
+@pytest.mark.parametrize(
+    ("window", "years"),
+    [({"latest": True}, (2021, 2021)), ({"include": []}, (2019, 2021))],
+    ids=["latest", "stated"],
+)
+def test_a_merge_states_the_years_its_plan_serves_in_its_time_slot(monkeypatch, window, years):
+    """Uganda's part comes first and its grants end in 2020, a year before Kenya's."""
+    patch_coverage(
+        monkeypatch,
+        [
+            ("sole_a", "usd", _DEU, _UGA, [2019, 2020]),
+            ("sole_a", "usd", _DEU, _KEN, [2020, 2021]),
+        ],
+        role_names={"sole_a": _FLOW},
+        facet_metadata={"usd": _USD},
+    )
+
+    merged, alone = _merged_and_resubmitted(
+        [_flow_identity("A", place, **window) for place in (_UGA, _KEN)],
+        graph=_flow_graph(),
+        mode="buffered",
+        materialise_graph=_flow_reader(),
+    )
+
+    assert _time_slot(merged) == _time_slot(alone) == [years]
 
 
 @pytest.mark.parametrize("mode", ["buffered", "streamed"])

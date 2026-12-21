@@ -15,9 +15,17 @@ import pytest
 from dfo_spec_kit.identity import IdentityError
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+)
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import FamilyUnplaced, Taxonomy
+from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
+from search.engine.app import _note_breadth_fallback
+from search.engine.events import DoneEvent, ResponseEvent
 from search.engine.region import candidate_collapse, candidate_grounding
 from search.engine.region.result import RegionResult
 from tests.apis.search import test_candidate_provenance as two_candidates
@@ -25,7 +33,11 @@ from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search import test_merged_download as merged_download
 from tests.apis.search.support._binders import ReplyBinder
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import materialise_double_from_obs, member_walk_reader
+from tests.apis.search.support._harness import (
+    materialise_double_from_obs,
+    member_walk_reader,
+    offline_events,
+)
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.fixtures import FakeLLM, PinnedDatetime, fixture_provenance_names, make_resolver
@@ -340,6 +352,49 @@ def test_a_merge_reads_only_the_sources_its_family_publishes(datasets, source, y
     assert merged_download._cited(merged)[0] == [source]
     assert {ref for ref, _date in rows} == {source}
     assert (min(date for _, date in rows), max(date for _, date in rows)) == years
+
+
+@pytest.mark.parametrize("lost", [False, True], ids=["read", "lost"])
+def test_a_merge_that_loses_its_breadth_read_is_degraded(lost):
+    """Without Wikidata, which its family does not publish, the merge ties the census with the
+    World Bank, and only the variables' whole breadth settles it."""
+    served = {
+        f"{sv}|country/IND": [_counted(own, 2000, 2009), _counted(_WIKIDATA, 2001, 2008)]
+        for sv, own in ((resubmit.FEMALE_SV, _CENSUS), (resubmit.MALE_SV, _OTHER))
+    }
+    graph = resubmit.gender_fold_graph()
+    graph._obs.update(served)
+    reads: list[Sequence[str]] = []
+
+    def breadth(stat_vars: Sequence[str], *, deadline: float | None) -> dict[str, dict[str, int]]:
+        reads.append(stat_vars)
+        return {} if lost else {sv: {_CENSUS: 1, _OTHER: 9} for sv in stat_vars}
+
+    entries = [
+        ResubmitIdentityEntry(
+            variable_text="people",
+            identity=BaseIdentity.model_validate(_people(gender)["identity"]),
+        )
+        for gender in ("Female", "Male")
+    ]
+    with (
+        _families(("people", _PEOPLE, [_CENSUS, _OTHER], ["gender"])),
+        bound_variable_breadth(breadth, refuse_unread=False, on_fallback=_note_breadth_fallback),
+    ):
+        events = offline_events(
+            ResolveRequest(input=DatasetResubmitInput(entries=entries)),
+            graph=graph,
+            materialise_graph=member_walk_reader(graph),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+    (response,) = [event.response for event in events if isinstance(event, ResponseEvent)]
+    first, second = response.parts
+    assert first.spec.spec_id == second.spec.spec_id
+    assert reads
+    if not lost:
+        assert merged_download._cited(first.spec)[0] == [_OTHER]
+    (done,) = [event for event in events if isinstance(event, DoneEvent)]
+    assert done.degraded_leg is lost
 
 
 def test_a_merge_its_family_publishes_no_source_of_leaves_its_parts_apart():
