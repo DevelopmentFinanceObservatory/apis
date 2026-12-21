@@ -6,21 +6,27 @@ import json
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
+from dfo_data_tools.platform.web import app as web_app
 from tests.apis.v2 import conformance
 
 DOCUMENT = {
     "openapi": "3.1.0",
+    "x-common-problem-codes": {"codes": ["internal_error"]},
     "paths": {
         "/v2/things/{id}": {
             "get": {
                 "operationId": "getThing",
+                "x-problem-codes": ["not_found"],
                 "responses": {
                     "200": {
                         "description": "A thing.",
                         "headers": {
                             "ETag": {"required": True, "schema": {"type": "string"}},
                             "X-Count": {"$ref": "#/components/headers/Count"},
+                            "x-dfo-commit": {"schema": {"type": "string"}},
+                            "x-dfo-trace-id": {"schema": {"type": "string"}},
                         },
                         "content": {
                             "application/json": {"schema": {"$ref": "#/components/schemas/Thing"}},
@@ -55,13 +61,14 @@ DOCUMENT = {
             },
             "Problem": {
                 "type": "object",
-                "properties": {"code": {"type": "string"}},
-                "required": ["code"],
+                "properties": {"code": {"type": "string"}, "status": {"type": "integer"}},
+                "required": ["code", "status"],
             },
         },
     },
 }
 THING = {"ETag": '"1"', "content-type": "application/json"}
+PROBLEM = {"content-type": "application/problem+json"}
 
 
 def _kinds(
@@ -71,17 +78,19 @@ def _kinds(
     *,
     path: str = "/v2/things/a1",
     raw: bytes | None = None,
+    composed: bool = False,
 ) -> list[str]:
     content = raw if raw is not None else json.dumps(body).encode() if body is not None else b""
     response = httpx.Response(status, headers=headers, content=content)
-    found = conformance.check("GET", path, response, document=DOCUMENT)
+    found = conformance.check("GET", path, response, document=DOCUMENT, composed=composed)
     return [v.kind for v in found]
 
 
 def test_a_conforming_answer_has_no_violations():
     assert _kinds(200, {**THING, "X-Count": "3"}, {"id": "a1"}) == []
     assert _kinds(304, {}) == []
-    assert _kinds(404, {"content-type": "application/problem+json"}, {"code": "not_found"}) == []
+    assert _kinds(404, PROBLEM, {"code": "not_found", "status": 404}) == []
+    assert _kinds(500, PROBLEM, {"code": "internal_error", "status": 500}) == []
 
 
 def test_the_most_literal_template_wins():
@@ -114,9 +123,15 @@ def test_the_most_literal_template_wins():
         pytest.param(
             500,
             {"content-type": "application/json"},
-            {"code": "x"},
+            {"code": "internal_error", "status": 500},
             "content_type",
             id="default-problem-media",
+        ),
+        pytest.param(
+            409, PROBLEM, {"code": "edit_conflict", "status": 409}, "problem_code", id="code"
+        ),
+        pytest.param(
+            404, PROBLEM, {"code": "not_found", "status": 500}, "problem_status", id="status"
         ),
         pytest.param(
             304,
@@ -129,6 +144,31 @@ def test_the_most_literal_template_wins():
 )
 def test_a_breach_is_reported_by_kind(status, headers, body, kind):
     assert _kinds(status, headers, body) == [kind]
+
+
+@pytest.mark.parametrize(
+    ("cache_control", "missing"),
+    [
+        pytest.param("no-store", ["x-dfo-commit", "x-dfo-trace-id"], id="private"),
+        pytest.param("public, max-age=60", ["x-dfo-commit"], id="shared-cacheable"),
+    ],
+)
+def test_a_composed_app_answer_carries_its_outer_headers(cache_control, missing):
+    headers = {**THING, "Cache-Control": cache_control}
+    assert _kinds(200, headers, {"id": "a1"}) == []
+    response = httpx.Response(200, headers=headers, content=b'{"id": "a1"}')
+    found = conformance.check("GET", "/v2/things/a1", response, document=DOCUMENT, composed=True)
+    assert [(v.kind, v.detail) for v in found] == [("missing_header", name) for name in missing]
+
+
+def test_only_an_app_with_the_composed_outer_layer_is_composed():
+    app = FastAPI()
+    assert not conformance.is_composed(app)
+    # `create_app` installs this layer on every app it composes.
+    web_app._install_trace_id_outermost_middleware_stack(
+        app, commit="c", caller=web_app._caller_settings_from_env()
+    )
+    assert conformance.is_composed(app)
 
 
 def test_a_non_json_body_is_not_validated():
@@ -145,6 +185,8 @@ def test_an_undeclared_path_is_a_violation_unless_the_route_is_missing():
     assert _kinds(200, THING, {"id": "a1"}, path="/v2/other") == ["undeclared_path"]
     assert _kinds(404, {}, path="/v2/other") == []
     assert _kinds(200, {}, path="/elsewhere") == []
+    assert conformance.in_scope("/internal/graph/other")
+    assert not conformance.in_scope("/internal/graph")
 
 
 def test_an_undeclared_method_is_a_violation():

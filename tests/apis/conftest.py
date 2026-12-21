@@ -5,7 +5,9 @@ segments returns from the hook at once.
 The hook wraps the two transports that carry every in-process request: Starlette's
 `TestClient` transport, under every `TestClient` and subclass, and `httpx.ASGITransport`, under
 `httpx.AsyncClient`. Status, content type and headers are checked when the response arrives;
-the body when the test has read the whole of it, so streamed responses keep streaming.
+the body when the test has read the whole of it, so streamed responses keep streaming. A
+response from an app that `create_app` composed (`conformance.is_composed`) must also carry the
+`x-dfo-` headers its response declares.
 
 `DFO_V2_CONFORMANCE` selects the mode: `off`; `report`, which appends each violation as a JSON
 line to the file `DFO_V2_CONFORMANCE_REPORT` names (one file per xdist worker, merged into it
@@ -77,22 +79,29 @@ def _decoded(response: httpx.Response, body: bytes | None) -> bytes | None:
     return None
 
 
-def _record(method: str, path: str, response: httpx.Response, body: bytes | None) -> None:
+def _record(
+    method: str, path: str, response: httpx.Response, body: bytes | None, *, composed: bool
+) -> None:
     if ALL in _exempt or path in _exempt:
         _counts["exempted"] += 1
         return
     _counts["checked"] += 1
     body = _decoded(response, body)
     _collected.extend(
-        conformance.check_parts(method, path, response.status_code, response.headers, body)
+        conformance.check_parts(
+            method, path, response.status_code, response.headers, body, composed=composed
+        )
     )
 
 
 # `TestClient` runs on the `httpx2` fork when it is installed, so its streams subclass that
 # module's base.
 class _CheckedStream(testclient.httpx.SyncByteStream):
-    def __init__(self, inner: Any, request: httpx.Request, response: httpx.Response) -> None:
+    def __init__(
+        self, inner: Any, request: httpx.Request, response: httpx.Response, *, composed: bool
+    ) -> None:
         self._inner, self._request, self._response = inner, request, response
+        self._composed = composed
         self._done = False
 
     def __iter__(self) -> Iterator[bytes]:
@@ -105,7 +114,13 @@ class _CheckedStream(testclient.httpx.SyncByteStream):
     def _finish(self, body: bytes | None) -> None:
         if not self._done:
             self._done = True
-            _record(self._request.method, self._request.url.path, self._response, body)
+            _record(
+                self._request.method,
+                self._request.url.path,
+                self._response,
+                body,
+                composed=self._composed,
+            )
 
     def close(self) -> None:
         self._finish(None)
@@ -113,8 +128,11 @@ class _CheckedStream(testclient.httpx.SyncByteStream):
 
 
 class _AsyncCheckedStream(httpx.AsyncByteStream):
-    def __init__(self, inner: Any, request: httpx.Request, response: httpx.Response) -> None:
+    def __init__(
+        self, inner: Any, request: httpx.Request, response: httpx.Response, *, composed: bool
+    ) -> None:
         self._inner, self._request, self._response = inner, request, response
+        self._composed = composed
         self._done = False
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
@@ -127,18 +145,28 @@ class _AsyncCheckedStream(httpx.AsyncByteStream):
     def _finish(self, body: bytes | None) -> None:
         if not self._done:
             self._done = True
-            _record(self._request.method, self._request.url.path, self._response, body)
+            _record(
+                self._request.method,
+                self._request.url.path,
+                self._response,
+                body,
+                composed=self._composed,
+            )
 
     async def aclose(self) -> None:
         self._finish(None)
         await self._inner.aclose()
 
 
-def _wrapped(request: httpx.Request, response: httpx.Response, *, sync: bool) -> httpx.Response:
+def _wrapped(
+    request: httpx.Request, response: httpx.Response, *, app: object, sync: bool
+) -> httpx.Response:
     if not conformance.in_scope(request.url.path):
         return response
     stream = _CheckedStream if sync else _AsyncCheckedStream
-    response.stream = stream(response.stream, request, response)
+    response.stream = stream(
+        response.stream, request, response, composed=conformance.is_composed(app)
+    )
     return response
 
 
@@ -147,12 +175,12 @@ if MODE != "off":
     _async_handle = httpx.ASGITransport.handle_async_request
 
     def _handle_request(self: _TestClientTransport, request: httpx.Request) -> httpx.Response:
-        return _wrapped(request, _sync_handle(self, request), sync=True)
+        return _wrapped(request, _sync_handle(self, request), app=self.app, sync=True)
 
     async def _handle_async_request(
         self: httpx.ASGITransport, request: httpx.Request
     ) -> httpx.Response:
-        return _wrapped(request, await _async_handle(self, request), sync=False)
+        return _wrapped(request, await _async_handle(self, request), app=self.app, sync=False)
 
     _TestClientTransport.handle_request = _handle_request
     httpx.ASGITransport.handle_async_request = _handle_async_request

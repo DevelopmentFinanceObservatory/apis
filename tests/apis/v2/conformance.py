@@ -8,6 +8,13 @@ document marks them `required`, and matching their schema when present. Bodies o
 types (event streams, CSV, PNG, HTML) are left unvalidated. A `default` response covers only
 statuses of 400 and above, since every operation's `default` is a problem.
 
+A problem body's `status` equals the HTTP status, and its `code` is one the operation lists in
+`x-problem-codes` or one of the document's `x-common-problem-codes`. A response from the
+composed app (`composed=True`, see `is_composed`) also carries each of `COMPOSED_HEADERS` its
+response declares, since the composed app's outer layer sets them and the `/v2` app alone does
+not. That layer leaves `x-dfo-trace-id` off a response a shared cache may store, one whose
+`Cache-Control` holds `public`.
+
 The conftest beside this module applies `check` to every response a test receives.
 """
 
@@ -23,12 +30,25 @@ from typing import Any
 import httpx
 import jsonschema
 
+from dfo_data_tools.platform.web import app as web_app
 from tests.apis.v2.support import STRICT_CONTRACT
 
 # A path under one of these prefixes that matches no template is itself a violation.
-SCOPED_PREFIXES = ("/v2", "/internal/presentation")
+SCOPED_PREFIXES = ("/v2", "/internal/presentation", "/internal/graph")
 _METHODS = frozenset({"get", "put", "post", "delete", "patch", "head", "options", "trace"})
 _MAX_SCHEMA_ERRORS = 5
+COMPOSED_HEADERS = frozenset({"x-dfo-commit", "x-dfo-trace-id"})
+_TRACE_ID = "x-dfo-trace-id"
+# `create_app` replaces the app's `build_middleware_stack` with this function's closure, which
+# adds the layer that sets `COMPOSED_HEADERS`.
+_COMPOSED_STACK = f"{web_app._install_trace_id_outermost_middleware_stack.__qualname__}.<locals>."
+
+
+def is_composed(app: object) -> bool:
+    """Whether `app` is an app `create_app` composed, whose outer layer sets
+    `COMPOSED_HEADERS`."""
+    stack = getattr(app, "build_middleware_stack", None)
+    return getattr(stack, "__qualname__", "").startswith(_COMPOSED_STACK)
 
 
 MODES = frozenset({"off", "report", "enforce"})
@@ -85,6 +105,7 @@ class _Contract:
             path.split("/")[1] for path in (*document.get("paths", {}), *SCOPED_PREFIXES)
         )
         self._validators: dict[int, jsonschema.Draft202012Validator] = {}
+        self.common_codes = frozenset(document.get("x-common-problem-codes", {}).get("codes", ()))
 
     @functools.lru_cache(maxsize=4096)  # noqa: B019 - one instance per document, kept for the run
     def match(self, path: str) -> tuple[str, Mapping[str, Any]] | None:
@@ -138,7 +159,7 @@ def in_scope(path: str, *, document: Mapping[str, Any] | None = None) -> bool:
         return False
     if contract.match(path) is not None:
         return True
-    return any(path == p or path.startswith(f"{p}/") for p in SCOPED_PREFIXES)
+    return any(path.startswith(f"{p}/") for p in SCOPED_PREFIXES)
 
 
 def check(
@@ -147,6 +168,7 @@ def check(
     response: httpx.Response,
     *,
     document: Mapping[str, Any] | None = None,
+    composed: bool = False,
 ) -> list[Violation]:
     """Every way `response` to `method path` breaks the contract `document`, by default the
     strict one. The body is validated only when `response` has been read."""
@@ -155,7 +177,13 @@ def check(
     except httpx.ResponseNotRead:
         body = None
     return check_parts(
-        method, path, response.status_code, response.headers, body, document=document
+        method,
+        path,
+        response.status_code,
+        response.headers,
+        body,
+        document=document,
+        composed=composed,
     )
 
 
@@ -167,8 +195,10 @@ def check_parts(
     body: bytes | None,
     *,
     document: Mapping[str, Any] | None = None,
+    composed: bool = False,
 ) -> list[Violation]:
-    """`check` over a response's parts; `body` is None when it was not read."""
+    """`check` over a response's parts; `body` is None when it was not read. `composed` says
+    the response came from the composed app, which sets `COMPOSED_HEADERS`."""
     contract = _contract(document)
     method = method.lower()
     headers = httpx.Headers(headers)
@@ -201,20 +231,24 @@ def check_parts(
         return [violation(operation_id, "undeclared_status", f"declared: {keys}")]
     entry = contract.resolve(entry)
 
-    found = _header_violations(contract, entry, headers)
-    found += _content_violations(contract, entry, headers, body, head=method == "head")
+    found = _header_violations(contract, entry, headers, composed=composed)
+    found += _content_violations(
+        contract, operation, status, entry, headers, body, head=method == "head"
+    )
     return [violation(operation_id, kind, detail) for kind, detail in found]
 
 
 def _header_violations(
-    contract: _Contract, entry: Mapping[str, Any], headers: httpx.Headers
+    contract: _Contract, entry: Mapping[str, Any], headers: httpx.Headers, *, composed: bool
 ) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
+    shared = "public" in (t.strip().lower() for t in headers.get("cache-control", "").split(","))
     for name, raw in entry.get("headers", {}).items():
         spec = contract.resolve(raw)
         value = headers.get(name)
         if value is None:
-            if spec.get("required"):
+            outer = name.lower() in COMPOSED_HEADERS and not (shared and name.lower() == _TRACE_ID)
+            if spec.get("required") or (composed and outer):
                 found.append(("missing_header", name))
             continue
         schema = spec.get("schema")
@@ -270,6 +304,8 @@ def _is_json(media: str) -> bool:
 
 def _content_violations(
     contract: _Contract,
+    operation: Mapping[str, Any],
+    status: int,
     entry: Mapping[str, Any],
     headers: httpx.Headers,
     body: bytes | None,
@@ -297,7 +333,25 @@ def _content_violations(
     except ValueError as error:
         return [("body_not_json", str(error))]
     errors = sorted(contract.validator(schema).iter_errors(instance), key=lambda e: e.json_path)
-    return [
+    found = [
         ("body_schema", f"{error.json_path}: {_explain(error)}")
         for error in errors[:_MAX_SCHEMA_ERRORS]
     ]
+    if status >= 400 and media == "application/problem+json" and isinstance(instance, dict):
+        found += _problem_violations(contract, operation, status, instance)
+    return found
+
+
+def _problem_violations(
+    contract: _Contract, operation: Mapping[str, Any], status: int, problem: Mapping[str, Any]
+) -> list[tuple[str, str]]:
+    """A problem whose `status` is not the HTTP status, or whose `code` the operation does not
+    list in `x-problem-codes` and the document does not list as common."""
+    found: list[tuple[str, str]] = []
+    if problem.get("status") != status:
+        found.append(("problem_status", f"body status {problem.get('status')!r}"))
+    code = problem.get("code")
+    listed = contract.common_codes | frozenset(operation.get("x-problem-codes", ()))
+    if code not in listed:
+        found.append(("problem_code", f"{code!r} is not in x-problem-codes"))
+    return found
