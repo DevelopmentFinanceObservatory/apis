@@ -1,7 +1,7 @@
 {
  "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
  "consumer": "contract",
- "contract_sha256": "714b452a7eba54af35291a358dcf3e7e665b18fe3690de6aed1e43551e46451f",
+ "contract_sha256": "4d9e1e98fe99af3bf0375b157897def16c86ebb4eef80b615d188a754988adfc",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -2110,7 +2110,7 @@
    "member": "CatalogueAnswer.scope",
    "read_by": "sdk-python website",
    "v1_paths": "scope",
-   "v2_home": "answer.refusal.next: GET /v2, or route 15 GET /v2/graph/node/members?id=<place>&relation=variable",
+   "v2_home": "answer.refusal.next: GET /v2/graph/node?kind=source, or route 15 GET /v2/graph/node/members?id=<place>&relation=variable",
    "v2_path": ""
   },
   {

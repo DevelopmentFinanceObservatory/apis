@@ -13,6 +13,8 @@ A fixture with `"apply_edits": true` applies an edit (set, clear or both) to its
 when no `set_edits` rule matches, so roles merge by key as the contract design section 5 says. Route 4 answers
 the problem named in an `X-Mock-Fault` header (capacity_exhausted or model_unavailable) so a
 replay can see the two 503s of journey (i), which the mock has no load or model to cause.
+With `X-Mock-Fault: undrawn`, a PATCH that is stored answers the 204 the service sends when it
+cannot draw the new state.
 """
 
 from __future__ import annotations
@@ -269,6 +271,8 @@ class World:
     answers_today: int = 0
     builds_today: int = 0
     components_today: int = 0
+    component_writes: Counter = field(default_factory=Counter)
+    """The component writes of each signed-in subject that count by the day."""
 
     def dataset(self, sid: str) -> dict | None:
         return self.fixture["datasets"].get(sid) or self.derived.get(sid)
@@ -2077,6 +2081,8 @@ def post_components(ctx: Ctx) -> Response:
     drawn, bad = draw(ctx, data)
     if bad:
         return bad
+    if owner and (bad := daily_write(ctx)):
+        return bad
     ctx.world.component_seq += 1
     cid = ulid("comp_", f"{ctx.world.name}/{ctx.world.component_seq}")
     expires = drawn.pop("_expires", None)
@@ -2133,6 +2139,20 @@ def post_components(ctx: Ctx) -> Response:
         component["revision"] = 2
         stored_write(component)
     return response
+
+
+def daily_write(ctx: Ctx) -> Response | None:
+    """Count one component write of a signed-in subject by the day, or refuse it at the limit.
+    The curator's token is first-party, which has no daily limit."""
+    if ctx.curator:
+        return None
+    limit = SPEC["x-limits"]["signed-in"]["component_writes"]["day"]
+    if ctx.world.component_writes[ctx.subject] >= limit:
+        return ctx.problem(
+            "allowance_exhausted", f"{limit} component writes a day.", retry_after=43200
+        )
+    ctx.world.component_writes[ctx.subject] += 1
+    return None
 
 
 def component_or_problem(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
@@ -2256,18 +2276,26 @@ def write_key(ctx: Ctx, id: str, patch: dict | None = None) -> tuple:
 
 
 def writable(ctx: Ctx, id: str, *, curated: bool = False) -> tuple[dict | None, Response | None]:
-    """The component a write names, for its owner, or with `curated` for a curator, once the
-    write has an If-Match."""
+    """The component a write names, for its owner, or with `curated` for a curator."""
     component = ctx.world.components.get(id)
     if component is None or not (owns(ctx, component) or (curated and may_write(ctx, component))):
         return None, ctx.problem("not_found", f"No component of yours has the id {id}.")
-    if component.get("withdrawn"):
-        return None, ctx.problem("component_withdrawn", "The component was withdrawn.")
-    if not ctx.request.headers.get("if-match"):
-        return None, ctx.problem(
-            "precondition_required", "Send If-Match with the ETag of the revision you change."
-        )
     return component, None
+
+
+def withdrawn(ctx: Ctx, component: dict) -> Response | None:
+    if component.get("withdrawn"):
+        return ctx.problem("component_withdrawn", "The component was withdrawn.")
+    return None
+
+
+def unconditional(ctx: Ctx) -> Response | None:
+    """The refusal of a write with no If-Match."""
+    if ctx.request.headers.get("if-match"):
+        return None
+    return ctx.problem(
+        "precondition_required", "Send If-Match with the ETag of the revision you change."
+    )
 
 
 def edit_conflict(ctx: Ctx, component: dict) -> Response:
@@ -2332,8 +2360,10 @@ def has_live_item(world: World, items: list[str], pins: dict[str, int]) -> bool:
 
 
 def patched(ctx: Ctx, component: dict, patch: dict) -> Response:
-    """The answer to a stored `patch`: an unpublish answers 204 with no representation."""
-    if patch.get("published") is False:
+    """The answer to a stored `patch`: an unpublish, and a patch whose new state is not drawn,
+    answer 204 with no representation."""
+    undrawn = ctx.request.headers.get("x-mock-fault") == "undrawn"
+    if patch.get("published") is False or undrawn:
         headers = {
             "ETag": withdrawal_validator(component),
             "Cache-Control": f"{CACHE['no-store']}, no-transform",
@@ -2357,7 +2387,18 @@ def patch_component(ctx: Ctx, id: str) -> Response:
     if bad := listed_refusal(ctx, data):
         return bad
     component, bad = writable(ctx, id, curated=data.keys() == {"listed"})
-    if bad:
+    if bad or (bad := withdrawn(ctx, component)):
+        return bad
+    kind = component["revs"][-1]["kind"]
+    if kind == "citation":
+        return ctx.problem("request_invalid", "A citation is not revised. DELETE removes it.")
+    if data.get("require_snapshot") and not (kind == "page" and data.get("fix")):
+        return ctx.problem(
+            "request_invalid",
+            "Use require_snapshot with fix on a page.",
+            pointer="/require_snapshot",
+        )
+    if bad := unconditional(ctx):
         return bad
     key = write_key(ctx, id, data)
     if (wrote := ctx.world.writes.get(key)) is not None:
@@ -2368,19 +2409,12 @@ def patch_component(ctx: Ctx, id: str) -> Response:
     if bad := stale(ctx, component):
         return bad
     body = copy.deepcopy(component["revs"][-1])
-    if body["kind"] == "citation":
-        return ctx.problem("request_invalid", "A citation is not revised. DELETE removes it.")
+    takedown = data == {"published": False} and body["published"]
     if data.get("kind", body["kind"]) != body["kind"]:
         return ctx.problem(
             "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
         )
     fix, strict = data.pop("fix", False), data.pop("require_snapshot", False)
-    if strict and body["kind"] != "page":
-        return ctx.problem(
-            "request_invalid",
-            "Use require_snapshot with fix on a page.",
-            pointer="/require_snapshot",
-        )
     if fix:
         fix_source(body)
     for k, v in data.items():
@@ -2425,6 +2459,8 @@ def patch_component(ctx: Ctx, id: str) -> Response:
                 "Every page item must have a fixed revision.",
                 pointer="/require_snapshot",
             )
+    if not takedown and (bad := daily_write(ctx)):
+        return bad
     body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
     for item, revision in body.get("_pins", {}).items():
@@ -2445,10 +2481,12 @@ def patch_component(ctx: Ctx, id: str) -> Response:
 def delete_component(ctx: Ctx, id: str) -> Response:
     if bad := token_refusal(ctx):
         return bad
+    component, bad = writable(ctx, id)
+    if bad or (bad := unconditional(ctx)):
+        return bad
     key = write_key(ctx, id)
     if key not in ctx.world.writes:
-        component, bad = writable(ctx, id)
-        if bad or (bad := stale(ctx, component)):
+        if bad := withdrawn(ctx, component) or stale(ctx, component):
             return bad
         component["withdrawn"] = True
         ctx.world.writes[key] = state_part(component)

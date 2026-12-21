@@ -1248,6 +1248,86 @@ def test_the_chart_tool_makes_the_idempotency_key_for_each_call():
     assert "idempotency" not in tools.lower().replace("idempotenthint", "")
 
 
+def test_only_a_bare_unpublish_of_a_published_component_is_not_counted_by_the_day():
+    client, here, tag = published_note()
+    used = mock_server.WORLDS[client.base_url.path.split("/")[2]].component_writes
+    subject, made = next(iter(used.items()))
+    assert made == 1
+    steps = [
+        ({"published": False}, 0),
+        ({"published": False}, 1),
+        ({"published": True}, 1),
+        ({"published": False, "title": "a"}, 1),
+        ({"title": "b"}, 1),
+        ({"published": True}, 1),
+    ]
+    for body, counted in steps:
+        before = used[subject]
+        answer = revise(client, here, tag, body)
+        assert answer.status_code in (200, 204), (body, answer.text)
+        assert used[subject] - before == counted, body
+        tag = answer.headers["etag"]
+    # A page's fix counts beside published false, whether or not it fixes anything.
+    page = client.post(
+        "components",
+        json={"kind": "page", "items": []},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    before = used[subject]
+    fixed = {"published": False, "fix": True}
+    path = f"components/{page.json()['id']}"
+    assert revise(client, path, page.headers["etag"], fixed).status_code == 204
+    assert used[subject] - before == 1
+
+    used[subject] = 500
+    refused = revise(client, here, tag, {"published": False, "title": "c"})
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert revise(client, here, tag, {"published": False}).status_code == 204
+
+
+def test_a_component_write_is_refused_in_the_order_the_service_checks_it():
+    client, here, tag = published_note()
+    assert client.delete(here, headers=OWNER | {"If-Match": tag}).status_code == 204
+    for match, code in (
+        ({}, "precondition_required"),
+        ({"If-Match": '"0000000000000000"'}, "component_withdrawn"),
+    ):
+        refused = client.delete(here, headers=OWNER | match)
+        assert refused.json()["code"] == code, refused.text
+
+    chart = client.post(
+        "components",
+        json={"kind": "line", "source": {"dataset": R01["roles"]}},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    ).json()
+    source = {"dataset": R01["roles"], "version": chart["drawn_on"]["version"]}
+    citation = client.post(
+        "components",
+        json={"kind": "citation", "source": source},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert citation.status_code == 201, citation.text
+    merge = OWNER | {"Content-Type": "application/merge-patch+json"}
+    for id, body in ((citation.json()["id"], {"title": "a"}), (chart["id"], STRICT_CHART)):
+        for match in ({}, {"If-Match": '"0000000000000000"'}):
+            refused = client.patch(f"components/{id}", json=body, headers=merge | match)
+            assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid"), body
+
+
+STRICT_CHART = {"fix": True, "require_snapshot": True}
+
+
+def test_a_stored_patch_that_cannot_be_drawn_answers_204():
+    client, here, tag = published_note()
+    undrawn = OWNER | {"X-Mock-Fault": "undrawn"}
+    stored = revise(client, here, tag, {"title": "a"}, undrawn)
+    assert (stored.status_code, stored.content) == (204, b""), stored.text
+    read = client.get(here, headers=OWNER)
+    assert read.json()["title"] == "a"
+    assert read.headers["etag"].startswith(stored.headers["etag"][:-1])
+    assert revise(client, here, stored.headers["etag"], {"title": "b"}).status_code == 200
+
+
 def test_the_two_503s_of_journey_i_are_served():
     name = world("J")
     for code in ("capacity_exhausted", "model_unavailable"):

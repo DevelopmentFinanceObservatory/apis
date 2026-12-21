@@ -74,7 +74,7 @@ CandidateSet.ordering,A,"parts[].candidates, in order",parts[].candidates[].data
 CandidateSet.specs,A,parts[].candidates,parts[].candidates[].dataset.id,sequence,,ai sdk-python sdk-typescript website,parts[].candidates.specs,
 CandidateSet.truncated,A,parts[].candidates_total beside the listed candidates: more readings exist when it exceeds them; tests/apis/v2/answer/test_expand.py::test_readings_run_in_resolver_order_up_to_the_cap holds the cases,,,derived,ai sdk-python sdk-typescript,parts[].candidates.truncated,
 CatalogueAnswer.kind,A,"answer.status = declined, refusal.code catalogue_question",refusal.code,value,,website,,
-CatalogueAnswer.scope,R,"answer.refusal.next: GET /v2, or route 15 GET /v2/graph/node/members?id=<place>&relation=variable",,,,sdk-python website,scope,
+CatalogueAnswer.scope,R,"answer.refusal.next: GET /v2/graph/node?kind=source, or route 15 GET /v2/graph/node/members?id=<place>&relation=variable",,,,sdk-python website,scope,
 ConversionCurrency.base_year_max,R,route 7 GET /v2/datasets/{id}/options axis=currency: constant.base_years.to; axis=base_year&currency=<code>: the last item,route 7,id,,ai sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].base_year_max,
 ConversionCurrency.base_year_min,R,route 7 GET /v2/datasets/{id}/options axis=currency: constant.base_years.from; axis=base_year&currency=<code>: the first item,route 7,id,,ai sdk-python website,parts[].spec.resolved.unit_conversion.currencies[].base_year_min,
 ConversionCurrency.code,R,route 7 GET /v2/datasets/{id}/options axis=currency: id,route 7,id,,ai sdk-python sdk-typescript website,parts[].spec.resolved.unit_conversion.currencies[].code,
