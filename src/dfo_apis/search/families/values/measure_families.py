@@ -61,6 +61,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_family,
     query_family,
 )
+from dfo_data_tools.indexes.statvar_members.logged import UNINDEXED
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 if TYPE_CHECKING:
@@ -841,7 +842,15 @@ def _measure_family_rows(
 
 
 def log_refused_election(exc: SourceNotInFamily) -> None:
-    logger.warning("dataset election refused: %s (candidates %r)", exc, exc.candidates)
+    """Log the source a refused election was bound to, named only where the code index declares
+    its dataset. Any other can be a posted pin, the caller's text."""
+    index = get_index()
+    source = exc.source if index.dataset_of(exc.source) in index.datasets else UNINDEXED
+    logger.warning(
+        "dataset election refused: no matching row is published by %r (candidates %r)",
+        source,
+        exc.candidates,
+    )
 
 
 def query_bound_values(query: FamilyQuery) -> dict[str, list[str]]:

@@ -30,12 +30,15 @@ from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
 from dfo_apis.search.models.spec.observations import (
     SpecObservations,
 )
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
+from dfo_apis.search.models.terms.grammar import BindingValue
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.models.terms.statvar import DateRange
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
@@ -47,12 +50,15 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     ObsFacetFixture,
     build_materialise_double,
+    materialise_double_from_obs,
+    member_walk_reader,
     offline_events,
     offline_resolve,
 )
 from tests.apis.search.test_dataset_election_grid import index  # noqa: F401  (fixture)
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph
+from tests.fixtures import FakeGraph, fixture_provenance_names
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -324,6 +330,41 @@ def test_a_latest_merge_across_places_counts_the_year_each_variable_elects_over_
     assert merged.resolved.headline == alone.resolved.headline
 
 
+def _time_slot(spec: Spec) -> list[tuple[int | None, int | None]]:
+    """The years each time window slot of `spec` states."""
+    bindings = [slot.binding for slot in spec.resolved.slots if slot.key.axis == "when"]
+    windows = [b.value.time_window for b in bindings if isinstance(b, BindingValue)]
+    return [(w.start_year, w.end_year) for w in windows if w is not None]
+
+
+@pytest.mark.usefixtures("index")
+@pytest.mark.parametrize(
+    ("window", "years"),
+    [({"latest": True}, (2021, 2021)), ({"include": []}, (2019, 2021))],
+    ids=["latest", "stated"],
+)
+def test_a_merge_states_the_years_its_plan_serves_in_its_time_slot(monkeypatch, window, years):
+    """Uganda's part comes first and its grants end in 2020, a year before Kenya's."""
+    patch_coverage(
+        monkeypatch,
+        [
+            ("sole_a", "usd", _DEU, _UGA, [2019, 2020]),
+            ("sole_a", "usd", _DEU, _KEN, [2020, 2021]),
+        ],
+        role_names={"sole_a": _FLOW},
+        facet_metadata={"usd": _USD},
+    )
+
+    merged, alone = _merged_and_resubmitted(
+        [_flow_identity("A", place, **window) for place in (_UGA, _KEN)],
+        graph=_flow_graph(),
+        mode="buffered",
+        materialise_graph=_flow_reader(),
+    )
+
+    assert _time_slot(merged) == _time_slot(alone) == [years]
+
+
 @pytest.mark.parametrize("mode", ["buffered", "streamed"])
 def test_a_standard_merge_at_one_place_counts_both_variables(mode):
     """India's female and male population, a standard answer at one place, merge into one
@@ -342,6 +383,118 @@ def test_a_standard_merge_at_one_place_counts_both_variables(mode):
     assert merged.resolved.download == alone.resolved.download
     assert merged.resolved.download is not None and merged.resolved.download.series == 2
     assert merged.resolved.coverage == alone.resolved.coverage
+
+
+_CENSUS, _WDI = "dc/base/IndiaCensus", "dc/base/WorldDevelopmentIndicators"
+
+
+def _cited(spec: Spec) -> tuple[list[str], ResolvedFacet | None, DateRange | None]:
+    """The sources, provenance facet and dates `spec` states."""
+    resolved = spec.resolved
+    return (
+        [source.ref for source in resolved.trace.resolved_sources],
+        (resolved.facets or {}).get("provenance"),
+        resolved.stat_vars.data_date_range,
+    )
+
+
+def _served(source: str, *years: str) -> list[dict[str, object]]:
+    """One observation group of `source` with a point in each of `years`."""
+    return [
+        {
+            "facetId": source,
+            "provenanceId": source,
+            "earliestDate": years[0],
+            "latestDate": years[-1],
+            "obsCount": len(years),
+            "dates": list(years),
+            "values": [float(year) for year in years],
+        }
+    ]
+
+
+@pytest.mark.parametrize("mode", ["buffered", "streamed"])
+def test_a_merge_of_two_sources_cites_the_one_its_rows_come_from(
+    mode, bind_catalogue, serve_catalogue
+):
+    """The census counts India's women over 2001 to 2021 and the World Bank its men over 1960
+    to 1990. The merged answer elects the census alone."""
+    catalogue = listing(fixture_provenance_names(_CENSUS, _WDI))
+    bind_catalogue(catalogue)
+    serve_catalogue(catalogue)
+    served = {
+        f"{resubmit.FEMALE_SV}|country/IND": _served(_CENSUS, "2001", "2011", "2021"),
+        f"{resubmit.MALE_SV}|country/IND": _served(_WDI, "1960", "1990"),
+    }
+    graph = resubmit.gender_fold_graph()
+    graph._obs.update(served)
+    identities = [
+        resubmit.gender_entry("Female", resubmit.FEMALE_SV, window=None).identity,
+        resubmit.gender_entry("Male", resubmit.MALE_SV, window=None).identity,
+    ]
+
+    merged, alone = _merged_and_resubmitted(
+        identities,
+        graph=graph,
+        mode=mode,
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    _graph, materialise_sdmx = materialise_double_from_obs(served)
+    observations, _codes = _merged_preview(
+        identities,
+        mode=mode,
+        graph=graph,
+        materialise_graph=member_walk_reader(graph),
+        materialise_sdmx=materialise_sdmx,
+    )
+
+    sources, provenance, dates = _cited(merged)
+    assert (sources, provenance, dates) == _cited(alone)
+    assert sources == [_CENSUS]
+    assert provenance is not None and provenance.ref == _CENSUS
+    assert dates == DateRange(start="2001", end="2021")
+    # The rows themselves, read through the same clients a download reads them through.
+    rows = [(s.facet["provenance"].ref, p.date) for s in observations.series for p in s.points]
+    assert {source for source, _date in rows} == set(sources)
+    years = sorted(date for _source, date in rows)
+    assert DateRange(start=years[0], end=years[-1]) == dates
+
+
+@pytest.mark.usefixtures("index")
+@pytest.mark.parametrize("mode", ["buffered", "streamed"])
+@pytest.mark.parametrize("pinned", [False, True], ids=["elected-source", "bound-source"])
+def test_a_merge_of_one_source_states_the_dates_of_the_group_it_elects(monkeypatch, mode, pinned):
+    """Sector A's USD grants run over 2019 to 2021 and sector B's EUR grants over 2023 and
+    2024, both from one source. The merged answer elects the USD group alone and states its unit,
+    and a source the caller bound stays stated as bound."""
+    patch_coverage(
+        monkeypatch,
+        [
+            ("sole_a", "usd", _DEU, _KEN, [2019, 2020, 2021]),
+            ("sole_b", "eur", _DEU, _KEN, [2023, 2024]),
+        ],
+        role_names={"sole_a": _FLOW, "sole_b": _FLOW},
+        facet_metadata={"usd": _USD, "eur": _EUR},
+    )
+    identities = [_flow_identity(sector, _KEN) for sector in "AB"]
+    if pinned:
+        facets = {"provenance": {"state": "value", "ref": grid.BROAD}}
+        identities = [
+            BaseIdentity.model_validate({**i.model_dump(exclude_none=True), "facets": facets})
+            for i in identities
+        ]
+
+    merged, alone = _merged_and_resubmitted(
+        identities, graph=_flow_graph(), mode=mode, materialise_graph=_flow_reader()
+    )
+
+    sources, provenance, dates = _cited(merged)
+    assert (sources, provenance, dates) == _cited(alone)
+    assert dates == DateRange(start="2019", end="2021")
+    assert provenance is not None
+    assert (provenance.ref, provenance.basis == "bound") == (grid.BROAD, pinned)
+    assert merged.resolved.facets == alone.resolved.facets
+    assert merged.resolved.facets["unit"].ref == "USD"
 
 
 _USD = FacetMetadata(provenance_id=grid.BROAD, unit="USD", observation_period="P1Y")

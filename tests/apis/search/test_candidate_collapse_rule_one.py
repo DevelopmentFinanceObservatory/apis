@@ -171,3 +171,22 @@ def test_an_unconfirmed_twin_is_no_stand_in(monkeypatch) -> None:
 
     assert [spec.spec_id for spec in specs] == [stand_in.spec_id]
     assert [warning.code for warning in state.warnings] == ["elected_shape_no_data"]
+
+
+@pytest.mark.parametrize(
+    ("left_out", "codes"),
+    [(True, ["elected_shape_no_data"]), (False, [])],
+    ids=["left-out", "lone"],
+)
+def test_a_lone_breakdown_beside_one_left_out_warns(monkeypatch, left_out, codes) -> None:
+    """The breakdown answers for the elected one, which has no data. Where another breakdown
+    with data fell in no dataset family, the answer warns that it stands in."""
+    breakdown = make_spec(_STAND_IN_SV, "breakdown", "country/KEN")
+    grounded = grounded_candidates((breakdown, _STAND_IN_SV, _shape("breakdown"), "breakdown"))
+
+    specs, state = settle(
+        monkeypatch, _no_data_state(), dataclasses.replace(grounded, left_out=left_out)
+    )
+
+    assert [spec.spec_id for spec in specs] == [breakdown.spec_id]
+    assert [warning.code for warning in state.warnings] == codes

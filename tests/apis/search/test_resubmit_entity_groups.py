@@ -31,6 +31,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit import resolve_spec_resubmit
@@ -157,9 +158,9 @@ def test_a_group_naming_no_graph_node_drops(caplog):
             "observationAbout",
             TRIANGLE[:2],
             None,
-            "dropped group NorthernTriangle: members differ",
+            "dropped group NorthernTriangle on role observationAbout: members differ",
         ),
-        ("origin", TRIANGLE, None, "dropped group NorthernTriangle on role origin"),
+        ("origin", TRIANGLE, None, "dropped 1 group on role origin"),
     ],
     ids=["graph_members_match", "graph_members_differ", "role_unbound"],
 )
@@ -178,7 +179,7 @@ def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
     assert {entity.ref for entity in spec.resolved.entities} == set(TRIANGLE)
     expected = {"observationAbout": kept} if kept is not None else None
     assert spec.resolved.entity_groups == expected
-    assert (logged in caplog.text) if logged else "dropped group" not in caplog.text
+    assert (logged in caplog.text) if logged else "resubmit dropped" not in caplog.text
 
 
 _EU_NODE = "EuropeanUnion"
@@ -542,8 +543,8 @@ def test_a_group_on_a_role_bound_to_its_total_is_read_as_that_total(
     assert [(g.dcid, g.label, g.total, g.member_dcids) for g in named] == expected
 
 
-class _LabelsTimeOut(FakeGraph):
-    """`_AFRICA_GRAPH`'s nodes, whose label read runs out of time. Records each read."""
+class _LabelsFail(FakeGraph):
+    """`_AFRICA_GRAPH`'s nodes, whose label read fails, quoting its ids. Records each read."""
 
     def __init__(self) -> None:
         super().__init__(nodes=_AFRICA_GRAPH._nodes)
@@ -551,7 +552,7 @@ class _LabelsTimeOut(FakeGraph):
 
     def node_labels_batch(self, dcids):
         self.label_reads.append(list(dcids))
-        raise TimeoutError("the label read ran out of time")
+        raise GraphInfraError(f"no labels for {dcids}")
 
 
 @pytest.mark.parametrize(
@@ -562,11 +563,11 @@ class _LabelsTimeOut(FakeGraph):
     ],
 )
 def test_a_lost_label_read_keeps_a_group_read_as_its_total(
-    role_entities, kept, label_reads, declare_regions
+    role_entities, kept, label_reads, declare_regions, caplog
 ):
     """A group read as its total takes the total's label, so its dcid stays out of the label
     read and a lost label read keeps it. A group read as its members needs the graph's
-    label, and the lost read drops it."""
+    label, and the lost read drops it, logged without the id it did not confirm."""
     declare_regions({"africa": _AFRICA_MEMBERS})
     shape, entity = _ROLE_ENTITIES["destination"]
     _spec_id, identity = build_spec_identity(
@@ -576,12 +577,13 @@ def test_a_lost_label_read_keeps_a_group_read_as_its_total(
         identity=identity,
         entity_groups={"destination": EntityGroup(ref="africa", label="Posted")},
     )
-    graph = _LabelsTimeOut()
+    graph = _LabelsFail()
 
     named = resubmit_named_groups(payload, graph=graph, deadline=None)
 
     assert [(g.dcid, g.label, g.total) for g in named] == kept
     assert graph.label_reads == label_reads
+    assert "africa" not in caplog.text
 
 
 def test_a_node_the_graph_gives_no_label_keeps_the_posted_label_on_both_doors(declare_regions):
@@ -604,3 +606,70 @@ def test_a_node_the_graph_gives_no_label_keeps_the_posted_label_on_both_doors(de
     assert (group.dcid, group.label) == ("africa", "the continent")
     assert item is not None
     assert (item.group.ref, item.group.label) == ("africa", "the continent")
+
+
+_TYPED = "callerTypedThisText"
+
+
+@pytest.mark.parametrize(
+    ("role", "group"),
+    [
+        pytest.param(
+            "observationAbout",
+            EntityGroup(label=_TYPED, whole_of=["official"], total=_TYPED),
+            id="whole",
+        ),
+        pytest.param("origin", EntityGroup(ref=_TYPED, label=_TYPED), id="unbound-role"),
+        pytest.param("observationAbout", EntityGroup(label=_TYPED, total=_TYPED), id="total"),
+        pytest.param("observationAbout", EntityGroup(label=_TYPED), id="no-node"),
+        pytest.param("observationAbout", EntityGroup(ref=_TYPED, label=_TYPED), id="unknown-node"),
+    ],
+)
+def test_a_dropped_group_logs_its_role_without_the_callers_text(role, group, caplog):
+    caplog.set_level(logging.DEBUG)
+    shape, entity = _ROLE_ENTITIES["observationAbout"]
+    _spec_id, identity = build_spec_identity(
+        shape, [], entities=[entity(dcid) for dcid in TRIANGLE], open_roles=()
+    )
+    payload = ResubmitIdentityPayload(identity=identity, entity_groups={role: group})
+
+    assert resubmit_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
+
+    (record,) = [r for r in caplog.records if r.name == resubmit_named_groups.__module__]
+    assert role in record.getMessage()
+    assert _TYPED not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        pytest.param(EntityGroup(label=_TYPED), id="no-node"),
+        pytest.param(EntityGroup(ref=_TYPED, label=_TYPED), id="unknown-node"),
+        pytest.param(EntityGroup(group_id=_TYPED, label=_TYPED), id="unknown-group-id"),
+    ],
+)
+def test_a_dropped_set_logs_without_the_callers_text(group, caplog):
+    caplog.set_level(logging.DEBUG)
+    recorded = AskedSet(role="observationAbout", group=group, members=list(TRIANGLE))
+
+    graph = FakeGraph(nodes=_NODES)
+    assert confirmed_named_sets([recorded], graph=graph, deadline=None) == [None]
+
+    assert [r.name for r in caplog.records].count(confirmed_named_sets.__module__) == 1
+    assert _TYPED not in caplog.text
+
+
+@pytest.mark.parametrize("ref", [NODE, _TYPED], ids=["graph-node", "unknown"])
+def test_a_dropped_group_is_named_only_where_the_graph_holds_its_node(ref, caplog):
+    caplog.set_level(logging.DEBUG)
+    shape, entity = _ROLE_ENTITIES["observationAbout"]
+    _spec_id, identity = build_spec_identity(
+        shape, [], entities=[entity("country/KEN")], open_roles=()
+    )
+    group = EntityGroup(ref=ref, label=_TYPED)
+    payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})
+
+    assert resubmit_named_groups(payload, graph=FakeGraph(nodes=_NODES), deadline=None) == ()
+
+    assert (ref in caplog.text) is (ref == NODE)
+    assert _TYPED not in caplog.text

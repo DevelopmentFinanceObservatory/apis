@@ -1216,12 +1216,14 @@ class _GroundedCandidates:
     (`phase_shared.national_currency_refusal`), it was read within a composite's
     population that no scope minting the composite states (`reading.decide_read_scope`), or
     no dataset family holds it (`FamilyUnplaced`). The last two leave `failed_refusal` None
-    and fail closed (`phase_answer.failed_closed`)."""
+    and fail closed (`phase_answer.failed_closed`). `left_out` is whether an alternate no
+    dataset family holds was left out beside the kept ones."""
 
     entries: Mapping[str, _GroundedCandidate]
     answer_t0: int
     failed: _Candidate | None
     failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
+    left_out: bool = False
 
     def __getitem__(self, spec_id: str) -> _GroundedCandidate:
         return self.entries[spec_id]
@@ -1402,7 +1404,9 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
 
     restate_scope_warning(state, list(entries.values()))
     _warn_for_candidates(state, prep, groundworks, grounded)
-    return _GroundedCandidates(entries=entries, answer_t0=answer_t0, failed=None)
+    return _GroundedCandidates(
+        entries=entries, answer_t0=answer_t0, failed=None, left_out=unplaced is not None
+    )
 
 
 def _warn_for_candidates(

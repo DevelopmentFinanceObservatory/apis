@@ -1014,7 +1014,8 @@ def test_each_walk_logs_one_info_line_naming_how_the_cache_served_it(
         )
     } == {
         "spec_id": "sp_kenya",
-        "five_tuple": "Person/lifeExpectancy/measuredValue/-/-",
+        # The index holds no life expectancy variable and none of people.
+        "five_tuple": "unindexed/unindexed/measuredValue/-/-",
         "truncated": "False",
         "proven_complete": "True",
         "full_read": "False",
