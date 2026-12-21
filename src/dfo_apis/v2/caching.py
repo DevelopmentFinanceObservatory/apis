@@ -52,15 +52,18 @@ def cached_response(
     media_type: str = "application/json",
     tags: Iterable[str] = (),
     validator_on_no_store: bool = False,
+    etag_state: str | None = None,
 ) -> Response:
     """`body` as a `200` in `cache`, or a bodiless `304` when the class has a validator and
-    the request's `If-None-Match` names it."""
+    the request's `If-None-Match` names it. With `etag_state`, the hex state part of an
+    owner's component validator, the `ETag` is that part followed by the body's digest."""
     headers = {"Cache-Control": cache.cache_control}
     if unique := dict.fromkeys(tags):
         headers["Cache-Tag"] = ",".join(unique)
     if cache is CacheClass.NO_STORE and not validator_on_no_store:
         return Response(body, media_type=media_type, headers=headers)
-    headers["ETag"] = strong_etag(body)
+    digest = strong_etag(body)
+    headers["ETag"] = digest if etag_state is None else f'"{etag_state}{digest[1:-1]}"'
     if _none_match(request.headers.get("if-none-match"), headers["ETag"]):
         return Response(status_code=304, headers=headers)
     return Response(body, media_type=media_type, headers=headers)

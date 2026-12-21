@@ -52,6 +52,8 @@ class Write:
     `saved` names the sources among them that the component or its page shows already. Such a
     source is kept by the rule of `v2_versions.SavedFrames`, so an expired input does not refuse
     it. Any other kept source, and every citation, needs each of its inputs unexpired.
+    When `checked` is false, the write records no version, so it reads, keeps and refuses none,
+    and `settle` with `checked` false leaves the component's `hold` rows and draw as they are.
     `counts` comes from the caller's policy at admission. A withdrawal has no
     sources or counts.
     """
@@ -63,6 +65,7 @@ class Write:
     keep: bool
     saved: tuple[str, ...] = ()
     keep_existing: bool = False
+    checked: bool = True
     moving: bool = False
     # The sources are already withdrawn or expired. They are recorded without a `hold` row, and
     # a withdrawn one settles as `withdrawn`.
@@ -82,6 +85,8 @@ class Write:
             raise ValueError("a saved source must be among the drawn sources")
         if self.unavailable and (self.keep or self.keep_existing or self.moving):
             raise ValueError("an unavailable source cannot be kept")
+        if not self.checked and (self.cite is not None or self.moving or self.unavailable):
+            raise ValueError("only a plain edit skips the retention check")
         if self.withdraw and (self.versions or self.counts or self.live_dataset_id):
             raise ValueError("a withdrawal has no sources or daily counts")
 
@@ -124,6 +129,8 @@ def reserve(
             elif write.unavailable:
                 versions, kept = v2_versions.input_closure(tx, write.versions), []
                 v2_versions.lock_input_versions(tx, versions)
+            elif not write.checked:
+                versions, kept = [], []
             elif keep:
                 versions, kept = _keep_versions(tx, write)
             else:
@@ -163,13 +170,16 @@ def settle(
     component_id: str,
     outcome: Literal["committed", "lost"],
     page_roots: tuple[str, ...] | None = None,
+    checked: bool = True,
     deadline: float | None = None,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional `hold` rows.
 
     A lost outcome creates a tombstone even if reserve has never run. A committed
     outcome checks for takedowns before updating the newest drawn state or citing.
-    A page keeps the inputs reachable from its surviving frame references. The connection
+    A page keeps the inputs reachable from its surviving frame references. An unchecked write
+    (`Write.checked`) settles without reading its versions and leaves the draw, its `hold` rows
+    and the live subscription as they are. The connection
     borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
     """
     total = None
@@ -204,7 +214,7 @@ def settle(
             result = Settlement(cast(SettlementState, row["state"]), withdrawal)
         else:
             result, total = _finish_reservation(
-                tx, component, row, outcome=outcome, page_roots=page_roots
+                tx, component, row, outcome=outcome, page_roots=page_roots, checked=checked
             )
             tx.execute(
                 "UPDATE datasets.component_settlement SET state = %s, withdrawn_version = %s "
@@ -479,6 +489,7 @@ def _finish_reservation(
     *,
     outcome: Literal["committed", "lost"],
     page_roots: tuple[str, ...] | None,
+    checked: bool,
 ) -> tuple[Settlement, int | None]:
     if outcome == "lost":
         recorded = cast(dict[str, dict[str, int]], row["counts"])
@@ -489,6 +500,15 @@ def _finish_reservation(
         ]
         component_counts.refund(tx, counts, day=cast(date, row["day"]))
         return Settlement("refunded"), None
+    if not checked and not row["withdraw"]:
+        # The draw is also the draw of this sequence, so `reconcile_page_holds` still finds it.
+        # A gap means an earlier write has yet to settle, and that write still records its draw.
+        tx.execute(
+            "UPDATE datasets.component_hold SET drawn_seq = %s "
+            "WHERE component_id = %s AND drawn_seq = %s",
+            (row["state_seq"], row["component_id"], cast(int, row["state_seq"]) - 1),
+        )
+        return Settlement("settled"), None
 
     versions = cast(list[str], row["versions"])
     withdrawals = v2_versions.withdrawals_of(tx, versions)

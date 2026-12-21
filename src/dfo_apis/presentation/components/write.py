@@ -134,6 +134,9 @@ class Edit(BaseModel):
     legacy: LegacyProjection | None = None
     move_excluded_versions: tuple[str, ...] = ()
     preserve_legacy_hold: bool = False
+    # False when the edit leaves the source, selection and page items as they are and the result
+    # is unpublished: the write then reads, keeps and refuses no version.
+    retention_checked: bool = True
 
     @model_validator(mode="after")
     def check_operation(self) -> Edit:
@@ -599,6 +602,7 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         else tuple(sorted(set(edit.saved_versions).intersection(versions))),
         keep=keep,
         keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
+        checked=edit.retention_checked,
         moving=edit.operation == "move",
         unavailable=unavailable,
         move_excluded_versions=edit.move_excluded_versions,
@@ -1073,6 +1077,7 @@ def _close_intent(
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
         page_roots=_page_roots(presentation, intent, deadline=deadline) if committed else None,
+        checked=intent.edit.retention_checked,
         deadline=deadline,
     )
     if result.withdrawal is not None:

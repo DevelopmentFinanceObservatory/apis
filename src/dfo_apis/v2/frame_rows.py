@@ -4,6 +4,7 @@ rows past the component bound `select_limit_exceeded`."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -12,11 +13,18 @@ import pyarrow as pa
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment
 from dfo_apis.presentation.components import row_projection
-from dfo_apis.presentation.components.selection import SelectionRejected
+from dfo_apis.presentation.components.selection import (
+    ROW_ENVELOPE_BYTES,
+    SelectionRejected,
+    bounded_rows,
+    envelope_bytes,
+)
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+
+logger = logging.getLogger(__name__)
 
 
 def _labels_unavailable() -> ProblemError:
@@ -45,10 +53,16 @@ def page_enrichment(runtime: DatasetsRuntime, table: pa.Table, *, deadline: floa
 
 
 def served_rows(
-    runtime: DatasetsRuntime, rows: Sequence[Mapping[str, object]]
+    runtime: DatasetsRuntime,
+    rows: Sequence[Mapping[str, object]],
+    *,
+    component: str | None = None,
 ) -> list[dict[str, Any]]:
     """A component's `payload.rows` (`row_projection.served_rows`), with the label read
-    stopping at the deadline route 11's page read takes (`definition.sdmx_deadline`).
+    stopping at the deadline route 11's page read takes (`definition.sdmx_deadline`). A read
+    of `component` refused for the bound logs `component_rows_over_bound` at warning with
+    the component, its projected rows and their bytes (`selection.envelope_bytes`), so a card
+    whose labels outgrew the bound is found.
 
     Raises:
         ProblemError: `503 service_unavailable` as `page_enrichment`, and
@@ -59,10 +73,22 @@ def served_rows(
     deps = runtime.definition_deps()
     deadline = sdmx_deadline(runtime.settings.definition_timeout_seconds)
     try:
-        return row_projection.served_rows(deps.enrichment, deps.code_index, rows, deadline=deadline)
+        projected = row_projection.projected_rows(
+            deps.enrichment, deps.code_index, rows, deadline=deadline
+        )
     except GraphReadError:
         raise _labels_unavailable() from None
+    try:
+        return bounded_rows(projected)
     except SelectionRejected as exc:
+        if component is not None:
+            logger.warning(
+                "component_rows_over_bound component=%s rows=%d bytes=%d bound=%d",
+                component,
+                len(projected),
+                envelope_bytes(projected),
+                ROW_ENVELOPE_BYTES,
+            )
         raise ProblemError("select_limit_exceeded", detail=exc.detail, pointer="/select") from None
 
 

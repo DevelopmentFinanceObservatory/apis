@@ -60,6 +60,7 @@ from tests.apis.v2.test_component_write_routes_live import (
     SAVED_FRAME_ROW,
     SavedFrames,
     _writer_client,
+    saved_frame_read,
 )
 from tests.apis.v2.test_components_routes import _client
 from tests.apis.v2.token_support import install_signer
@@ -1018,7 +1019,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     historical = client.get(f"/v2/components/{old_id}?revision=1&expand=items")
     assert historical.status_code == 200, historical.text
     (item,) = historical.json()["items"]
-    assert (len(item["payload"]["rows"]), frames.reads[-1]) == (1, (1, _OTHER))
+    assert saved_frame_read(item["payload"]["rows"]) == (1.0, _OTHER)
     assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     assert "legacy_saved_items" not in historical.json()
     # The page reads as it was recorded. The map records a revision v1 replaced as fixed.
@@ -1029,7 +1030,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
         assert head.json()["items"] == []
     else:
         (replacement,) = head.json()["items"]
-        assert (len(replacement["payload"]["rows"]), frames.reads[-1]) == (1, (2, _DERIVED))
+        assert saved_frame_read(replacement["payload"]["rows"]) == (2.0, _DERIVED)
 
 
 @pytest.mark.live
@@ -1225,7 +1226,7 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
 
     assert result.status_code == 200, result.text
     (item,) = result.json()["items"]
-    assert (len(item["payload"]["rows"]), frames.reads[-1][1]) == (1, _OTHER)
+    assert saved_frame_read(item["payload"]["rows"])[1] == _OTHER
     assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     baseline = {"version": _OTHER, "revision": 1, "since": start}
     if transition == "switch-withdraw":
@@ -1615,7 +1616,7 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
         prior = client.get(f"/v2/components/{page}?revision=1&expand=items")
         assert prior.status_code == 200, prior.text
         (item,) = prior.json()["items"]
-        assert (len(item["payload"]["rows"]), frames.reads[-1][1]) == (1, _DERIVED)
+        assert saved_frame_read(item["payload"]["rows"])[1] == _DERIVED
 
     withdrawn = client.get(f"/v2/components/{slot}?revision=1")
     assert withdrawn.status_code == 410, withdrawn.text
@@ -1643,6 +1644,6 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
         result = client.get(f"/v2/components/{legacy_id}?revision={revision}&expand=items")
         assert result.status_code == 200, result.text
         (item,) = result.json()["items"]
-        assert (len(item["payload"]["rows"]), frames.reads[-1][1]) == (1, version)
+        assert saved_frame_read(item["payload"]["rows"])[1] == version
         assert ("component", page) in _holders(store, version)
     assert _preflight_legacy_reader(presentation) == [*_MAPPED, _WITHDRAWALS]

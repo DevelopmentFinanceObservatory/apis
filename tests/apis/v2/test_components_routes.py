@@ -175,6 +175,7 @@ def _client(
     gzip=False,
     legacy_frames=None,
     raise_server_exceptions=True,
+    enrichment=None,
 ):
     principals = Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),))
     settings = CallerSettings()
@@ -186,7 +187,8 @@ def _client(
         settings=SimpleNamespace(definition_timeout_seconds=30),
         # A component's rows read their labels from the graph, which knows no node here.
         definition_deps=lambda: SimpleNamespace(
-            enrichment=SimpleNamespace(lookup=lambda refs, **_: {ref: {} for ref in refs}),
+            enrichment=enrichment
+            or SimpleNamespace(lookup=lambda refs, **_: {ref: {} for ref in refs}),
             code_index=None,
         ),
         admission=Admission(
@@ -485,18 +487,24 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
     ids=["fits", "near-bound", "stored-over", "projected-over"],
 )
 def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
-    mapped_component, monkeypatch, cell_bytes, label_bytes, refused, near
+    mapped_component, monkeypatch, caplog, cell_bytes, label_bytes, refused, near
 ):
     """Three rows of `cell_bytes` each, naming a recipient whose label has `label_bytes`: the
     pass's check of a mapped v1 card refuses it past the 2 MiB row envelope exactly when the
     `/v2` read of its rows does, measured on the rows the read sends, labels included. A card
-    it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with labels."""
+    it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with labels.
+    The component's read refused for the bound logs the card and the projected size."""
     from dfo_apis.presentation.components import component_pass
-    from dfo_apis.presentation.components.selection import SelectionRejected, envelope_bytes
+    from dfo_apis.presentation.components.row_projection import projected_rows
+    from dfo_apis.presentation.components.selection import (
+        ROW_ENVELOPE_BYTES,
+        SelectionRejected,
+        envelope_bytes,
+    )
     from dfo_apis.v2 import component_render
     from dfo_apis.v2.frame_rows import served_rows
 
-    _, legacy = mapped_component
+    store, legacy = mapped_component
     shown = ShownRows(
         columns=("stat_var", "financingRecipient", "time_period", "value", "unit", "note"),
         rows=tuple(
@@ -563,6 +571,33 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
         size, rows = results
         assert size == envelope_bytes(rows)
         assert (size > component_pass.NEAR_BOUND_BYTES) == near
+
+    read = _client(store, legacy_frames=legacy, enrichment=labels.enrichment).get(
+        f"/v2/components/{NOTE}"
+    )
+    assert read.status_code == (422 if refused else 200), read.text
+    logged = [
+        record.args
+        for record in caplog.records
+        if record.getMessage().startswith("component_rows_over_bound ")
+    ]
+    if refused:
+        assert read.json()["code"] == "select_limit_exceeded"
+    if refused and label_bytes:
+        # Stored rows past the bound are refused before they are projected, without the log.
+        projected = projected_rows(
+            labels.enrichment,
+            None,
+            legacy.rows(
+                SimpleNamespace(editing_state=state),
+                FrameRef(spec_id="spec_example", content_version="version_example"),
+            ),
+            deadline=None,
+        )
+        assert logged == [(NOTE, 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)]
+        assert envelope_bytes(projected) > ROW_ENVELOPE_BYTES
+    else:
+        assert logged == []
 
 
 @pytest.mark.parametrize(
@@ -746,6 +781,8 @@ def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit
     refused = client.get(path, headers=headers())
     assert refused.json()["code"] == "select_limit_exceeded"
     assert refused.headers["etag"] == refused.json()["current"]
+    # A read has no body, so its problem points into none.
+    assert "pointer" not in refused.json()
     assert "etag" not in client.get(path).headers
 
 
@@ -773,6 +810,26 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
             first, second = response.json()["items"]
             assert first == NOTE and second["id"] == OTHER
             assert NOTE in response.headers["cache-tag"].split(",")
+
+
+def test_an_expanded_page_stops_drawing_items_once_its_body_cannot_fit(monkeypatch):
+    """The first item alone passes the bound, so the read refuses the page without drawing
+    the second."""
+    from dfo_apis.v2 import components
+
+    draw = components.attach_drawing
+    drawn: list[str] = []
+
+    def spy(body, component, **options):
+        drawn.append(component.id)
+        return draw(body, component, **options)
+
+    monkeypatch.setattr(components, "attach_drawing", spy)
+    monkeypatch.setattr(components, "ROW_ENVELOPE_BYTES", 10)
+    response = _client(Store()).get(f"/v2/components/{PAGE}?expand=items")
+    assert (response.status_code, response.json()["code"]) == (422, "select_limit_exceeded")
+    assert "pointer" not in response.json()
+    assert drawn == [PAGE, NOTE]
 
 
 def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
@@ -853,6 +910,8 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     ]
     assert response.headers["etag"] != current.headers["etag"]
     assert response.headers["cache-tag"] == NOTE + ",cv_" + "1" * 32
+    # Its rows carry labels read when served, so it is short-lived as the current read is.
+    assert response.headers["cache-control"] == current.headers["cache-control"]
     assert (
         client.get(
             path + "?revision=1&format=csv", headers={"If-None-Match": response.headers["etag"]}

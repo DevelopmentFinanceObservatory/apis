@@ -175,17 +175,20 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
 
     Raises:
         ProblemError: `400 request_invalid` for an `X-API-Key` header, which `/v2` does not
-            read, or a repeated `Authorization`; `401` for a credential that is unsupported
+            read, or a repeated `Authorization`, with `parameter` naming the header; `401` for a credential that is unsupported
             or invalid.
     """
     if request.headers.getlist("x-api-key"):
         raise ProblemError(
             "request_invalid",
             detail="/v2 reads no X-API-Key header. Send the visitor token in Authorization.",
+            parameter="X-API-Key",
         )
     authorization = request.headers.getlist("authorization")
     if len(authorization) > 1:
-        raise ProblemError("request_invalid", detail="Send one Authorization header.")
+        raise ProblemError(
+            "request_invalid", detail="Send one Authorization header.", parameter="Authorization"
+        )
     if not authorization:
         return None
     auth = authorization[0].strip()

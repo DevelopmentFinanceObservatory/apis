@@ -22,6 +22,7 @@ component, an old id that is not a card's, and a component with no exact origina
 from __future__ import annotations
 
 import asyncio
+import functools
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -126,6 +127,11 @@ def _owns(caller: V2Caller, revision: ComponentRevision) -> bool:
     return _owner(caller) == (revision.owner_kind, revision.owner)
 
 
+def _may_write(caller: V2Caller, component: ComponentRevision) -> bool:
+    """Whether `caller` may write `component`: its owner, or a curator of a public one."""
+    return _owns(caller, component) or (component.public and caller.may("listed"))
+
+
 def _missing() -> ProblemError:
     return ProblemError("not_found", detail="No readable component has that ID or revision.")
 
@@ -227,9 +233,38 @@ def validator_cache_control(cache: CacheClass) -> str:
     return f"{cache.cache_control}, no-transform"
 
 
+STATE_HEX = 16
+"""The hex width of an owner validator's state part."""
+
+_OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
+
+
+def state_part(component: ComponentRevision) -> str:
+    """The state part of an owner's validators of `component`: a digest of its id and stored
+    `state_seq`, the sequence a write compares as its `base_seq`, so the stored row alone
+    computes it and a drawing that changes leaves it unchanged."""
+    return strong_etag(
+        encoded(["withdraw", component.id, component.state_seq]), hex_chars=STATE_HEX
+    )[1:-1]
+
+
+def withdrawal_validator(component: ComponentRevision) -> str:
+    """The withdrawal validator of `component`, its state part alone as one strong tag. An
+    owner's representation `ETag` is that part followed by the body's digest."""
+    return f'"{state_part(component)}"'
+
+
+def matched_state(if_match: str) -> str | None:
+    """The state part an `If-Match` value names: one strong tag that is a withdrawal
+    validator or an owner's representation `ETag`, or `None` for any other value, a public
+    digest, a weak tag, a list or `*` included."""
+    matched = _OWNER_TAG.fullmatch(if_match.strip())
+    return matched.group(1) if matched else None
+
+
 def _add_withdrawal_validator(problem: ProblemError, component: ComponentRevision) -> None:
     """Allow an owner to withdraw an unavailable drawing against the current state."""
-    etag = strong_etag(encoded(["withdraw", component.id, component.state_seq]))
+    etag = withdrawal_validator(component)
     problem.headers = {
         **(problem.headers or {}),
         "Cache-Control": validator_cache_control(CacheClass.NO_STORE),
@@ -313,6 +348,22 @@ def _list(
     return result
 
 
+def _bodiless[**P](read: Callable[P, Response]) -> Callable[P, Response]:
+    """`read`, whose problems name no `pointer`: a component read has no request body for
+    one to point into, even where the failing check is the one a write's body runs."""
+
+    @functools.wraps(read)
+    def bodiless(*args: P.args, **kwargs: P.kwargs) -> Response:
+        try:
+            return read(*args, **kwargs)
+        except ProblemError as exc:
+            exc.pointer = None
+            raise
+
+    return bodiless
+
+
+@_bodiless
 def _get(
     *,
     store: DatasetStore,
@@ -409,14 +460,9 @@ def _get(
             preview=preview,
         )
     except ProblemError as exc:
-        if owner_default and exc.code in {
-            "binding_invalid",
-            "select_limit_exceeded",
-            "not_found",
-            "version_expired",
-            "version_replaced",
-            "version_withdrawn",
-        }:
+        # Whatever stops the drawing, a graph read that fails included, the owner's read
+        # carries the validator its takedown needs.
+        if owner_default:
             _add_withdrawal_validator(exc, selected)
         raise
     if tag:
@@ -451,6 +497,9 @@ def _get(
             }
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 historical_versions = equivalent_frame_versions(tx, sorted(frames))
+        # The expanded items' bytes so far, a lower bound of the body's size, so the read
+        # stops drawing items once the body cannot fit.
+        items_bytes = 0
         for position, (item, member_read) in enumerate(expanded, start=1):
             if member_read is None:
                 items.append(item.item_id)
@@ -478,6 +527,11 @@ def _get(
                     raise
                 items.append(item.item_id)
                 continue
+            items_bytes += _item_bytes(item_body)
+            if items_bytes > ROW_ENVELOPE_BYTES:
+                raise limited(
+                    "The component response must fit in 2 MiB. Read its items separately."
+                )
             items.append(item_body)
             if version is not None:
                 tags.append(version)
@@ -491,11 +545,13 @@ def _get(
             [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
             store=runtime.store,
         )
+    # Drawn rows carry labels read from the graph when served, so a response with rows, an
+    # older revision's CSV or PNG included, is short-lived.
     cache = (
         CacheClass.NO_STORE
         if not selected.public
         else CacheClass.SHORT
-        if selected.current or expand
+        if selected.current or expand or "payload" in body
         else CacheClass.STORED
     )
     match format_:
@@ -523,12 +579,30 @@ def _get(
         if owner_default:
             _add_withdrawal_validator(problem, selected)
         raise problem
+    # The validator of a caller who may write the component, its owner or a curator of a
+    # public one, leads with the stored state, which writes compare alone. Anyone else's is
+    # the body digest, which a hidden change of state leaves alone.
     result = cached_response(
-        request, raw_body, cache, media_type=media_type, tags=tags, validator_on_no_store=True
+        request,
+        raw_body,
+        cache,
+        media_type=media_type,
+        tags=tags,
+        validator_on_no_store=True,
+        etag_state=state_part(selected) if _may_write(caller, selected) else None,
     )
     result.headers["Cache-Control"] = validator_cache_control(cache)
     result.headers.update(_origin_headers(cache, window))
     return result
+
+
+def _item_bytes(item: Mapping[str, Any]) -> int:
+    """At most the bytes `item` adds to an expanded page's response: its encoding without the
+    drawn chart, which `_response_body` drops, and with its separator."""
+    payload = item.get("payload")
+    if isinstance(payload, dict) and "chart" in payload:
+        item = {**item, "payload": {k: v for k, v in payload.items() if k != "chart"}}
+    return len(encoded(item)) + 1
 
 
 def _response_body(body: dict[str, Any], *, chart: bool = False) -> dict[str, Any]:
@@ -547,6 +621,7 @@ def _response_body(body: dict[str, Any], *, chart: bool = False) -> dict[str, An
     return body
 
 
+@_bodiless
 def _legacy(
     *,
     store: DatasetStore,

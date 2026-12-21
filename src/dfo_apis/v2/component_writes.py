@@ -9,7 +9,7 @@ import unicodedata
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
-from functools import cache
+from functools import cache, partial
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -58,7 +58,10 @@ from dfo_apis.v2.components import (
     _owns,
     _run_read,
     component_href,
+    matched_state,
+    state_part,
     validator_cache_control,
+    withdrawal_validator,
 )
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.frame_rows import served_rows
@@ -216,7 +219,6 @@ def _check_selection(
     *,
     kind: str,
     state: dict[str, Any],
-    stored_selection: bool = False,
 ) -> None:
     """Refuse, before the write stores it, a selection that the component's read would refuse
     on `version`: one that draws no value, or whose rows, projected and bounded as the read
@@ -227,9 +229,7 @@ def _check_selection(
             `select_limit_exceeded` for one past the bound, and the label read's
             `service_unavailable` when the graph read fails.
     """
-    rows = stored_payload(
-        runtime, version, kind=kind, state=state, stored_selection=stored_selection
-    )["rows"]
+    rows = stored_payload(runtime, version, kind=kind, state=state)["rows"]
     if not rows:
         raise ProblemError(
             "binding_invalid", detail="The component selection draws no values.", pointer="/select"
@@ -278,6 +278,7 @@ def _candidate(
     key: str,
     current: ComponentRevision | None = None,
     items: tuple[PageItem, ...] = (),
+    items_changed: bool = False,
     preserve_legacy_hold: bool = False,
 ) -> Edit:
     identity = (current.owner_kind, current.owner) if current else _owner(caller)
@@ -305,6 +306,16 @@ def _candidate(
     saved: tuple[str, ...] = ()
     source = body.get("source") or {}
     prior = (current.editing_state.get("source") or {}) if current is not None else {}
+    # The retention check applies to a published result and to a change of source, selection or
+    # page items. An unpublish that keeps them stores no new drawing, whatever its version's
+    # state.
+    checked = (
+        current is None
+        or published
+        or items_changed
+        or source != prior
+        or body.get("select") != current.editing_state.get("select")
+    )
     if current is not None and (
         source == prior
         or (
@@ -317,22 +328,12 @@ def _candidate(
         selection_changed = body.get("select") != current.editing_state.get("select")
         if fixed is None and not selection_changed:
             fallback = current.fallback
-        if (
-            drawn is not None
-            and dataset is not None
-            and (
-                selection_changed
-                or (
-                    "intent" in body.get("select", {})
-                    and body.get("title") != current.editing_state.get("title")
-                )
-            )
-        ):
+        # Only a new selection changes the rows the read sends. A title or text edit projects
+        # nothing.
+        if selection_changed and drawn is not None and dataset is not None:
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 version = available_version(tx, dataset_id=dataset, version_id=drawn)
-            _check_selection(
-                runtime, version, kind=kind, state=body, stored_selection=not selection_changed
-            )
+            _check_selection(runtime, version, kind=kind, state=body)
     else:
         dataset, fixed, drawn = _source(runtime, body)
     kept = owner is not None and owner.kind != "guest"
@@ -352,6 +353,7 @@ def _candidate(
         drawn_on=drawn,
         fallback=fallback,
         preserve_legacy_hold=preserve_legacy_hold,
+        retention_checked=checked,
         versions=(drawn,) if kept and drawn is not None else (),
         saved_versions=saved,
         cite=fixed if cite_requested else None,
@@ -681,23 +683,6 @@ def _withdraw(
         raise _missing()
     match = _if_match(request)
     key = _request_key({"if_match": match})
-
-    def validator() -> str | None:
-        try:
-            return _plain(
-                request,
-                store=presentation,
-                runtime=runtime,
-                caller=caller,
-                component_id=component_id,
-                window=window,
-                legacy_frames=legacy_frames,
-            ).headers.get("etag")
-        except ProblemError as exc:
-            if exc.current and exc.headers and exc.headers.get("ETag") == exc.current:
-                return exc.current
-            raise
-
     try:
         with _write_errors(runtime):
             previous = replay_component_write(
@@ -712,9 +697,7 @@ def _withdraw(
             )
             if previous is None:
                 _authorized_edit(component, caller)
-                etag = validator()
-                if match != etag:
-                    raise _conflict(component_id, etag)
+                _check_state(component, match)
                 owner = _owner_model(_owner(caller))
                 write_component(
                     presentation=presentation,
@@ -732,7 +715,7 @@ def _withdraw(
                     ),
                 )
     except (EditConflict, LegacyOutOfDate):
-        raise _conflict(component_id, validator()) from None
+        raise _stale(presentation, component_id) from None
     return Response(
         status_code=204,
         headers={
@@ -743,22 +726,36 @@ def _withdraw(
     )
 
 
-def _current_validator(read: Callable[[], Response]) -> tuple[str | None, bool]:
-    """The validator an owner's plain read gives, and whether that read drew the component. A
-    read that cannot draw it answers its problem with the withdrawal validator in `ETag` and
-    `current`. Any other problem raises."""
-    try:
-        return read().headers.get("etag"), True
-    except ProblemError as exc:
-        if exc.current and exc.headers and exc.headers.get("ETag") == exc.current:
-            return exc.current, False
-        raise
+def _check_state(component: ComponentRevision, match: str) -> None:
+    """Refuse a write whose `If-Match` names a state other than the stored state of
+    `component` (`components.matched_state`). Only the state part counts, so a write never
+    draws the component to compare a validator, and a change in its drawing or labels alone
+    never refuses one.
+
+    Raises:
+        ProblemError: `412 edit_conflict` with the current withdrawal validator.
+    """
+    if matched_state(match) != state_part(component):
+        raise _conflict(component.id, withdrawal_validator(component))
 
 
-def _recovers(patch: Mapping[str, Any]) -> bool:
-    """Whether a patch may revise a component whose drawing is gone: it replaces `source` or
-    `select`, or sets `published` false."""
-    return "source" in patch or "select" in patch or patch.get("published") is False
+def _stale(presentation: DatasetStore, component_id: str) -> ProblemError:
+    """The conflict a write that lost a race to another write answers, with the withdrawal
+    validator of the state now stored."""
+    return _conflict(component_id, withdrawal_validator(_existing(presentation, component_id)))
+
+
+def _stored(*, presentation: DatasetStore, component_id: str, window: Window) -> Response:
+    """`204` for a stored change the answer sends no representation of, with the
+    withdrawal validator of the state now stored as its `ETag`."""
+    response = Response(
+        status_code=204,
+        headers={
+            "ETag": withdrawal_validator(_existing(presentation, component_id)),
+            "Cache-Tag": component_id,
+        },
+    )
+    return _success(response, window=window, status=204)
 
 
 def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]:
@@ -956,6 +953,7 @@ def _edit_batch(
     fix = patch.get("fix") is True
     require_snapshot = patch.get("require_snapshot") is True
     refs: tuple[PageItem, ...] | None = None
+    saved_refs: tuple[PageItem, ...] | None = None
     if component.kind == "page":
         with presentation.transaction(deadline=bounded_deadline(None)) as tx:
             legacy_share = component.editing_state.get("legacy_share_id")
@@ -965,7 +963,7 @@ def _edit_batch(
                 and current_alias(tx, legacy_share) != component.id
             ):
                 raise LegacyOutOfDate(legacy_share)
-            refs = _saved_items(tx, component)
+            refs = saved_refs = _saved_items(tx, component)
             if "items" in patch:
                 refs = _edited_items(tx, caller, component.id, refs, patch["items"])
     edits: list[Edit] = []
@@ -1007,6 +1005,7 @@ def _edit_batch(
         key=key,
         current=component,
         items=refs or (),
+        items_changed=refs != saved_refs,
         preserve_legacy_hold=preserve_legacy_hold,
     )
     if refs is not None and (root.owner is not None or preserve_legacy_hold):
@@ -1092,9 +1091,7 @@ def _revise(
                 batch=batch,
             )
             if written is None:
-                current, drawable = _current_validator(plain)
-                if match != current or not (drawable or _recovers(patch)):
-                    raise _conflict(component_id, current)
+                _check_state(component, match)
                 edits = _edit_batch(
                     runtime=runtime,
                     presentation=presentation,
@@ -1112,15 +1109,27 @@ def _revise(
                     replay_key=key if batch else None,
                 )
     except (EditConflict, LegacyOutOfDate):
-        raise _conflict(component_id, _current_validator(plain)[0]) from None
-    response = plain()
+        raise _stale(presentation, component_id) from None
+    stored = partial(_stored, presentation=presentation, component_id=component_id, window=window)
+    if patch.get("published") is False:
+        # An unpublish answers from the stored row, so a takedown never waits for a drawing.
+        return stored()
     if require_snapshot:
-        # The page is the last result in a fix batch.
+        # The page is the last result in a fix batch. Its stored revision confirms the fix.
         confirmed = written[-1]
-        if json.loads(bytes(response.body))["revision"] != confirmed.revision:
+        if _existing(presentation, component_id).revision != confirmed.revision:
             if confirmed.replayed:
-                raise _conflict(component_id, response.headers.get("etag"))
-            response = plain(revision=confirmed.revision)
+                raise _stale(presentation, component_id)
+            revision: int | None = confirmed.revision
+        else:
+            revision = None
+    else:
+        revision = None
+    try:
+        response = plain(revision=revision)
+    except ProblemError:
+        # The change is stored; a drawing that then fails does not turn it into an error.
+        return stored()
     return _success(response, window=window, status=200)
 
 

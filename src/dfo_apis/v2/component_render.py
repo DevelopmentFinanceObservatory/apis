@@ -101,7 +101,6 @@ def version_payload(
     kind: str,
     state: Mapping[str, Any],
     revision: ComponentRevision | None = None,
-    stored_selection: bool = False,
 ) -> dict[str, Any]:
     """Validate writes and render reads with the same bounded selector as live refresh. The
     selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
@@ -113,9 +112,9 @@ def version_payload(
         kind=kind,
         state=state,
         revision=revision,
-        stored_selection=stored_selection,
     )
-    return {**payload, "rows": served_rows(runtime, payload["rows"])}
+    component = revision.id if revision is not None else None
+    return {**payload, "rows": served_rows(runtime, payload["rows"], component=component)}
 
 
 def stored_payload(
@@ -125,7 +124,6 @@ def stored_payload(
     kind: str,
     state: Mapping[str, Any],
     revision: ComponentRevision | None = None,
-    stored_selection: bool = False,
 ) -> dict[str, Any]:
     """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
     included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value."""
@@ -146,7 +144,7 @@ def stored_payload(
                 intent=chart_intent(state),
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
-                stored_selection=revision is not None or stored_selection,
+                stored_selection=revision is not None,
             )
             result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
             if revision is not None:
@@ -368,7 +366,7 @@ def attach_drawing(
                 )
             with _frame_reader(runtime):
                 rows = legacy.rows(component, frame)
-            body["payload"] = {"rows": served_rows(runtime, rows)}
+            body["payload"] = {"rows": served_rows(runtime, rows, component=component.id)}
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(

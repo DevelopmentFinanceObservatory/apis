@@ -111,11 +111,33 @@ def served_rows(
         GraphReadError: the label read failed (`read_enrichment`).
         SelectionRejected: `limit_exceeded` for projected rows past the row or byte bound.
     """
+    return bounded_rows(projected_rows(lookup, code_index, rows, deadline=deadline))
+
+
+def projected_rows(
+    lookup: EnrichmentLookup,
+    code_index: CodeIndex | None,
+    rows: Sequence[Mapping[str, object]],
+    *,
+    deadline: float | None,
+) -> list[dict[str, Any]]:
+    """`rows` as route 11's JSON pages state them (`page_rows`), before the component bound
+    `served_rows` applies.
+
+    Raises:
+        GraphReadError: the label read failed (`read_enrichment`).
+    """
     if not rows:
         return []
     table = pa.Table.from_pylist([dict(row) for row in rows])
-    enrichment = read_enrichment(lookup, code_index, table, deadline=deadline)
-    return bounded_rows(page_rows(table, enrichment))
+    return page_rows(table, read_enrichment(lookup, code_index, table, deadline=deadline))
 
 
-__all__ = ["page_rows", "read_enrichment", "saved_card_rows", "served_rows", "stored_rows"]
+__all__ = [
+    "page_rows",
+    "projected_rows",
+    "read_enrichment",
+    "saved_card_rows",
+    "served_rows",
+    "stored_rows",
+]
