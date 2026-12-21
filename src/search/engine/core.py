@@ -727,7 +727,9 @@ def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
 def _routing_text(inp: ResolveInput | DescribeInput) -> str:
     """The text a request is routed to its binder on, which is what resolution reads: a
     raw-text request's query, a described dataset's id, else the canonical JSON of a parsed
-    or resubmitted request's input less `raw_query`, which is for echo only."""
+    or resubmitted request's input less `raw_query`, which is for echo only. A resubmitted
+    request's identities are validated first (`dataset_resubmit.validate_posted_identities`),
+    since the JSON writes each version 2 identity as its public definition."""
     if isinstance(inp, RawTextInput):
         return inp.query
     if isinstance(inp, DescribeInput):
@@ -877,6 +879,8 @@ async def _resolve_pipeline_events(
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
+    if isinstance(inp, DatasetResubmitInput):
+        dataset_resubmit.validate_posted_identities(inp)
     injected_binder = binder is not None
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 

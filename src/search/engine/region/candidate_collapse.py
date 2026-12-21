@@ -1119,8 +1119,8 @@ async def assemble_candidates(
     # loop, where the request deadline and other requests keep running.
     grounded = await asyncio.to_thread(ground_candidates, state, candidates)
     if grounded.failed is not None:
-        # The elected candidate's national-currency filtering refused, or it was read within
-        # a composite's population that no scope states.
+        # The elected candidate's national-currency filtering refused, it was read within a
+        # composite's population that no scope states, or no dataset family holds it.
         return failed_closed(
             state, mark, candidate=grounded.failed, refusal=grounded.failed_refusal
         )

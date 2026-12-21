@@ -3,7 +3,9 @@
 The code index gives the release's DFO rows with the datasets that publish them. The
 origin catalogue build of the same ingestion gives every other variable the graph serves,
 base and UN, with the `->*` arcs the graph answered for it, which the graph client serves
-again from that build. Both kinds of row go through one family builder
+again from that build. The release's series parts give the DFO provenances observing a
+variable the code index leaves out, such as OECD DAC1 on `Count_Person`. Both kinds of row
+go through one family builder
 (`dfo_data_tools.indexes.code_index.model.five_tuples.taxonomy_families_by_five_tuple`), so a
 five-tuple reads the same families from either source.
 """
@@ -14,10 +16,13 @@ import hashlib
 import json
 import subprocess
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import rfc8785
 
 from dfo_apis.stores.specs.runtime import TAXONOMY_FILES
@@ -31,7 +36,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 from dfo_data_tools.indexes.origin_catalogue.tables.families import VariableArcs
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
-from dfo_data_tools.release.format import Manifest
+from dfo_data_tools.release.format import LoadedRelease, Manifest, open_release
 
 
 def served_rows(
@@ -115,6 +120,29 @@ def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:
     return list(rows.values())
 
 
+def release_observers(
+    release: LoadedRelease, variables: Iterable[str]
+) -> dict[str, tuple[str, ...]]:
+    """The DFO provenances whose series in `release` observe each of `variables`, sorted.
+
+    Raises:
+        ValueError: the release has no series of one of `variables`.
+    """
+    wanted = sorted(variables)
+    series, facets = release.tables["series"], release.tables["facets"]
+    provenance: dict[Any, Any] = dict(
+        zip(facets["facet_id"].to_pylist(), facets["provenance"].to_pylist(), strict=True)
+    )
+    observers: dict[str, set[str]] = defaultdict(set)
+    for batch in series.select(["variable_measured", "facet_id"]).to_batches():
+        for variable in wanted:
+            held = batch.filter(pc.equal(batch["variable_measured"], pa.scalar(variable)))
+            observers[variable].update(provenance[f] for f in held["facet_id"].unique().to_pylist())
+    if missing := [variable for variable in wanted if not observers[variable]]:
+        raise ValueError(f"Release {release.manifest.release_id} has no series of {missing}")
+    return {variable: tuple(sorted(observers[variable])) for variable in wanted}
+
+
 def declared_datasets(index) -> frozenset[str]:
     """The datasets the release declares: those of the code index's dataset declarations
     and the listed datasets the index lists variables of (`listed_statvars`), such as World
@@ -149,6 +177,7 @@ def export_taxonomy(
     release: str,
     *,
     served: Iterable[StatVarRow] = (),
+    observers: Mapping[str, Collection[str]] | None = None,
     catalogue_build: str | None = None,
 ) -> dict:
     """Derive deterministic property and placement rules on one fixed graph release.
@@ -158,10 +187,17 @@ def export_taxonomy(
     the rows of declared datasets (`declared_datasets`) split by property set, and all
     other rows, base and UN, form one family whose properties are the union of theirs. A
     five-tuple whose rows carry no constraint property gets one family with no
-    properties. Where a five-tuple has several families, each records the constraint
+    properties. `observers` names the DFO provenances observing a variable outside the
+    index. The family holding the variable lists their datasets beside its own, and keeps
+    its id and its rows. Where a five-tuple has several families, each records the constraint
     values of its variables (`Family.variables`), by position in the taxonomy's list of
     them, and the taxonomy records the codes a broader code reads among them
-    (`Family.expansions`), which an election between the families reads."""
+    (`Family.expansions`), which an election between the families reads.
+
+    Raises:
+        ValueError: `release` is blank, or a variable of `observers` has no row in any
+            family, so the taxonomy would not list the datasets observing it.
+    """
     if not release.strip():
         raise ValueError("A named release is required")
     index = parse_index(payload)
@@ -177,6 +213,7 @@ def export_taxonomy(
             tables = {r.dataset for r in recipe.components if r.role == "bilateral"}
         if len(tables) == 1:
             anchors[ref] = next(iter(tables))
+    unread = set(observers or {})
     families: list[dict] = []
     recorded: dict[str, set[tuple[tuple[str, str], ...]]] = {}
     declared = declared_datasets(index)
@@ -186,7 +223,14 @@ def export_taxonomy(
     for shape, group in built.items():
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
         for family in group:
-            datasets = sorted(family.datasets)
+            own = sorted(family.datasets)
+            unread.difference_update(row.dcid for row in family.rows)
+            observing = {
+                index.dataset_of(provenance)
+                for row in family.rows
+                for provenance in (observers or {}).get(row.dcid, ())
+            }
+            datasets = sorted(observing.union(own))
             # An undeclared provenance cannot prove a fixed value.
             rules = {
                 name: dict(decl.invariants or {}) if (decl := index.datasets.get(name)) else {}
@@ -198,12 +242,12 @@ def export_taxonomy(
                 {
                     # The family of undeclared rows names no dataset, so a base provenance
                     # joining a later release keeps its id.
-                    "id": f"{datasets[0] if datasets and datasets[0] in declared else ''}@{key}",
+                    "id": f"{own[0] if own and own[0] in declared else ''}@{key}",
                     "five_tuple": key,
                     "properties": sorted(family.properties),
                     "datasets": datasets,
                     "composite_sources": sorted(
-                        ref for ref, table in anchors.items() if table in datasets
+                        ref for ref, table in anchors.items() if table in own
                     ),
                     "members": {
                         member: name
@@ -223,6 +267,8 @@ def export_taxonomy(
             )
             if len(group) > 1:
                 recorded[families[-1]["id"]] = {_key(row) for row in family.rows}
+    if unread:
+        raise ValueError(f"Observed variables in no family: {sorted(unread)}")
     # Each constraint map is listed once and families name theirs by position.
     table = sorted(set().union(*recorded.values()))
     position = {values: i for i, values in enumerate(table)}
@@ -249,12 +295,17 @@ def export_release(
     *,
     catalogue: str | None = None,
     catalogue_build: str | None = None,
+    release_root: str | None = None,
+    parts_dir: Path | None = None,
 ) -> dict:
     """Verify the compressed code index against the named release before export.
 
     `catalogue` is the base URI of the origin catalogue whose current build adds the
     variables the release serves outside its code index. That build must be
-    `catalogue_build` when one is named, and must have read the release's ingestion."""
+    `catalogue_build` when one is named, and must have read the release's ingestion.
+    `release_root` is the root URI the release is published under. Its series parts, about
+    230 MB kept in `parts_dir`, name the DFO provenances of the variables outside the index,
+    so an export with a catalogue needs both."""
     release = Manifest.from_json(manifest.read_bytes())
     parts = [part for part in release.parts if part.name == "code_index_blocks"]
     raw = index.read_bytes()
@@ -263,6 +314,8 @@ def export_release(
     payload = json.loads(gzip.decompress(raw))
     if catalogue is None:
         return export_taxonomy(payload, release.release_id)
+    if release_root is None or parts_dir is None:
+        raise ValueError("An export with a catalogue reads the release's series parts")
     snapshot = load_catalogue(catalogue)
     if catalogue_build is not None and snapshot.build_id != catalogue_build:
         raise ValueError(
@@ -271,10 +324,18 @@ def export_release(
     ingestion = snapshot.ingestion
     if ingestion is None or ingestion.workflow_execution_id != release.import_execution_id:
         raise ValueError("Catalogue build did not read the release's ingestion")
+    indexed = {row["dcid"] for key in ("statvars", "listed_statvars") for row in payload[key]}
+    loaded = open_release(
+        release_root,
+        local_dir=parts_dir,
+        release_id=release.release_id,
+        parts={"series", "facets"},
+    )
     return export_taxonomy(
         payload,
         release.release_id,
         served=catalogue_rows(snapshot),
+        observers=release_observers(loaded, snapshot.tables.dfo_variables - indexed),
         catalogue_build=snapshot.build_id,
     )
 
@@ -324,15 +385,27 @@ if __name__ == "__main__":
         "--catalogue-build", help="the build id the catalogue must serve, required with it"
     )
     parser.add_argument(
+        "--release-root", help="root URI the release is published under, required with it"
+    )
+    parser.add_argument(
+        "--parts-dir", type=Path, help="directory the release's series parts are kept in"
+    )
+    parser.add_argument(
         "--write",
         type=Path,
         help="write the working taxonomy here, and the cutover file and alias table if absent",
     )
     args = parser.parse_args()
-    if (args.catalogue is None) != (args.catalogue_build is None):
-        parser.error("--catalogue and --catalogue-build go together")
+    together = (args.catalogue, args.catalogue_build, args.release_root, args.parts_dir)
+    if len({value is None for value in together}) > 1:
+        parser.error("--catalogue, --catalogue-build, --release-root and --parts-dir go together")
     exported = export_release(
-        args.index, args.manifest, catalogue=args.catalogue, catalogue_build=args.catalogue_build
+        args.index,
+        args.manifest,
+        catalogue=args.catalogue,
+        catalogue_build=args.catalogue_build,
+        release_root=args.release_root,
+        parts_dir=args.parts_dir,
     )
     if args.write is None:
         print(json.dumps(exported, indent=2, sort_keys=True))
