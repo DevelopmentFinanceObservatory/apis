@@ -1,6 +1,6 @@
 """Answers the `/v2` document states that no other offline test reaches: route 6 reads no
-credential and no query parameter, a whole create's answer always has `whole`, and an option
-states a coverage only with both its years."""
+credential and no query parameter, a whole create's answer always has `whole`, an option
+states a coverage only with both its years, and an open window's end can be null."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.identities.adapter import requested_window
+from dfo_apis.datasets.serving.builds.facts import trace_facts
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
@@ -115,3 +117,29 @@ def test_an_option_of_a_half_open_window_states_no_coverage(window, coverage) ->
 
     assert item.get("coverage", "absent") == (coverage or "absent")
     assert schema_errors("OptionEntity", {"kind": "entity", **item}) == []
+
+
+@pytest.mark.parametrize(("start_year", "end_year"), [(2020, 2026), (2028, None)])
+def test_the_end_of_an_open_window_is_null_when_it_starts_after_the_clock_year(
+    start_year, end_year
+) -> None:
+    window = requested_window({"kind": "range", "start_year": start_year}, clock_year=2026)
+    years = {"start_year": window.start_year, "end_year": window.end_year}
+    assert years["end_year"] == end_year
+
+    release = "a" * 64
+    body = {
+        "id": f"cv_{'0' * 32}",
+        "dataset": {"id": _DATASET, "href": f"/v2/datasets/{_DATASET}"},
+        "built_at": "2026-12-16T12:00:00Z",
+        "facts_format": 1,
+        "cite_as": f"https://developmentfinance.org/v/cv_{'0' * 32}",
+        "rows_sha256": "0" * 64,
+        "coverage": {"from": 2028, "to": 2030, "series": 1, "rows": 3},
+        "series": [],
+        "series_total": 0,
+        "files": {},
+        "retention": "kept",
+        "trace": trace_facts({}, release=release, sources=[], window=years),
+    }
+    assert schema_errors("VersionFacts", body) == []

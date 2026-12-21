@@ -156,3 +156,30 @@ def test_no_extras_step_reads_the_matrix():
     job = _JOBS["test-extras"]
     assert "strategy" not in job
     assert [step for step in job["steps"] if "matrix." in json.dumps(step)] == []
+
+
+def test_no_workflow_or_script_weakens_the_served_answer_check():
+    """`DFO_V2_CONFORMANCE` set to `off` or `report` lets a response that breaks the /v2
+    contract pass every test (`tests/apis/v2/conformance.py`), so it is for a local run only."""
+    root = _WORKFLOW_PATH.parents[2]
+    listed = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            ".github",
+            "deploy",
+            "scripts",
+            "contract/tools",
+            "justfile",
+            "Dockerfile",
+            "pyproject.toml",
+        ],
+        cwd=root,
+        capture_output=True,
+        check=True,
+    )
+    paths = [root / name for name in listed.stdout.decode().split("\0") if name]
+    assert _WORKFLOW_PATH in paths
+    setting = re.compile(rb"DFO_V2_CONFORMANCE\b")
+    assert [str(p) for p in paths if p.is_file() and setting.search(p.read_bytes())] == []

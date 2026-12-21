@@ -3,7 +3,7 @@
 `check` finds the operation by path template (the template with the most literal segments wins),
 then checks the status against the operation's declared responses, the content type against
 that status's `content`, a JSON body (`application/json` or any `+json` type) against the
-declared schema under JSON Schema 2020-12, and the declared response headers: present when the
+declared schema under JSON Schema 2020-12 with its `format`s (`_FORMATS`), and the declared response headers: present when the
 document marks them `required`, and matching their schema when present. Bodies of other media
 types (event streams, CSV, PNG, HTML) are left unvalidated. A `default` response covers only
 statuses of 400 and above, since every operation's `default` is a problem.
@@ -25,6 +25,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -84,6 +85,25 @@ def _strict_document() -> dict[str, Any]:
     return json.loads(STRICT_CONTRACT.read_text(encoding="utf-8"))
 
 
+_FORMATS = jsonschema.FormatChecker()
+"""The formats `jsonschema` checks with no further package, and `date-time`, which it leaves
+unchecked without one."""
+_RFC_3339 = re.compile(
+    r"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})", re.ASCII
+)
+
+
+@_FORMATS.checks("date-time", raises=ValueError)
+def _is_date_time(value: object) -> bool:
+    """Whether a string is an RFC 3339 date-time. Any other value is the type's to refuse."""
+    if not isinstance(value, str):
+        return True
+    if not _RFC_3339.fullmatch(value):
+        return False
+    datetime.fromisoformat(value.upper())
+    return True
+
+
 class _Contract:
     """One document's compiled path templates and cached validators."""
 
@@ -126,9 +146,7 @@ class _Contract:
         key = id(schema)
         if (found := self._validators.get(key)) is None:
             root = {**schema, "components": self.document.get("components", {})}
-            found = jsonschema.Draft202012Validator(
-                root, format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER
-            )
+            found = jsonschema.Draft202012Validator(root, format_checker=_FORMATS)
             self._validators[key] = found
         return found
 

@@ -9,8 +9,8 @@ recordings. Regenerating the served document leaves those recordings alone.
 tool descriptions. Run these commands from this directory after an edit.
 
 ```sh
-python strict.py
 python gen_identity_schemas.py
+python strict.py
 python gen_tool_schemas.py
 python policy.py
 python ../../scripts/sync_v2_openapi.py
@@ -19,11 +19,11 @@ python replay_journeys.py
 python validate_mock.py
 ```
 
-`strict.py` writes `openapi.strict.json`, the closed form the service's tests and the mock
+`gen_identity_schemas.py` rewrites part of `openapi.yaml`, so it comes first. `strict.py` writes `openapi.strict.json`, the closed form the service's tests and the mock
 validate against. `sync_v2_openapi.py` writes the packaged copy the service serves,
 `src/dfo_apis/v2/openapi.json`. The first four commands accept `--check` to detect stale
 generated files.
-The remaining commands start local mocks. The journey replay checks the
+`test_trial_conformance.py`, `replay_journeys.py` and `validate_mock.py` start local mocks. The journey replay checks the
 quickstart and journeys (a) through (i), including refused requests.
 The task replay follows scripted calls. It cannot score an agent's answer.
 

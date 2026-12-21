@@ -55,7 +55,10 @@ DOCUMENT = {
         "schemas": {
             "Thing": {
                 "type": "object",
-                "properties": {"id": {"type": "string"}},
+                "properties": {
+                    "id": {"type": "string"},
+                    "at": {"type": "string", "format": "date-time"},
+                },
                 "required": ["id"],
                 "additionalProperties": False,
             },
@@ -159,6 +162,21 @@ def test_a_composed_app_answer_carries_its_outer_headers(cache_control, missing)
     response = httpx.Response(200, headers=headers, content=b'{"id": "a1"}')
     found = conformance.check("GET", "/v2/things/a1", response, document=DOCUMENT, composed=True)
     assert [(v.kind, v.detail) for v in found] == [("missing_header", name) for name in missing]
+
+
+@pytest.mark.parametrize(
+    ("at", "valid"),
+    [
+        ("2026-12-16T12:00:00Z", True),
+        ("2026-12-16T12:00:00.123456+01:00", True),
+        ("2026-12-16T12:00:00", False),
+        ("2026-12-16", False),
+        ("2026-02-30T12:00:00Z", False),
+    ],
+    ids=["utc", "offset", "no-offset", "date", "no-such-day"],
+)
+def test_a_date_time_is_checked(at, valid):
+    assert _kinds(200, THING, {"id": "a1", "at": at}) == ([] if valid else ["body_schema"])
 
 
 def test_only_an_app_with_the_composed_outer_layer_is_composed():

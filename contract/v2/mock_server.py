@@ -148,18 +148,20 @@ def digest_tag(content: bytes) -> str:
 
 
 STATE_HEX = 16
+CURATOR_TOKEN = "trial-curator"
+ENVELOPE_BYTES = 2 * 1024 * 1024
 OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
 
 
 def state_part(component: dict) -> str:
-    """The stored-state part of an owner's validators: a digest of the id and the count of
+    """The stored-state part of the validators of who may write a component: a digest of the id and the count of
     stored writes, which a drawing that changes leaves as it is."""
     seq = component.get("state_seq", 1)
     return sha(f"withdraw|{component['id']}|{seq}")[:STATE_HEX]
 
 
 def withdrawal_validator(component: dict) -> str:
-    """The owner's withdrawal validator, the stored-state part alone as one strong tag."""
+    """The withdrawal validator, the stored-state part alone as one strong tag."""
     return f'"{state_part(component)}"'
 
 
@@ -259,6 +261,9 @@ class World:
     component_seq: int = 0
     creates: dict[tuple[str | None, str], tuple[str, str]] = field(default_factory=dict)
     """(owner, Idempotency-Key) -> (canonical body, component id)."""
+    writes: dict[tuple, str] = field(default_factory=dict)
+    """(subject, method, component id, If-Match, canonical body) of each stored PATCH and DELETE
+    -> the stored-state part it wrote."""
     conflicted: bool = False
     answer_times: deque = field(default_factory=deque)
     answers_today: int = 0
@@ -308,6 +313,17 @@ class Ctx:
     @property
     def token(self) -> bool:
         return self.request.headers.get("authorization", "").lower().startswith("bearer ")
+
+    @property
+    def curator(self) -> bool:
+        """Whether the token has the `listed` scope, as `Bearer <CURATOR_TOKEN>` has here."""
+        sent = self.request.headers.get("authorization", "").partition(" ")
+        return self.token and sent[2].strip() == CURATOR_TOKEN
+
+    @property
+    def subject(self) -> str | None:
+        """Who the token names, the owner of the components it creates."""
+        return ("curator_trial" if self.curator else "user_trial") if self.token else None
 
     def rewrite(self, obj: Any) -> Any:
         """Give every /v2 href the world prefix."""
@@ -404,7 +420,7 @@ class Ctx:
         body.update({k: v for k, v in members.items() if v not in (None, [], {})})
         body["trace_id"] = self.trace_id
         extra = {}
-        if code == "edit_conflict" and "current" in body:
+        if "current" in body:
             extra.update(
                 {"Cache-Control": f"{CACHE['no-store']}, no-transform", "ETag": body["current"]}
             )
@@ -621,6 +637,11 @@ def files_of(world: World, vid: str, entry: dict) -> dict:
     return files
 
 
+def cite_as(vid: str) -> str:
+    """The link to cite a version by."""
+    return f"https://developmentfinance.org/v/{vid}"
+
+
 def facts(world: World, vid: str, entry: dict) -> dict:
     sid = entry["dataset"]
     series = [series_of(label, pts, entry["unit"]) for label, pts in entry["points"].items()]
@@ -639,6 +660,8 @@ def facts(world: World, vid: str, entry: dict) -> dict:
     out = {
         "id": vid,
         "dataset": dataset_ref(sid),
+        "facts_format": 1,
+        "cite_as": cite_as(vid),
         "built_at": entry["built_at"],
         "release": RELEASE,
         "sentence": entry["sentence"],
@@ -2007,7 +2030,9 @@ def post_components(ctx: Ctx) -> Response:
         return ctx.problem(
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
-    owner = "user_trial" if ctx.token else None
+    owner = ctx.subject
+    if refused := listed_refusal(ctx, data):
+        return refused
     citation = data["kind"] == "citation"
     if citation and not owner:
         return ctx.problem(
@@ -2062,13 +2087,13 @@ def post_components(ctx: Ctx) -> Response:
         **{k: data[k] for k in ("title", "text", "source", "select", "items") if k in data},
         **drawn,
         "published": data.get("published", True),
-        "listed": False,
+        "listed": data.get("listed", False),
         "created_at": iso(NOW),
     }
     body.setdefault("links", {})["image"] = f"/v2/components/{cid}?format=png"
     if citation:
         vid = drawn["drawn_on"]["version"]
-        body["cite_as"] = f"https://developmentfinance.org/v/{vid}"
+        body["cite_as"] = cite_as(vid)
         body["links"]["version"] = f"/v2/datasets/{data['source']['dataset']}/versions/{vid}"
     if not owner and drawn:
         body["warnings"] = [
@@ -2129,7 +2154,7 @@ def get_component(ctx: Ctx, id: str) -> Response:
         return ctx.problem("not_found", f"The component has no revision {rev}.")
     body = component_view(ctx.world, component, revision)
     published = body.get("published", True)
-    if not published and not (ctx.token and component["owner"]):
+    if not published and not owns(ctx, component):
         return ctx.problem("not_found", f"No component has the id {id}.")
     expand = ctx.query.get("expand") == "items"
     historical = revision is not None and revision != component["revision"]
@@ -2140,60 +2165,127 @@ def get_component(ctx: Ctx, id: str) -> Response:
         "table",
         "key_number",
     }
+    state = owner_state(ctx, component)
+    # A tag with a stored-state part is for who may write the component, so no cache shares it.
     cache = (
         "no-store"
-        if not published
+        if not published or state is not None
         else ("stored" if historical and not expand and not rows else "short")
     )
     if ctx.query.get("format") == "png":
         image = tiny_png(f"{id}/{body['revision']}")
+        tag = digest_tag(image) if state is None else f'"{state}{digest_tag(image)[1:]}'
         headers = ctx.headers(
-            cache, {"ETag": digest_tag(image), "Cache-Control": f"{CACHE[cache]}, no-transform"}
+            cache, {"ETag": tag, "Cache-Control": f"{CACHE[cache]}, no-transform"}
         )
         return Response(image, media_type="image/png", headers=headers)
     if expand and body.get("items"):
         pins = component["revs"][body["revision"] - 1].get("_pins", {})
-        body["items"] = [
-            component_view(ctx.world, ctx.world.components[i], pins.get(i))
-            for i in body["items"]
-            if i in ctx.world.components
-        ]
-    return ctx.json(body, cache=cache, digest=True, state=owner_state(ctx, component))
+        drawn, bad = expanded(ctx, body["items"], pins, state)
+        if bad:
+            return bad
+        body["items"] = drawn
+    return ctx.json(body, cache=cache, digest=True, state=state)
+
+
+def expanded(
+    ctx: Ctx, items: list[str], pins: dict[str, int], state: str | None
+) -> tuple[list, Response | None]:
+    """Each item drawn in place, or its id where no anonymous caller could read it or its own
+    drawing exceeds `ENVELOPE_BYTES`. A second such drawing refuses the page, and so do drawn
+    items that together exceed the bound."""
+    out: list = []
+    drawn = oversize = 0
+    for item in items:
+        component = ctx.world.components[item]
+        view = component_view(ctx.world, component, pins.get(item))
+        if component.get("withdrawn") or not component["revs"][-1]["published"]:
+            out.append(item)
+            continue
+        size = len(json.dumps(view, ensure_ascii=False).encode())
+        if size > ENVELOPE_BYTES:
+            oversize += 1
+            out.append(item)
+        else:
+            drawn += size
+            out.append(view)
+        if oversize > 1 or drawn > ENVELOPE_BYTES:
+            return [], ctx.problem(
+                "select_limit_exceeded",
+                "The component response must fit in 2 MiB. Read its items separately.",
+                current=state and f'"{state}"',
+            )
+    return out, None
+
+
+def owns(ctx: Ctx, component: dict) -> bool:
+    return component["owner"] is not None and component["owner"] == ctx.subject
+
+
+def may_write(ctx: Ctx, component: dict) -> bool:
+    """The owner, or a curator of a component published now."""
+    return owns(ctx, component) or (ctx.curator and component["revs"][-1]["published"])
 
 
 def owner_state(ctx: Ctx, component: dict) -> str | None:
-    """The stored-state part an owner's response's ETag starts with; None for another reader."""
-    return state_part(component) if ctx.token and component["owner"] else None
+    """The stored-state part that starts the ETag of a response to who may write `component`;
+    None for another reader."""
+    return state_part(component) if may_write(ctx, component) else None
 
 
-def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
-    if not ctx.token:
-        return None, ctx.problem(
-            "unauthenticated",
-            "Revising or withdrawing a component needs its owner's token.",
-            challenge=COMPONENTS_CHALLENGE,
-        )
-    component, bad = component_or_problem(ctx, id)
-    if bad:
-        return None, bad
-    if component["owner"] is None:
-        # The caller owns no component of that id, so it is not found for them.
-        return None, ctx.problem("not_found", f"No component of yours has the id {id}.")
+def listed_refusal(ctx: Ctx, data: dict) -> Response | None:
+    if "listed" in data and not ctx.curator:
+        return ctx.problem("forbidden", "The listed scope is required.", pointer="/listed")
+    return None
+
+
+def token_refusal(ctx: Ctx) -> Response | None:
+    if ctx.token:
+        return None
+    return ctx.problem(
+        "unauthenticated",
+        "Revising or withdrawing a component needs its owner's token.",
+        challenge=COMPONENTS_CHALLENGE,
+    )
+
+
+def write_key(ctx: Ctx, id: str, patch: dict | None = None) -> tuple:
+    """What makes a PATCH or DELETE the same request as an earlier one."""
     match = ctx.request.headers.get("if-match")
-    if not match:
+    return ctx.subject, ctx.request.method, id, match, canonical(by_value(patch or {}))
+
+
+def writable(ctx: Ctx, id: str, *, curated: bool = False) -> tuple[dict | None, Response | None]:
+    """The component a write names, for its owner, or with `curated` for a curator, once the
+    write has an If-Match."""
+    component = ctx.world.components.get(id)
+    if component is None or not (owns(ctx, component) or (curated and may_write(ctx, component))):
+        return None, ctx.problem("not_found", f"No component of yours has the id {id}.")
+    if component.get("withdrawn"):
+        return None, ctx.problem("component_withdrawn", "The component was withdrawn.")
+    if not ctx.request.headers.get("if-match"):
         return None, ctx.problem(
             "precondition_required", "Send If-Match with the ETag of the revision you change."
         )
-    # Only the stored-state part counts, so a write never draws the component to compare.
-    named = OWNER_TAG.fullmatch(match.strip())
-    if named is None or named.group(1) != state_part(component):
-        return None, ctx.problem(
-            "edit_conflict",
-            "The component changed since you read it. Read it again, then send the change.",
-            current=withdrawal_validator(component),
-            next=[next_request("GET", f"/v2/components/{id}")],
-        )
     return component, None
+
+
+def edit_conflict(ctx: Ctx, component: dict) -> Response:
+    return ctx.problem(
+        "edit_conflict",
+        "The component changed since you read it. Read it again, then send the change.",
+        current=withdrawal_validator(component),
+        next=[next_request("GET", f"/v2/components/{component['id']}")],
+    )
+
+
+def stale(ctx: Ctx, component: dict) -> Response | None:
+    """The refusal of a write whose tag names another state. Only the stored-state part counts,
+    so a write never draws the component to compare."""
+    named = OWNER_TAG.fullmatch(ctx.request.headers["if-match"].strip())
+    if named is not None and named.group(1) == state_part(component):
+        return None
+    return edit_conflict(ctx, component)
 
 
 def is_live(body: dict) -> bool:
@@ -2239,9 +2331,19 @@ def has_live_item(world: World, items: list[str], pins: dict[str, int]) -> bool:
     return False
 
 
+def patched(ctx: Ctx, component: dict, patch: dict) -> Response:
+    """The answer to a stored `patch`: an unpublish answers 204 with no representation."""
+    if patch.get("published") is False:
+        headers = {
+            "ETag": withdrawal_validator(component),
+            "Cache-Control": f"{CACHE['no-store']}, no-transform",
+        }
+        return Response(status_code=204, headers=ctx.headers("no-store", headers))
+    return ctx.json(component_view(ctx.world, component), digest=True, state=state_part(component))
+
+
 def patch_component(ctx: Ctx, id: str) -> Response:
-    component, bad = guard_write(ctx, id)
-    if bad:
+    if bad := token_refusal(ctx):
         return bad
     data, bad = ctx.body_json()
     if bad:
@@ -2252,6 +2354,19 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             "The patch does not match the component patch schema.",
             pointer=pointer,
         )
+    if bad := listed_refusal(ctx, data):
+        return bad
+    component, bad = writable(ctx, id, curated=data.keys() == {"listed"})
+    if bad:
+        return bad
+    key = write_key(ctx, id, data)
+    if (wrote := ctx.world.writes.get(key)) is not None:
+        # The first request stored this change. It is confirmed only while it still stands.
+        if wrote != state_part(component):
+            return edit_conflict(ctx, component)
+        return patched(ctx, component, data)
+    if bad := stale(ctx, component):
+        return bad
     body = copy.deepcopy(component["revs"][-1])
     if body["kind"] == "citation":
         return ctx.problem("request_invalid", "A citation is not revised. DELETE removes it.")
@@ -2323,21 +2438,20 @@ def patch_component(ctx: Ctx, id: str) -> Response:
     component["revs"].append(body)
     component["revision"] = body["revision"]
     stored_write(component)
-    if data.get("published") is False:
-        # A patch that unpublishes answers 204: stored, with no representation sent.
-        headers = {
-            "ETag": withdrawal_validator(component),
-            "Cache-Control": f"{CACHE['no-store']}, no-transform",
-        }
-        return Response(status_code=204, headers=ctx.headers("no-store", headers))
-    return ctx.json(component_view(ctx.world, component), digest=True, state=state_part(component))
+    ctx.world.writes[key] = state_part(component)
+    return patched(ctx, component, data)
 
 
 def delete_component(ctx: Ctx, id: str) -> Response:
-    component, bad = guard_write(ctx, id)
-    if bad:
+    if bad := token_refusal(ctx):
         return bad
-    component["withdrawn"] = True
+    key = write_key(ctx, id)
+    if key not in ctx.world.writes:
+        component, bad = writable(ctx, id)
+        if bad or (bad := stale(ctx, component)):
+            return bad
+        component["withdrawn"] = True
+        ctx.world.writes[key] = state_part(component)
     return Response(status_code=204, headers=ctx.headers("no-store"))
 
 
@@ -2348,11 +2462,16 @@ def list_components(ctx: Ctx) -> Response:
         items = [
             component_view(ctx.world, c)
             for c in ctx.world.components.values()
-            if c["owner"] and not c.get("withdrawn")
+            if owns(ctx, c) and not c.get("withdrawn")
         ]
         return ctx.json({"items": items})
     if ctx.query.get("listed") == "true":
-        return ctx.json({"items": []}, cache="short")
+        items = [
+            component_view(ctx.world, c)
+            for c in ctx.world.components.values()
+            if c["revs"][-1]["listed"] and c["revs"][-1]["published"] and not c.get("withdrawn")
+        ]
+        return ctx.json({"items": items}, cache="short")
     return ctx.problem("request_invalid", "Pass owner=me or listed=true.", parameter="owner")
 
 
@@ -2524,9 +2643,12 @@ BODY_KIB = SPEC["x-input-bounds"]["body_kib"]
 
 
 def request_checks(ctx: Ctx, handler: Any) -> Response | None:
-    """The checks a request meets before its route reads it, in the service's order: the
-    credential header, view=, Origin, then Content-Type, then the body's size."""
+    """The checks a request meets before its route reads it, in the service's order: Origin,
+    the credential header, view=, then Content-Type, then the body's size."""
     headers, name = ctx.request.headers, handler.__name__
+    origin = headers.get("origin")
+    if name in ORIGIN_CHECKED and origin is not None and origin not in FIRST_PARTY_ORIGINS:
+        return ctx.problem("forbidden", "This route answers first-party origins only.")
     reads_credential = name in READS_CREDENTIAL
     if reads_credential and "x-api-key" in headers:
         return ctx.problem(
@@ -2540,9 +2662,6 @@ def request_checks(ctx: Ctx, handler: Any) -> Response | None:
         )
     if name in VIEW_REFUSED and "view" in ctx.query:
         return ctx.problem("request_invalid", "This route takes no view.", parameter="view")
-    origin = headers.get("origin")
-    if name in ORIGIN_CHECKED and origin is not None and origin not in FIRST_PARTY_ORIGINS:
-        return ctx.problem("forbidden", "This route answers first-party origins only.")
     media = BODY_MEDIA.get(name)
     sent = headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if media is not None and sent != media:

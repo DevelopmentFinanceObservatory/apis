@@ -944,6 +944,170 @@ def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expir
     assert patch({"published": False, "fix": True}).status_code == 204
 
 
+def test_an_unpublish_with_fix_skips_an_item_that_is_already_fixed():
+    """In process, since only the mock's state can expire a version."""
+    name = world("R01")
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{name}/v2/")
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+
+    def create(body):
+        made = client.post(
+            "components", json=body, headers=owner | {"Idempotency-Key": token_urlsafe(24)}
+        )
+        assert made.status_code == 201, made.text
+        return made
+
+    live = create({"kind": "line", "source": {"dataset": R01["roles"]}}).json()
+    version = live["drawn_on"]["version"]
+    fixed = create({"kind": "line", "source": {"dataset": R01["roles"], "version": version}})
+    page = create({"kind": "page", "items": [fixed.json()["id"]]})
+    mock_server.WORLDS[name].version(version)["state"] = "expired"
+
+    unpublished = client.patch(
+        f"components/{page.json()['id']}",
+        json={"published": False, "fix": True},
+        headers=owner
+        | {"If-Match": page.headers["etag"], "Content-Type": "application/merge-patch+json"},
+    )
+    assert unpublished.status_code == 204, unpublished.text
+
+
+def published_note():
+    """A published note in a fresh world: the client, its path and the owner's ETag."""
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{world('R01')}/v2/")
+    made = client.post(
+        "components",
+        json={"kind": "note", "text": "x"},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert made.status_code == 201, made.text
+    return client, f"components/{made.json()['id']}", made.headers["etag"]
+
+
+OWNER = {"Authorization": "Bearer trial-signed-in-user"}
+CURATOR = {"Authorization": f"Bearer {mock_server.CURATOR_TOKEN}"}
+
+
+def revise(client, here, tag, body, who=OWNER):
+    headers = who | {"If-Match": tag, "Content-Type": "application/merge-patch+json"}
+    return client.patch(here, json=body, headers=headers)
+
+
+def test_an_identical_write_is_answered_from_the_state_it_stored():
+    client, here, tag = published_note()
+    first = revise(client, here, tag, {"title": "a"})
+    again = revise(client, here, tag, {"title": "a"})
+    assert (again.status_code, again.headers["etag"]) == (200, first.headers["etag"]), again.text
+    assert again.json()["revision"] == first.json()["revision"]
+
+    later = revise(client, here, first.headers["etag"], {"title": "b"})
+    refused = revise(client, here, tag, {"title": "a"})
+    assert (refused.status_code, refused.json()["code"]) == (412, "edit_conflict")
+    current = refused.json()["current"]
+    assert current == refused.headers["etag"] and later.headers["etag"].startswith(current[:-1])
+
+    deletes = [client.delete(here, headers=OWNER | {"If-Match": current}) for _ in range(2)]
+    assert [gone.status_code for gone in deletes] == [204, 204]
+    withdrawn = [
+        revise(client, here, tag, {"title": "a"}),
+        client.delete(here, headers=OWNER | {"If-Match": tag}),
+    ]
+    assert [gone.json()["code"] for gone in withdrawn] == ["component_withdrawn"] * 2
+
+
+def test_a_curator_patches_listed_alone_with_a_tag_no_cache_shares():
+    client, here, owned = published_note()
+    private = "no-store, no-transform"
+    for who in (OWNER, CURATOR):
+        for query in ("", "?format=png"):
+            read = client.get(here + query, headers=who)
+            assert re.fullmatch(r'"[0-9a-f]{80}"', read.headers["etag"]), read.headers["etag"]
+            assert read.headers["cache-control"] == private
+    public = client.get(here)
+    assert re.fullmatch(r'"[0-9a-f]{64}"', public.headers["etag"])
+    assert public.headers["cache-control"].startswith("public")
+
+    tag = client.get(here, headers=CURATOR).headers["etag"]
+    assert revise(client, here, tag, {"listed": True}).status_code == 403
+    assert revise(client, here, tag, {"listed": True, "title": "a"}, CURATOR).status_code == 404
+    listed = revise(client, here, tag, {"listed": True}, CURATOR)
+    assert (listed.status_code, listed.json()["listed"]) == (200, True), listed.text
+    assert [item["id"] for item in client.get("components?listed=true").json()["items"]] == [
+        listed.json()["id"]
+    ]
+
+    stale = revise(client, here, owned, {"published": False})
+    hidden = revise(client, here, stale.json()["current"], {"published": False})
+    assert hidden.status_code == 204, hidden.text
+    assert client.get(here, headers=CURATOR).status_code == 404
+    unlist = revise(client, here, hidden.headers["etag"], {"listed": False}, CURATOR)
+    assert unlist.status_code == 404
+
+
+def test_a_second_oversize_item_refuses_an_expanded_page():
+    """The bound is lowered, since no fixture draws an item of 2 MiB."""
+    client, here, _ = published_note()
+    small = here.removeprefix("components/")
+
+    def create(body):
+        made = client.post(
+            "components", json=body, headers=OWNER | {"Idempotency-Key": token_urlsafe(24)}
+        )
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    large = [create({"kind": "note", "text": "x" * 900}) for _ in range(2)]
+    bound, mock_server.ENVELOPE_BYTES = mock_server.ENVELOPE_BYTES, 800
+    try:
+        one = create({"kind": "page", "items": [small, large[0]]})
+        read = client.get(f"components/{one}?expand=items")
+        assert read.status_code == 200, read.text
+        assert [i if isinstance(i, str) else i["id"] for i in read.json()["items"]] == [
+            small,
+            large[0],
+        ]
+        assert isinstance(read.json()["items"][0], dict)
+        assert read.json()["items"][1] == large[0]
+
+        two = f"components/{create({'kind': 'page', 'items': large})}?expand=items"
+        public, owned = client.get(two), client.get(two, headers=OWNER)
+        for refused in (public, owned):
+            assert (refused.status_code, refused.json()["code"]) == (422, "select_limit_exceeded")
+        assert "etag" not in public.headers and "current" not in public.json()
+        assert re.fullmatch(r'"[0-9a-f]{16}"', owned.headers["etag"])
+        assert owned.json()["current"] == owned.headers["etag"]
+        assert owned.headers["cache-control"] == "no-store, no-transform"
+
+        many = client.get(
+            f"components/{create({'kind': 'page', 'items': [small] * 4})}?expand=items"
+        )
+        assert many.status_code == 422, many.text
+    finally:
+        mock_server.ENVELOPE_BYTES = bound
+
+
+def test_a_title_outside_its_bounds_is_refused():
+    client, here, tag = published_note()
+    for title in ("", "x" * 121):
+        made = client.post(
+            "components",
+            json={"kind": "note", "text": "x", "title": title},
+            headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+        )
+        for refused in (made, revise(client, here, tag, {"title": title})):
+            problem = refused.json()
+            assert (refused.status_code, problem["code"]) == (400, "request_invalid"), problem
+            assert problem["pointer"] == "/title", problem
+    assert revise(client, here, tag, {"title": None}).status_code == 200
+
+
+def test_a_foreign_origin_is_refused_before_the_credential_header():
+    client, here, tag = published_note()
+    foreign = {"Origin": "https://elsewhere.example", "X-API-Key": "k"}
+    refused = revise(client, here, tag, {"title": "a"}, OWNER | foreign)
+    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+
+
 def test_only_a_route_that_reads_a_credential_refuses_an_api_key_header():
     name = world("R01")
     here, key = f"{base()}/{name}/v2/datasets/{R01['roles']}", {"X-API-Key": "k"}
@@ -1369,7 +1533,12 @@ def test_candidate_text_names_subject_and_a_working_followup():
         candidates = listed.structured["parts"][0]["candidates"]
         assert len(candidates) == 5
         assert all(c["dataset"]["id"] in listed.text for c in candidates), listed.text
-        missing = {"status": "candidates", "index": 0, "candidates": candidates}
+        missing = {
+            "status": "candidates",
+            "index": 0,
+            "candidates": candidates,
+            "candidates_total": 5,
+        }
         assert schema_errors(missing, "PartCandidates")
         assert not schema_errors({**missing, "question": question}, "PartCandidates")
 

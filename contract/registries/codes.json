@@ -206,6 +206,21 @@
       "lifecycle": "active"
     },
     {
+      "code": "authentication_required",
+      "classification": "refusal",
+      "definition": "A write to a component carries a sign-in that has run out, cannot be read or is missing where the write needs its owner's, so nothing was sent and nothing was saved. The caller signs in again, or sends the message again under a current sign-in, and then repeats the write.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "availability_probe_failed",
       "classification": "warning",
       "definition": "The sibling-availability probe that checks whether a denominator candidate has data at the resolved place failed to complete, so every candidate's place availability was reset to unknown rather than pruned on a stale or partial result.",
@@ -935,7 +950,7 @@
     {
       "code": "component_stored_unread",
       "classification": "refusal",
-      "definition": "A write to a component, a create or a change, was stored, and the component could not be read back afterwards. The write stands, so a client reads the component and does not write it again: a repeated create would store a second component. The refusal's fix carries stored_component, the component's id, url, its address, and tool, the tool that reads it.",
+      "definition": "A write to a component, a create or a change, was stored, and the component could not be read back afterwards. The write stands, so a client does not send a changed write in its place: a changed create would store a second component. Where the answer named the component, the refusal's fix carries stored_component, the component's id, url, its address, and tool, the tool that reads it, and the client reads it there. Where a create's answer did not name it, the fix is text that asks for the identical call, which answers the stored component, and the refusal is retryable when the read can still succeed.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",
@@ -4530,6 +4545,21 @@
       "lifecycle": "active"
     },
     {
+      "code": "not_configured",
+      "classification": "refusal",
+      "definition": "The tool server has no first-party principal set, so it cannot make the first-party reads a chart needs, and it sent nothing. No change to the call and no retry helps. The caller reports it to whoever runs the deployment.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "not_found",
       "classification": "refusal",
       "definition": "No route matches the request path, or the referenced resource is not visible to this caller.",
@@ -7150,6 +7180,7 @@
         {
           "endpoint": "v2",
           "operations": [
+            "DELETE /v2/components/{id}",
             "GET /internal/graph/names",
             "GET /internal/graph/nodes",
             "GET /internal/presentation/catalogue",
@@ -7295,6 +7326,21 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "response_invalid",
+      "classification": "refusal",
+      "definition": "The API answered a tool's request, and the answer could not be read as the contract states it. The same call is not retried as it stands, and the caller reports the fault. A create refused this way may have been stored, so a caller that tries it again sends the identical call, which answers the stored component; a changed one can store a second.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"

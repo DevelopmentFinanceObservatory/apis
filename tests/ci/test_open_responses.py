@@ -186,10 +186,106 @@ def test_the_first_party_drawing_keeps_its_chart() -> None:
 
 _CONDITIONS = frozenset({"if", "then", "else", "not", "contains"})
 _DATA = frozenset({"examples", "example", "enum", "const", "default", "discriminator"})
-# Object schemas a response body reaches that the strict document leaves open on purpose,
-# each by its pointer, with the reason.
-_OPEN_BY_DESIGN: dict[str, str] = {
-    "ComponentExtensible/payload": "ComponentDrawing closes it with the chart it adds",
+# Object schemas a response body reaches that the strict document leaves open on purpose, by
+# the reason, each by its pointer. A renamed member inside one passes unseen.
+_OPEN_BY_DESIGN: dict[str, tuple[str, ...]] = {
+    "an extension closes it with the members it adds or types": (
+        "ComponentExtensible/payload",
+        "VersionFactsBaseExtensible/files",
+    ),
+    "each further column is one of the dataset's own dimensions": ("FrameRow",),
+    "the members depend on the warning's code, and Warning requires them by code": (
+        "Warning/params",
+    ),
+    "the body is the request the next step sends, in that operation's own schema": (
+        "NextRequest/body",
+    ),
+    "another specification defines the body": (
+        "GET /v2/openapi.json 200 application/json",
+        "POST /v2/mcp 200 application/json",
+    ),
+    "the build's own record of a facet or conversion, served as it was stored": (
+        "VersionFactsBaseExtensible/trace/conversions/items",
+        "VersionFactsBaseExtensible/trace/facets/items",
+    ),
+    "a chart intent, whose versioned schema spec-kit publishes": (
+        "ChartDrawing/stored_intent",
+        "ComponentSelect/intent",
+    ),
+    "a chart payload, whose versioned schema spec-kit publishes": (
+        "ChartDrawing/fact_summary",
+        "ChartDrawing/resolved_payload/component",
+        "ChartDrawing/resolved_payload/provenance",
+        "LegacyCardRead/fact_summary/change",
+        "LegacyCardRead/fact_summary/defaults/items",
+        "LegacyCardRead/fact_summary/order",
+        "LegacyCardRead/fact_summary/series/items",
+        "LegacyCardRead/fact_summary/unit",
+        "LegacyCardRead/fact_summary/window",
+        "LegacyCardRead/resolved_payload/component",
+        "LegacyCardRead/resolved_payload/description",
+        "LegacyCardRead/resolved_payload/provenance/freshness",
+        "LegacyCardRead/resolved_payload/provenance/sources/items",
+        "LegacyCardRead/resolved_payload/provenance/warnings/items",
+        "VersionDrawing/presentation",
+    ),
+    "a JSON schema, or an example or bound of one, that spec-kit publishes": (
+        "PresentationCatalogue/component_schemas",
+        "PresentationCatalogue/envelope_schema",
+        "PresentationCatalogue/intent_schemas_tolerant",
+        "PresentationCatalogue/limits",
+        "PresentationCatalogue/minimal_intents",
+    ),
+    "the resolver's own record of a name, on a first-party route": (
+        "NameResolution/candidates/items",
+        "NameResolution/entity",
+        "NameResolution/matched",
+        "NameResolution/members/items",
+        "NameResolution/near_matches/items",
+    ),
+    "the graph's typed node block of its kind, on a first-party route": (
+        "TypedNode/aggregate",
+        "TypedNode/code",
+        "TypedNode/code_system",
+        "TypedNode/continent",
+        "TypedNode/continental_union",
+        "TypedNode/country",
+        "TypedNode/dataset",
+        "TypedNode/group",
+        "TypedNode/organisation",
+        "TypedNode/place_other",
+        "TypedNode/provenance",
+        "TypedNode/source",
+        "TypedNode/stat_var",
+        "TypedNode/subregion",
+        "TypedNode/unit",
+    ),
+    "the source catalogue's own entry, whose members differ by publisher": (
+        "NodeDetail/coverage/oneOf/2/default",
+        "NodeDetail/coverage/oneOf/2/sources/items",
+        "NodeDetail/coverage/oneOf/2/summary",
+        "NodeDetail/documentation/oneOf/0/data_commons",
+        "NodeDetail/documentation/oneOf/0/datasets/items",
+        "NodeDetail/documentation/oneOf/0/exclusions/items",
+        "NodeDetail/documentation/oneOf/0/source",
+        "NodeDetail/documentation/oneOf/1/details",
+        "NodeDetail/documentation/oneOf/1/document_errors/items",
+        "NodeDetail/documentation/oneOf/1/licence",
+        "NodeDetail/documentation/oneOf/1/methodology",
+        "NodeDetail/documentation/oneOf/1/scope_and_units",
+        "NodeDetail/documentation/oneOf/1/transformation_log/items",
+        "NodeDetail/documentation/oneOf/1/usage",
+        "NodeDetail/documentation/oneOf/1/version_history/items",
+        "NodePage/items/items/catalogue/data_commons",
+        "NodePage/items/items/catalogue/datasets/items",
+        "NodePage/items/items/catalogue/exclusions/items",
+        "NodePage/items/items/catalogue/source",
+    ),
+    "a node of the neighbourhood, whose members differ by its type": (
+        "NodeDetail/neighbours/capped/items",
+        "NodeDetail/neighbours/centre",
+        "NodeDetail/neighbours/nodes/items",
+    ),
 }
 _ECHOED = "the caller's own definition or request members, served back as they were written"
 # Object schemas a response body reaches with members and no `required`, each by its pointer,
@@ -209,8 +305,11 @@ _UNREQUIRED_BY_DESIGN: dict[str, str] = {
 }
 
 
-def _reached_objects(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Each object schema with properties a response body reaches, by pointer, apart from an
+def _reached_objects(
+    document: dict[str, Any], *, memberless: bool = False
+) -> list[tuple[str, dict[str, Any]]]:
+    """Each object schema with properties a response body reaches, or with `memberless` each
+    `type: object` that states none, by pointer, apart from an
     `allOf` member, which its parent closes and requires for. An `allOf` member that names an
     `<name>Extensible` copy is the open form an extension adds to: the copy itself is left
     out, and the objects under it are included."""
@@ -233,8 +332,12 @@ def _reached_objects(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]
                 visit(schemas[name], name, member=name.endswith(strict.EXTENSIBLE))
             return
         properties = node.get("properties")
-        is_object = node.get("type") == "object" or "allOf" in node
-        if isinstance(properties, dict) and properties and is_object and not member:
+        stated = node.get("type")
+        if memberless:
+            is_object = stated == "object" or (isinstance(stated, list) and "object" in stated)
+        else:
+            is_object = stated == "object" or "allOf" in node
+        if bool(properties) is not memberless and is_object and not member:
             found.append((where, node))
         for key, value in node.items():
             if key in _CONDITIONS or key in _DATA:
@@ -263,15 +366,15 @@ def _reached_objects(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]
 
 
 def _open_schemas(document: dict[str, Any]) -> list[str]:
-    """The pointer of each object schema a response body reaches with neither
-    `additionalProperties` nor `unevaluatedProperties` closing it."""
+    """The pointer of each object schema a response body reaches, with members or without,
+    that neither `additionalProperties` nor `unevaluatedProperties` closes or types. One with
+    `patternProperties` alone still takes any other member."""
 
     def closed(node: dict[str, Any]) -> bool:
-        return "patternProperties" in node or any(
-            node.get(key) is False or isinstance(node.get(key), dict) for key in _CLOSING
-        )
+        return any(node.get(key) is False or isinstance(node.get(key), dict) for key in _CLOSING)
 
-    return [where for where, node in _reached_objects(document) if not closed(node)]
+    reached = _reached_objects(document) + _reached_objects(document, memberless=True)
+    return [where for where, node in reached if not closed(node)]
 
 
 def _unrequired_schemas(document: dict[str, Any]) -> list[str]:
@@ -299,21 +402,68 @@ def _unrequired_schemas(document: dict[str, Any]) -> list[str]:
     return [where.replace(strict.EXTENSIBLE, "") for where, node in found if not requires(node)]
 
 
-def test_no_schema_a_response_body_reaches_is_open() -> None:
+def test_each_open_schema_a_response_body_reaches_is_listed_with_its_reason() -> None:
     """A base another schema extends is closed where a response names it; only its
     `<name>Extensible` copy, inside an extension's `allOf`, stays open."""
-    assert sorted(set(_open_schemas(_STRICT)) - _OPEN_BY_DESIGN.keys()) == []
+    found = set(_open_schemas(_STRICT))
+    listed = {pointer for pointers in _OPEN_BY_DESIGN.values() for pointer in pointers}
+    assert sorted(found - listed) == []
+    assert sorted(listed - found) == []
 
 
-def test_every_schema_a_response_body_reaches_requires_what_the_service_always_sends() -> None:
+# Members the service writes on every body of the schema.
+_ALWAYS_SENT: dict[str, frozenset[str]] = {
+    "ServiceDocument": frozenset({"formats"}),
+    "Answer": frozenset({"as_of"}),
+    "PartCandidates": frozenset({"candidates_total"}),
+    "OpenAxis": frozenset({"summable"}),
+    "AlternativeScope": frozenset({"active", "available"}),
+    "DatasetRef": frozenset({"href"}),
+    "VersionRef": frozenset({"built_at", "href"}),
+    "VersionFacts": frozenset({"facts_format", "cite_as"}),
+    "FileDigest": frozenset({"state"}),
+    "FileLink": frozenset({"state"}),
+    "JobQueued": frozenset({"kind", "dataset", "progress", "created_at"}),
+    "JobRunning": frozenset({"kind", "dataset", "progress", "created_at"}),
+    "JobSucceeded": frozenset({"kind", "dataset", "progress", "created_at"}),
+    "JobFailed": frozenset({"kind", "dataset", "progress", "created_at"}),
+    "JobOther": frozenset({"kind", "dataset", "progress", "created_at"}),
+    "OptionBaseYear": frozenset({"active"}),
+    "Component": frozenset({"revisions", "published", "listed", "created_at"}),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_ALWAYS_SENT))
+def test_a_member_the_service_always_writes_is_required(name: str) -> None:
+    """The served-answer check sees a dropped member only when its schema requires it."""
+    assert _ALWAYS_SENT[name] <= set(_STRICT["components"]["schemas"][name]["required"])
+
+
+def test_every_schema_with_members_a_response_body_reaches_requires_one() -> None:
     """A schema that accepts an empty object is as open as an unclosed one, so each one with
-    members requires those the service always sends, or is named here with its reason."""
+    members requires at least one, or is named here with its reason. Which members the service
+    always sends is `_ALWAYS_SENT` and the served-answer check's to say."""
     found = set(_unrequired_schemas(_STRICT))
     assert sorted(found - _UNREQUIRED_BY_DESIGN.keys()) == []
     assert sorted(_UNREQUIRED_BY_DESIGN.keys() - found) == []
 
 
 _RETRYING = frozenset({"ProblemRetry", "ComponentReadRetry"})
+
+
+def test_every_operation_that_reads_a_credential_answers_a_misplaced_one() -> None:
+    """An `X-API-Key` header and a repeated `Authorization` answer 400 request_invalid."""
+    missing = [
+        operation["operationId"]
+        for methods in _STRICT["paths"].values()
+        for operation in methods.values()
+        if isinstance(operation, dict)
+        and "Authorization" in operation.get("x-reads-headers", ())
+        and not (
+            "request_invalid" in operation["x-problem-codes"] and "400" in operation["responses"]
+        )
+    ]
+    assert missing == []
 
 
 def test_every_operation_answers_429_and_503_with_retry_after() -> None:
