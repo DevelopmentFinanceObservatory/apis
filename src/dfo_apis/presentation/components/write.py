@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -191,6 +191,10 @@ class WriteResult:
     replayed: bool
 
 
+type OnCommit = Callable[[tuple[WriteResult, ...]], None]
+"""Called with a batch's results once its Presentation commit has returned and before it settles."""
+
+
 @dataclass(frozen=True, slots=True)
 class Recovery:
     """What one recovery batch finished and what still needs retrying."""
@@ -236,10 +240,16 @@ def write_component(
     copies: NamedCopies,
     edit: Edit,
     deadline: float | None = None,
+    on_commit: OnCommit | None = None,
 ) -> WriteResult:
     """Reserve, commit, and settle one component edit, as `write_components` writes a batch."""
     (result,) = write_components(
-        presentation=presentation, datasets=datasets, copies=copies, edits=[edit], deadline=deadline
+        presentation=presentation,
+        datasets=datasets,
+        copies=copies,
+        edits=[edit],
+        deadline=deadline,
+        on_commit=on_commit,
     )
     return result
 
@@ -252,6 +262,7 @@ def write_components(
     edits: Sequence[Edit],
     replay_key: str | None = None,
     deadline: float | None = None,
+    on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...]:
     """Commit a batch such as a page fix in one Presentation transaction.
 
@@ -260,7 +271,9 @@ def write_components(
     connection borrow the batch makes, in Presentation and Datasets, ends by `deadline`, a
     `time.monotonic` instant, when one is given. A batch cut there before its commit stays
     pending until its lease lapses. A committed batch cut while it settles answers as written,
-    and its intents stay committed until `recover_component_writes` settles them.
+    and its intents stay committed until `recover_component_writes` settles them. `on_commit`
+    is called when this call commits the batch, so a caller knows the edits are stored even when
+    the settlement then fails. A batch another call committed does not call it.
     """
     if not edits:
         return ()
@@ -275,7 +288,13 @@ def write_components(
             presentation, edits, replay_key=replay_key, deadline=deadline
         )
     return _run_intents(
-        presentation, datasets, copies, intents, replayed=replayed, deadline=deadline
+        presentation,
+        datasets,
+        copies,
+        intents,
+        replayed=replayed,
+        deadline=deadline,
+        on_commit=on_commit,
     )
 
 
@@ -287,6 +306,7 @@ def _run_intents(
     *,
     replayed: bool,
     deadline: float | None,
+    on_commit: OnCommit | None,
 ) -> tuple[WriteResult, ...]:
     if all(intent.state == "pending" for intent in intents):
         try:
@@ -297,6 +317,8 @@ def _run_intents(
                     )
             intents, committed_here = _commit_batch(presentation, intents[0].batch_id, deadline)
             replayed = replayed or not committed_here
+            if committed_here and on_commit is not None:
+                on_commit(_written(intents, replayed))
         except (
             EditConflict,
             IntentAbandoned,
@@ -377,11 +399,13 @@ def replay_component_write(
     operation: Literal["edit", "switch", "withdraw", "move"] = "edit",
     batch: bool = False,
     deadline: float | None = None,
+    on_commit: OnCommit | None = None,
 ) -> tuple[WriteResult, ...] | None:
     """Replay an accepted request before comparing its old edit validator.
 
     A create passes its `owner`, who must still be active for the key to be read at all.
-    Its Presentation transactions run under `deadline`, as `write_components` runs them.
+    Its Presentation transactions run under `deadline`, as `write_components` runs them, and
+    `on_commit` is called when the replay is what commits a pending batch.
 
     Raises:
         SubjectInactive: `owner` was deleted or its components moved to an account.
@@ -407,7 +431,15 @@ def replay_component_write(
         _renew_pending_batch(tx, prior)
 
     replayed = any(row.state in {"committed", "settled", "withdrawn"} for row in prior)
-    return _run_intents(presentation, datasets, copies, prior, replayed=replayed, deadline=deadline)
+    return _run_intents(
+        presentation,
+        datasets,
+        copies,
+        prior,
+        replayed=replayed,
+        deadline=deadline,
+        on_commit=on_commit,
+    )
 
 
 def _prior_batch(tx: Transaction, *, actor: str, key: str) -> list[_Intent]:

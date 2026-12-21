@@ -1,6 +1,8 @@
 """Component mutations over both migrated stores and the real intent ledger."""
 
+import logging
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
@@ -16,6 +18,7 @@ from dfo_apis.datasets.serving.builds import expiry
 from dfo_apis.presentation.components import row_projection
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import provider
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.v2_versions import insert_withdrawal
 from dfo_apis.v2.components import (
     DRAWING_PATH,
@@ -27,6 +30,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
 from dfo_apis.v2.problems import ProblemError, include_routes
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
@@ -846,6 +850,308 @@ def test_a_hidden_change_of_state_leaves_a_public_etag_alone(
     assert _state_of(after) != _state_of(owned.headers["etag"])
 
 
+class _HangingGraph:
+    """A label reader that sleeps to the deadline bound where it is called, then `late` seconds
+    more, before it fails."""
+
+    def __init__(self, late: float = 0.0) -> None:
+        self.late = late
+
+    def lookup(self, refs, *, deadline=None):
+        time.sleep(max(0.0, bounded_deadline(deadline) - time.monotonic()) + self.late)
+        raise GraphDeadlineExceededError("the graph timed out")
+
+
+@pytest.mark.parametrize("late", [0.0, 2.5], ids=["at_its_deadline", "past_the_request"])
+def test_a_stored_change_answers_while_its_label_read_hangs(
+    store, presentation, tmp_path, monkeypatch, caplog, late
+):
+    """A label read that hangs costs a stored title edit its drawing and never its answer,
+    even when the read outlasts the request, and the log names the component."""
+    from dfo_apis.v2 import components
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    created = client.post(_PATH, json=table, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+    monkeypatch.setattr(rig.runtime.definition_deps(), "enrichment", _HangingGraph(late))
+    monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 3.0)
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.v2.component_writes"):
+        answer = _patch(client, path, {"title": "Stored"}, owner, etag=etag)
+    assert (answer.status_code, answer.content) == (204, b""), answer.text
+    assert _current_state(presentation, created.json()["id"])["title"] == "Stored"
+    (line,) = [r.getMessage() for r in caplog.records if "answered_undrawn" in r.getMessage()]
+    assert created.json()["id"] in line and "service_unavailable" in line
+
+    # The tag names the state now stored, so the owner's next write takes it.
+    monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 30.0)
+    hidden = _patch(client, path, {"published": False}, owner, etag=answer.headers["etag"])
+    assert hidden.status_code == 204, hidden.text
+
+
+@pytest.mark.parametrize("late", [0.0, 1.0], ids=["at_its_deadline", "past_the_request"])
+def test_an_owners_read_that_times_out_has_the_validator_a_takedown_needs(
+    store, presentation, tmp_path, monkeypatch, late
+):
+    """Every form of an owner's read whose label read hangs answers 503 with the withdrawal
+    validator, whichever of the read and the request gives up first."""
+    from dfo_apis.v2 import components
+
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    table = {"kind": "table", "source": {"dataset": rig.dataset, "version": version}}
+    created = client.post(_PATH, json=table, headers=owner)
+    path, current = created.headers["location"], _state_of(created.headers["etag"])
+    monkeypatch.setattr(rig.runtime.definition_deps(), "enrichment", _HangingGraph(late))
+    with monkeypatch.context() as short:
+        short.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 0.5)
+        for query in ("", "?format=csv", "?format=png", "?expand=items"):
+            read = client.get(path + query, headers=owner)
+            assert (read.status_code, read.json()["code"]) == (503, "service_unavailable")
+            assert read.headers["etag"] == read.json()["current"] == current, query
+        public = client.get(path)
+        assert public.status_code == 503 and "etag" not in public.headers
+    taken = client.delete(path, headers={**owner, "If-Match": current})
+    assert taken.status_code == 204, taken.text
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "error"),
+    [
+        ("dfo_apis.v2.components", "attach_drawing", PoolTimeoutError("no free connection")),
+        ("dfo_apis.v2.components", "attach_drawing", RuntimeError("the store failed")),
+        (
+            "dfo_apis.datasets.serving.builds.component_retention",
+            "settle",
+            RuntimeError("the store failed"),
+        ),
+    ],
+    ids=["draw_pool", "draw_store", "settlement"],
+)
+def test_no_failure_after_the_commit_turns_a_stored_write_into_an_error(
+    store, presentation, tmp_path, monkeypatch, module, name, error
+):
+    """Whatever fails once a write has committed, a title edit, an unpublish and a DELETE each
+    answer 204, and the edits' tag names the state they stored."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "First"}, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+
+    def fails(*_args, **_kwargs):
+        raise error
+
+    with monkeypatch.context() as broken:
+        broken.setattr(f"{module}.{name}", fails)
+        for change in ({"title": "Second"}, {"published": False}):
+            answer = _patch(client, path, change, owner, etag=etag)
+            assert (answer.status_code, answer.content) == (204, b""), answer.text
+            assert _current_state(presentation, created.json()["id"]).items() >= change.items()
+            etag = answer.headers["etag"]
+        assert client.delete(path, headers={**owner, "If-Match": etag}).status_code == 204
+    assert client.get(path, headers=owner).json()["code"] == "component_withdrawn"
+
+
+def test_a_replayed_edit_is_confirmed_only_while_its_state_stands(
+    store, presentation, tmp_path, monkeypatch
+):
+    """An identical unpublish answers as the first did while the state it stored stands, 412
+    with the current validator once the owner has republished, and 410 once the component is
+    withdrawn. A replayed DELETE still answers 204."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "Kept"}, headers=owner)
+    path, first = created.headers["location"], created.headers["etag"]
+
+    def unpublish():
+        return _patch(client, path, {"published": False}, owner, etag=first)
+
+    hidden, again = unpublish(), unpublish()
+    assert (hidden.status_code, again.status_code) == (204, 204)
+    assert again.headers["etag"] == hidden.headers["etag"]
+    shown = _patch(client, path, {"published": True}, owner, etag=hidden.headers["etag"])
+    assert shown.status_code == 200, shown.text
+    replay = unpublish()
+    assert (replay.status_code, replay.json()["code"]) == (412, "edit_conflict")
+    current = _state_of(shown.headers["etag"])
+    assert replay.headers["etag"] == replay.json()["current"] == current
+    for _ in range(2):
+        assert client.delete(path, headers={**owner, "If-Match": current}).status_code == 204
+    gone = unpublish()
+    assert (gone.status_code, gone.json()["code"]) == (410, "component_withdrawn")
+
+
+@pytest.mark.parametrize(
+    ("takes", "status", "code"),
+    [("unpublish", 404, "not_found"), ("delete", 410, "component_withdrawn")],
+)
+def test_a_curator_who_loses_a_race_to_a_takedown_gets_no_validator(
+    store, presentation, tmp_path, monkeypatch, takes, status, code
+):
+    from dfo_apis.v2 import component_writes
+
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    curator = mint(tier="first-party", sub="curator", scope="components listed")
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "Public"}, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+    write = component_writes.write_components
+    raced: list[bool] = []
+
+    def after_the_owner(**kwargs):
+        if not raced:
+            raced.append(True)
+            taken = (
+                _patch(client, path, {"published": False}, owner, etag=etag)
+                if takes == "unpublish"
+                else client.delete(path, headers={**owner, "If-Match": etag})
+            )
+            assert taken.status_code == 204, taken.text
+        return write(**kwargs)
+
+    monkeypatch.setattr(component_writes, "write_components", after_the_owner)
+    lost = _patch(client, path, {"listed": True}, curator, etag=etag)
+    assert raced and (lost.status_code, lost.json()["code"]) == (status, code)
+    assert "etag" not in lost.headers and "current" not in lost.json()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '"0123456789abcde"',
+        '"{state}0"',
+        '"{state}", "{state}"',
+        "*",
+        ["{tag}", "{tag}"],
+    ],
+    ids=["short", "long", "list", "star", "two_lines"],
+)
+def test_a_write_takes_one_strong_tag_with_an_exact_state_part(
+    store, presentation, tmp_path, monkeypatch, value
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "Kept"}, headers=owner)
+    path, tag = created.headers["location"], created.headers["etag"]
+    current = _state_of(tag)
+    lines = [
+        ("If-Match", line.format(state=current.strip('"'), tag=tag))
+        for line in ([value] if isinstance(value, str) else value)
+    ]
+    headers = [*owner.items(), *lines]
+    merge = ("Content-Type", "application/merge-patch+json")
+    for refused in (
+        client.patch(path, json={"title": "Changed"}, headers=[*headers, merge]),
+        client.delete(path, headers=headers),
+    ):
+        assert (refused.status_code, refused.json()["code"]) == (412, "edit_conflict")
+        assert refused.headers["etag"] == refused.json()["current"] == current
+    assert client.get(path, headers=owner).headers["etag"] == tag
+
+
+def test_an_unpublish_is_not_counted_against_the_daily_component_count(
+    store, presentation, tmp_path, monkeypatch
+):
+    """An unpublish that keeps the drawing counts nothing, a title beside it included. Any
+    other edit counts one."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "First"}, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+    counted = []
+    for change in (
+        {"published": False},
+        {"published": True},
+        {"published": False, "title": "Second"},
+        {"title": "Third"},
+    ):
+        answer = _patch(client, path, change, owner, etag=etag)
+        assert answer.status_code in (200, 204), answer.text
+        etag = answer.headers["etag"]
+        ((count,),) = _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'")
+        counted.append(count)
+    assert counted == [1, 2, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("shape", "status"),
+    [
+        ("live component", 410),
+        ("page of a live item", 410),
+        ("page of a fixed item", 204),
+        ("page pinned already", 204),
+    ],
+)
+def test_an_unpublish_that_fixes_is_refused_only_for_what_it_fixes(
+    store, presentation, tmp_path, monkeypatch, shape, status
+):
+    """On an expired version, `fix` beside an unpublish is refused when it fixes a live
+    component or a live item. An item that already names its version, or that the page has
+    pinned, leaves nothing to fix, so the unpublish stores."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    live = shape in ("live component", "page of a live item")
+    source = {"dataset": rig.dataset} | ({} if live else {"version": version})
+    target = client.post(_PATH, json={"kind": "source", "source": source}, headers=owner)
+    if shape != "live component":
+        body = {"kind": "page", "items": [target.json()["id"]]}
+        if shape == "page pinned already":
+            body["snapshot"] = [{"version": version, "revision": 1}]
+        target = client.post(_PATH, json=body, headers=owner)
+    assert target.status_code == 201, target.text
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+        version,
+    )
+    stored = _current_state(presentation, target.json()["id"])
+    change = {"published": False, "fix": True}
+    answer = _patch(client, target.headers["location"], change, owner, etag=target.headers["etag"])
+    assert answer.status_code == status, answer.text
+    after = _current_state(presentation, target.json()["id"])
+    if status == 410:
+        assert answer.json()["code"] == "version_expired" and after == stored
+    else:
+        assert after["published"] is False
+
+
+@pytest.mark.parametrize("shape", ["note", "table", "intent"])
+def test_an_empty_title_is_refused_and_a_null_one_removes_the_title(
+    store, presentation, tmp_path, monkeypatch, shape
+):
+    """No component takes an empty title, which a chart built from an intent could not draw.
+    The refusal comes before the source is read, so one naming an unknown dataset answers the
+    same, and it stores nothing."""
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    body = {"kind": "note"}
+    unread = dict(body)
+    if shape != "note":
+        source = {"dataset": rig.dataset, "version": version_fixtures._built(rig)["id"]}
+        body = {"kind": "table", "source": source}
+        if shape == "intent":
+            body["select"] = {"intent": {}}
+        unread = {**body, "source": {"dataset": "spec_" + "0" * 32}}
+    empty = client.post(_PATH, json={**unread, "title": ""}, headers=owner)
+    assert client.get(f"{_PATH}?owner=me", headers=owner).json()["items"] == []
+    created = client.post(_PATH, json={**body, "title": "Kept"}, headers=owner)
+    assert created.status_code == 201, created.text
+    path, etag = created.headers["location"], created.headers["etag"]
+    for refused in (empty, _patch(client, path, {"title": ""}, owner, etag=etag)):
+        assert (refused.status_code, refused.json()["code"], refused.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/title",
+        )
+    assert client.get(path, headers=owner).headers["etag"] == etag
+    removed = _patch(client, path, {"title": None}, owner, etag=etag)
+    assert removed.status_code == 200 and "title" not in removed.json(), removed.text
+
+
 def _current_state(presentation, component_id: str) -> dict:
     with presentation.transaction() as tx:
         row = tx.fetch_one(
@@ -1577,45 +1883,43 @@ def test_curating_an_ownerless_mapped_card_keeps_its_drawing(
     assert ("component", card) in dataset._holders(store, dataset._DERIVED)
 
 
-def test_strict_page_fix_returns_its_revision_if_another_edit_commits_before_the_response(
-    store, presentation, tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    "change", [{"fix": True, "require_snapshot": True}, {"title": "First"}], ids=["fix", "title"]
+)
+def test_a_write_another_edit_follows_before_its_response_answers_the_state_it_stored(
+    store, presentation, tmp_path, monkeypatch, change
 ):
+    """When another edit lands between a write's commit and its response, the answer is 204
+    with the validator of the state the write stored, which the later edit has made stale."""
     from dfo_apis.v2 import component_writes
 
-    mint = install_signer(tmp_path, monkeypatch)
-    owner = mint()
+    owner = install_signer(tmp_path, monkeypatch)()
     client, rig = _writer_client(store, presentation, tmp_path)
     assert rig.post().status_code == 201
-    source = {"kind": "source", "source": {"dataset": rig.dataset}}
-    card = client.post(_PATH, json=source, headers=owner)
-    other = client.post(_PATH, json=source, headers=mint(sub="other"))
-    assert card.status_code == other.status_code == 201
+    card = client.post(
+        _PATH, json={"kind": "source", "source": {"dataset": rig.dataset}}, headers=owner
+    )
     page = client.post(_PATH, json={"kind": "page", "items": [card.json()["id"]]}, headers=owner)
     assert page.status_code == 201, page.text
     path = page.headers["location"]
-    original = component_writes.write_components
+    write = component_writes.write_components
+    between: list[str] = []
 
     def write_then_edit(**kwargs):
-        written = original(**kwargs)
-        if kwargs["replay_key"] is not None:
-            current = client.get(path, headers=owner)
-            assert current.json()["revision"] == 2, current.text
-            later = _patch(
-                client, path, {"items": [other.json()["id"]]}, owner, etag=current.headers["etag"]
-            )
+        written = write(**kwargs)
+        if not between:
+            between.append(client.get(path, headers=owner).headers["etag"])
+            later = _patch(client, path, {"text": "Later"}, owner, etag=between[0])
             assert later.status_code == 200 and later.json()["revision"] == 3, later.text
         return written
 
     monkeypatch.setattr(component_writes, "write_components", write_then_edit)
-    fixed = _patch(
-        client, path, {"fix": True, "require_snapshot": True}, owner, etag=page.headers["etag"]
-    )
-    frozen = client.get(path, params={"revision": 2}, headers=owner)
-    assert fixed.status_code == 200 and fixed.json()["revision"] == 2, fixed.text
-    assert fixed.json() == frozen.json()
-    assert fixed.headers["etag"] == frozen.headers["etag"]
-    current = client.get(path, params={"expand": "items"}, headers=owner).json()
-    assert current["revision"] == 3 and "since" in current["items"][0]["drawn_on"]
+    answer = _patch(client, path, change, owner, etag=page.headers["etag"])
+    assert (answer.status_code, answer.content) == (204, b""), answer.text
+    assert answer.headers["etag"] == _state_of(between[0])
+    assert client.get(path, params={"revision": 2}, headers=owner).json()["revision"] == 2
+    stale = _patch(client, path, {"title": "Unseen"}, owner, etag=answer.headers["etag"])
+    assert (stale.status_code, stale.json()["code"]) == (412, "edit_conflict")
 
 
 def test_a_strict_page_fix_whose_read_back_cannot_draw_answers_its_stored_state(
@@ -2480,17 +2784,17 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
                 (original,),
             )
     if outcome != "rebuilt":
-        # A fresh fix selecting the unavailable drawing is still refused.
+        # A fix of a page whose cards already have a fixed version pins them as they are.
         live_path = live.headers["location"]
-        rejected = _patch(
+        pinned = _patch(
             client,
             live_path,
             {"fix": True},
             owner,
             etag=client.get(live_path, headers=owner).headers["etag"],
         )
-        assert rejected.status_code == 410, rejected.text
-        assert rejected.json()["code"] == ("version_withdrawn" if withdrawn else "version_expired")
+        assert pinned.status_code == 200, pinned.text
+        assert pinned.json()["live"] is False
     if withdrawn:
         impact = withdraw_drawn_on(
             presentation=presentation,

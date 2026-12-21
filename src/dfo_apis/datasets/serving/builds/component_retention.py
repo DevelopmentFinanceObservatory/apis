@@ -500,14 +500,17 @@ def _finish_reservation(
         ]
         component_counts.refund(tx, counts, day=cast(date, row["day"]))
         return Settlement("refunded"), None
+    component_id = cast(str, row["component_id"])
+    seq = cast(int, row["state_seq"])
     if not checked and not row["withdraw"]:
         # The draw is also the draw of this sequence, so `reconcile_page_holds` still finds it.
-        # A gap means an earlier write has yet to settle, and that write still records its draw.
-        tx.execute(
-            "UPDATE datasets.component_hold SET drawn_seq = %s "
-            "WHERE component_id = %s AND drawn_seq = %s",
-            (row["state_seq"], row["component_id"], cast(int, row["state_seq"]) - 1),
-        )
+        # A gap means an earlier write has yet to settle. That write still records its draw, and
+        # then moves past this one (`_settled_through`).
+        if component["drawn_seq"] == seq - 1:
+            tx.execute(
+                "UPDATE datasets.component_hold SET drawn_seq = %s WHERE component_id = %s",
+                (_settled_through(tx, component_id, seq), component_id),
+            )
         return Settlement("settled"), None
 
     versions = cast(list[str], row["versions"])
@@ -517,8 +520,6 @@ def _finish_reservation(
         return Settlement("withdrawn", withdrawals[0]), None
 
     total = permanent_bytes.add(tx, v2_versions.cite(tx, cited)) if cited else None
-    component_id = cast(str, row["component_id"])
-    seq = cast(int, row["state_seq"])
     if row["withdraw"]:
         _mark_withdrawn(tx, component_id, state_seq=seq)
     elif component["withdrawn_at"] is None and seq > cast(int, component["drawn_seq"]):
@@ -531,10 +532,26 @@ def _finish_reservation(
             )
         tx.execute(
             "UPDATE datasets.component_hold SET drawn_seq = %s, drawn = %s WHERE component_id = %s",
-            (seq, kept, component_id),
+            (_settled_through(tx, component_id, seq), kept, component_id),
         )
         _update_live_subscription(tx, row, component_id)
     return Settlement("settled"), total
+
+
+def _settled_through(tx: Transaction, component_id: str, seq: int) -> int:
+    """The last sequence whose draw is the one `seq` records. A write settled after `seq` while
+    the component's draw was still older than `seq` is an unchecked one, which keeps the draw
+    before it. The run stops at the first sequence that has yet to settle."""
+    later = tx.fetch_all(
+        "SELECT state_seq FROM datasets.component_settlement "
+        "WHERE component_id = %s AND state = 'settled' AND state_seq > %s ORDER BY state_seq",
+        (component_id, seq),
+    )
+    for row in later:
+        if row["state_seq"] != seq + 1:
+            break
+        seq += 1
+    return seq
 
 
 def _reachable_page_holds(

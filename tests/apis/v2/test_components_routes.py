@@ -786,6 +786,61 @@ def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit
     assert "etag" not in client.get(path).headers
 
 
+@pytest.mark.parametrize("role", ["owner", "curator"])
+def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
+    tmp_path, monkeypatch, role
+):
+    """The tag of a caller who may write the component names its stored state, so no form of
+    the read that has one is publicly cacheable, a 304 included. Every problem after the access
+    check has the validator, a connection borrow that times out included. An anonymous reader's
+    tag is the body digest alone, and their problems have none."""
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+    from dfo_apis.v2 import components
+
+    mint = install_signer(tmp_path, monkeypatch)
+    writer = (
+        mint()
+        if role == "owner"
+        else mint(tier="first-party", sub="curator", scope="components listed")
+    )
+    client = _client(Store())
+    forms = [
+        f"/v2/components/{component}{query}"
+        for component, query in (
+            (NOTE, ""),
+            (NOTE, "?revision=1"),
+            (NOTE, "?format=png"),
+            (PAGE, "?expand=items"),
+        )
+    ]
+    states = {}
+    for form in forms:
+        shared, own = client.get(form), client.get(form, headers=writer)
+        assert shared.status_code == own.status_code == 200, own.text
+        assert "public" in shared.headers["cache-control"] and len(shared.headers["etag"]) == 66
+        states[form] = own.headers["etag"][: 1 + components.STATE_HEX] + '"'
+        again = client.get(form, headers={**writer, "If-None-Match": own.headers["etag"]})
+        assert again.status_code == 304
+        for response in (own, again):
+            assert len(response.headers["etag"]) == 82
+            assert response.headers["cache-control"] == "no-store, no-transform"
+
+    for error, reason in ((ProblemError, "binding_invalid"), (PoolTimeoutError, "none free")):
+
+        def fails(*_args, _error=error, _reason=reason, **_kwargs):
+            raise _error(_reason)
+
+        monkeypatch.setattr(components, "attach_drawing", fails)
+        for form in forms:
+            refused = client.get(form, headers=writer)
+            assert refused.status_code in (422, 503), refused.text
+            assert refused.headers["etag"] == refused.json()["current"] == states[form]
+            assert refused.headers["cache-control"] == "no-store, no-transform"
+            public = client.get(form)
+            assert public.status_code == refused.status_code
+            assert "etag" not in public.headers and "current" not in public.json()
+
+
 def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(monkeypatch):
     from dfo_apis.v2 import components
     from dfo_apis.v2.problems import ProblemError
@@ -793,8 +848,10 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
     draw = components.attach_drawing
     failure = "binding_invalid"
 
+    undrawable = {NOTE}
+
     def draw_item(body, component, **options):
-        if component.id == NOTE:
+        if component.id in undrawable:
             raise ProblemError(failure)
         return draw(body, component, **options)
 
@@ -810,6 +867,13 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
             first, second = response.json()["items"]
             assert first == NOTE and second["id"] == OTHER
             assert NOTE in response.headers["cache-tag"].split(",")
+
+    # Each item refused for its own bound was drawn in full, so a second one ends the read.
+    undrawable = {NOTE, OTHER}
+    for code, status in (("binding_invalid", 200), ("select_limit_exceeded", 422)):
+        failure = code
+        response = client.get(path)
+        assert response.status_code == status, response.text
 
 
 def test_an_expanded_page_stops_drawing_items_once_its_body_cannot_fit(monkeypatch):

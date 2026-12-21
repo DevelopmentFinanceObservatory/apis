@@ -8,6 +8,9 @@ the stored body under its v2 code (`dfo_apis.v2.codes.stored_problem`), with its
 pointer, cause, wait and `next`, so its status and action are the registry's whatever the row
 stored, and it is the problem route 8 answers for the same refusal.
 
+Every read refuses an `X-API-Key` header and a repeated `Authorization` before it reads the row
+(`access.single_authorization`).
+
 The first row the route reads goes through the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`): a running job whose lease lapsed is settled
 and dispatched to the worker, and a queued job whose dispatch was lost is dispatched again. That
@@ -52,6 +55,7 @@ from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, problem_for, ready_in
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from dfo_apis.stores.database import v2_versions
+from dfo_apis.v2.access import single_authorization
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.codes import error_body, stored_problem
@@ -247,8 +251,8 @@ def _reader(runtime: DatasetsRuntime, request: Request) -> V2Caller | None:
     (`jobs.problem_for`), or `None` when the request's credentials do not resolve.
 
     `callers` has no resolver that does not refuse, and a job read without a wait refuses no
-    credential, so a refusal here, or a principal check the certificate service cannot make,
-    reads as no caller: the view of a caller other than the job's own."""
+    credential that fails to resolve, so a refusal here, or a principal check the certificate
+    service cannot make, reads as no caller: the view of a caller other than the job's own."""
     try:
         return v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
     except (ProblemError, OidcUnavailable):
@@ -264,6 +268,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
     @router.get("/v2/jobs/{job_id}")
     async def get_job(job_id: str, request: Request) -> Response:
         runtime = cell.get()
+        single_authorization(request)
         if not _JOB_ID.fullmatch(job_id):
             raise ProblemError("not_found", detail=f"No job {job_id}.")
         wait = prefer_wait(request, default=0)

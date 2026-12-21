@@ -1,8 +1,9 @@
 """The three `/v2` cache classes.
 
 `stored` and `short` responses are the same for every caller and have a strong `ETag`, the
-quoted SHA-256 of the body, and a `GET` whose `If-None-Match` names it answers `304`. Private
-component reads also supply a validator for conditional edits. The contract defines each
+quoted SHA-256 of the body, and a `GET` whose `If-None-Match` names it answers `304`. A
+component read whose caller may write the component is `no-store`, since its `ETag` leads with
+the component's stored state, which no other caller is sent. The contract defines each
 `Cache-Control` value in `components.headers`.
 """
 
@@ -56,7 +57,13 @@ def cached_response(
 ) -> Response:
     """`body` as a `200` in `cache`, or a bodiless `304` when the class has a validator and
     the request's `If-None-Match` names it. With `etag_state`, the hex state part of an
-    owner's component validator, the `ETag` is that part followed by the body's digest."""
+    owner's component validator, the `ETag` is that part followed by the body's digest.
+
+    Raises:
+        ValueError: `etag_state` with a class a shared cache may store.
+    """
+    if etag_state is not None and cache is not CacheClass.NO_STORE:
+        raise ValueError("a validator that names the stored state is never shared")
     headers = {"Cache-Control": cache.cache_control}
     if unique := dict.fromkeys(tags):
         headers["Cache-Tag"] = ",".join(unique)

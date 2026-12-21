@@ -331,6 +331,41 @@ def test_an_old_settlement_cannot_release_new_draws_or_pending_attempts(store, c
     assert _holders(store, _INPUT) == set()
 
 
+@pytest.mark.parametrize("order", [(2, 3, 4), (3, 2, 4), (4, 3, 2), (3, 4, 2)])
+def test_a_page_draw_catches_up_with_unchecked_writes_that_settled_before_it(store, copies, order):
+    """Whatever order a page's edit and the two unchecked writes after it settle in, the edit's
+    draw stands with its `hold` rows, and a later takedown still finds it at the last sequence."""
+    page = replace(_WRITE, versions=(_OTHER, _DERIVED))
+    edit = replace(page, intent_key="edit 2", state_seq=2)
+    unchecked = [
+        replace(page, intent_key=f"edit {seq}", state_seq=seq, checked=False) for seq in (3, 4)
+    ]
+    component_retention.reserve(store, copies, write=replace(page, versions=(_OTHER,)))
+    _settle(store, _WRITE)
+    writes = {write.state_seq: write for write in (edit, *unchecked)}
+    for write in writes.values():
+        component_retention.reserve(store, copies, write=write)
+    for seq in order:
+        settled = component_retention.settle(
+            store,
+            component_id=page.component_id,
+            intent_key=writes[seq].intent_key,
+            outcome="committed",
+            page_roots=page.versions,
+            checked=writes[seq].checked,
+        )
+        assert settled.state == "settled"
+    holder = ("component", page.component_id)
+    assert _holders(store, _OTHER) == _holders(store, _DERIVED) == {holder}
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_DERIVED, withdrawn_by="operator", reason="takedown")
+    component_retention.reconcile_page_holds(
+        store, component_id=page.component_id, state_seq=4, page_roots=page.versions
+    )
+    assert _holders(store, _DERIVED) == set()
+    assert _holders(store, _OTHER) == {holder}
+
+
 @pytest.mark.parametrize("newest_first", [False, True])
 def test_refresh_preserves_existing_holds_across_replayed_settlements(store, copies, newest_first):
     component_retention.reserve(store, copies, write=_WRITE)

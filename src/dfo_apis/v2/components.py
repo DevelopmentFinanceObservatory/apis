@@ -61,6 +61,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
     sample_components,
 )
 from dfo_apis.presentation.store.v2_components import hidden_legacy_share
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pinned_map import equivalent_frame_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass, cached_response
@@ -239,19 +240,17 @@ STATE_HEX = 16
 _OWNER_TAG = re.compile(rf'"([0-9a-f]{{{STATE_HEX}}})(?:[0-9a-f]{{64}})?"')
 
 
-def state_part(component: ComponentRevision) -> str:
-    """The state part of an owner's validators of `component`: a digest of its id and stored
-    `state_seq`, the sequence a write compares as its `base_seq`, so the stored row alone
-    computes it and a drawing that changes leaves it unchanged."""
-    return strong_etag(
-        encoded(["withdraw", component.id, component.state_seq]), hex_chars=STATE_HEX
-    )[1:-1]
+def state_part(component_id: str, state_seq: int) -> str:
+    """The state part of an owner's validators of a component: a digest of its id and stored
+    `state_seq`, the sequence a write compares as its `base_seq`, so a write knows it from its
+    own result and a drawing that changes leaves it unchanged."""
+    return strong_etag(encoded(["withdraw", component_id, state_seq]), hex_chars=STATE_HEX)[1:-1]
 
 
-def withdrawal_validator(component: ComponentRevision) -> str:
-    """The withdrawal validator of `component`, its state part alone as one strong tag. An
-    owner's representation `ETag` is that part followed by the body's digest."""
-    return f'"{state_part(component)}"'
+def withdrawal_validator(component_id: str, state_seq: int) -> str:
+    """The withdrawal validator of a component at `state_seq`, its state part alone as one
+    strong tag. An owner's representation `ETag` is that part followed by the body's digest."""
+    return f'"{state_part(component_id, state_seq)}"'
 
 
 def matched_state(if_match: str) -> str | None:
@@ -262,15 +261,47 @@ def matched_state(if_match: str) -> str | None:
     return matched.group(1) if matched else None
 
 
-def _add_withdrawal_validator(problem: ProblemError, component: ComponentRevision) -> None:
-    """Allow an owner to withdraw an unavailable drawing against the current state."""
-    etag = withdrawal_validator(component)
-    problem.headers = {
-        **(problem.headers or {}),
-        "Cache-Control": validator_cache_control(CacheClass.NO_STORE),
-        "ETag": etag,
-    }
-    problem.current = etag
+@dataclass(slots=True)
+class ReadAccess:
+    """What a read of one component resolved before it drew anything: the revision its body
+    shows and, for a caller who may write the component, its withdrawal validator."""
+
+    component: ComponentRevision | None = None
+    validator: str | None = None
+
+    def resolve(self, component: ComponentRevision, caller: V2Caller) -> None:
+        """Record that `caller` may read `component`."""
+        self.component = component
+        if _may_write(caller, component):
+            self.validator = withdrawal_validator(component.id, component.state_seq)
+
+
+async def serve_component(read: Callable[..., Response], **kwargs: Any) -> Response:
+    """Run `read`, which answers with one component, passing it a `ReadAccess` as `access`.
+
+    Once the read has resolved the access of a caller who may write the component, every
+    problem it answers has the withdrawal validator in `ETag` and `current`, so its owner can
+    take down a component that cannot be drawn: a drawing's problem, the components timeout and
+    a connection borrow that times out alike, for every form of the read.
+    """
+    access = ReadAccess()
+    try:
+        return await _run_read(read, access=access, **kwargs)
+    except (ProblemError, PoolTimeoutError) as exc:
+        if access.validator is None:
+            raise
+        problem = (
+            exc
+            if isinstance(exc, ProblemError)
+            else ProblemError("service_unavailable", detail="The store had no free connection.")
+        )
+        problem.headers = {
+            **(problem.headers or {}),
+            "Cache-Control": validator_cache_control(CacheClass.NO_STORE),
+            "ETag": access.validator,
+        }
+        problem.current = access.validator
+        raise problem from exc.__cause__
 
 
 def _origin_headers(cache: CacheClass, window: Window) -> Mapping[str, str]:
@@ -377,6 +408,7 @@ def _get(
     runtime: DatasetsRuntime,
     legacy_frames: Callable[[], LegacyFrames | None],
     presentation_view: bool = False,
+    access: ReadAccess | None = None,
 ) -> Response:
     with store.transaction(deadline=bounded_deadline(None)) as tx:
         if _OLD_ID.fullmatch(component_id):
@@ -415,6 +447,8 @@ def _get(
         row_bearing = selected.kind not in {"note", "page", "source", "citation"}
         if format_ == "csv" and not row_bearing:
             raise ProblemError("not_found", detail="This component shows no rows.")
+        if access is not None:
+            access.resolve(selected, caller)
         read = _read(tx, selected)
         body = _revision_body(read, private=not selected.public)
         tags = [selected.id]
@@ -442,29 +476,15 @@ def _get(
     frozen_revision = (not selected.current and format_ != "json") or (
         presentation_view and revision is not None
     )
-    owner_default = (
-        format_ == "json"
-        and revision is None
-        and not expand
-        and not presentation_view
-        and _owns(caller, selected)
-    )
     preview = ComponentPreview() if format_ == "png" else None
-    try:
-        tag = attach_drawing(
-            body,
-            selected,
-            runtime=runtime,
-            legacy_frames=legacy_frames,
-            frozen_revision=frozen_revision,
-            preview=preview,
-        )
-    except ProblemError as exc:
-        # Whatever stops the drawing, a graph read that fails included, the owner's read
-        # carries the validator its takedown needs.
-        if owner_default:
-            _add_withdrawal_validator(exc, selected)
-        raise
+    tag = attach_drawing(
+        body,
+        selected,
+        runtime=runtime,
+        legacy_frames=legacy_frames,
+        frozen_revision=frozen_revision,
+        preview=preview,
+    )
     if tag:
         tags.append(tag)
     if presentation_view:
@@ -498,8 +518,10 @@ def _get(
             with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 historical_versions = equivalent_frame_versions(tx, sorted(frames))
         # The expanded items' bytes so far, a lower bound of the body's size, so the read
-        # stops drawing items once the body cannot fit.
-        items_bytes = 0
+        # stops drawing items once the body cannot fit. An item refused for its own bound was
+        # drawn in full and stays an id, so those items count the bound each in their own total.
+        items_bytes = refused_bytes = 0
+        too_large = "The component response must fit in 2 MiB. Read its items separately."
         for position, (item, member_read) in enumerate(expanded, start=1):
             if member_read is None:
                 items.append(item.item_id)
@@ -525,13 +547,15 @@ def _get(
                     "select_limit_exceeded",
                 }:
                     raise
+                if exc.code == "select_limit_exceeded":
+                    refused_bytes += ROW_ENVELOPE_BYTES
+                    if refused_bytes > ROW_ENVELOPE_BYTES:
+                        raise limited(too_large) from None
                 items.append(item.item_id)
                 continue
             items_bytes += _item_bytes(item_body)
             if items_bytes > ROW_ENVELOPE_BYTES:
-                raise limited(
-                    "The component response must fit in 2 MiB. Read its items separately."
-                )
+                raise limited(too_large)
             items.append(item_body)
             if version is not None:
                 tags.append(version)
@@ -545,11 +569,18 @@ def _get(
             [body, *(item for item in body.get("items", ()) if isinstance(item, dict))],
             store=runtime.store,
         )
+    # The validator of a caller who may write the component, its owner or a curator of a
+    # public one, leads with the stored state, which writes compare alone, so no shared cache
+    # may store it. Anyone else's is the body digest, which a hidden change of state leaves
+    # alone.
+    etag_state = (
+        state_part(selected.id, selected.state_seq) if _may_write(caller, selected) else None
+    )
     # Drawn rows carry labels read from the graph when served, so a response with rows, an
     # older revision's CSV or PNG included, is short-lived.
     cache = (
         CacheClass.NO_STORE
-        if not selected.public
+        if etag_state is not None or not selected.public
         else CacheClass.SHORT
         if selected.current or expand or "payload" in body
         else CacheClass.STORED
@@ -575,13 +606,7 @@ def _get(
         case _:
             raw_body, media_type = encoded(_response_body(body)), "application/json"
     if len(raw_body) > ROW_ENVELOPE_BYTES:
-        problem = limited("The component response must fit in 2 MiB. Read its items separately.")
-        if owner_default:
-            _add_withdrawal_validator(problem, selected)
-        raise problem
-    # The validator of a caller who may write the component, its owner or a curator of a
-    # public one, leads with the stored state, which writes compare alone. Anyone else's is
-    # the body digest, which a hidden change of state leaves alone.
+        raise limited("The component response must fit in 2 MiB. Read its items separately.")
     result = cached_response(
         request,
         raw_body,
@@ -589,7 +614,7 @@ def _get(
         media_type=media_type,
         tags=tags,
         validator_on_no_store=True,
-        etag_state=state_part(selected) if _may_write(caller, selected) else None,
+        etag_state=etag_state,
     )
     result.headers["Cache-Control"] = validator_cache_control(cache)
     result.headers.update(_origin_headers(cache, window))
@@ -733,7 +758,7 @@ def components_router(
         refuse_view(request)
         if expand and format != "json":
             raise ProblemError("request_invalid", detail="expand=items requires format=json.")
-        return await _run_read(
+        return await serve_component(
             _get,
             store=presentation(),
             request=request,

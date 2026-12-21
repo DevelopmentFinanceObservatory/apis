@@ -169,14 +169,13 @@ def _bearer(value: str) -> str | None:
     return credential.strip() if space and scheme.lower() == "bearer" else None
 
 
-def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
-    """Read and verify a single visitor credential. No `Authorization` means a tokenless
-    request.
+def single_authorization(request: Request) -> list[str]:
+    """The request's `Authorization` values, none or one, once the credential headers every
+    route that reads `Authorization` refuses are ruled out. It verifies nothing.
 
     Raises:
         ProblemError: `400 request_invalid` for an `X-API-Key` header, which `/v2` does not
-            read, or a repeated `Authorization`, with `parameter` naming the header; `401` for a credential that is unsupported
-            or invalid.
+            read, or a repeated `Authorization`, with `parameter` naming the header.
     """
     if request.headers.getlist("x-api-key"):
         raise ProblemError(
@@ -189,6 +188,18 @@ def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) ->
         raise ProblemError(
             "request_invalid", detail="Send one Authorization header.", parameter="Authorization"
         )
+    return authorization
+
+
+def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
+    """Read and verify a single visitor credential. No `Authorization` means a tokenless
+    request.
+
+    Raises:
+        ProblemError: `400 request_invalid` from `single_authorization`; `401` for a
+            credential that is unsupported or invalid.
+    """
+    authorization = single_authorization(request)
     if not authorization:
         return None
     auth = authorization[0].strip()
