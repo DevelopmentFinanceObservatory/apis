@@ -472,7 +472,8 @@ def test_pass_retries_failed_draw_after_visiting_later_batches(
 
 class _Graph:
     """A graph's `/v2/node` endpoint, for `httpx.MockTransport`: it answers each label request
-    with the next of `faults`, then names every node a request asks for. It answers every
+    with the next of `faults`, then names every node a request asks for, as it does for a
+    fault that is `None`. It answers every
     confirming read with `confirming`, or as a graph that is up when that is `None`."""
 
     def __init__(self, *faults, confirming=None) -> None:
@@ -489,8 +490,9 @@ class _Graph:
                 return self.confirming(request)
         else:
             self.requests += 1
-            if self.faults:
-                return self.faults.pop(0)(request)
+            fault = self.faults.pop(0) if self.faults else None
+            if fault is not None:
+                return fault(request)
         return httpx.Response(
             200,
             json={
@@ -770,33 +772,85 @@ class _Clock:
         self.now += seconds
 
 
-def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
-    presentation, store, copies, monkeypatch, caplog
-):
-    """A graph that never answers, through the worker's `GraphClient` (30 s requests, three
-    attempts), shows as `graph=unavailable` within the pass's label timeout, half the job's
-    120 s lease, and the confirming read's 10 s, on a clock the test moves, though the label
-    read's three attempts would take 92.5 s unbounded. A read that starts at the end of a
-    batch's third of the lease so ends inside the lease."""
-    caplog.set_level(logging.INFO, logger=component_pass.logger.name)
-    jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
+def _hangs(monkeypatch):
+    """A `_Clock` the pass and its graph client read, a fault that hangs until the request's
+    timeout on it, and the timeouts of the requests that hung, in order."""
     clock = _Clock()
     fake_time = SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep)
     for module in (transport_module, node_arcs_module, definition_module):
         monkeypatch.setattr(module, "time", fake_time)
     monkeypatch.setattr(component_pass, "monotonic", clock.monotonic)
-    timeout = component_pass.LiveComponentPass()._label_timeout_seconds()
+    timeouts: list[float] = []
 
     def hang(request: httpx.Request) -> httpx.Response:
-        clock.now += request.extensions["timeout"]["read"]
+        timeouts.append(request.extensions["timeout"]["read"])
+        clock.now += timeouts[-1]
         raise httpx.ReadTimeout("no answer", request=request)
+
+    return clock, hang, timeouts
+
+
+def test_label_reads_are_cut_short_after_two_hang_while_the_graph_answers(
+    presentation, store, copies, monkeypatch, caplog
+):
+    """Of four cards the first, third and fourth hang while the graph answers the confirming
+    read. The third still gets the full label timeout after one hung read, and the fourth gets
+    `SHORT_LABEL_READ_SECONDS` after two, though the second card's read succeeded."""
+    caplog.set_level(logging.INFO, logger=component_pass.logger.name)
+    owners = [Owner(kind="guest", subject=f"visitor-{n}") for n in range(4)]
+    _, job, cards = _cards(presentation, store, copies, monkeypatch, owners=owners)
+    # The cards name the same nodes, so a cached answer would spare the later reads.
+    monkeypatch.setattr(EnrichmentLookup, "_store", lambda *args: None)
+    _, hang, timeouts = _hangs(monkeypatch)
+    timeout = component_pass.LiveComponentPass()._label_timeout_seconds()
+    labels = _graph_labels(_Graph(hang, hang, None, hang, hang, hang), max_attempts=3)
+
+    with pytest.raises(component_pass.LabelsHeld):
+        run_component_pass(
+            job=job, deps=_labelled(presentation, store, copies, labels, timeout=timeout)
+        )
+
+    # A 30 s attempt, a 0.5 s back-off and an 8.5 s attempt, twice, then one 9 s attempt: a
+    # read ends 1 s before its limit (`sdmx_deadline`).
+    assert timeouts == pytest.approx([30, 8.5, 30, 8.5, 9])
+    drawn = [writer_fixtures._component(presentation, c.component_id)["drawn_on"] for c in cards]
+    assert drawn == [_A, _B, _A, _A]
+    assert re.search(r"component_pass_report .* graph=ok .*hung_reads=3", caplog.text)
+
+
+def test_a_reader_that_cannot_confirm_an_outage_holds_the_card_by_name(
+    presentation, store, copies, monkeypatch, caplog
+):
+    _, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
+    deps = _labelled(presentation, store, copies, _graph_labels(_Graph(_status(503))))
+    deps.definition.graph = None
+    with pytest.raises(component_pass.LabelsHeld):
+        run_component_pass(job=job, deps=deps)
+    assert f"component={first.component_id} target={_B} outcome=held reason=no_confirming_read" in (
+        caplog.text
+    )
+    assert writer_fixtures._component(presentation, later.component_id)["drawn_on"] == _B
+
+
+def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
+    presentation, store, copies, monkeypatch, caplog
+):
+    """A graph that never answers, through the worker's `GraphClient` (30 s requests, three
+    attempts), shows as `graph=unavailable` within the pass's label timeout and the confirming
+    read's 10 s, on a clock the test moves, though the label read's three attempts would take
+    92.5 s unbounded. A card drawn at the end of a batch's third of the job's lease so ends
+    inside the lease, after the 29 s a saved card's frame load may take."""
+    caplog.set_level(logging.INFO, logger=component_pass.logger.name)
+    jobs, job, first, later = _two_cards(presentation, store, copies, monkeypatch)
+    clock, hang, _ = _hangs(monkeypatch)
+    timeout = component_pass.LiveComponentPass()._label_timeout_seconds()
 
     graph = _Graph(*[hang] * 3, confirming=hang)
     started = clock.now
     labels = _graph_labels(graph, max_attempts=3)
     deps = _labelled(presentation, store, copies, labels, timeout=timeout)
     assert not run_component_pass(job=job, deps=deps)
-    assert clock.now - started <= JOB_LEASE_SECONDS * 2 / 3
+    assert clock.now - started <= JOB_LEASE_SECONDS * 2 / 3 - 29
     assert caplog.text.count("graph=unavailable cause=") == 1
     assert re.search(r"component_pass_report .* graph=unavailable", caplog.text)
     held = re.findall(r"component=(\S+) target=\S+ outcome=held reason=(\S+)", caplog.text)
@@ -804,7 +858,7 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
         (first.component_id, "graph_unavailable"),
         (later.component_id, "graph_unavailable"),
     ]
-    # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 28.5 s. The
+    # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 8.5 s. The
     # confirming read's one attempt is cut at 10 s.
     assert (graph.requests, graph.confirms) == (2, 1)
     assert jobs.get(job.id).state == "pending"

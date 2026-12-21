@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from threading import Lock
 from time import monotonic
-from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, runtime_checkable
 
 import httpx
 from pyarrow import ArrowInvalid
@@ -97,7 +97,9 @@ type LabelFault = Literal["card", "graph_down", "hold"]
 that every later read of them repeats; `graph_down`, a fault an outage of the graph gives, which
 one request or one backend alone can also give, so `LabelReads` confirms it; `hold`, neither."""
 
-type HeldReason = Literal["no_label_reader", "graph_unavailable", "label_read_failed"]
+type HeldReason = Literal[
+    "no_label_reader", "graph_unavailable", "label_read_failed", "no_confirming_read"
+]
 
 CARD_FAULT_STATUSES = frozenset({400, 413, 422})
 """Graph statuses that refuse the request a drawing's rows make, so every resend repeats them."""
@@ -185,11 +187,22 @@ CONFIRMATION_REUSE_SECONDS: Final = 30.0
 """How long an answered confirming read vouches for the graph within one run, so cards that fail
 one after another share a confirming read."""
 
-LABEL_READ_MAX_SECONDS: Final = JOB_LEASE_SECONDS / 2
-"""The longest one label read of the pass may take, whatever the `/v2` read's own budget: the
-lease is renewed between batches of draws and not during a read."""
+LABEL_READ_MAX_SECONDS: Final = 40.0
+"""The longest one label read of the pass may take, whatever the `/v2` read's own budget. The
+lease is renewed between batches of draws and not during one, so the last draw of a batch must
+end inside `JOB_LEASE_SECONDS`, 120 s: 40 s of earlier draws, 29 s for a saved card's frame load,
+40 s for this read and 10 s for the confirming read make 119 s."""
+
+HUNG_READS_BEFORE_SHORT: Final = 2
+"""The label reads of one run that may end at their deadline while the graph answers the
+confirming read before every later one gets `SHORT_LABEL_READ_SECONDS`."""
+
+SHORT_LABEL_READ_SECONDS: Final = 10.0
+"""The longest a label read may take after `HUNG_READS_BEFORE_SHORT`, so a run with many cards
+that hang reaches the cards behind them."""
 
 
+@runtime_checkable
 class _GraphPost(Protocol):
     """The uncached POST of `GraphClient` and `OriginGraphClient`. `OriginGraphClient` sends it
     to our mixer, whatever the payload names."""
@@ -206,8 +219,10 @@ class LabelsHeld(Exception):
     """A drawing's labels were not read and the drawing keeps its drawing for a later attempt:
     the pass has no label reader (`no_label_reader`), the graph is down for this run
     (`graph_unavailable`, `cause` the failed confirming read's error), or the drawing's own read
-    failed in another way (`label_read_failed`, `cause` its error). `graph_answered` says that
-    the read failed as an outage does while the graph answered the confirming read."""
+    failed in another way (`label_read_failed`, `cause` its error), or it failed as an outage
+    does and the reader has no `post` to confirm one with (`no_confirming_read`, `cause` its
+    error). `graph_answered` says that the read failed as an outage does while the graph
+    answered the confirming read."""
 
     def __init__(
         self,
@@ -236,7 +251,11 @@ class LabelReads:
     outage does too, the graph is down for the run: `down` holds that error, and every later
     read raises `LabelsHeld("graph_unavailable")` naming it without reading, so a graph that is
     down costs the run one label read and one confirming read. `reads` counts the reads passed
-    to the graph's lookup, and `confirming_reads` the confirming reads sent."""
+    to the graph's lookup, and `confirming_reads` the confirming reads sent.
+
+    `hung_reads` counts the reads that ended at their deadline while the graph answered. From
+    `HUNG_READS_BEFORE_SHORT` of them on, every later read of the run takes at most
+    `SHORT_LABEL_READ_SECONDS`, whatever reads succeed in between."""
 
     def __init__(
         self, definition: DefinitionDeps | None, *, timeout_seconds: float | None = None
@@ -246,6 +265,7 @@ class LabelReads:
         self.down: BaseException | None = None
         self.reads = 0
         self.confirming_reads = 0
+        self.hung_reads = 0
         self._answered_at: float | None = None
 
     @property
@@ -256,7 +276,9 @@ class LabelReads:
     def deadline(self) -> float | None:
         """The deadline of a read that starts now."""
         if self._timeout_seconds is not None:
-            return sdmx_deadline(self._timeout_seconds)
+            short = self.hung_reads >= HUNG_READS_BEFORE_SHORT
+            limit = SHORT_LABEL_READ_SECONDS if short else self._timeout_seconds
+            return sdmx_deadline(min(limit, self._timeout_seconds))
         return None if self._definition is None else self._definition.deadline
 
     def require_graph(self) -> None:
@@ -278,24 +300,29 @@ class LabelReads:
             if fault == "card":
                 raise LabelsUnreadable(f"{type(exc).__name__}: {exc}") from exc
             if fault == "graph_down":
-                self.down = self._outage(self._definition)
+                self.down = self._outage(self._definition, exc)
                 self.require_graph()
+                if any(isinstance(link, GraphDeadlineExceededError) for link in _causes(exc)):
+                    self.hung_reads += 1
             raise LabelsHeld(
                 "label_read_failed", cause=exc, graph_answered=fault == "graph_down"
             ) from exc
 
-    def _outage(self, definition: DefinitionDeps) -> GraphReadError | None:
+    def _outage(self, definition: DefinitionDeps, fault: Exception) -> GraphReadError | None:
         """The error of a confirming read that fails as an outage does (`label_fault`), or
         `None` when the graph answers it, a refusal of the request included. The read is one
         uncached POST for one arc of `CONFIRMING_DCID`, within `CONFIRMING_READ_SECONDS`,
         through the label read's own client and credential. An answer stands for
-        `CONFIRMATION_REUSE_SECONDS`, in which no other confirming read is sent."""
+        `CONFIRMATION_REUSE_SECONDS`, in which no other confirming read is sent. A reader with
+        no `post` holds the drawing whose read failed with `fault`."""
+        if not isinstance(definition.graph, _GraphPost):
+            raise LabelsHeld("no_confirming_read", cause=fault)
         now = monotonic()
         if self._answered_at is not None and now - self._answered_at < CONFIRMATION_REUSE_SECONDS:
             return None
         self.confirming_reads += 1
         try:
-            cast("_GraphPost", definition.graph).post(
+            definition.graph.post(
                 NODE_PATH,
                 {"nodes": [CONFIRMING_DCID], "property": "->typeOf"},
                 deadline=now + CONFIRMING_READ_SECONDS,
@@ -535,7 +562,7 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
     def report() -> None:
         logger.info(
             "component_pass_report dataset=%s target=%s %s near_bound=%d label_reads=%d graph=%s "
-            "confirming_reads=%d",
+            "confirming_reads=%d hung_reads=%d",
             job.dataset,
             target,
             " ".join(f"{outcome}={count}" for outcome, count in sorted(outcomes.items())),
@@ -543,6 +570,7 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
             labels.reads,
             "unavailable" if labels.down is not None else "ok",
             labels.confirming_reads,
+            labels.hung_reads,
         )
 
     while True:
@@ -621,7 +649,7 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                     target,
                     exc.reason,
                     ""
-                    if exc.reason != "label_read_failed"
+                    if exc.reason == "graph_unavailable" or exc.cause is None
                     else f" error={type(exc.cause).__name__}: {exc.cause}"
                     + ("; the graph answered the confirming read" if exc.graph_answered else ""),
                 )
