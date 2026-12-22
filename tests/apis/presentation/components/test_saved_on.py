@@ -1,0 +1,195 @@
+"""A mapped card on a version that lacks a value it lists: `/v2` draws what v1's own render of
+the card draws, and refuses once the version the card was made on cannot be read."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from dfo_apis.presentation.components import chart
+from dfo_apis.presentation.components.saved_on import OriginalBusy, OriginalUnread, SavedOn
+from dfo_apis.presentation.components.selection import SelectionRejected
+from dfo_apis.stores.artifacts.named import ObjectMissing
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.errors import AssemblerRefusal
+from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
+from dfo_data_tools.assembler.pipeline.render import render_on_frame
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+from tests.apis.presentation.components.test_chart import source
+
+_ETH, _KEN, _UGA, _TZA = (f"country/{code}" for code in ("ETH", "KEN", "UGA", "TZA"))
+_TWO = [_ETH, _KEN]
+_MEMBER = {"bar": "bar_chart", "line": "line_chart", "table": "table", "key_number": "stat_card"}
+
+
+def _on(version_id: str, countries):
+    """A version with one value a country and year."""
+    stream, version = source(
+        *(
+            (country, year, 10 * place + int(year) - 2000)
+            for place, country in enumerate(countries, 1)
+            for year in ("2023", "2024")
+        )
+    )
+    return stream, replace(version, version_id="cv_" + version_id * 32)
+
+
+def _card(made_on, read=None):
+    """`SavedOn` over a version in memory. `read` replaces its file read."""
+    stream, version = made_on
+    reads = []
+
+    def data(asked):
+        reads.append(asked.version_id)
+        return read() if read is not None else stream.getvalue()
+
+    return SimpleNamespace(
+        frame=FrameRef(version.dataset_id, version.version_id),
+        datasets=None,
+        version=lambda: version,
+        data=data,
+        codes_by_label=lambda frame: {},
+        reads=reads,
+    )
+
+
+def _v1(kind, intent, made_on, shown_on):
+    """V1's render of the card on `shown_on`: its component and warnings, or `None` refused."""
+    frames = [
+        chart._read_frame(stream, version=version, datasets=None, enrichment=None)
+        for stream, version in (made_on, shown_on)
+    ]
+    release = BakedReleaseRegistry().pinned()
+    stored = chart._patch(frames[0], member=_MEMBER[kind], intent=intent)
+    record = RevisionRecord(
+        component_id="cmp_card",
+        revision=1,
+        stored_intent=stored,
+        resolved_payload={},
+        catalog_version=release.catalog_version,
+        schema_version=release.schema_version,
+        formatter_profile=release.formatter_profile,
+    )
+    try:
+        minted = render_on_frame(
+            record=record,
+            target_frame=frames[1].frame_ref,
+            frame_store=FakeFrameStore(frames={frame.frame_ref: frame for frame in frames}),
+            release_registry=BakedReleaseRegistry(),
+        ).minted
+    except AssemblerRefusal:
+        return None
+    return minted.component, minted.provenance["warnings"]
+
+
+@pytest.mark.parametrize("kind", ["bar", "line", "table"])
+@pytest.mark.parametrize(
+    ("had", "listed", "has", "drawn", "reads"),
+    [
+        pytest.param(_TWO, _TWO, [*_TWO, _UGA], {*_TWO}, 0, id="all-listed-one-joins"),
+        pytest.param(_TWO, _TWO, [_ETH, _UGA], {_ETH, _UGA}, 1, id="all-listed-one-leaves"),
+        pytest.param(_TWO, _TWO, [_UGA, _TZA], {_UGA, _TZA}, 1, id="all-listed-all-leave"),
+        pytest.param([*_TWO, _TZA], _TWO, [_UGA, _ETH], {_ETH}, 1, id="some-listed-one-leaves"),
+        pytest.param([*_TWO, _TZA], _TWO, [_UGA, _TZA], None, 1, id="some-listed-all-leave"),
+        pytest.param(_TWO, _KEN, [_UGA], {_UGA}, 0, id="one-named-the-only-other"),
+        pytest.param(_TWO, _KEN, [_UGA, _TZA], None, 0, id="one-named-two-others"),
+    ],
+)
+def test_a_mapped_card_on_another_version_draws_as_v1_renders_it(
+    kind, had, listed, has, drawn, reads
+):
+    made_on = _on("a", had)
+    shown_on = _on("b", has)
+    intent = {"select": {"recipient": listed}}
+    expected = _v1(kind, intent, made_on, shown_on)
+    assert (expected is None) == (drawn is None)
+    card = _card(made_on)
+
+    def draw():
+        stream, version = shown_on
+        return chart.draw_chart(
+            stream, version=version, kind=kind, intent=intent, stored_selection=True, saved_on=card
+        )
+
+    if expected is None:
+        with pytest.raises(SelectionRejected) as refused:
+            draw()
+        assert refused.value.reason == "value_unmatched"
+        assert not isinstance(refused.value, OriginalUnread)
+    else:
+        reply = draw().at_revision(component_id="comp_" + "3" * 26, revision=1)
+        payload = reply.public()["resolved_payload"]
+        assert (payload["component"], payload["provenance"]["warnings"]) == expected
+        assert {row["recipient"] for row in reply.rows} == drawn
+        assert reply.public()["stored_intent"]["select"]["recipient"] == listed
+        assert bool(expected[1]) == (reads == 1)
+    assert len(card.reads) == reads
+
+
+def test_an_edited_card_refuses_a_version_that_lacks_a_listed_country():
+    stream, version = _on("b", [_ETH, _UGA])
+    with pytest.raises(SelectionRejected) as refused:
+        chart.draw_chart(
+            stream,
+            version=version,
+            kind="bar",
+            intent={"select": {"recipient": _TWO}},
+            stored_selection=True,
+        )
+    assert refused.value.reason == "value_unmatched"
+
+
+@pytest.mark.parametrize("held", [[_ETH, _KEN, _UGA], [_ETH, _UGA]])
+def test_an_original_that_does_not_decode_refuses_only_a_card_that_needs_it(held):
+    card = _card(_on("a", _TWO), read=lambda: b"not a frame")
+    stream, version = _on("b", held)
+
+    def draw():
+        return chart.draw_chart(
+            stream,
+            version=version,
+            kind="bar",
+            intent={"select": {"recipient": _TWO}},
+            stored_selection=True,
+            saved_on=card,
+        )
+
+    if _KEN in held:
+        assert {row["recipient"] for row in draw().rows} == {_ETH, _KEN}
+        return
+    with pytest.raises(OriginalUnread) as refused:
+        draw()
+    assert refused.value.reason == "value_unmatched"
+    assert card.frame.content_version in refused.value.detail
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (ObjectMissing(bucket="pinned", object_name="a"), OriginalUnread),
+        # A dropped connection is an `OSError`, as the error of a file that does not decode is.
+        (ConnectionError("reset"), OriginalBusy),
+        (MemoryError(), MemoryError),
+    ],
+)
+def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected):
+    made_on = _on("a", _TWO)
+
+    def open_file(tier, name):
+        raise raised
+
+    frame = FrameRef(made_on[1].dataset_id, made_on[1].version_id)
+    real = SavedOn(frame, SimpleNamespace(), open_file, lambda: None)
+    card = _card(made_on, read=lambda: real.data(made_on[1]))
+    stream, version = _on("b", [_ETH, _UGA])
+    with pytest.raises(expected):
+        chart.draw_chart(
+            stream,
+            version=version,
+            kind="bar",
+            intent={"select": {"recipient": _TWO}},
+            stored_selection=True,
+            saved_on=card,
+        )

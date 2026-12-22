@@ -686,7 +686,12 @@ class _Mapper:
                 version = self.resolve(saved)
                 versions.add(version.version_id)
                 compared = self.selection(record, kind, [(saved, version)]) is not None
-                if not compared and self.draws_from_intent(item_id, item_revision):
+                own = _own_frame(record)
+                if (
+                    not compared
+                    and (own is None or self.resolve(own).version_id != version.version_id)
+                    and self.draws_unchecked(item_id, item_revision, saved)
+                ):
                     raise MappingDeferred(
                         "frame_gone",
                         f"the card in slot {slot['slot']} has an intent, and its drawing on "
@@ -710,16 +715,21 @@ class _Mapper:
             )
         return tuple(items), tuple(saved_items), versions
 
-    def draws_from_intent(self, component_id: str, revision: int) -> bool:
-        """Whether a read draws the stored revision from its intent. A withdrawn component
-        draws nothing."""
+    def draws_unchecked(self, component_id: str, revision: int, frame: Frame) -> bool:
+        """Whether a read would draw the stored revision from its intent on a frame where that
+        drawing was never compared with v1's. The intent was stored once the drawing was compared
+        on the card's own frame and on each one a page pins it on. A withdrawn component draws
+        nothing."""
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             row = tx.fetch_one(
                 "SELECT 1 FROM presentation.v2_component_revision r "
                 "JOIN presentation.v2_component c ON c.id = r.component_id "
                 "WHERE r.component_id = %s AND r.revision = %s AND c.withdrawn_at IS NULL "
-                "AND r.editing_state->'select'->'intent' IS NOT NULL",
-                (component_id, revision),
+                "AND r.editing_state->'select'->'intent' IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM presentation.v2_page_item i "
+                "WHERE i.item_id = r.component_id AND i.item_revision = r.revision "
+                "AND (i.frame_spec_id, i.frame_content_version) = (%s, %s))",
+                (component_id, revision, *frame),
             )
         return row is not None
 

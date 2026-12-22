@@ -1010,7 +1010,6 @@ Among 10,000 stored shares, a digest fits the right one and, about one time in s
 
 Do these steps in this order in every environment that keeps its data:
 
-1. Keep `DFO_V2_MOUNT_COMPONENTS` off for the maintenance job, and map no real records by hand, while a mapped live card refuses a new version that lacks one of its countries. V1 drops that country and draws the rest, or, for a card that listed every country of its own version, draws every country of the new one. `recover` maps by itself wherever the setting is on.
 1. Deploy an image that has migration `1007_component_intent_fill.sql`, before `DFO_V2_MOUNT_COMPONENTS` is on for the maintenance job and before anyone runs the map by hand. An earlier image maps cards without `select.intent`. The website draws a table or key number from the intent, and moves an old link to its component page only when every item has rows and an intent.
 1. Run `admin load-id-map`, `admin migrate-pins` and `admin backfill-cited-frames`. A share that refreshed onto a frame built by v1 has no `/v2` version until the back-fill writes one, and is deferred as `frame_unmapped` before that.
 1. Run the dry run and read its counts.
@@ -1030,6 +1029,8 @@ The sources and warnings of the two drawings are compared as well. A difference 
 
 A card mapped by an earlier image gets its intent from the same command, in the revisions it already has, after the same check. Its live drawing stays on the version it last refreshed to. A live slot that has refreshed since the earlier image mapped it gets no intent once the frame it was mapped on expires: every run lists it as `unchanged` with `frame_gone`, and its link stays on the v1 page.
 
+A mapped live card follows v1's rules on a later version until its selection or source is edited. When a listed country is missing there, a card that listed every country of the version it was made on draws every country the later one has, and any other card draws the listed ones that are left. To tell the two apart, the drawing reads the version the card was made on, which the mapped card keeps. If that version was withdrawn, has expired or has lost its file, the card stays on the version it draws, with `fallback.reason` `value_unmatched`, and the refresh writes a `component_pass` warning with `original=` and the version. A slot that already draws a version without a listed country is refused as well, until its selection is edited.
+
 A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
 
 - One `legacy_component_stays_on_v1` warning for each id that stays, with `digest`, `kind`, `mode` (`live`, `snapshot`, or `card` for a card itself), `result`, `code` and `detail`. A share's line also gives its first `slot` that shows a card and that card's `card_digest`.
@@ -1043,7 +1044,7 @@ A deferred id is unchanged: its link opens on its v1 page with the numbers it sh
 | `labels_unread`, `frame_unread` | The graph or the frame store did not answer | Run the map again |
 | `keep_unfinished`, `changed_during_map` | Its version was not yet kept, or the card changed during the run | Run the map again |
 | `values_differ`, `periods_differ`, `labels_differ`, `units_differ`, `order_differs`, `settings_differ` | `/v2` draws it differently. `detail` names the card by its component digest, and the first difference | Leave it, or fix the cause and run the map again. A name that changed in the graph since the card was made gives `labels_differ` |
-| `drawing_refused` | `/v2` refuses the selection on this data | As above |
+| `drawing_refused` | `/v2` refuses the selection on this data, or a listed country is missing and the version the card was made on cannot be read, which `detail` names | As above |
 | `saved_drawing_unavailable` | V1 cannot draw the card on the frame its share shows | Leave it |
 | `intent_unsupported`, `kind_unsupported` | The card stores a field or a type with no `/v2` member | Leave it |
 | `too_many_items` | The canvas has more than 24 cards | Leave it |
@@ -1051,7 +1052,7 @@ A deferred id is unchanged: its link opens on its v1 page with the numbers it sh
 | `record_missing` | V1 has no stored revision for it | Leave it |
 | `failed` | An unexpected error, with its trace on `component_mapping_failed` | Read the trace |
 | `frame_gone`, `result` `mapped` or `unchanged` | The id is mapped, but an item has no rows or no intent on `/v2`, because a frame it is shown on expired or was withdrawn | Nothing. It does not change the exit code |
-| `frame_gone`, `result` `deferred` | A share shows a card on a frame that expired or was withdrawn, and the card got its intent before the share was made, so the drawing there was not compared | Leave it. It maps once a rebuild brings the frame back |
+| `frame_gone`, `result` `deferred` | A share shows a card on a frame that expired or was withdrawn, and the card got its intent before the share was made, so the drawing there was never compared | Leave it. It maps once a rebuild brings the frame back |
 | `no_figures` | The id is mapped, but an item is a note or source card, which has no rows | Nothing. It does not change the exit code |
 
 ### The component pass reads labels

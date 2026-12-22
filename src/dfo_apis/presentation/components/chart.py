@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import re
@@ -10,6 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC
+from io import BytesIO
 from typing import TYPE_CHECKING, BinaryIO, cast
 
 import pyarrow.parquet as pq
@@ -22,6 +24,7 @@ from dfo_frame_grammar import (
 )
 
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
+from dfo_apis.presentation.components.saved_on import OriginalUnread, SavedOn
 from dfo_apis.presentation.components.selection import (
     CHART_PAYLOAD_BYTES,
     ROW_ENVELOPE_BYTES,
@@ -160,8 +163,11 @@ def draw_chart(
     datasets: DatasetStore | None = None,
     enrichment: EnrichmentLookup | None = None,
     stored_selection: bool = False,
+    saved_on: SavedOn | None = None,
 ) -> ChartDrawing:
-    """Resolve and validate a drawing without changing either store."""
+    """Resolve and validate a drawing without changing either store. With `saved_on`, a mapped
+    card's, the selection binds by v1's rules, which read the version the card was made on only
+    when `version` lacks a listed value."""
     member = _MEMBER.get(kind) if isinstance(kind, str) else None
     if member is None or not isinstance(intent, Mapping):
         raise SelectionRejected(
@@ -179,6 +185,12 @@ def draw_chart(
     release = BakedReleaseRegistry().pinned()
     with _selection_errors(pointer=_INTENT_POINTER):
         frame = _draw_frame(stream, version=version, datasets=datasets, enrichment=enrichment)
+        load_original = None
+        if saved_on is not None:
+            frame = replace(frame, codes_by_label=saved_on.codes_by_label(frame))
+            load_original = functools.cache(
+                functools.partial(_original_frame, saved_on, drawn=frame, enrichment=enrichment)
+            )
         patch = _patch(frame, member=member, intent=intent)
         candidate = build_candidate(
             patch=patch,
@@ -187,6 +199,7 @@ def draw_chart(
             release=release,
             frame_store=_ChartFrameStore(frame),
             resolved_frame=frame,
+            load_stored_frame=load_original,
             clock=lambda: version.built_at,
             stored_selection=stored_selection,
         )
@@ -286,6 +299,26 @@ def _draw_frame(
         cache.version = version
         cache.frame = frame
     return frame
+
+
+def _original_frame(
+    saved_on: SavedOn, *, drawn: ResolvedFrame, enrichment: EnrichmentLookup | None
+) -> ResolvedFrame:
+    """The frame a mapped card was made on, which can be the one drawn."""
+    version = saved_on.version()
+    if version.version_id == drawn.frame_ref.content_version:
+        return drawn
+    try:
+        return _read_frame(
+            BytesIO(saved_on.data(version)),
+            version=version,
+            datasets=saved_on.datasets,
+            enrichment=enrichment,
+        )
+    except (OriginalUnread, MemoryError):
+        raise
+    except (SelectionRejected, *STORED_FRAME_DECODE_ERRORS):
+        raise OriginalUnread(saved_on.frame, "has a file that cannot be read") from None
 
 
 def _read_frame(

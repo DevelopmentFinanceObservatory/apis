@@ -14,6 +14,7 @@ from pyarrow import ArrowInvalid
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
+from dfo_apis.presentation.components.saved_on import OriginalBusy, SavedOn
 from dfo_apis.presentation.components.selection import SelectionRejected, encoded
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.v2_versions import Version
@@ -382,6 +383,7 @@ class LiveCardCheck:
 
         live = self._open()
         assert live.frames.keeping is not None
+        objects = live.frames.keeping.objects
         state: dict[str, object] = {"select": {"intent": intent}}
         if isinstance(title := record.stored_intent.get("title"), str):
             state["title"] = title
@@ -390,7 +392,7 @@ class LiveCardCheck:
             if "parquet" not in version.files:
                 raise SelectionRejected("version_incompatible", "The version has no frame.")
             tier, name = keeping.file_location(version, "parquet")
-            with live.frames.keeping.objects[tier].open_reader(name) as stream:
+            with objects[tier].open_reader(name) as stream:
                 chart = draw_chart(
                     stream,
                     version=version,
@@ -399,6 +401,12 @@ class LiveCardCheck:
                     datasets=self._datasets,
                     enrichment=labels,
                     stored_selection=True,
+                    saved_on=SavedOn(
+                        FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"])),
+                        self._datasets,
+                        lambda tier, name: objects[tier].open_reader(name),
+                        lambda: live.code_index,
+                    ),
                 )
             served_rows(labels, live.code_index, stored_rows(chart.rows), deadline=None)
         except SelectionRejected as exc:
@@ -406,6 +414,8 @@ class LiveCardCheck:
                 "drawing_refused",
                 f"{_named(record)} is refused on {version.version_id}: {exc.reason}: {exc.detail}",
             ) from exc
+        except OriginalBusy as exc:
+            raise MappingDeferred("frame_unread", str(exc)) from exc
         except ArrowInvalid as exc:
             raise MappingDeferred(
                 "drawing_refused", f"the frame of {version.version_id} cannot be read"

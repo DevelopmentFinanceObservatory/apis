@@ -462,6 +462,35 @@ def test_a_later_share_on_a_frame_that_is_gone_waits_until_its_drawing_is_checke
     (mapped,) = _map(presentation, store, copies).outcomes
     assert (mapped.old_id, mapped.result, mapped.code) == ("snapOneA", "mapped", None)
 
+    # Both frames are checked now, so a later share revision on either maps after it is gone.
+    for revision, version in ((2, _OTHER), (3, _DERIVED)):
+        _share(presentation, "snapOneA", revision=revision, version=version)
+        _expire(store, version)
+        (later,) = _map(presentation, store, copies).outcomes
+        assert (later.old_id, later.result) == ("snapOneA", "mapped")
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_mapped_card_keeps_the_version_of_every_revision(presentation, store, copies):
+    """A live slot shows the revision it was shared with, and v1's rules for a later version read
+    the one that revision was made on, after the card has a newer revision too."""
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET kept_at = now(), expires_at = NULL WHERE id = ANY(%s)",
+            ([_INPUT, _DERIVED, _OTHER],),
+        )
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "liveOneA", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    _card_revision(presentation, 2, _OTHER)
+    assert _map(presentation, store, copies).deferred == 0
+    card = mapping.mapped_component_id(presentation, _CARD)
+    with store.transaction() as tx:
+        held = tx.fetch_all("SELECT version_id FROM datasets.hold WHERE holder_id = %s", (card,))
+    assert {_DERIVED, _OTHER} <= {row["version_id"] for row in held}
+
 
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
