@@ -58,6 +58,8 @@ PANEL_STAYS_MARKED = frozenset(
     {
         "PPG external debt stocks, DOD",
         "World Bank core contributions",
+        "aid per capita",
+        "bilateral aid",
         "debt",
         "debt service",
         "debt service as a share of exports",
@@ -69,6 +71,7 @@ PANEL_STAYS_MARKED = frozenset(
         "external debt arrears",
         "external debt stocks",
         "multilateral aid",
+        "multilateral aid share",
         "net financial flows on external debt",
         "short-term external debt",
         "total debt service",

@@ -13,7 +13,6 @@ import gzip
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
 
 import pytest
 
@@ -22,6 +21,7 @@ from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart
 from dfo_apis.search.models.spec.resolved_facts import OpenAxisValueCount, OpenConstraintAxisFact
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.statvar import SourceCode
 from dfo_apis.search.reading.matches import measure_verdict
 from dfo_apis.search.reading.matches.measure_verdict import (
     ReadingEvidence,
@@ -42,6 +42,7 @@ from search.engine.closest_match import (
     spec_closest_match_fact,
 )
 from search.engine.region.admissibility import rule_four_verdicts
+from tests.apis.search.support._assemble_fixtures import make_spec
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -588,12 +589,16 @@ def test_the_values_members_declare_on_an_open_axis_reach_the_verdict(
         ("health workers", False),
         ("health insurance coverage", False),
         ("health exports", False),
+        # Mostly a country's own money, though "spending" is a synonym of IATI's disbursements.
+        ("health spending", False),
+        ("German health aid", True),
+        ("French health aid", False),
     ],
 )
 def test_a_code_label_shows_the_measure_only_with_every_other_word_shown(
     monkeypatch, variable_text, shown
 ) -> None:
-    """A reading of health ODA whose one bound code is the health purpose."""
+    """A reading of Germany's health ODA whose one bound code is the health purpose."""
     evidence = reading_evidence(
         population_type="FinancialFlow",
         measured_property="amount",
@@ -610,8 +615,38 @@ def test_a_code_label_shows_the_measure_only_with_every_other_word_shown(
         "reading_inputs",
         lambda _spec, *, measure_noun: (evidence, (_HEALTH_PURPOSE,), ()),
     )
-    spec = cast(Spec, None)
-    assert shows_measure_asked(spec, variable_text=variable_text, measure_noun="ODA") is shown
+    spec = make_spec(sv_dcid="x", purpose_dcid=_HEALTH_PURPOSE, place_dcid="country/KEN")
+    identity = spec.definition.identity.model_copy(update={"entities": {"origin": ["country/DEU"]}})
+    definition = spec.definition.model_copy(update={"identity": identity})
+    spec = spec.model_copy(update={"definition": definition})
+    noun = "gross ODA disbursements"
+    assert shows_measure_asked(spec, variable_text=variable_text, measure_noun=noun) is shown
+
+
+@pytest.mark.parametrize(
+    ("variable_text", "shown"),
+    [
+        ("aid", True),
+        ("foreign aid", True),
+        ("German aid", True),
+        ("French aid", False),
+        ("food aid", False),
+        ("aid workers", False),
+        # A declared measure the reading does not hold decides, though "aid" names its code.
+        ("aid commitments", False),
+        ("aid disbursements", True),
+        # A publisher's code that stands for the reading.
+        ("CODE.OF.READING", True),
+    ],
+)
+def test_words_for_german_aid_show_its_gross_disbursements(variable_text, shown) -> None:
+    reading = _panel_reading("crs-040", "gross disbursements (official development assistance)")
+    code = SourceCode(provenance="provenance/x", code="CODE.OF.READING", exact=True)
+    stat_vars = reading.resolved.stat_vars.model_copy(update={"source_codes": [code]})
+    resolved = reading.resolved.model_copy(update={"stat_vars": stat_vars})
+    reading = reading.model_copy(update={"resolved": resolved})
+    noun = "gross ODA disbursements"
+    assert shows_measure_asked(reading, variable_text=variable_text, measure_noun=noun) is shown
 
 
 def test_rule_four_and_closest_match_read_a_split_reading_alike() -> None:
