@@ -153,6 +153,8 @@ def stored_payload(
                     datasets=runtime.store,
                     open_file=runtime.files.open,
                     code_index=lambda: runtime.definition_deps().code_index,
+                    # A read draws the version its component already stands on.
+                    settled=revision is not None,
                 ),
             )
             result: dict[str, Any] = {"rows": stored_rows(chart.rows)}

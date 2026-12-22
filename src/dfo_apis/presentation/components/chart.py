@@ -303,8 +303,20 @@ def _draw_frame(
 
 def _original_frame(
     saved_on: SavedOn, *, drawn: ResolvedFrame, enrichment: EnrichmentLookup | None
+) -> ResolvedFrame | None:
+    """The frame a mapped card was made on, which can be the one drawn. `None`, which binds the
+    listed values that are left, when it cannot be read for a card that already stands there."""
+    try:
+        return _read_original(saved_on, drawn=drawn, enrichment=enrichment)
+    except OriginalUnread:
+        if saved_on.settled:
+            return None
+        raise
+
+
+def _read_original(
+    saved_on: SavedOn, *, drawn: ResolvedFrame, enrichment: EnrichmentLookup | None
 ) -> ResolvedFrame:
-    """The frame a mapped card was made on, which can be the one drawn."""
     version = saved_on.version()
     if version.version_id == drawn.frame_ref.content_version:
         return drawn

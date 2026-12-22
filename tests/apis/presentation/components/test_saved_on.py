@@ -3,6 +3,7 @@ the card draws, and refuses once the version the card was made on cannot be read
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import AssemblerRefusal
-from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, RevisionRecord
 from dfo_data_tools.assembler.pipeline.render import render_on_frame
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from tests.apis.presentation.components.test_chart import source
@@ -36,7 +37,7 @@ def _on(version_id: str, countries):
     return stream, replace(version, version_id="cv_" + version_id * 32)
 
 
-def _card(made_on, read=None):
+def _card(made_on, read=None, settled=False):
     """`SavedOn` over a version in memory. `read` replaces its file read."""
     stream, version = made_on
     reads = []
@@ -51,12 +52,23 @@ def _card(made_on, read=None):
         version=lambda: version,
         data=data,
         codes_by_label=lambda frame: {},
+        settled=settled,
         reads=reads,
     )
 
 
-def _v1(kind, intent, made_on, shown_on):
-    """V1's render of the card on `shown_on`: its component and warnings, or `None` refused."""
+class _Expired(FakeFrameStore):
+    """V1's frame store, in which each frame it was not given has expired."""
+
+    def load(self, *, frame_ref):
+        if frame_ref not in self._frames:
+            raise FrameUnavailable(reason="expired", detail="gone")
+        return super().load(frame_ref=frame_ref)
+
+
+def _v1(kind, intent, made_on, shown_on, *, lost=False):
+    """V1's render of the card on `shown_on`: its component and warnings, or `None` refused. With
+    `lost`, v1 no longer has the frame the card was made on."""
     frames = [
         chart._read_frame(stream, version=version, datasets=None, enrichment=None)
         for stream, version in (made_on, shown_on)
@@ -76,7 +88,7 @@ def _v1(kind, intent, made_on, shown_on):
         minted = render_on_frame(
             record=record,
             target_frame=frames[1].frame_ref,
-            frame_store=FakeFrameStore(frames={frame.frame_ref: frame for frame in frames}),
+            frame_store=_Expired(frames={one.frame_ref: one for one in frames[lost:]}),
             release_registry=BakedReleaseRegistry(),
         ).minted
     except AssemblerRefusal:
@@ -128,6 +140,49 @@ def test_a_mapped_card_on_another_version_draws_as_v1_renders_it(
     assert len(card.reads) == reads
 
 
+@pytest.mark.parametrize("kind", ["bar", "line", "table"])
+@pytest.mark.parametrize(
+    ("had", "has", "drawn"),
+    [
+        pytest.param(_TWO, [_ETH, _UGA], {_ETH}, id="all-listed-one-left"),
+        pytest.param([*_TWO, _TZA], [_ETH, _UGA], {_ETH}, id="some-listed-one-left"),
+        pytest.param(_TWO, [_UGA, _TZA], None, id="none-left"),
+    ],
+)
+def test_a_card_whose_original_is_gone_draws_where_it_stands_as_v1_renders_it(
+    kind, had, has, drawn
+):
+    made_on, shown_on = _on("a", had), _on("b", has)
+    intent = {"select": {"recipient": _TWO}}
+    expected = _v1(kind, intent, made_on, shown_on, lost=True)
+
+    def gone():
+        raise OriginalUnread(FrameRef(made_on[1].dataset_id, made_on[1].version_id), "is gone")
+
+    def draw(settled):
+        stream, version = shown_on
+        return chart.draw_chart(
+            stream,
+            version=version,
+            kind=kind,
+            intent=intent,
+            stored_selection=True,
+            saved_on=_card(made_on, read=gone, settled=settled),
+        )
+
+    with pytest.raises(OriginalUnread):
+        draw(settled=False)
+    if drawn is None:
+        assert expected is None
+        with pytest.raises(SelectionRejected):
+            draw(settled=True)
+        return
+    reply = draw(settled=True).at_revision(component_id="comp_" + "3" * 26, revision=1)
+    payload = reply.public()["resolved_payload"]
+    assert (payload["component"], payload["provenance"]["warnings"]) == expected
+    assert {row["recipient"] for row in reply.rows} == drawn
+
+
 def test_an_edited_card_refuses_a_version_that_lacks_a_listed_country():
     stream, version = _on("b", [_ETH, _UGA])
     with pytest.raises(SelectionRejected) as refused:
@@ -174,7 +229,8 @@ def test_an_original_that_does_not_decode_refuses_only_a_card_that_needs_it(held
         (MemoryError(), MemoryError),
     ],
 )
-def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected):
+@pytest.mark.parametrize("settled", [False, True])
+def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected, settled):
     made_on = _on("a", _TWO)
 
     def open_file(tier, name):
@@ -182,9 +238,10 @@ def test_a_store_that_does_not_answer_is_no_lost_file(raised, expected):
 
     frame = FrameRef(made_on[1].dataset_id, made_on[1].version_id)
     real = SavedOn(frame, SimpleNamespace(), open_file, lambda: None)
-    card = _card(made_on, read=lambda: real.data(made_on[1]))
+    card = _card(made_on, read=lambda: real.data(made_on[1]), settled=settled)
     stream, version = _on("b", [_ETH, _UGA])
-    with pytest.raises(expected):
+    lost = settled and expected is OriginalUnread
+    with nullcontext() if lost else pytest.raises(expected):
         chart.draw_chart(
             stream,
             version=version,

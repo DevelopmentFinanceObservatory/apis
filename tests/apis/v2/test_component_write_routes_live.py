@@ -2715,7 +2715,8 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
 ):
     """The card listed both countries of its version. On a version without Kenya it draws what
     that version has, for the refresh, the reads and the map's comparison with v1. Once the
-    version the card was made on cannot be read, a further version falls back."""
+    version the card was made on cannot be read, a further version falls back, and the card draws
+    the listed country that is left on the version it stands on."""
     from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
     from tests.apis.presentation.store import test_v2_component_map as legacy
 
@@ -2775,7 +2776,8 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
 
     with pytest.raises(OriginalBusy):
         refresh(third, {tier: Busy(objects) for tier, objects in services.reads.items()})
-    assert case.client.get(f"{_PATH}/{slot}").json().get("fallback") is None
+    held = case.client.get(f"{_PATH}/{slot}").json()["drawn_on"]
+    assert (held["version"], held.get("fallback")) == (second, None)
     files = case.rig.runtime.files
     with monkeypatch.context() as patch:
         opened = type(files).open
@@ -2805,9 +2807,12 @@ def test_a_mapped_live_card_follows_v1_when_a_country_leaves(
     assert refresh(third) == "fallback"
     (line,) = [one for one in caplog.messages if "unread" in one]
     assert case.version in line and key_digest("component", slot) in line and slot not in line
-    refused = case.read(slot)
-    assert (refused.status_code, refused.json()["code"]) == (422, "binding_invalid")
-    assert case.version in refused.json()["detail"]
+    left = case.drawing(slot)
+    assert left["drawn_on"]["version"] == second
+    assert left["drawn_on"]["fallback"] == {"wanted": third, "reason": "value_unmatched"}
+    assert {row["recipient"] for row in left["payload"]["rows"]} == {eth}
+    warnings = left["payload"]["chart"]["resolved_payload"]["provenance"]["warnings"]
+    assert [(one["kind"], ken in one["detail"]) for one in warnings] == [("coverage_gap", True)]
     legacy._share(presentation, "lastPage", **where)
     (outcome,) = [one for one in case.mapped(case.payload).outcomes if one.old_id == "lastPage"]
     assert (outcome.result, outcome.code) == ("deferred", "drawing_refused")

@@ -3,7 +3,9 @@
 A v1 card that listed every country of its version draws every country of a later version that
 lacks one of them, and a card that listed some draws the listed ones that are left
 (`dfo_data_tools.assembler.intents.rolling.StoredSelect`). Only the version the card was made on
-tells the two apart. The rules apply while the editing state names the v1 card, which an edit of
+tells the two apart. A drawing on a version the card has yet to move to is refused when the original
+cannot be read. A read of the version the card already stands on draws the listed countries that
+are left, as v1 does. The rules apply while the editing state names the v1 card, which an edit of
 the selection or the source ends."""
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 
 class OriginalUnread(SelectionRejected):
     """The drawing's version lacks a listed value, and the version the card was made on cannot be
-    read. The card is then refused as an edited one is. V1 draws the listed values that are left."""
+    read. The card does not move to the version, as an edited one would not."""
 
     def __init__(self, frame: FrameRef, why: str) -> None:
         self.version_id = frame.content_version
@@ -52,12 +54,15 @@ class OriginalBusy(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class SavedOn:
-    """The frame a mapped card was made on, as v1 recorded it, and the stores that read it."""
+    """The frame a mapped card was made on, as v1 recorded it, and the stores that read it.
+    `settled` says that the card already stands on the version drawn, so the move there was judged
+    and an original that cannot be read no longer refuses the drawing."""
 
     frame: FrameRef
     datasets: DatasetStore
     open_file: Callable[[Tier, str], AbstractContextManager[BinaryIO]]
     code_index: Callable[[], CodeIndex | None]
+    settled: bool = False
 
     def version(self) -> v2_versions.Version:
         """The `/v2` version of the frame.
@@ -123,6 +128,7 @@ def saved_on(
     datasets: DatasetStore,
     open_file: Callable[[Tier, str], AbstractContextManager[BinaryIO]],
     code_index: Callable[[], CodeIndex | None],
+    settled: bool = False,
 ) -> SavedOn | None:
     """What v1's rules read for the card of an editing state, or `None` for a state that names no
     v1 card. A live share's slot can name a later frame in `legacy_frame_*`, so the frame comes
@@ -135,4 +141,4 @@ def saved_on(
     if not inputs:
         return None
     frame = FrameRef(spec_id=inputs[0]["spec_id"], content_version=inputs[0]["content_version"])
-    return SavedOn(frame, datasets, open_file, code_index)
+    return SavedOn(frame, datasets, open_file, code_index, settled)
