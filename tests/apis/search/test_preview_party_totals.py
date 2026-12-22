@@ -1244,3 +1244,55 @@ def test_one_refused_variable_leaves_the_others_cut(monkeypatch):
     assert counted[_SV, _KENYA, _FRANCE] == (1, True)
     assert (_SV, _KENYA, _DAC_TOTAL) not in counted
     assert counted[_SV_MONTHLY, _KENYA, _DAC_TOTAL] == (2, False)
+
+
+def test_a_sampled_cut_reads_each_variable_in_its_own_years_and_facets(monkeypatch):
+    """Variables cut together keep what each keeps alone when their years, facets and
+    continuing facets differ."""
+    _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
+    read = party_totals.CoverageRead
+    both = frozenset({"p", "p2"})
+    reads = {
+        "dcid:Early": read(facets=frozenset({"p"}), first_year=2015, last_year=2017),
+        "dcid:Late": read(facets=frozenset({"p"}), first_year=2018, last_year=2020),
+        "dcid:Served": read(facets=both, first_year=2015, last_year=2017),
+        "dcid:Continued": read(
+            facets=both, continuing=frozenset({"p2"}), first_year=2015, last_year=2017
+        ),
+    }
+    coverage = build_coverage_index(
+        [
+            (sv, facet, provider, _KENYA, list(years))
+            for sv in reads
+            for facet, provider, years in (
+                ("p", _DAC_TOTAL, range(2015, 2021)),
+                ("p", _FRANCE, range(2015, 2017)),
+                ("p2", _FRANCE, range(2015, 2021)),
+            )
+        ],
+        role_names=dict.fromkeys(reads, RoleNames(donor="provider", recipient="recipient")),
+        facet_metadata=_PIN_FACETS,
+    )
+
+    def cut(found):
+        kept = party_totals.sampled_cut(
+            coverage,
+            found,
+            bound=_SAMPLED_ROLES.bound,
+            role_names=_SAMPLED_ROLES.role_names,
+            left_out=_OPEN_PROVIDER,
+            include=frozenset(),
+        )
+        assert kept is not None
+        return kept
+
+    alone = {sv: cut({sv: one}) for sv, one in reads.items()}
+    together = cut(reads)
+    points = [(str(year), 1.0) for year in range(2015, 2021)]
+    for sv in reads:
+        for provider in (_DAC_TOTAL, _FRANCE):
+            roles = _pair(provider)[1]
+            assert together.points(sv, roles, points) == alone[sv].points(sv, roles, points)
+            assert together.lost(sv, roles) == alone[sv].lost(sv, roles)
+    assert together.lost_rows() == sum(kept.lost_rows() for kept in alone.values())
+    assert int(together.held.sum()) == sum(int(kept.held.sum()) for kept in alone.values())
