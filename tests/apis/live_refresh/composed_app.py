@@ -146,7 +146,7 @@ from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.apis.stores.specs.conftest import FakeDatasetStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -1018,6 +1018,7 @@ def compose(
                 recipe_reader=recipe_store,
                 live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
                 share_store=LiveShareStore(store=FakePresentationStore()),
+                check_frame=none_withdrawn,
                 allowances=allowances,
                 caller_settings=settings.caller,
                 principals=Principals.resolve(settings=settings),

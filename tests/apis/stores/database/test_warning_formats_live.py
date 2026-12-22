@@ -322,7 +322,7 @@ def test_a_lock_timeout_on_a_late_page_keeps_the_pages_before_it(live_store, cap
                 "SELECT 1 FROM datasets.version_record WHERE subject_id = %s FOR UPDATE",
                 (subjects[-1],),
             )
-            with pytest.raises(Exception, match="lock timeout"):
+            with pytest.raises(Exception, match="55P03"):
                 run_rewrite_warnings(store=live_store)
     finally:
         holder.close_all()
@@ -358,7 +358,7 @@ def test_a_page_whose_commit_fails_logs_no_rewrite(live_store, capsys):
             "EXECUTE FUNCTION datasets.refuse_commit()"
         )
 
-    with pytest.raises(Exception, match="commit refused"):
+    with pytest.raises(Exception, match="P0001"):
         run_rewrite_warnings(store=live_store)
 
     failed = _line(capsys)

@@ -2252,7 +2252,7 @@ def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_
     from dfo_apis.presentation.store.shares import LiveShareStore
     from dfo_data_tools.platform.runtime.config import CallerSettings
     from tests.apis.presentation.shares.test_shares_door import Allowances
-    from tests.apis.presentation.store.conftest import FakePresentationStore
+    from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
     monkeypatch.setenv("DFO_V2_KEEPING", "true")
     monkeypatch.setenv("DFO_V2_ANSWER_SHARES", "true")
@@ -2265,6 +2265,7 @@ def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_
             release=load_release(catalogue_dir=require_catalogue_dir())
         ),
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=5),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-test-key")),
         dataset_store=store,

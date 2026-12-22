@@ -397,8 +397,10 @@ class Operation:
     before the column existed. `read_at` is the store's clock, the database's on a live store,
     at the statement that read or wrote this row, and for a claim the instant it stamped
     `claimed_at`. Every row a store returns includes it. `resume_state` is where a move facts
-    sweep's next run starts (`record_resume_state`), and how it ended once `done`, `None` on
-    every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
+    sweep's next run starts (`record_resume_state`), and how it ended once `done`. On a v2 job
+    it holds the count of its deferrals for a release swap and the instant of the first
+    (`jobs.defer_job`), `None` before one and after a failed file job starts again. It is `None`
+    on every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
     the row, `None` on a row never reset.
     """
 

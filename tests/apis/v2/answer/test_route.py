@@ -32,7 +32,6 @@ from dfo_apis.search.models.doors.response import DefinitePart, Resolution, Reso
 from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
@@ -1635,31 +1634,53 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
     assert held_past_reply < 0.5
 
 
+def advance_loop_clock(loop: asyncio.AbstractEventLoop, seconds: float) -> None:
+    """Move `loop`'s clock on by `seconds`, so every timer due within them fires now. A test
+    reaches a deadline at the step it means to cut, however slow the steps before it."""
+    real = loop.time
+    loop.time = lambda: real() + seconds
+
+
+class _HeldRead(threading.Event):
+    """A gate that calls `on_wait` when a read reaches it, and notes in `returned` that the
+    read stopped waiting."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_wait: Callable[[], object] = lambda: None
+        self.returned = False
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.on_wait()
+        try:
+            return super().wait(timeout)
+        finally:
+            self.returned = True
+
+
 def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
     """The quarantine read runs under the time the hard deadline leaves and is awaited no
-    longer than it, so a read held on the store ends the answer at the deadline. The read is
-    held up to 30 s, so a 15 s bound tells the two apart under any load. The identity rules
-    load first, since their one-time load inside the projection could take the deadline
-    before the read starts."""
-    runtime.runtime_rules()
-    short_budget(monkeypatch, soft=0.2, hard=2.0)
-    gate = threading.Event()
+    longer than it, so a read held on the store ends the answer at the deadline, with the
+    read still held."""
+    short_budget(monkeypatch, soft=30, hard=60)
+    gate = _HeldRead()
     definitions = Definitions(read_gate=gate)
 
-    async def run() -> tuple[Reply, float]:
-        started = time.monotonic()
+    async def run() -> tuple[Reply, bool]:
+        loop = asyncio.get_running_loop()
+        gate.on_wait = lambda: loop.call_soon_threadsafe(advance_loop_clock, loop, 3600)
         reply = await call(_app(_services(definitions, Ledger())), {"question": "q"})
-        took = time.monotonic() - started
+        held = not gate.returned
         gate.set()
         await _drained()
-        return reply, took
+        return reply, held
 
     with _recorded({"main": _PANEL["crs-001"]}):
-        reply, took = asyncio.run(run())
+        reply, held = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 15
+    assert held
     assert len(definitions.read_timeouts) == 1
-    assert 0 < definitions.read_timeouts[0] <= 2000
+    assert 0 < definitions.read_timeouts[0] <= 60_000
 
 
 @pytest.mark.parametrize("sse", [False, True])

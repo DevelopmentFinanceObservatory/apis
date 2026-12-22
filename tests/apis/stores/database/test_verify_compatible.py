@@ -54,6 +54,13 @@ def _no_store():
                 "commit": "abc",
             }
         ),
+        json.dumps(
+            {
+                "bookkeeping_table": _BOOKKEEPING_TABLE,
+                "migrations": {"0001_bootstrap.sql": _DIGEST},
+                "honours": "withdrawn_versions_in_shares",
+            }
+        ),
     ],
     ids=[
         "empty",
@@ -64,6 +71,7 @@ def _no_store():
         "upper-digest",
         "path-name",
         "extra-key",
+        "honours-no-list",
     ],
 )
 def test_an_unreadable_manifest_is_unchecked(tmp_path: Path, text, capsys):

@@ -2,7 +2,8 @@
 
 References are unique by principal, digest, subject, version, and kind. A repeat pin leaves a live
 row's `created_at` unchanged. A repin reactivates a removed row with a fresh timestamp. Database
-failures and empty `RETURNING` results raise `DatasetsStoreUnavailable`.
+failures and empty `RETURNING` results raise `DatasetsStoreUnavailable`, whose message gives the
+principal as its `key_digest`, since a principal can name a component by its id.
 
 `record_reference_unless_revoked` checks the revocation of the version and of its base version,
 under the subject id and every id in `revoked_under`, in the upsert statement, and under
@@ -30,6 +31,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     revoking_subjects_sql,
 )
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 # The pin door writes `pin` to the free-text kind column.
@@ -105,7 +107,7 @@ class LiveArtifactReferenceWriter:
         except Exception as exc:
             # Raise after leaving the handler so the wrapped error has no `__context__`.
             failure = (
-                f"recording artifact_reference for principal {principal!r} artifact_digest "
+                f"recording artifact_reference for pin digest {key_digest('pin', principal)} artifact_digest "
                 f"{artifact_digest!r} subject_id {subject_id!r} content_version "
                 f"{content_version!r} failed: {safe_diagnostics(exc)}"
             )
@@ -115,7 +117,7 @@ class LiveArtifactReferenceWriter:
         if row is None:
             # An empty `RETURNING` result indicates a store anomaly. Report it as a typed error.
             raise DatasetsStoreUnavailable(
-                f"recording artifact_reference for principal {principal!r} artifact_digest "
+                f"recording artifact_reference for pin digest {key_digest('pin', principal)} artifact_digest "
                 f"{artifact_digest!r} subject_id {subject_id!r} content_version "
                 f"{content_version!r} returned no row"
             )
@@ -243,7 +245,7 @@ class LiveArtifactReferenceWriter:
         except Exception as exc:
             # Raise after leaving the handler so the wrapped error has no `__context__`.
             failure = (
-                f"recording artifact_reference for principal {principal!r} artifact_digest "
+                f"recording artifact_reference for pin digest {key_digest('pin', principal)} artifact_digest "
                 f"{artifact_digest!r} subject_id {subject_id!r} content_version "
                 f"{content_version!r} failed: {safe_diagnostics(exc)}"
             )
@@ -253,7 +255,7 @@ class LiveArtifactReferenceWriter:
         if row is None:
             # Non-revoked writes should return a row. This typed error catches store anomalies.
             raise DatasetsStoreUnavailable(
-                f"recording artifact_reference for principal {principal!r} artifact_digest "
+                f"recording artifact_reference for pin digest {key_digest('pin', principal)} artifact_digest "
                 f"{artifact_digest!r} subject_id {subject_id!r} content_version "
                 f"{content_version!r} returned no row"
             )
@@ -282,7 +284,7 @@ class LiveArtifactReferenceWriter:
                 )
         except Exception as exc:
             failure = (
-                f"removing artifact_reference for principal {principal!r} artifact_digest "
+                f"removing artifact_reference for pin digest {key_digest('pin', principal)} artifact_digest "
                 f"{artifact_digest!r} subject_id {subject_id!r} content_version "
                 f"{content_version!r} failed: {safe_diagnostics(exc)}"
             )

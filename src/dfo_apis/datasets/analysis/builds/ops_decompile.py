@@ -16,8 +16,8 @@ Anything the compiler never writes answers `Held` with a reason code (`HeldReaso
 place it was found: a unit or entity pin, a filter with several predicates or a predicate kind
 other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
 the compiler does not write, a join on several keys, a period that is no four-digit year or
-relative window the compiler writes, a root read with a rendering other than the `groupby` sum
-it writes, and two root records that name one dataset at two versions, an anchor root the
+relative window the compiler writes, a rank with no `limit`, a root read with a rendering other
+than the `groupby` sum it writes, and two root records that name one dataset at two versions, an anchor root the
 tree does not reach among them, since a definition names each input by its dataset alone and
 reads it at one version. Each such recipe stays on the v1 path.
 `structural_proof` also holds a recipe two of whose distinct legacy datasets map to one version
@@ -325,12 +325,16 @@ class _Decompiler:
             case Verb.AGGREGATE:
                 return self.aggregate(node, parameters, at=at)
             case Verb.RANK:
+                # A stored recipe leaves an unset `limit` out. A definition's rank always has
+                # one, so no definition keeps every member.
+                if (limit := parameters.get("limit")) is None:
+                    raise _Hold(HeldReason.PARAMETER, f"{within}.limit")
                 return {
                     "op": "rank",
                     "input": child("frame_ref"),
                     "by": "value",
                     "order": "asc" if parameters["ascending"] else "desc",
-                    "limit": parameters["limit"],
+                    "limit": limit,
                     "period": _rank_period(parameters, at=within),
                 }
             case Verb.GROWTH:

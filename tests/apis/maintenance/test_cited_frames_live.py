@@ -35,6 +35,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_data_tools.materialise.output.formats import read_canonical_frame
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
@@ -511,6 +512,10 @@ def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path
     else:
         assert _done(backfill) == [("kept", "kept")]
         assert settled == [slot]
+        (done,) = backfill.pairs
+        assert done.action_detail == (
+            f"{kept} is kept for share digest {key_digest('share', 'ShareAaa')} slot 1"
+        )
         assert backfill.holds_placed == 1
         assert (slot.kind, slot.id) in holds
         assert ("pin", "cited-frames") not in holds

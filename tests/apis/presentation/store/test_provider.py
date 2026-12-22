@@ -12,6 +12,7 @@ from dfo_apis.presentation.store.store_errors import PresentationStoreUnavailabl
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.assembler.core.ports import RevisionRecord
+from tests.apis.presentation.store.conftest import none_withdrawn
 from tests.apis.stores.database.conftest import RecordingConnection
 
 
@@ -104,7 +105,9 @@ def test_a_write_after_a_dead_connection_dials_a_new_one(monkeypatch, dead_from)
         "connect_callable",
         lambda self, *, connector: lambda: next(dialled),
     )
-    store = LivePresentationStore(store=LiveDatasetStore(connections=provider.shared_pool()))
+    store = LivePresentationStore(
+        store=LiveDatasetStore(connections=provider.shared_pool()), check=none_withdrawn
+    )
 
     with pytest.raises(PresentationStoreUnavailable):
         _create(store)

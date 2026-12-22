@@ -65,7 +65,7 @@ from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, register
 from dfo_data_tools.platform.wire.problem import ProblemDetails, Refusal
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 
 _SITE = "https://site.example"
 _HMAC_KEY = "share-door-test-key"
@@ -209,6 +209,7 @@ def _client(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=share_store,
+        check_frame=none_withdrawn,
         allowances=allowances,
         caller_settings=caller_settings,
         principals=principals,
@@ -956,6 +957,7 @@ def test_replacing_a_share_with_new_cards_spends_a_pin_unit_per_copy_until_refus
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
@@ -1158,6 +1160,7 @@ def test_a_card_write_under_the_publish_principal_spends_nothing(
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         allowances=allowances,
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
         principals=Principals(
@@ -1588,6 +1591,7 @@ def test_a_frame_store_the_door_builds_pins_through_the_door_s_ledger(
     monkeypatch.setattr(shares_door.PresentationSettings, "from_env", classmethod(lambda cls: None))
     door = build_shares_door(
         share_store=LiveShareStore(store=FakePresentationStore()),
+        check_frame=none_withdrawn,
         revision_store=FakeRevisionStore(),
         dataset_store=_CountingDatasetStore(),
         allowances=allowances,
@@ -1643,6 +1647,7 @@ def gated(release_registry: FakeReleaseRegistry, frame_store: FakeFrameStore) ->
         revision_store=FakeRevisionStore(),
         release_registry=release_registry,
         share_store=share_store,
+        check_frame=none_withdrawn,
         allowances=Allowances(limit=50),
         caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
     )
@@ -1864,6 +1869,7 @@ def _answer_door(
             revision_store=FakeRevisionStore(),
             release_registry=release_registry,
             share_store=share_store,
+            check_frame=none_withdrawn,
             allowances=allowances,
             caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
             principals=_PRINCIPALS,
