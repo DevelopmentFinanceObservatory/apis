@@ -427,19 +427,22 @@ def csv_table_schema(parquet: BinaryIO, header: Sequence[str]) -> dict[str, obje
     """The Table Schema of the version's CSV, whose column names are `header`: the canonical
     Parquet's columns, named by the schema its footer records, then the CSV's enrichment
     columns, each typed as the CSV writer types it (`files.csv_column_types`), so no row is
-    read.
+    read. The schema states the columns the stored CSV has, which may be some of the
+    enrichment columns the writer writes.
 
     Raises:
-        ValueError: The CSV's columns are not the Parquet's followed by their enrichment
-            columns.
+        ValueError: The CSV's columns are not the Parquet's followed by enrichment columns
+            the writer writes, in its order.
     """
     columns = list(pq.ParquetFile(parquet).schema_arrow.names)
     types = csv_column_types(columns)
-    if list(header) != list(types):
+    present = set(header)
+    if list(header) != [name for name in types if name in present] or not set(columns) <= present:
         raise ValueError("the CSV's columns are not the canonical Parquet's and their enrichment")
     empty = pa.schema([(name, pa.string()) for name in header]).empty_table()
     return table_schema_for(
-        ArrowRows(columns=tuple(header), table=empty), rendering=Rendering(column_types=types)
+        ArrowRows(columns=tuple(header), table=empty),
+        rendering=Rendering(column_types={name: types[name] for name in header}),
     )
 
 

@@ -559,9 +559,25 @@ def _concept(stated: str) -> tuple[dict, dict]:
     return _resolved(resolved, {"question": "aid", "names": [{"label": stated}]})
 
 
+def _warned(v1: list[str], v2: list[str]) -> tuple[dict, dict]:
+    return tuple({"parts": [{"warnings": [{"code": c} for c in codes]}]} for codes in (v1, v2))
+
+
 @pytest.mark.parametrize(
     ("check", "member", "pair", "passes"),
     [
+        (
+            "dropped_warnings",
+            "Warning.code",
+            _warned(["observations_omitted", "variables_clamped"], ["variables_clamped"]),
+            True,
+        ),
+        (
+            "dropped_warnings",
+            "Warning.code",
+            _warned(["observations_omitted", "variables_clamped"], []),
+            False,
+        ),
         ("no_home", "ResolvedSpec.concept_label", _definite({}, {}), True),
         ("no_home", "ResolvedSpec.concept_label", _definite({}, {"question": "aid"}), False),
         ("in_v1_order", "CandidateSet.ordering", _ordered(["a", "b"]), True),
@@ -603,6 +619,8 @@ def _concept(stated: str) -> tuple[dict, dict]:
         ),
     ],
     ids=[
+        "warning-the-answer-drops",
+        "declared-warning-missing",
         "no-home-empty",
         "no-home-filled",
         "candidates-in-v1-order",
@@ -938,6 +956,11 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
             _components("splices_components", "splices_components"),
             ([], ["warning:splices_components"]),
         ),
+        (
+            "dropped_warnings",
+            _warned(["observations_omitted", "variables_clamped"], []),
+            (["warning:observations_omitted"], []),
+        ),
         ("component_warnings", _components("sums_components", None), ([], [])),
         ("component_warnings", _components(None, "sums_components"), ([], [])),
         ("component_warnings", _components("splices_components", "sums_components"), ([], [])),
@@ -960,6 +983,7 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         "close-reading",
         "sums-flag-and-warning",
         "splices-flag-and-warning",
+        "warning-the-answer-drops",
         "sums-flag-without-warning",
         "sums-warning-without-flag",
         "splices-flag-sums-warning",

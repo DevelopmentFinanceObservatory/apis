@@ -353,14 +353,7 @@
         }
        }
       ],
-      "alternatives_truncated": false,
-      "warnings": [
-       {
-        "code": "skills_not_matchable",
-        "severity": "warn",
-        "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
-       }
-      ]
+      "alternatives_truncated": false
      }
     ],
     "sentence": "Togo's female population."

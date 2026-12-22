@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import json
+import logging
 from functools import cache
 from pathlib import Path
 from typing import Any, get_args
@@ -36,7 +37,7 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2.answer import edits, projection, request_map
+from dfo_apis.v2.answer import edits, projection, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import (
@@ -823,36 +824,141 @@ def test_a_warning_about_a_dataset_names_it() -> None:
     _, response = _definite_wire()
     wire = response.model_dump(mode="json", exclude_none=True)
     spec_id = wire["parts"][0]["spec"]["spec_id"]
-    params = {"shown": 20, "total": 31, "order": "ranked"}
     wire["parts"][0]["warnings"] = [
-        {"code": "observations_series_truncated", "severity": "warn", "message": "m"}
-        | {"params": params, "spec_id": spec_id},
-        {"code": "retrieval_score_weak", "severity": "info", "message": "m"},
+        {"code": "date_coverage_partial", "severity": "warn", "message": "m", "spec_id": spec_id},
+        {"code": "variables_clamped", "severity": "warn", "message": "m"},
     ]
     answer = project(Resolution.model_validate(wire), context=CONTEXT)
     datasets = {w["code"]: w.get("dataset") for w in answer["parts"][0]["warnings"]}
-    assert datasets["observations_series_truncated"] == answer["parts"][0]["dataset"]
-    assert datasets["retrieval_score_weak"] is None
+    assert datasets["date_coverage_partial"] == answer["parts"][0]["dataset"]
+    assert datasets["variables_clamped"] is None
     assert schema_errors(answer) == []
 
 
-def test_the_preview_is_the_latest_embedded_reading() -> None:
+def test_an_answer_serves_only_the_warning_codes_the_contract_declares(caplog) -> None:
+    """An engine warning the contract does not declare is left out: one `DROPPED` names
+    quietly, any other with one log line naming its code."""
     _, response = _definite_wire()
-    observations = {
-        "series": [
-            {
-                "stat_var": {"ref": "sv", "label": "GDP"},
-                "entities": [],
-                "points": [{"date": "2021", "value": 1.5}, {"date": "2022", "value": 2.5}],
-                "total_obs": 2,
-            }
-        ],
+    wire = response.model_dump(mode="json", exclude_none=True)
+    warnings = [
+        {"code": code, "severity": "warn", "message": "m"}
+        for code in ("date_coverage_partial", "skills_not_matchable", "engine_code_unknown")
+    ]
+    wire["parts"][0]["warnings"] = warnings
+    wire.setdefault("diagnostics", {})["warnings"] = warnings
+    with caplog.at_level(logging.WARNING, logger=served_warnings.__name__):
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    assert [w["code"] for w in answer["warnings"]] == ["date_coverage_partial"]
+    part_codes = [w["code"] for w in answer["parts"][0]["warnings"]]
+    assert "date_coverage_partial" in part_codes
+    assert not {"skills_not_matchable", "engine_code_unknown"} & set(part_codes)
+    assert [r.args for r in caplog.records] == [("engine_code_unknown",)] * 2
+    assert schema_errors(answer) == []
+
+
+@pytest.mark.parametrize("code", sorted(served_warnings.PUBLIC_DETAIL))
+def test_a_warning_about_dfos_own_indexes_keeps_their_ids_in_the_log(code: str, caplog) -> None:
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    message = "The build '20261012T084113Z-21663d22' read ingestion 'run-7f3a'."
+    wire.setdefault("diagnostics", {})["warnings"] = [
+        {"code": code, "severity": "warn", "message": message}
+    ]
+    with caplog.at_level(logging.INFO, logger=served_warnings.__name__):
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    (warning,) = answer["warnings"]
+    assert (warning["code"], warning["severity"]) == (code, "warn")
+    assert warning["detail"]
+    assert "20261012T084113Z" not in json.dumps(answer) and "run-7f3a" not in json.dumps(answer)
+    assert [r.args for r in caplog.records] == [(code, message)]
+
+
+def test_a_warning_has_only_the_params_the_contract_declares(caplog) -> None:
+    """The others are left out with one log line naming them, and no empty params are sent."""
+    _, response = _definite_wire()
+    wire = response.model_dump(mode="json", exclude_none=True)
+    wire["parts"][0]["warnings"] = [
+        {"code": code, "severity": "warn", "message": "m", "params": params}
+        for code, params in (
+            ("deflator_projected", {"count": 2, "examples": ["country/KEN@2024"], "build": "b"}),
+            ("date_coverage_partial", {"build": "b"}),
+        )
+    ]
+    with caplog.at_level(logging.WARNING, logger=served_warnings.__name__):
+        answer = project(Resolution.model_validate(wire), context=CONTEXT)
+    found = {w["code"]: w.get("params") for w in answer["parts"][0]["warnings"]}
+    assert found["deflator_projected"] == {"count": 2, "examples": ["country/KEN@2024"]}
+    assert found["date_coverage_partial"] is None
+    assert [r.args for r in caplog.records] == [
+        (["build"], "deflator_projected"),
+        (["build"], "date_coverage_partial"),
+    ]
+
+
+def _embedded(stat_var: str = "sv", **roles: str) -> dict[str, Any]:
+    """An embedded series of `stat_var` for the entity each role names."""
+    return {
+        "stat_var": {"ref": stat_var, "label": stat_var},
+        "entities": [{"role": role, "ref": ref, "label": ref} for role, ref in roles.items()],
+        "points": [{"date": "2021", "value": 1.5}, {"date": "2022", "value": 2.5}],
         "total_obs": 2,
-        "truncated": False,
     }
-    (part,) = project(_with_resolved(response, observations=observations), context=CONTEXT)["parts"]
-    assert part["preview"]["period"] == "2022"
-    assert part["preview"]["value"] == 2.5
+
+
+_ONE_SERIES = [_embedded(observationAbout="country/POL")]
+_TWO_PLACES = [*_ONE_SERIES, _embedded(observationAbout="country/GHA")]
+_TWO_PROVIDERS = [
+    _embedded(origin=provider, destination="country/SEN")
+    for provider in ("country/FRA", "country/DEU")
+]
+_TWO_VARIABLES = [_embedded(sv, observationAbout="country/POL") for sv in ("sv_a", "sv_b")]
+
+
+@pytest.mark.parametrize(
+    ("series", "served", "order", "shown"),
+    [
+        (_ONE_SERIES, 1, None, True),
+        (_TWO_PLACES, 2, None, False),
+        (_TWO_PROVIDERS, 2, None, False),
+        (_TWO_VARIABLES, 2, None, False),
+        (_ONE_SERIES, 2, None, False),
+        (_TWO_PLACES, 1, None, False),
+        (_ONE_SERIES, 1, "ranked", False),
+        (_ONE_SERIES, None, None, False),
+        (_ONE_SERIES, "no download", None, False),
+    ],
+    ids=[
+        "one-series",
+        "two-places",
+        "two-providers",
+        "two-variables",
+        "one-embedded-of-two",
+        "two-embedded-of-one",
+        "embedded-list-cut",
+        "count-unknown",
+        "no-download-facts",
+    ],
+)
+def test_a_part_previews_the_latest_reading_of_its_one_series(
+    series: list[dict[str, Any]], served: int | str | None, order: str | None, shown: bool
+) -> None:
+    """`stat_vars.served_count` is 1 throughout, as it is for one variable at two places, so a
+    preview read from it would name one place's value as the part's."""
+    _, response = _definite_wire()
+    observations = {"series": series, "total_obs": 2 * len(series), "truncated": True}
+    counted = {"rows": 4, "rows_exact": True, "series": served}
+    stat_vars = response.parts[0].spec.resolved.stat_vars.model_dump(mode="json", exclude_none=True)
+    resolved = _with_resolved(
+        response,
+        observations=observations | ({"order": order} if order else {}),
+        download=None if served == "no download" else counted,
+        stat_vars=stat_vars | {"served_count": 1},
+    )
+    answer = project(resolved, context=CONTEXT)
+    (part,) = answer["parts"]
+    preview = part.get("preview")
+    assert (preview and (preview["period"], preview["value"])) == (("2022", 2.5) if shown else None)
+    assert schema_errors(answer) == []
 
 
 def _scenario(name: str) -> list[ResolveResponse]:
@@ -2173,14 +2279,28 @@ def _projected(resolved: dict[str, Any]) -> dict[str, Any]:
             {"rows": 0, "rows_exact": True, "series": 0},
         ),
         ({"rows": None, "rows_exact": False, "series": None}, {"rows_exact": False}),
+        (
+            {"rows": 24, "rows_exact": True, "series": 2},
+            {"rows": 24, "rows_exact": True, "series": 2},
+        ),
         (None, {"rows": 12, "rows_exact": True}),
     ],
-    ids=["zero-rows", "unknown-rows", "no-download"],
+    ids=["zero-rows", "unknown-rows", "two-places", "no-download"],
 )
-def test_coverage_counts_rows_from_the_download_alone_when_it_has_one(
-    download: dict[str, Any] | None, counts: dict[str, Any]
+@pytest.mark.parametrize(
+    "other_counts",
+    [
+        {"stat_vars": {"served_count": 1}},
+        {"headline": {"series": 1, "role_counts": {"observationAbout": 2}}},
+    ],
+    ids=["one-variable", "one-series-in-the-headline-year"],
+)
+def test_coverage_counts_series_from_the_download_alone(
+    other_counts: dict[str, Any], download: dict[str, Any] | None, counts: dict[str, Any]
 ) -> None:
-    resolved: dict[str, Any] = {"coverage": _EXACT_COVERAGE}
+    """One variable for two places is two series, which a count of variables or of one
+    year's series does not say, so a part with no download facts states no count."""
+    resolved: dict[str, Any] = {"coverage": _EXACT_COVERAGE, **other_counts}
     if download is not None:
         resolved["download"] = download
     coverage = _projected(resolved)["coverage"]

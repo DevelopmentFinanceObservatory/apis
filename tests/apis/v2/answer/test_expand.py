@@ -22,6 +22,7 @@ from dfo_apis.search.models.doors.response import (
     Resolution,
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import MAX_CANDIDATES, MAX_CANDIDATES_ALONE, project
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -154,6 +155,38 @@ def test_one_definite_reading_is_one_candidate() -> None:
         1,
         2,
     )
+
+
+def test_a_reading_states_the_choice_the_question_asked_for_and_it_cannot_count() -> None:
+    """The part of an ambiguous name has no departures, so its candidate's warning is the one
+    statement of the choice left out."""
+    (reading, other, *_) = _definites()
+    params = {
+        "axis": "provider",
+        "stated": "provider:multilateral",
+        "served": "provider:all",
+        "cause": "provider_not_offered",
+        "why": "dataset",
+    }
+    (part,) = reading.parts
+    warning = Warning(
+        code="stated_choice_not_applied",
+        severity="info",
+        message="The question asks for multilateral providers, but this answer counts all.",
+        spec_id=_spec_id(reading),
+        params=params,
+    )
+    stated = part.model_copy(update={"warnings": [warning]})
+    answers: dict[str, ResolveResponse] = {
+        "a": reading.model_copy(update={"parts": [stated]}),
+        "b": other,
+    }
+    (out,) = _expand(_ambiguous([["a", "b"]]), _fake(answers))["parts"]
+    assert "departures" not in out
+    first, second = ({w["code"]: w for w in c.get("warnings") or []} for c in out["candidates"])
+    assert first["stated_choice_not_applied"]["params"] == params
+    assert first["stated_choice_not_applied"]["detail"] == warning.message
+    assert "stated_choice_not_applied" not in second
 
 
 # ---------------------------------------------------------------- refusals

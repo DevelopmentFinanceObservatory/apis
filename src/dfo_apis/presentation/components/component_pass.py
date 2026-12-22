@@ -89,7 +89,7 @@ type LegacyDraw = Callable[[Mapping[str, object], v2_versions.Version], list[dic
 
 NEAR_BOUND_BYTES = ROW_ENVELOPE_BYTES * 9 // 10
 """A switched drawing whose projected rows exceed this many bytes, 90 per cent of the row
-envelope, is reported as near the bound: a label that grows can take it past the bound."""
+envelope, is reported as near the bound: a role label that grows can take it past the bound."""
 
 
 type LabelFault = Literal["card", "graph_down", "hold"]

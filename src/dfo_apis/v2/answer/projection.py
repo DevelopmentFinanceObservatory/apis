@@ -40,7 +40,7 @@ from dfo_apis.search.render.parts.envelope import part_sentence_plan
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.v2 import contract
-from dfo_apis.v2.answer import edits, request_map
+from dfo_apis.v2.answer import edits, request_map, served_warnings
 from dfo_apis.v2.answer.candidates import (
     Expanded,
     Mark,
@@ -1075,9 +1075,10 @@ def _year(value: object) -> int | None:
 
 
 def _coverage(res: Mapping[str, Any]) -> dict | None:
-    """The part's coverage. A part with `download` facts counts its rows and indicators from
+    """The part's coverage. A part with `download` facts counts its rows and series from
     them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
-    A part with none counts the coverage's `observation_count`, exact when the coverage is."""
+    A part with none states no count of series, and counts the coverage's
+    `observation_count` as its rows, exact when the coverage is."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1100,7 +1101,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "places": max(roles.values()) if roles else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
-            **_counts(download, cov, sv, head),
+            **_counts(res),
             "held_back": held,
             "held_back_runs": [
                 {
@@ -1117,24 +1118,28 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     )
 
 
-def _counts(
-    download: Mapping[str, Any] | None,
-    cov: Mapping[str, Any],
-    sv: Mapping[str, Any],
-    head: Mapping[str, Any],
-) -> dict[str, Any]:
-    """`series`, `rows` and `rows_exact` of a part's coverage (`_coverage`)."""
+def _series_count(res: Mapping[str, Any]) -> int | None:
+    """How many series the part serves: the download facts' count of variable and entity
+    pairs, None without them. No other fact counts those pairs: `stat_vars.served_count` counts
+    variables, so one variable for two places is 1 there, and `headline.series` counts one
+    year's."""
+    return (res.get("download") or {}).get("series")
+
+
+def _counts(res: Mapping[str, Any]) -> dict[str, Any]:
+    """`series` (`_series_count`), `rows` and `rows_exact` of a part's coverage
+    (`_coverage`)."""
+    download = res.get("download")
     if download is not None:
         rows = download.get("rows")
         return {
-            "series": download.get("series"),
+            "series": _series_count(res),
             "rows": rows,
             "rows_exact": rows is not None and bool(download.get("rows_exact")),
         }
-    series = sv.get("served_count")
+    cov = res.get("coverage") or {}
     rows = cov.get("observation_count")
     return {
-        "series": series if series is not None else head.get("series"),
         "rows": rows,
         # An exact coverage's observation_count is an exact row count.
         "rows_exact": (cov.get("kind") == "exact" and rows is not None) or None,
@@ -1142,18 +1147,25 @@ def _counts(
 
 
 def _preview(res: Mapping[str, Any]) -> dict | None:
-    """The latest reading of the first `series` entry in the embedded observations."""
-    for series in (res.get("observations") or {}).get("series") or []:
-        points = series.get("points") or []
-        if not points:
-            continue
-        last = points[-1]
-        unit = (res.get("facets") or {}).get("unit") or {}
-        label = res.get("measure_label") or (series.get("stat_var") or {}).get("label")
-        return _compact(
-            {"label": label, "period": str(last.get("date")), "unit": unit.get("label")}
-        ) | {"value": last.get("value")}
-    return None
+    """The latest reading of the part's one series, or None where the part serves several,
+    where their number is unknown, or where the embedded observations cover some of them.
+
+    The number is `_series_count`, as in the part's coverage. The embedded list is no count:
+    `order` marks one that shows fewer series than the part serves."""
+    observations = res.get("observations") or {}
+    embedded = observations.get("series") or []
+    if _series_count(res) != 1 or len(embedded) != 1 or observations.get("order"):
+        return None
+    (series,) = embedded
+    points = series.get("points") or []
+    if not points:
+        return None
+    last = points[-1]
+    unit = (res.get("facets") or {}).get("unit") or {}
+    label = res.get("measure_label") or (series.get("stat_var") or {}).get("label")
+    return _compact(
+        {"label": label, "period": str(last.get("date")), "unit": unit.get("label")}
+    ) | {"value": last.get("value")}
 
 
 def _open_axes(res: Mapping[str, Any]) -> list[dict]:
@@ -1230,7 +1242,11 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
             "assumptions",
             [_assumption(a, dataset_id, base) for a in reading_assumptions.get(dataset_id) or []],
         )
-        warnings = [_warning(w) for w in p.get("warnings") or [] if w.get("spec_id") == dataset_id]
+        warnings = [
+            _warning(w)
+            for w in p.get("warnings") or []
+            if w.get("spec_id") == dataset_id and served_warnings.served(w.get("code"))
+        ]
         _put(candidate, "warnings", warnings + _loose_match(res))
         readings.append(Reading(candidate=candidate, marks=_marks(res)))
     _put_candidates(out, readings, alone=alone, total=None)
@@ -1305,21 +1321,24 @@ def _kind(entity_type: str | None) -> str | None:
 
 
 def _warning(w: Mapping[str, Any]) -> dict[str, Any]:
-    """A warning, naming the dataset it is about where the engine names one."""
+    """A warning, naming the dataset it is about where the engine names one, with the detail
+    and params a public caller may read (`served_warnings.detail`, `served_warnings.params`)."""
     spec_id = w.get("spec_id")
     return _compact(
         {"code": w.get("code"), "severity": w.get("severity") or "info"}
-        | {"detail": w.get("message"), "params": w.get("params")}
+        | {"detail": served_warnings.detail(w), "params": served_warnings.params(w)}
         | {"dataset": dataset_ref(spec_id) if spec_id else None}
     )
 
 
 def _warnings(items: Iterable[Mapping[str, Any]] | None, spec_id: str | None) -> list[dict]:
-    """The warnings of a part or answer. One about another candidate belongs to it."""
+    """The warnings of a part or answer whose codes the contract declares
+    (`served_warnings.served`). One about another candidate belongs to it."""
     return [
         _warning(w)
         for w in items or []
         if not (w.get("spec_id") and spec_id and w["spec_id"] != spec_id)
+        and served_warnings.served(w.get("code"))
     ]
 
 

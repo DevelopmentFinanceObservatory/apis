@@ -201,7 +201,10 @@ def test_recorded_name_reasks_and_source_cap_license_their_surface_keys(
     ]
     assert [candidate["dataset"]["id"] for candidate in part["candidates"]] == candidate_ids
     assert equality["may_differ"][congo_row["v2"]][0]["digest"] == {
-        "v1_only": {"refusal:entity_ambiguous": "name_readings_offered"},
+        "v1_only": {
+            "refusal:entity_ambiguous": "name_readings_offered",
+            "warning:skills_not_matchable": "undeclared_warnings_on_surfaces",
+        },
         "v2_only": {f"candidate:{dataset}": "name_readings_offered" for dataset in candidate_ids},
     }
 
@@ -296,6 +299,33 @@ def test_the_committed_v2_scenarios_match_their_projection() -> None:
         )
         == 0
     )
+
+
+def test_the_ai_projection_approves_a_part_whose_served_variables_are_unsettled(
+    tmp_path: Path,
+) -> None:
+    """The ai consumer as `DEFAULT_MANIFEST` runs it, on a recorded answer and on the same
+    answer with no `served_count`, as Search sends it where it could not settle the
+    membership. v2 then leaves out `members.served` and still counts the members."""
+    scenario = json.loads((SCENARIOS / "answer-definite-fetch.json").read_text(encoding="utf-8"))
+    envelope = scenario["exchanges"][0]["response"]["json"]
+    recordings = tmp_path / "ai" / "services/data-mcp/tests/fixtures-v2/v1"
+    recordings.mkdir(parents=True)
+    (recordings / "settled.json").write_text(json.dumps(envelope), encoding="utf-8")
+    del envelope["parts"][0]["spec"]["resolved"]["stat_vars"]["served_count"]
+    (recordings / "unsettled.json").write_text(json.dumps(envelope), encoding="utf-8")
+
+    argv = ["--consumer", "ai", "--repo", f"ai={tmp_path / 'ai'}", "--out", str(tmp_path / "out")]
+    lines: list[str] = []
+    assert main([*argv, "--allow-dirty"], echo=lines.append) == 0, lines
+
+    out = tmp_path / "out" / "services/data-mcp/tests/fixtures-v2"
+    settled, unsettled = (
+        json.loads((out / f"{name}.json").read_text(encoding="utf-8"))["parts"][0]["members"]
+        for name in ("settled", "unsettled")
+    )
+    assert "served" in settled
+    assert unsettled == {k: v for k, v in settled.items() if k != "served"}
 
 
 def test_the_manifest_counts_every_register_row_the_consumer_reads(

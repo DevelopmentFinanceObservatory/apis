@@ -262,19 +262,21 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects, store) -> None
     header = (objects.root / version.files["csv"].object_name).read_text().splitlines()[0]
     columns = header.split(",")
     enrichment = [
-        f"recipient_{field}"
-        for field in (
-            "label",
-            "code",
-            "code_system",
-            "party_kind",
-            "type",
-            "party_class",
-            "party_whole",
-        )
+        "stat_var_label",
+        *(
+            f"recipient_{field}"
+            for field in (
+                "label",
+                "code",
+                "code_system",
+                "party_kind",
+                "type",
+                "party_class",
+                "party_whole",
+            )
+        ),
     ]
-    assert columns[-7:] == enrichment
-    assert columns[: len(columns) - 7] == list(rows[0])
+    assert columns == [*rows[0], *enrichment]
 
 
 def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, objects, caplog):
@@ -1123,16 +1125,16 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
 # it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
-        "e1b8d423019533e241cf7fe5cb9ad22ce97945077b678402049ed811e5493b28",
-        "22e94300b5c7b72867001839460941384262ed253ec307db3c554e76225015a2",
+        "253ab4268243a6945e81a3abc7ca494865f38f6a7dc094864ba36e20756165a8",
+        "9972cde764e98c8885ee92c1672c135227b2495b204931e6453a338666031640",
     ),
     "kept": (
-        "963e22a9fa2e365bcb2c99b105abc97fddb6d9d6d25dcb5beeeeb177e36bd14e",
-        "9b590b9f4ff907df9a289c85f26d486196091e96c056cb3b5f1ed1a251fff917",
+        "d10145be890b8fc9fcf448620d5481e7724a2457505b0297136fd8bfb7d4cd63",
+        "fbdcb8640fd73b02f7253e6eb3bf80b83ecb19b01189c56775efafc13dc95bf9",
     ),
     "left_out": (
-        "4479d816924d197c46b93ee4d540c1966fa38121886e620548d2c6e110f023f8",
-        "93c5c553e1f2a3900a3b75221bf2e10a6f9d7f934f88a1873a722df40a97c300",
+        "da0a6ffa0ff58d84d521c460e059816a620d9639c24d80e48ca81ff925a03c53",
+        "71d3cc2b3fb91c24551ce97168bf38e455d28af41ebf5323aa43b828722f59bb",
     ),
 }
 

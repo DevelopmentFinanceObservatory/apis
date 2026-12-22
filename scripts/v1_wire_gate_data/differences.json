@@ -183,6 +183,128 @@
    "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
   },
   {
+   "pointer": "/probe/code-not-found/0/body/mappings",
+   "base": [
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "platform.any",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.write",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.render",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.shares",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_read",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_data",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "datasets.export_link",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema_node",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema",
+     "http_status": 404
+    }
+   ],
+   "head": [
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "platform.any",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.write",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.render",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.shares",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_read",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_data",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "datasets.export_link",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema_node",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema",
+     "http_status": 404
+    },
+    {
+     "channel": "mcp_refusal",
+     "doors": null,
+     "endpoint": "mcp.tools",
+     "http_status": null
+    }
+   ],
+   "why": "GET /codes/{code} answers a registry entry with its mappings, and the registry lists the MCP tool channel (`mcp.tools`) for `not_found`; an entry's mappings only grow, and every mapping the base serves stays."
+  },
+  {
    "pointer": "/probe/presentation-capabilities-delete/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
    "head": "pres_dc8b19fe76ee9a5a",
@@ -277,6 +399,42 @@
    "base": "pres_946fbe691d6a35aa",
    "head": "pres_dc8b19fe76ee9a5a",
    "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/search/json-schema/0/body/response/$defs/CandidateSet/properties/specs/items/description",
+   "base": "the resolved Spec answering this part. Parts whose specs share a spec_id are one reading of the data, the same series, entities and years. A later part that folds into an earlier part's spec carries binding_folded. A part posted with separate: true never folds and keeps its own part, so two separate parts can carry one spec_id by request. Parts sharing a spec_id can differ in assumptions, so a client never dedupes parts by spec_id",
+   "head": "<absent>",
+   "why": "The description is the `spec` field's, stated here for the items of `specs`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
+  },
+  {
+   "pointer": "/replay/search/json-schema/0/body/response/$defs/ObservationSeries/properties/facet/additionalProperties/description",
+   "base": "the Provenance node both the exchange-rate and (when present) deflator tables loaded under",
+   "head": "<absent>",
+   "why": "The description is the conversion's `table_provenance` field's, stated here for a series' `facet`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
+  },
+  {
+   "pointer": "/replay/search/json-schema/0/headers/etag",
+   "base": "\"699053bfa7b7ffab\"",
+   "head": "\"686da019e505086c\"",
+   "why": "The ETag is the hash of the schema document's gzip bytes. The base's document states two misplaced descriptions, because the gate builds the OpenAPI document before it builds this leg's app, and the head's does not. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's document in both trees. The value holds for the zlib of the CI runner; another zlib compresses the same document to other bytes."
+  },
+  {
+   "pointer": "/replay/search/json-schema/1/body/response/$defs/CandidateSet/properties/specs/items/description",
+   "base": "the resolved Spec answering this part. Parts whose specs share a spec_id are one reading of the data, the same series, entities and years. A later part that folds into an earlier part's spec carries binding_folded. A part posted with separate: true never folds and keeps its own part, so two separate parts can carry one spec_id by request. Parts sharing a spec_id can differ in assumptions, so a client never dedupes parts by spec_id",
+   "head": "<absent>",
+   "why": "The description is the `spec` field's, stated here for the items of `specs`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
+  },
+  {
+   "pointer": "/replay/search/json-schema/1/body/response/$defs/ObservationSeries/properties/facet/additionalProperties/description",
+   "base": "the Provenance node both the exchange-rate and (when present) deflator tables loaded under",
+   "head": "<absent>",
+   "why": "The description is the conversion's `table_provenance` field's, stated here for a series' `facet`. The gate builds the OpenAPI document before it builds this leg's app, and in the base that build writes a field's description onto the reference every model naming that class shares, so the schema the app then freezes states it. The head leaves the reference as it was. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's form in both trees."
+  },
+  {
+   "pointer": "/replay/search/json-schema/1/headers/etag",
+   "base": "\"699053bfa7b7ffab\"",
+   "head": "\"686da019e505086c\"",
+   "why": "The ETag is the hash of the schema document's gzip bytes. The base's document states two misplaced descriptions, because the gate builds the OpenAPI document before it builds this leg's app, and the head's does not. A server freezes this schema at startup, before any OpenAPI request, so it serves the head's document in both trees. The value holds for the zlib of the CI runner; another zlib compresses the same document to other bytes."
   },
   {
    "pointer": "/static/codes/presentation/share_not_convertible",

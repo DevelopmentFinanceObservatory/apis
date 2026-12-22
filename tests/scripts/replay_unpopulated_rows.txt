@@ -14,8 +14,6 @@ Headline.missing_year
 Headline.named_window
 Headline.observations
 Headline.role_counts
-Headline.series
-Headline.year
 Headline.year_named
 MissingYear.end_year
 MissingYear.series

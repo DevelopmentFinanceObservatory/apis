@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
+ "approved_list_sha256": "3eba8a8b18fc5917bf40a1deb14684cd6286a9615f667ba913e2e62adcaedc70",
  "consumer": "contract",
- "contract_sha256": "4d9e1e98fe99af3bf0375b157897def16c86ebb4eef80b615d188a754988adfc",
+ "contract_sha256": "94fba51996ac1c851b5f9b16827d2022287f35a357c853cb0af6801488127141",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -827,6 +827,21 @@
     "entry": "name_readings_as_candidates",
     "name": "Unresolved.ask",
     "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.code",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.severity",
+    "part": 0
    }
   ],
   "fetch-spec-entity-dropped.exchanges_1_response_json.json": [
@@ -1467,7 +1482,9 @@
   "sources_at_the_cap_panel": "The Why panel's source options stop at six where v1 lists more than six.",
   "status_of_readings": "An answer's status is its parts' status, a name's readings answering candidates where v1 answers no_data.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
-  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
+  "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence.",
+  "undeclared_warnings_left_out": "A v2 answer serves the warning codes the contract declares; served_warnings.DROPPED names each engine code it leaves out, with the reason.",
+  "undeclared_warnings_on_surfaces": "A warning whose code the v2 contract does not declare appears only in v1."
  },
  "format": 3,
  "may_differ": {
@@ -1624,7 +1641,8 @@
    {
     "digest": {
      "v1_only": {
-      "refusal:entity_ambiguous": "name_readings_offered"
+      "refusal:entity_ambiguous": "name_readings_offered",
+      "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
      },
      "v2_only": {
       "candidate:spec_2b766e792496e6b69ae396b03221efac": "name_readings_offered",
@@ -2743,24 +2761,24 @@
   {
    "blocked": "",
    "class": "A",
-   "comparator": "value",
+   "comparator": "",
    "map": "",
    "member": "Headline.series",
    "read_by": "sdk-python",
    "v1_paths": "event:observations:headline.series",
-   "v2_home": "coverage.series",
-   "v2_path": "parts[].coverage.series"
+   "v2_home": "no v2 home: v1 counts the series with a point in the headline year, and coverage.series counts those of the whole window",
+   "v2_path": ""
   },
   {
    "blocked": "",
    "class": "A",
-   "comparator": "value",
+   "comparator": "",
    "map": "",
    "member": "Headline.year",
    "read_by": "website",
    "v1_paths": "event:observations:headline.year",
-   "v2_home": "preview.period",
-   "v2_path": "parts[].preview.period"
+   "v2_home": "preview.period, on a part of one series; the year has no home on a part of several, which has no preview",
+   "v2_path": ""
   },
   {
    "blocked": "",
@@ -4871,8 +4889,8 @@
    "member": "ResolvedSpec.stat_vars",
    "read_by": "ai sdk-python sdk-typescript website",
    "v1_paths": "parts[].spec.resolved.stat_vars",
-   "v2_home": "parts[].coverage.series; parts[].members",
-   "v2_path": "parts[].coverage.series"
+   "v2_home": "parts[].members",
+   "v2_path": "parts[].members.count"
   },
   {
    "blocked": "",

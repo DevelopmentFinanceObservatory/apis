@@ -4,6 +4,7 @@ import csv
 import io
 
 import openpyxl
+import pytest
 from dfo_frame_grammar.frame import Frame
 
 from dfo_apis.datasets.serving.builds.files import (
@@ -99,6 +100,23 @@ def test_the_bundle_s_table_schema_comes_from_the_parquet_footer_alone():
     assert types["measurementMethod"] == types["observationAbout_label"] == "string"
     assert len(stored["parquet"]) > 300_000
     assert parquet.returned < 100_000
+
+
+def test_the_table_schema_states_the_columns_a_stored_csv_has():
+    """A stored CSV with no `stat_var_label` column has a schema of the columns it has; one
+    whose columns the writer does not write is refused."""
+    stored = encode_version_files(lambda: iter((_frame(10),)), enrichment=NO_ENRICHMENT)
+    header = next(csv.reader(io.StringIO(stored["csv"].decode())))
+    without = [name for name in header if name != "stat_var_label"]
+    assert len(without) == len(header) - 1
+
+    schema = csv_table_schema(io.BytesIO(stored["parquet"]), without)
+
+    assert [field["name"] for field in schema["fields"]] == without
+    with pytest.raises(ValueError, match="enrichment"):
+        csv_table_schema(io.BytesIO(stored["parquet"]), [*header, "unknown_column"])
+    with pytest.raises(ValueError, match="enrichment"):
+        csv_table_schema(io.BytesIO(stored["parquet"]), [header[1], header[0], *header[2:]])
 
 
 def test_a_codebook_documents_the_frame_as_a_scan_of_its_rows_does():

@@ -104,7 +104,8 @@ def version_payload(
 ) -> dict[str, Any]:
     """Validate writes and render reads with the same bounded selector as live refresh. The
     selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
-    serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded on the projected rows), read once the frame
+    serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded
+    on the projected rows without their variable names), read once the frame
     reader is free."""
     payload = stored_payload(
         runtime,

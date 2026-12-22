@@ -171,7 +171,7 @@ class TestSeries:
 
 # The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
 # wrote it.
-_LARGE_CSV_SHA256 = "267513770a1c94f8c31c87b5435f9a412573dde7c35624fd604d92f31369d73f"
+_LARGE_CSV_SHA256 = "ad5d4b15be574d21366554f156ca725b6c3aae4864e3873f7f593e897b49b680"
 _METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
 
@@ -267,6 +267,7 @@ class TestCsvEnrichment:
         (header, *lines), parquet, _ = _csv_and_parquet(_LABELS)
 
         enrichment = [
+            "stat_var_label",
             "provider_label",
             "provider_code",
             "provider_code_system",
@@ -305,6 +306,8 @@ class TestCsvEnrichment:
         # The CSV states each variable as its bare dcid; the canonical Parquet keeps the
         # frame grammar's prefix.
         assert {cell["stat_var"] for cell in cells} == {"SV_A"}
+        # The variable's graph name is read under its bare dcid.
+        assert {cell["stat_var_label"] for cell in cells} == {"Aid"}
         assert set(pq.read_table(io.BytesIO(parquet)).column("stat_var").to_pylist()) == {
             "dcid:SV_A"
         }
@@ -561,6 +564,9 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
         },
     )
     fields = {
+        "Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal": {
+            "label": "Official development assistance"
+        },
         "country/DEU": {"label": "Germany", "iso3": "DEU", "type": "Country"},
         "country/KEN": {"label": "Kenya", "iso3": "KEN", "type": "Country"},
     }
