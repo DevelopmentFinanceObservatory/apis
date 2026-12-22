@@ -352,6 +352,8 @@ def _check_services():
                 slots=(),
                 measured_property="amount",
                 population_type="FinancialFlow",
+                stat_type=None,
+                measurement_denominator=None,
             ),
             scope=None,
         )
