@@ -52,6 +52,7 @@ from dfo_data_tools.assembler.testing.frames import (
 )
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.presentation.conftest import SlowCreates
 from tests.apis.presentation.shares.test_shares_door import Allowances
@@ -560,7 +561,9 @@ def test_a_read_time_check_leaves_a_check_the_slot_pass_wrote_while_it_ran(
         for r in caplog.records
         if "slot_check" in (fields := getattr(r, JSON_FIELDS_ATTR, {}))
     ]
-    assert declined == [{"share_id": share["id"], "slot": 1, "slot_check": "declined"}]
+    assert declined == [
+        {"share_digest": key_digest("share", share["id"]), "slot": 1, "slot_check": "declined"}
+    ]
     assert switched == [True]
     assert stated(read)[:2] == ("current", MOVED.content_version)
     check = deps.share_store.slot_check(share_id=share["id"], slot=1, card=card)

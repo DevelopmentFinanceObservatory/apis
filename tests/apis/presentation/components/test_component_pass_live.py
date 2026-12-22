@@ -42,6 +42,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.datacommons.graph.reads import node_arcs as node_arcs_module
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for, publish_registered
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
@@ -326,7 +327,8 @@ def test_pass_skips_expired_fallback_and_updates_later_subscription(
             _publish(store, copies, jobs, _C, series="sector", step=2),
         )
     assert (
-        f"component={expired.component_id} target={_C} outcome=expired version={_A}" in caplog.text
+        f"component_digest={key_digest('component', expired.component_id)} target={_C} outcome=expired version={_A}"
+        in caplog.text
     )
     assert writer_fixtures._component(presentation, expired.component_id)["drawn_on"] == _A
     assert writer_fixtures._component(presentation, later.component_id)["drawn_on"] == _C
@@ -450,7 +452,10 @@ def test_pass_retries_failed_draw_after_visiting_later_batches(
         patch.setattr(component_pass, "_check_draw", interrupted)
         with pytest.raises(OSError):
             run_component_pass(job=job, deps=deps)
-    assert f"component={first.component_id} target={_B} outcome=failed" in caplog.text
+    assert (
+        f"component_digest={key_digest('component', first.component_id)} target={_B} outcome=failed"
+        in caplog.text
+    )
     for component, drawn_on in ((first, _A), (later, _B)):
         drawn = writer_fixtures._component(presentation, component.component_id)
         assert (drawn["drawn_on"], drawn["fallback"]) == (drawn_on, None)
@@ -464,8 +469,8 @@ def test_pass_retries_failed_draw_after_visiting_later_batches(
     assert run_component_pass(job=job, deps=deps)
     for component in (first, later):
         assert writer_fixtures._component(presentation, component.component_id)["drawn_on"] == _B
-    near = re.findall(r"component=(\S+) target=\S+ near_bound bytes=\d+", caplog.text)
-    assert near == [first.component_id]
+    near = re.findall(r"component_digest=(\S+) target=\S+ near_bound bytes=\d+", caplog.text)
+    assert near == [key_digest("component", first.component_id)]
     assert re.search(r"component_pass_report .* near_bound=1 ", caplog.text)
     assert jobs.get(job.id).status == "succeeded"
 
@@ -626,7 +631,7 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
 
     fallen = writer_fixtures._component(presentation, first.component_id)
     later_row = writer_fixtures._component(presentation, later.component_id)
-    held = re.findall(r"component=(\S+) target=\S+ outcome=held reason=(\S+)", caplog.text)
+    held = re.findall(r"component_digest=(\S+) target=\S+ outcome=held reason=(\S+)", caplog.text)
     report = re.search(r"component_pass_report .* label_reads=(\d+) graph=(\w+)", caplog.text)
     assert report is not None
     with store.transaction() as tx:
@@ -638,7 +643,10 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
             {"wanted": _B, "reason": "labels_unreadable"},
         )
         assert later_row["drawn_on"] == _B
-        assert f"component={first.component_id} target={_B} label_fault=" in caplog.text
+        assert (
+            f"component_digest={key_digest('component', first.component_id)} target={_B} label_fault="
+            in caplog.text
+        )
         assert held == []
         assert report.groups() == ("2", "ok")
         assert current.status == "succeeded"
@@ -646,8 +654,8 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
         assert (fallen["drawn_on"], fallen["fallback"]) == (_A, None)
         assert later_row["drawn_on"] == _A
         assert held == [
-            (first.component_id, "graph_unavailable"),
-            (later.component_id, "graph_unavailable"),
+            (key_digest("component", first.component_id), "graph_unavailable"),
+            (key_digest("component", later.component_id), "graph_unavailable"),
         ]
         assert caplog.text.count("graph=unavailable cause=") == 1
         assert (graph.requests, graph.confirms, len(opened)) == (1, 1, 1)
@@ -665,7 +673,7 @@ def test_a_failed_label_read_is_classed_by_what_it_proves(
     else:
         assert (fallen["drawn_on"], fallen["fallback"]) == (_A, None)
         assert later_row["drawn_on"] == _B
-        assert held == [(first.component_id, "label_read_failed")]
+        assert held == [(key_digest("component", first.component_id), "label_read_failed")]
         assert report.groups() == ("2", "ok")
         assert (current.state, cursor) == ("running", 0)
         assert graph.confirms == 0
@@ -703,7 +711,7 @@ def test_a_card_whose_read_fails_as_an_outage_does_is_held_alone_while_the_graph
 
     def held():
         return re.findall(
-            r"component=(\S+) target=\S+ outcome=held reason=label_read_failed "
+            r"component_digest=(\S+) target=\S+ outcome=held reason=label_read_failed "
             r".*the graph answered the confirming read",
             caplog.text,
         )
@@ -712,7 +720,7 @@ def test_a_card_whose_read_fails_as_an_outage_does_is_held_alone_while_the_graph
     with pytest.raises(component_pass.LabelsHeld):
         run(graph)
     assert drawn() == [_A, _A, _B]
-    assert held() == [card.component_id for card in cards[:2]]
+    assert held() == [key_digest("component", card.component_id) for card in cards[:2]]
     assert (graph.requests, graph.confirms) == (3, confirms)
     assert "graph=unavailable" not in caplog.text
     assert "component_pass_graph_credential_refused" not in caplog.text
@@ -723,7 +731,7 @@ def test_a_card_whose_read_fails_as_an_outage_does_is_held_alone_while_the_graph
     with pytest.raises(component_pass.LabelsHeld):
         run(graph)
     assert drawn() == [_A, _B, _B]
-    assert held() == [cards[0].component_id]
+    assert held() == [key_digest("component", cards[0].component_id)]
     assert graph.requests == 2
 
     graph = _Graph()
@@ -826,8 +834,9 @@ def test_a_reader_that_cannot_confirm_an_outage_holds_the_card_by_name(
     deps.definition.graph = None
     with pytest.raises(component_pass.LabelsHeld):
         run_component_pass(job=job, deps=deps)
-    assert f"component={first.component_id} target={_B} outcome=held reason=no_confirming_read" in (
-        caplog.text
+    assert (
+        f"component_digest={key_digest('component', first.component_id)} target={_B} outcome=held reason=no_confirming_read"
+        in (caplog.text)
     )
     assert writer_fixtures._component(presentation, later.component_id)["drawn_on"] == _B
 
@@ -853,10 +862,10 @@ def test_a_hanging_graph_reads_as_unavailable_within_the_label_deadline(
     assert clock.now - started <= JOB_LEASE_SECONDS * 2 / 3 - 29
     assert caplog.text.count("graph=unavailable cause=") == 1
     assert re.search(r"component_pass_report .* graph=unavailable", caplog.text)
-    held = re.findall(r"component=(\S+) target=\S+ outcome=held reason=(\S+)", caplog.text)
+    held = re.findall(r"component_digest=(\S+) target=\S+ outcome=held reason=(\S+)", caplog.text)
     assert held == [
-        (first.component_id, "graph_unavailable"),
-        (later.component_id, "graph_unavailable"),
+        (key_digest("component", first.component_id), "graph_unavailable"),
+        (key_digest("component", later.component_id), "graph_unavailable"),
     ]
     # A 30 s attempt, a 0.5 s back-off, then an attempt the deadline cuts at 8.5 s. The
     # confirming read's one attempt is cut at 10 s.

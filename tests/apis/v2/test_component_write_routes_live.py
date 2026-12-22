@@ -31,6 +31,7 @@ from dfo_apis.v2.problems import ProblemError, include_routes
 from dfo_apis.v2.runtime import RuntimeCell
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
 from dfo_data_tools.platform.web.static_response import strong_etag
 from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
@@ -883,7 +884,8 @@ def test_a_stored_change_answers_while_its_label_read_hangs(
     assert (answer.status_code, answer.content) == (204, b""), answer.text
     assert _current_state(presentation, created.json()["id"])["title"] == "Stored"
     (line,) = [r.getMessage() for r in caplog.records if "answered_undrawn" in r.getMessage()]
-    assert created.json()["id"] in line and "service_unavailable" in line
+    assert key_digest("component", created.json()["id"]) in line and "service_unavailable" in line
+    assert created.json()["id"] not in line
 
     # The tag names the state now stored, so the owner's next write takes it.
     monkeypatch.setattr(components, "PRESENTATION_COMPONENTS_TIMEOUT_SECONDS", 30.0)

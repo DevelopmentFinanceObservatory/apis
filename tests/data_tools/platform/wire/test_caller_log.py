@@ -20,6 +20,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.telemetry.trace import get_cloud_trace_id, get_trace_id
 from dfo_data_tools.platform.web import app as app_module
 from dfo_data_tools.platform.web.app import Surface, create_app, trace_id_dispatch
@@ -257,6 +258,31 @@ def test_a_request_logs_its_arrival_with_the_trace_id_and_the_requests_in_flight
     assert arrival["in_flight"] == 1
     assert seen == [1]
     assert app_module.in_flight == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "kind", "opening", "rest"),
+    [
+        ("/api/presentation/shares/", "share", "ShareAaa", "/slots/2/data"),
+        ("/api/presentation/components/", "component", "cmp_" + "0" * 26, "/revisions/1/data"),
+        ("/v2/components/", "component", "comp_" + "0" * 26, ""),
+        ("/v2/components/", "share", "ShareAaa", ""),
+        ("/v2/components/", "share", "ShareAaa", ":2"),
+    ],
+    ids=["share", "component", "v2-component", "v2-by-share", "v2-by-slot"],
+)
+def test_both_request_lines_print_an_id_that_opens_its_page_as_a_digest(
+    request_lines, path: str, kind, opening: str, rest: str
+):
+    _client().get(f"{path}{opening}{rest}")
+
+    lines = [*request_lines("request_received"), *request_lines("request")]
+    assert [line["http_path"] for line in lines] == [f"{path}{key_digest(kind, opening)}{rest}"] * 2
+
+
+def test_a_request_line_prints_a_path_that_names_no_id_as_sent():
+    for path in ("/v2/components", "/internal/components/delete-account", "/api/t/ok"):
+        assert caller.logged_path(path) == path
 
 
 def _stream_app(seen: list[int]):

@@ -517,6 +517,7 @@ from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revisi
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.web.state import StateSlot
@@ -886,9 +887,9 @@ def _keep_slots(
                 if exc.reason not in _LOST_FRAME_REASONS:
                     raise
                 logger.warning(
-                    "Share %s slot %s cannot keep the frame it serves, %s; it keeps its "
-                    "card's frame %s",
-                    share_id,
+                    "Share digest %s slot %s cannot keep the frame it serves, %s; it keeps "
+                    "its card's frame %s",
+                    key_digest("share", share_id),
                     slot,
                     frame,
                     card.frame,
@@ -958,17 +959,21 @@ def _created_share(
     raise GeneratedIdCollision(subject_kind="share")
 
 
-def _release_answer_keeps(versions: Iterable[str], holder: Holder, *, deps: SharesDeps) -> None:
-    """End `holder`'s `hold` rows on `versions`, for a create that did not commit or a share
-    taken down. Releasing a version the holder has not kept changes nothing. A release that
-    fails is logged, and `reconcile-slot-holds` ends the keep once its share is gone."""
+def _release_answer_keeps(versions: Iterable[str], share_id: str, *, deps: SharesDeps) -> None:
+    """End the `hold` rows the answer share `share_id` has on `versions` (`answer_holder`), for a
+    create that did not commit or a share taken down. Releasing a version it has not kept
+    changes nothing. A release that fails is logged, and `reconcile-slot-holds` ends the keep
+    once its share is gone."""
     if deps.dataset_store is None:
         return
+    holder = answer_holder(share_id)
     for version_id in versions:
         try:
             keeping.release(deps.dataset_store, version_id=version_id, holder=holder)
         except Exception:
-            logger.exception("releasing %s for %s failed", version_id, holder.id)
+            logger.exception(
+                "releasing %s for share digest %s failed", version_id, key_digest("share", share_id)
+            )
 
 
 def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
@@ -1105,10 +1110,10 @@ def _answer_share(
                 )
             return create(share_id, payload)
         except ShareIdTaken:
-            _release_answer_keeps(kept, holder, deps=deps)
+            _release_answer_keeps(kept, share_id, deps=deps)
             continue
         except BaseException:
-            _release_answer_keeps(kept, holder, deps=deps)
+            _release_answer_keeps(kept, share_id, deps=deps)
             raise
     raise GeneratedIdCollision(subject_kind="share")
 
@@ -1349,8 +1354,9 @@ def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
             job = settle_slot(share_id, slot, deps.slot_pass)
         except Exception:
             logger.warning(
-                "Share %s slot %s: settling its holds failed; reconcile-slot-holds settles it",
-                share_id,
+                "Share digest %s slot %s: settling its holds failed; "
+                "reconcile-slot-holds settles it",
+                key_digest("share", share_id),
                 slot,
                 exc_info=True,
             )
@@ -1361,8 +1367,9 @@ def _settle_slots(share_id: str, slots: int, *, deps: SharesDeps) -> None:
             deps.dispatch_pass(job)
         except Exception:
             logger.warning(
-                "Share %s slot %s: dispatching pass job %r failed; the recover task dispatches it",
-                share_id,
+                "Share digest %s slot %s: dispatching pass job %r failed; "
+                "the recover task dispatches it",
+                key_digest("share", share_id),
                 slot,
                 job.id,
                 exc_info=True,
@@ -1394,7 +1401,7 @@ async def delete_share(
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
         _settle_slots(share_id, len(current.slots), deps=deps)
-        _release_answer_keeps(_answer_keeps(current), answer_holder(share_id), deps=deps)
+        _release_answer_keeps(_answer_keeps(current), share_id, deps=deps)
         return Response(status_code=204)
 
     return await _run(deps, job)

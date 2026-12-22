@@ -13,6 +13,9 @@ claims and a presence flag do.
 the count of requests in flight in the process, so a delay between the container taking a
 request and the app starting on it shows against the Cloud Run request log.
 
+Both lines print the path with the id of a share or a component as its digest
+(`logged_path`).
+
 `log_request` writes one `dfo_platform.request` line per request, through the
 `json_fields` record attribute that `dfo_data_tools.platform.telemetry.cloud_logging` merges into the
 entry. While the service is open to every caller, filtering these lines for a
@@ -86,6 +89,7 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.problem import Refusal
 
 if TYPE_CHECKING:
@@ -193,6 +197,26 @@ def client_fields_from_headers(headers: Mapping[str, str]) -> dict[str, str]:
     return fields
 
 
+_OPENING_ID = re.compile(r"(?P<route>(?<!/internal)/(?:shares|components)/+)(?P<id>[^/:]+)")
+"""The id a request path names a share or a component by. The routes under
+`/internal/components/` name none."""
+_SHARE_ID = re.compile(r"[A-Za-z0-9]{8}")
+"""The form of a share's id (`dfo_apis.presentation.store.ids.SHARE_ID_PATTERN`)."""
+
+
+def logged_path(path: str) -> str:
+    """`path` as a request line prints it: the id after `shares/` or `components/` as its
+    `key_digest`, since the id alone opens the share or the component. A route that takes a
+    component id also takes the id of a share, so a segment is read as a share's by its form,
+    and the slot after a share's id is printed as it is."""
+
+    def digest(match: re.Match[str]) -> str:
+        kind = "share" if _SHARE_ID.fullmatch(match["id"]) else "component"
+        return match["route"] + key_digest(kind, match["id"])
+
+    return _OPENING_ID.sub(digest, path)
+
+
 def log_request_received(*, trace_id: str, method: str, path: str, in_flight: int) -> None:
     """Log one `request_received` line as a request enters the app, before any route
     work. `in_flight` counts the requests in the process now, this one included, and
@@ -203,7 +227,7 @@ def log_request_received(*, trace_id: str, method: str, path: str, in_flight: in
             JSON_FIELDS_ATTR: {
                 "trace_id": trace_id,
                 "http_method": method,
-                "http_path": path,
+                "http_path": logged_path(path),
                 "in_flight": in_flight,
             }
         },
@@ -237,7 +261,7 @@ def log_request(
         extra={
             JSON_FIELDS_ATTR: {
                 "http_method": method,
-                "http_path": path,
+                "http_path": logged_path(path),
                 "http_status": status,
                 "user_agent": _clip(user_agent) if user_agent is not None else None,
                 "caller_token_present": caller.token_present,
