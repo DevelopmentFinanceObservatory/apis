@@ -2686,7 +2686,7 @@ def test_a_takedown_closes_each_drawing_of_a_mapped_card_on_the_version_and_no_o
                 content_type="",
             ) as sink:
                 sink.write(data)
-        insert_version(tx, replace(first, version_id=clean, files=files))
+        insert_version(tx, replace(first, version_id=clean, files=files, kept_at=None))
         tx.execute(
             "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
             (clean, case.rig.dataset),

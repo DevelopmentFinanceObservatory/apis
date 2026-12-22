@@ -380,7 +380,7 @@ def test_a_card_mapped_without_an_intent_gets_one_in_place_once(presentation, st
     with presentation.transaction() as tx:
         assert tx.fetch_one(
             "SELECT drawn_on FROM presentation.v2_component WHERE id = %s",
-            (mapping.mapped_component_id(presentation, "liveOneA:1"),),
+            (slot,),
         ) == {"drawn_on": _OTHER}
     assert _map(presentation, store, copies) == mapping.Mapped(0, 0, None)
     assert _states(presentation) == after
