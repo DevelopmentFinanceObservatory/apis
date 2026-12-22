@@ -419,13 +419,14 @@ containers = dfo_apis.maintenance
 exhaustive = True
 layers =
     cli
+    identity_snapshot
     render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops
     cited_gate
     pin_migration
     descriptions
     frame1_backfill
     upkeep
-    warning_backfill | reconciliation | conversation_export | edge | run_outcome
+    warning_backfill | reconciliation | conversation_export | edge | run_outcome | identity_parts
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks
