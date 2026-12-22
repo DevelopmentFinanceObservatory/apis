@@ -1,5 +1,6 @@
 import asyncio
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -12,6 +13,7 @@ from dfo_data_tools.datacommons.graph.read_policy import (
     ReadPolicy,
     interactive_graph_reads,
 )
+from dfo_data_tools.datacommons.sdmx import deadline as sdmx_deadline
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
 from tests.apis.search.binding.binders.jev.test_gemini_decision import _QUESTIONS, _STATE, _install
@@ -43,9 +45,16 @@ def test_only_interactive_opted_in_graph_reads_size_hedges_before_rollout(metric
 
 
 @pytest.mark.parametrize("endpoint", ["availability", "data"])
-def test_sdmx_marks_expired_transport_errors_as_cuts(metrics, endpoint):
+def test_sdmx_marks_expired_transport_errors_as_cuts(metrics, monkeypatch, endpoint):
+    skew = [0.0]
+    monkeypatch.setattr(
+        sdmx_deadline, "time", SimpleNamespace(monotonic=lambda: time.monotonic() + skew[0])
+    )
+
     def timeout(request):
-        time.sleep(0.025)
+        # The deadline passes on the guard's clock while the request is out, so a slow runner
+        # cannot spend it before the request is sent.
+        skew[0] = 3600.0
         raise httpx.ReadTimeout("late", request=request)
 
     with (
@@ -56,13 +65,13 @@ def test_sdmx_marks_expired_transport_errors_as_cuts(metrics, endpoint):
     ):
         if endpoint == "availability":
             client.availability(
-                variables=["Count_Person"], component="observationAbout", read_seconds=0.01
+                variables=["Count_Person"], component="observationAbout", read_seconds=60
             )
         else:
             client.data(
                 variables=["Count_Person"],
                 entities={"recipient": ["country/KEN"]},
-                deadline=time.monotonic() + 0.01,
+                deadline=time.monotonic() + 60,
             )
     (read,) = metrics.reads
     assert read["endpoint"] == f"sdmx/{endpoint}"

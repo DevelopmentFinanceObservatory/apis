@@ -195,6 +195,7 @@ from dfo_apis.maintenance.pin_migration import (
     register_working,
 )
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes, summary_severity
+from dfo_apis.maintenance.served_release import bind_served_release
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
@@ -902,18 +903,20 @@ def backfill_cited_frames_command(
     verified against `sha256` (`conversation_export.read_conversation_export`), and
     Presentation's components. `inventory` reads the pairs live references name from
     Presentation's store and the runtime store (`references.reference_citers`, which the CLI
-    passes). A share slot's holder is settled through `slot_pass.settle_slot`. `accepts` are the
-    operator's accept entries, and `accept_shortfalls` the classes the operator accepts, as the
-    gate takes them. Writes one `datasets_cited_frame_skipped`
-    `WARNING` line per pair whose final class fails the gate or whose action was refused, with
-    the action, the final class and the evidence for each, the accepted and unmatched accept
+    passes). A share slot's holder is settled through `slot_pass.settle_slot`. The whole run
+    reads the one graph release the process serves when it starts
+    (`served_release.bind_served_release`). `accepts` are the operator's accept entries, and
+    `accept_shortfalls` the classes the operator accepts, as the gate takes them. Writes one
+    `datasets_cited_frame_skipped` `WARNING` line per pair whose final class fails the gate or
+    whose action was refused, with the action, the final class and the evidence for each, the accepted and unmatched accept
     lines the gate writes (`cited_gate.emit_accepts`), the accepted and refused lines of its
     `RunOutcome` (`RunOutcome.emit_shortfalls`), then one `datasets_cited_frames_backfilled`
     line with the count of each final class, the count of each action under `actions`, the
     `passed`, `excluded`, `accepted`, `accepts_unmatched` and `failed` totals, `dry_run` and
     the outcome's fields. Exits 1 for unreadable settings, identity version 2 off, a
     pair accepted twice, an `accept_shortfalls` code outside
-    `run_outcome.ACCEPTABLE_SHORTFALLS`, a refused export, or a failed read of pins or
+    `run_outcome.ACCEPTABLE_SHORTFALLS`, no graph release to open
+    (`served_release.RELEASE_UNAVAILABLE`), a refused export, or a failed read of pins or
     references, with one `datasets_maintenance_failed` line, and, after the summary line, when
     any final class fails the gate and no accept entry or accepted class passes it, any action
     raised, an accept entry passed no pair, or a refusal stands (`inventory_empty`,
@@ -941,6 +944,8 @@ def backfill_cited_frames_command(
         )
         return 1
     with ExitStack() as stores:
+        if not bind_served_release(stores, task="backfill-cited-frames"):
+            return 1
         try:
             ai_frames = stores.enter_context(bucket_reads(ai_bucket))
             export = read_conversation_export(
