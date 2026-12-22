@@ -191,6 +191,8 @@ class TakedownImpact:
     failed: tuple[str, ...] = ()
     # Live share slots left to the component pass, which moves them to clean data.
     moving: tuple[str, ...] = ()
+    # Live share slots withdrawn only because no component pass is scheduled to move them.
+    unscheduled: tuple[str, ...] = ()
 
     @property
     def tags(self) -> tuple[str, ...]:
@@ -229,6 +231,7 @@ def withdraw_drawn_on(
     versions: Sequence[str],
     cause: str,
     by: str,
+    withdraw_live_slots: bool = True,
 ) -> TakedownImpact:
     """Withdraw components indexed on these versions and collect affected page tags.
 
@@ -238,6 +241,8 @@ def withdraw_drawn_on(
     (`v2_components.STILL_DRAWS`). One that shows a withdrawn version and that the component pass
     can still move stays up too, and its pass job is queued
     (`component_retention.moving_components`). Its reads refuse the withdrawn version until then.
+    While no pass is scheduled it is withdrawn, and named in `unscheduled`. Without
+    `withdraw_live_slots` it stays up and is named in `failed`.
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:
@@ -276,20 +281,23 @@ def withdraw_drawn_on(
             else []
         )
 
-    failed, moved, moving = [], set(), set()
+    failed, moved = [], set()
+    moves = component_retention.SlotMoves()
     slots = {cast(str, row["id"]) for row in rows if row["live_slot"]}
     if slots:
         try:
             with datasets.transaction(deadline=deadline) as tx:
-                moving = component_retention.moving_components(
-                    tx, slots, versions=withdrawn_versions, queue=True
+                moves = component_retention.moving_components(
+                    tx, slots, versions=withdrawn_versions, job="add"
                 )
         except Exception:
             # Withdrawing them would close for good what the pass could still move.
             failed.extend(slots)
             logger.exception("the live slots of a takedown could not be checked")
+        if not withdraw_live_slots:
+            failed.extend(moves.unscheduled)
     for component_id, displayed_versions in sorted(components.items()):
-        if component_id in moving or component_id in failed:
+        if component_id in moves.moving or component_id in failed:
             continue
         tags = purge_tags(
             versions=displayed_versions,
@@ -331,8 +339,9 @@ def withdraw_drawn_on(
         pages.update(linked)
     return TakedownImpact(
         versions=withdrawn_versions,
-        components=tuple(sorted(components.keys() - moved - moving)),
+        components=tuple(sorted(components.keys() - moved - moves.moving)),
         pages=tuple(sorted(pages)),
         failed=tuple(sorted(failed)),
-        moving=tuple(sorted(moving)),
+        moving=tuple(sorted(moves.moving)),
+        unscheduled=tuple(sorted(moves.unscheduled - moved - set(failed))),
     )

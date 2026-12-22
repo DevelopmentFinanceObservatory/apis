@@ -32,7 +32,7 @@ Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
 `admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
-[--accept-unnamed N]` runs by hand. It withdraws the v2 version and every
+[--accept-unnamed N] [--withdraw-live-slots]` runs by hand. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
 named version alone, marks stale each dataset whose latest version it withdrew, ends the
 versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
@@ -76,7 +76,12 @@ The last line of a run that leaves anything undone, as every run does while
 Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and are not withdrawn as
 `old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
 when they cannot be read. A live share slot that showed a version before and shows a clean one now is
-not withdrawn.
+not withdrawn. One that a component pass can still move to newer, clean data stays up as well
+(`components_moving`). While `DFO_V2_COMPONENT_WRITES` is off no pass is scheduled, and a run
+would withdraw it for good. The dry run counts such slots as `live_slots_unscheduled`, and the run
+refuses before it writes anything, with one `datasets_maintenance_failed` line and exit 1, unless
+`--withdraw-live-slots` accepts it. Either exits 1 with `live_slots_unread` when it cannot count
+them, and the flag skips that check.
 
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
 of a share leaves out what the payload shows of that version
@@ -1279,6 +1284,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.add_argument("--dry-run", action="store_true")
     takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
+    takedown.add_argument(
+        "--withdraw-live-slots",
+        action="store_true",
+        help="withdraw for good the live share slots no component pass is scheduled to move",
+    )
     takedown.set_defaults(run=takedown_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")

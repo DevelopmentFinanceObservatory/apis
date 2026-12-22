@@ -234,7 +234,9 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     monkeypatch.setattr(upkeep, "LiveArtifactInventory", lambda store: None)
     # These takedowns have no Presentation store, so nothing is drawn on their versions and no
     # share shows them.
-    monkeypatch.setattr(upkeep, "drawn_components", lambda versions: 0)
+    monkeypatch.setattr(upkeep, "drawn_components", lambda store, versions: 0)
+    monkeypatch.setattr(upkeep, "_drawn_rows", lambda versions: [])
+    monkeypatch.setattr(upkeep, "_require_presentation_user", lambda: None)
     monkeypatch.setattr(upkeep, "shares_showing", lambda store, versions: AffectedShares())
     monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     monkeypatch.setattr(upkeep, "drawings_on", lambda versions, datasets: Drawings())

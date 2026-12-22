@@ -482,47 +482,62 @@ def _update_live_subscription(
         )
 
 
+@dataclass(frozen=True, slots=True)
+class SlotMoves:
+    """The live slots a takedown need not withdraw. The component pass moves the `moving` ones.
+    It could move the `unscheduled` ones too, but no pass is scheduled
+    (`component_live.scheduling_enabled`), so a takedown withdraws them."""
+
+    moving: frozenset[str] = frozenset()
+    unscheduled: frozenset[str] = frozenset()
+
+
 def moving_components(
-    tx: Transaction, component_ids: Collection[str], *, versions: Collection[str], queue: bool
-) -> set[str]:
-    """Which of the live `component_ids`, drawn on one of the withdrawn `versions`, the component
-    pass will move to their dataset's head, so a takedown need not withdraw them. The head must
-    stand, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor ended
-    a job for it since the withdrawal. With `queue` the call adds the pass job of each head, or
-    joins the live one. Without it, only a component whose job is live counts. None moves while
-    passes are not scheduled (`component_live.scheduling_enabled`)."""
-    if (
-        not component_ids
-        or not component_live.scheduling_enabled()
-        or not component_live.present(tx)
-    ):
-        return set()
+    tx: Transaction,
+    component_ids: Collection[str],
+    *,
+    versions: Collection[str],
+    job: Literal["add", "plan", "live"],
+) -> SlotMoves:
+    """Which of the live `component_ids`, drawn on one of the `versions` a takedown withdraws, the
+    component pass can move to their dataset's head. The head must stand and be none of
+    `versions`, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor
+    ended a job for it since the withdrawal.
+
+    `add` adds the pass job of each head, or joins the live one. `plan` answers as `add` would and
+    writes nothing, before the withdrawal too. With `live` only a component whose job is live is
+    `moving`. No job is added while passes are not scheduled."""
+    if not component_ids or not component_live.present(tx):
+        return SlotMoves()
+    scheduled = component_live.scheduling_enabled()
     rows = tx.fetch_all(
         "SELECT s.component_id, s.pass_id, s.dataset_id, d.latest_version AS head, w.withdrawn_at "
         "FROM datasets.component_live_subscription s "
         "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id "
-        "JOIN datasets.withdrawal w ON w.version_id = s.drawn_on "
+        "LEFT JOIN datasets.withdrawal w ON w.version_id = s.drawn_on "
         "WHERE s.component_id = ANY(%s) AND s.drawn_on = ANY(%s) "
-        "AND d.latest_version IS NOT NULL AND s.checked_on IS DISTINCT FROM d.latest_version "
+        "AND d.latest_version <> ALL(%s) AND s.checked_on IS DISTINCT FROM d.latest_version "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal h WHERE h.version_id = d.latest_version) "
         "ORDER BY s.dataset_id, s.pass_id",
-        (list(component_ids), list(versions)),
+        (list(component_ids), list(versions), list(versions)),
     )
-    moving: set[str] = set()
-    queued: set[tuple[str, str]] = set()
+    movable: set[str] = set()
+    added: set[tuple[str, str]] = set()
     for row in rows:
         dataset, head = cast(str, row["dataset_id"]), cast(str, row["head"])
-        job = tx.fetch_one(
-            "SELECT count(*) FILTER (WHERE state IN ('pending', 'running')) > 0 AS live, "
-            "coalesce(max(updated_at) FILTER (WHERE state NOT IN ('pending', 'running')) > %s, "
-            "false) AS tried FROM datasets.operation WHERE dataset = %s AND fingerprint = %s",
-            (row["withdrawn_at"], dataset, pass_fingerprint(head, kind="component_pass")),
-        )
-        assert job is not None
-        if (dataset, head) not in queued:
-            if (job["tried"] and not job["live"]) or not (queue or job["live"]):
+        if (dataset, head) not in added:
+            # With no withdrawal yet, no job has ended since it.
+            found = tx.fetch_one(
+                "SELECT count(*) FILTER (WHERE state IN ('pending', 'running')) > 0 AS live, "
+                "coalesce(max(updated_at) FILTER (WHERE state NOT IN ('pending', 'running')) "
+                "> %s::timestamptz, false) AS tried "
+                "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s",
+                (row["withdrawn_at"], dataset, pass_fingerprint(head, kind="component_pass")),
+            )
+            assert found is not None
+            if not found["live"] and (found["tried"] or (scheduled and job == "live")):
                 continue
-            if queue:
+            if scheduled and job == "add":
                 # The first row of a dataset has its lowest cursor, so the job visits them all.
                 insert_pass_job(
                     tx,
@@ -531,9 +546,10 @@ def moving_components(
                     kind="component_pass",
                     rewind_to=cast(int, row["pass_id"]) - 1,
                 )
-                queued.add((dataset, head))
-        moving.add(cast(str, row["component_id"]))
-    return moving
+                added.add((dataset, head))
+        movable.add(cast(str, row["component_id"]))
+    found_slots = frozenset(movable)
+    return SlotMoves(moving=found_slots) if scheduled else SlotMoves(unscheduled=found_slots)
 
 
 def _finish_reservation(

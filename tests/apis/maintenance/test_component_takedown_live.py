@@ -703,7 +703,7 @@ def test_a_takedown_exits_4_only_while_a_drawn_component_is_left_unwithdrawn(
     monkeypatch.setattr(upkeep, "LiveArtifactStore", Artifacts)
     if components == "off-count-unread":
 
-        def unread(versions):
+        def unread(store, versions):
             raise RuntimeError("the presentation database refused the connection")
 
         monkeypatch.setattr(upkeep, "drawn_components", unread)
@@ -761,6 +761,7 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
     from dfo_apis.maintenance import cli, upkeep
 
     given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
+    given["withdraw_live_slots"] = True
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
@@ -1063,14 +1064,15 @@ def _slot_pass_deps(monkeypatch, presentation, store, copies, frames):
     return replace(slot_pass.LiveSlotPass()._open(), vocabulary_source=None, draws=None)
 
 
-@pytest.mark.parametrize("draws", [True, False], ids=["moved", "fell-back"])
+@pytest.mark.parametrize("draws", [True, False, None], ids=["moved", "fell-back", "unscheduled"])
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
 ):
     """The slot pass has moved the share to `_HEAD` and the component pass has not run when
     `_DERIVED` is taken down. The takedown queues that pass and leaves the slot up, closed at its
     own address and absent from the public list. The repeat finds it moved, or withdraws it when
-    the pass could not draw `_HEAD`."""
+    the pass could not draw `_HEAD`. With no pass scheduled the takedown refuses with the
+    dry run's count and writes nothing, until the flag accepts the slot's withdrawal."""
     from dfo_apis.maintenance import upkeep
 
     share_id = "liveOneA"
@@ -1093,14 +1095,46 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     assert slot_pass.switch_slot(share_id, 1, _HEAD, slot_deps) is slot_pass.Switch.SWITCHED
     assert writer_fixtures._component(presentation, slot)["drawn_on"] == _DERIVED
 
-    def taken_down():
-        _, lines = run()
+    def taken_down(**accepted):
+        _, lines = run(**accepted)
         [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
         return line
 
+    for writes, count in (("true", 0), ("false", 1)):
+        monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", writes)
+        _, lines = run(dry_run=True)
+        [plan] = [line for line in lines if line["event"] == "datasets_takedown_planned"]
+        assert plan["live_slots_unscheduled"] == count
+        assert ("live_slots_unscheduled_next" in plan) is (count > 0)
+    if draws is None:
+        status, [refused] = run()
+        assert (status, refused["event"]) == (1, "datasets_maintenance_failed")
+        assert refused["live_slots_unscheduled"] == 1
+        assert refused["live_slots_unscheduled_next"] == plan["live_slots_unscheduled_next"]
+        assert refused["command"].endswith(" --withdraw-live-slots")
+        with store.transaction() as tx:
+            assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
+        with monkeypatch.context() as broken:
+            broken.setattr(upkeep, "_drawn_rows", MagicMock(side_effect=OSError))
+            status, [unread] = run()
+        assert (status, unread["live_slots_unscheduled"]) == (1, None)
+        with store.transaction() as tx:
+            assert not tx.fetch_all("SELECT 1 FROM datasets.withdrawal")
+
+        line = taken_down(withdraw_live_slots=True)
+        assert (line["live_slots_unscheduled"], line["components_moving"]) == (1, [])
+        assert slot in line["components_withdrawn"]
+        assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is not None
+        assert taken_down()["live_slots_unscheduled"] == 0
+
+    with store.transaction() as tx:
+        assert not tx.fetch_all("SELECT 1 FROM datasets.operation WHERE kind = 'component_pass'")
+    if draws is None:
+        return
+
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
     line = taken_down()
-    assert line["components_moving"] == [slot]
+    assert (line["live_slots_unscheduled"], line["components_moving"]) == (0, [slot])
     assert slot not in line["components_withdrawn"]
     assert line["failed_component_withdrawals"] == []
     assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
