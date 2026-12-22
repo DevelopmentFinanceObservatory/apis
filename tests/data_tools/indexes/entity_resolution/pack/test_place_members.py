@@ -29,14 +29,18 @@ def test_each_list_has_countries_and_a_dated_source():
     for ref, row in raw["past_members"].items():
         present = raw["regions"].get(ref, {}).get("members", ())
         assert not set(row["members"]) & set(present), ref
-    grouped = {ref for cells in raw["partitions"].values() for cell in cells for ref in cell}
-    assert grouped <= set(raw["regions"])
-    for cells in raw["partitions"].values():
-        for one, other in combinations(
-            [{m for ref in cell for m in raw["regions"][ref]["members"]} for cell in cells], 2
-        ):
-            assert not one & other
     assert all(source["read"] for source in raw["sources"].values())
+
+
+def test_the_parts_of_a_division_share_no_country():
+    policy = shared_membership_policy()
+    for cells in place_members().partitions:
+        members = [
+            {m for ref in cell for m in declared_countries(policy, ref) or ()} for cell in cells
+        ]
+        assert all(members)
+        for one, other in combinations(members, 2):
+            assert not one & other
 
 
 def test_each_part_leads_to_a_country():
@@ -94,6 +98,23 @@ def test_a_member_that_left_is_apart_from_those_a_group_has():
         ("groups/OPEC", "country/AGO"),
         ("undata-geo/G00500470", "country/IDN"),
         ("groups/UN.LDC", "country/BWA"),
+        ("GroupOfSeven", "country/RUS"),
+        ("WorldBankSouthAsia", "country/PAK"),
+        ("groups/Commonwealth", "country/IRL"),
+        ("groups/G77", "country/MEX"),
     ):
         assert country in past_countries(policy, group)
         assert country not in (declared_countries(policy, group) or frozenset())
+
+
+def test_a_group_whose_past_is_known_does_not_ask_about_every_other_country():
+    known = place_members()
+    for group in (
+        "WorldBankSouthAsia",
+        "WorldBankSubSaharanAfricaExcludingHighIncome",
+        "GroupOfSeven",
+        "groups/G20",
+        "groups/NATO",
+        "groups/OECD.DAC.Region.SouthOfSahara",
+    ):
+        assert group in known.past and group not in known.may_lack

@@ -176,9 +176,18 @@ def _enrichment() -> EnrichmentLookup:
             ("groups/OPEC", "country/IDN", "country/IDN", "groups/OPEC"),
         ),
         (("groups/OPEC", "country/USA"), None),
-        (("WorldBankSouthAsia", "country/PAK"), ("WorldBankSouthAsia", "country/PAK", None)),
-        (("undata-geo/G00124200", "country/IDN"), ("undata-geo/G00124200", "country/IDN", None)),
-        (("undata-geo/G00407700", "country/IDN"), ("undata-geo/G00407700", "country/IDN", None)),
+        (
+            ("WorldBankSouthAsia", "country/PAK"),
+            ("WorldBankSouthAsia", "country/PAK", "country/PAK", "WorldBankSouthAsia"),
+        ),
+        (
+            ("undata-geo/G00124200", "country/IDN"),
+            ("undata-geo/G00124200", "country/IDN", "country/IDN", "undata-geo/G00124200"),
+        ),
+        (
+            ("undata-geo/G00407700", "country/IDN"),
+            ("undata-geo/G00407700", "country/IDN", "country/IDN", "undata-geo/G00407700"),
+        ),
         (
             ("undata-geo/G00407500", "country/LVA"),
             ("undata-geo/G00407500", "country/LVA", "country/LVA", "undata-geo/G00407500"),
@@ -200,12 +209,20 @@ def _enrichment() -> EnrichmentLookup:
                 "groups/WB.IncomeGroup.Low",
             ),
         ),
-        (("undata-geo/G00401000", "country/KOR"), ("undata-geo/G00401000", "country/KOR", None)),
+        (
+            ("undata-geo/G00401000", "country/KOR"),
+            ("undata-geo/G00401000", "country/KOR", "country/KOR", "undata-geo/G00401000"),
+        ),
         # A country is in one part of a division a year, whatever part it was in before.
         (("undata-geo/G00407500", "undata-geo/G00406200"), None),
         (("undata-geo/G00401000", "undata-geo/G00402000"), None),
         (("undata-geo/G00124200", "undata-geo/G00160200"), None),
         (("EuropeanUnion", "country/USA"), None),
+        (("WorldBankSouthAsia", "country/KEN"), None),
+        (("groups/OECD.DAC", "groups/OECD.NonDAC"), None),
+        (("groups/WB.IncomeGroup.Low", "country/USA"), None),
+        # No source states every country that was once in this one.
+        (("undata-geo/G00401000", "country/KEN"), ("undata-geo/G00401000", "country/KEN", None)),
         (
             ("LeastDevelopedCountries", "country/BTN"),
             ("LeastDevelopedCountries", "country/BTN", "country/BTN"),
