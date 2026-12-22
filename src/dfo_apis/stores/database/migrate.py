@@ -353,6 +353,11 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
+    # Nullable columns and a function the earlier image never names. It reads a cause the
+    # function wrote as it reads any operator's.
+    (_PRESENTATION_TABLE, "1008_operator_withdrawal.sql"): RollbackApproval(
+        "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6"
+    ),
 }
 
 

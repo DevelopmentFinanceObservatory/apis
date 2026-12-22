@@ -1455,6 +1455,16 @@ _HELD = {
 _HELD_UNNAMED = _HELD | {"titles": {"typed": "Mine"}, "notes": {"typed": "Mine"}}
 
 
+_RUNTIME_ROLE = "presentation-runtime-placeholder@ci.dev"
+
+
+def _withdrawal_of(presentation, component):
+    with presentation.transaction() as tx:
+        return tx.fetch_all(
+            "SELECT * FROM presentation.component_withdrawal WHERE component_id = %s", (component,)
+        )
+
+
 def _withdraw_lines(capsys, component):
     from dfo_apis.maintenance import upkeep
 
@@ -1466,7 +1476,7 @@ def _withdraw_lines(capsys, component):
     named = {}
     for line in lines:
         if line["event"] == "datasets_component_withdrawal_shares":
-            named[line["shown_in"], line["state"]] = set(line["share_ids"])
+            named[line["shown_in"]] = set(line["share_ids"])
     return status, lines[-1], named
 
 
@@ -1535,14 +1545,14 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
 
         reached = {live, fixed, turned} if target == "card" else {live}
         named = {
-            ("cards", "withheld"): {ids["s"]},
-            ("slots", "withheld"): reached,
-            ("text", "withheld"): {*ids.values(), *reached},
+            "cards": {ids["s"]},
+            "slots": reached,
+            "text": {*ids.values(), *reached},
         }
         for changed in (True, False):
             status, line, shares = _withdraw_lines(capsys, component)
             assert (status, line["changed"], shares) == (0, changed, named)
-            assert line["shares_affected"] == len(named["text", "withheld"])
+            assert line["shares_affected"] == len(named["text"])
         # A client that kept the card from before the withdrawal gets no 304 either.
         kept = {key: {"if-none-match": reply.headers["etag"]} for key, reply in before.items()}
         for headers in (None, kept):
@@ -1588,10 +1598,12 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
 
 
 @pytest.mark.parametrize("cause", ["owner_withdrawn", f"takedown:{_INPUT}"])
-def test_a_share_keeps_a_card_withdrawn_by_its_owner_and_the_command_says_so(
+def test_an_operator_takes_over_a_withdrawal_and_stored_shares_withhold_the_card(
     presentation, store, copies, monkeypatch, capsys, cause
 ):
-    """A withdrawal is kept as first made, so an operator cannot extend one to stored shares."""
+    """An owner's withdrawal, or a takedown's, leaves a stored share as it was. The operator's
+    replaces it once and keeps the first cause, through a function that is the one way the
+    runtime role can change a cause."""
     _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     drawn = _write(
         presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
@@ -1602,10 +1614,33 @@ def test_a_share_keeps_a_card_withdrawn_by_its_owner_and_the_command_says_so(
         assert withdraw_component(
             presentation=presentation, datasets=store, component_id=drawn, cause=cause, by="someone"
         )
-        status, line, named = _withdraw_lines(capsys, drawn)
-        assert (status, line["changed"], line["shares_still_public"]) == (4, False, 1)
-        assert named == {(each, "still public"): {share_id} for each in ("cards", "text")}
         assert client.get(f"/api/presentation/shares/{share_id}").json()["payload"] == payload
+        [first] = _withdrawal_of(presentation, drawn)
+        for changed in (True, False):
+            status, line, named = _withdraw_lines(capsys, drawn)
+            assert (status, line["changed"], line["earlier_cause"]) == (0, changed, cause)
+            assert named == {"cards": {share_id}, "text": {share_id}}
+            [raised] = _withdrawal_of(presentation, drawn)
+            assert raised == first | {
+                "cause": "admin:the title is wrong",
+                "withdrawn_by": "operator",
+                "earlier_cause": cause,
+                "earlier_withdrawn_by": "someone",
+                "raised_at": raised["raised_at"],
+            }
+            assert raised["raised_at"] >= first["withdrawn_at"]
+        _withheld_words(client.get(f"/api/presentation/shares/{share_id}").json()["payload"])
+
+    raising = "presentation.raise_withdrawal_to_operator(text, text, text)"
+    with presentation.transaction() as tx:
+        [allowed] = tx.fetch_all(
+            "SELECT has_function_privilege(%s, %s, 'EXECUTE') AS runs, "
+            "has_function_privilege('public', %s, 'EXECUTE') AS anyone, "
+            "has_column_privilege(%s, 'presentation.component_withdrawal', 'cause', 'UPDATE') "
+            "AS writes",
+            (_RUNTIME_ROLE, raising, raising, _RUNTIME_ROLE),
+        )
+    assert allowed == {"runs": True, "anyone": False, "writes": False}
 
 
 @pytest.mark.parametrize("gone", ["withdrawn", "withdrawn-and-deleted", "expired", "deleted"])
@@ -1930,7 +1965,7 @@ def test_a_page_loses_the_words_about_a_card_its_slot_was_given_before(
             _, line, named = _withdraw_lines(capsys, component)
             assert (line["shares_affected"], named) == (
                 2,
-                {("text", "withheld"): {replaced, emptied}},
+                {"text": {replaced, emptied}},
             )
             assert page(later) == payload
         for share_id in (replaced, emptied):
@@ -1965,7 +2000,7 @@ def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
     status, _, named = _withdraw_lines(capsys, component)
     assert (status, named) == (
         0,
-        {(each, "withheld"): {share_id} for each in ("slots", "text")},
+        {each: {share_id} for each in ("slots", "text")},
     )
     with _shares_client(presentation, store, frames) as client:
         path = f"/api/presentation/shares/{share_id}"

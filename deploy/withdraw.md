@@ -18,7 +18,7 @@ The run names these shares on `datasets_component_withdrawal_shares` lines, with
 
 Only an operator's withdrawal reaches stored shares. When an owner removes their own component, its address, its drawing, its downloads and the share slots that show it close. A card stored in a share that somebody holds stays as it was, with its rows, title and words.
 
-The first withdrawal of a component is kept for good. If its owner or a takedown withdrew it before you did, `changed` is false and the stored shares are served as before. The run then marks them `still public`, counts them in `shares_still_public` and exits 4. Read each one, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it must go. If the shares cannot be read, `shares_unread` names the error and the run exits 1 with the component withdrawn, so rerun it.
+No command reverses a withdrawal. If the component's owner or a takedown withdrew it before you did, your withdrawal takes over, and the stored shares withhold the card from then on. `changed` is true and `earlier_cause` names the cause it replaced. In `presentation.component_withdrawal`, `cause` and `withdrawn_by` are then yours, `earlier_cause` and `earlier_withdrawn_by` are the first ones, `withdrawn_at` is the time of the first withdrawal and `raised_at` the time of yours. A repeat changes nothing and `changed` is false. If the shares cannot be read, `shares_unread` names the error and the run exits 1 with the component withdrawn, so rerun it.
 
 ## Verify and recover
 

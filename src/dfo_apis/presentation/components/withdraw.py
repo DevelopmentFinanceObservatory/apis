@@ -103,7 +103,10 @@ def withdraw_component(
     deadline: float | None = None,
 ) -> bool:
     """Withdraw one component, optionally only at the sequence read by the caller, or only while
-    it counts as drawing on one of the versions `drawing` (`v2_components.STILL_DRAWS`).
+    it counts as drawing on one of the versions `drawing` (`v2_components.STILL_DRAWS`). An
+    operator's `cause` takes over a withdrawal made for another one
+    (`v2_components.raise_to_operator`). Any other cause leaves an earlier one as it is. The
+    result is whether this call withdrew the component or took its withdrawal over.
 
     Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
 
@@ -147,6 +150,13 @@ def withdraw_component(
                 cause=cause,
                 by=by,
                 tags=tags,
+            )
+        elif cause.startswith(v2_components.OPERATOR_CAUSE):
+            changed = v2_components.raise_to_operator(
+                tx,
+                component_id,
+                reason=cause.removeprefix(v2_components.OPERATOR_CAUSE),
+                by=by,
             )
     release_withdrawal(
         presentation=presentation, datasets=datasets, component_id=component_id, deadline=deadline

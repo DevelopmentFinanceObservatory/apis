@@ -343,6 +343,17 @@ OPERATOR_CAUSE = "admin:"
 """What the cause of a withdrawal by an operator (`admin withdraw`) starts with."""
 
 
+def raise_to_operator(tx: Transaction, component_id: str, *, reason: str, by: str) -> bool:
+    """Make the withdrawal of `component_id` the operator `by`'s, and return whether it was
+    another's until now. The row keeps the earlier cause and who made it
+    (`1008_operator_withdrawal.sql`)."""
+    row = tx.fetch_one(
+        "SELECT presentation.raise_withdrawal_to_operator(%s, %s, %s) AS raised",
+        (component_id, reason, by),
+    )
+    return row is not None and bool(row["raised"])
+
+
 def removed_by_operator(tx: Transaction, component_ids: Set[str]) -> set[str]:
     """The `component_ids`, each a v2 component or a v1 card, that an operator withdrew."""
     if (

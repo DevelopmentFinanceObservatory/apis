@@ -117,7 +117,7 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.shares import LiveShareStore
-from dfo_apis.presentation.store.v2_components import OPERATOR_CAUSE, STILL_DRAWS, hides_v1_drawing
+from dfo_apis.presentation.store.v2_components import OPERATOR_CAUSE, STILL_DRAWS
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -1996,19 +1996,12 @@ def takedown_command(
     return TAKEDOWN_AFTERMATH_NOT_RUN if aftermath_owed or shares.owed else 0
 
 
-_WITHDRAWN_BEFORE = (
-    "the component was withdrawn before by its owner or a takedown, which leaves stored shares as "
-    "they were; read each share named and remove it with `datasets-maintenance take-down-share`"
-)
-
-
 def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
     """Withdraw one component, report the origin tags that could expand it, and name the shares
     that withhold it from then on, on `datasets_component_withdrawal_shares` lines. A share
-    withholds a component an operator withdrew. One that its owner or a takedown withdrew first
-    keeps that cause for good, so the shares that show it are served as before: the run names
-    them as `still public` and exits `TAKEDOWN_AFTERMATH_NOT_RUN` while there are any. It exits 1
-    when the shares could not be read, with the component withdrawn."""
+    withholds a component an operator withdrew. When its owner or a takedown withdrew it first,
+    the run takes that withdrawal over, and `earlier_cause` on its line has the cause it replaced.
+    It exits 1 when the shares could not be read, with the component withdrawn."""
     if not _ComponentTakedownSettings().dfo_takedown_components:
         emit(
             "datasets_maintenance_failed",
@@ -2055,7 +2048,7 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
             try:
                 with presentation.transaction() as tx:
                     row = tx.fetch_one(
-                        "SELECT cause FROM presentation.component_withdrawal "
+                        "SELECT earlier_cause FROM presentation.component_withdrawal "
                         "WHERE component_id = %s",
                         (component_id,),
                     )
@@ -2073,36 +2066,27 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                 )
                 return 1
             assert row is not None
-            cause = cast(str, row["cause"])
-            by_operator = cause.startswith(OPERATOR_CAUSE)
-            public: set[str] = set()
-            for shown_in, share_ids, withheld in (
-                ("cards", shares.cards, by_operator),
-                ("slots", shares.slots, hides_v1_drawing(cause)),
-                ("text", shares.text, by_operator),
+            for shown_in, share_ids in (
+                ("cards", shares.cards),
+                ("slots", shares.slots),
+                ("text", shares.text),
             ):
-                if not withheld:
-                    public.update(share_ids)
                 for start in range(0, len(share_ids), _SHARE_IDS_PER_LINE):
                     emit(
                         "datasets_component_withdrawal_shares",
-                        severity="INFO" if withheld else "WARNING",
                         component_id=component_id,
                         shown_in=shown_in,
-                        state="withheld" if withheld else "still public",
                         share_ids=share_ids[start : start + _SHARE_IDS_PER_LINE],
                     )
             emit(
                 "datasets_component_withdrawn",
-                severity="WARNING" if public else "INFO",
                 component_id=component_id,
                 changed=changed,
+                earlier_cause=row["earlier_cause"],
                 purge_tags=tags,
                 shares_affected=len(shares.affected),
-                shares_still_public=len(public),
-                **({"next": _WITHDRAWN_BEFORE} if public else {}),
             )
-            return TAKEDOWN_AFTERMATH_NOT_RUN if public else 0
+            return 0
         finally:
             close_presentation_pool()
     finally:
