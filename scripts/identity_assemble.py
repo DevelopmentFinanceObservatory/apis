@@ -40,7 +40,8 @@ with the count of its distinct ids and versions, and the run prints a line for e
   (`identity_parts.CAN_BE_ABSENT`).
 
 The summary also names the stores that no collector reads (`not_read`), and the run prints a line
-for each.
+for each. It gives the share of each database's or bucket's ids that the Datasets database has
+recorded (`store_shares`), and prints it to stderr whether or not the run is refused.
 
 A reference to an id recorded at identity version 2 is left out, since it needs no import, and
 the inventory counts what is left. The summary printed at the end counts what was left out, the
@@ -52,9 +53,11 @@ The run refuses, writes nothing and exits 1 when:
 - a part does not fit the format, was cut short, or differs from its own counts,
 - a source has no count, or two parts count it,
 - a part states a source absent that is none of `identity_parts.CAN_BE_ABSENT`, or lists its table,
-- a database or bucket of a part gives no reference, or gives ids of which the Datasets database
-  has recorded none. Both are what a collector pointed at the wrong one gives.
-  `--accept-store STORE.DATABASE` passes one, named as the refusal names it,
+- a database or bucket of a part gives no reference, or the Datasets database has recorded fewer
+  than half of its distinct ids. Both are what a collector pointed at the wrong one gives. Two
+  environments can share an id, since it is a hash of its definition, so one known id proves
+  little. `--accept-store STORE.DATABASE` passes one, named as the refusal names it. A store of
+  one or two ids passes with one known id, so read its share (below),
 - a part names another release than the packaged cutover taxonomy,
 - two references have one key,
 - a column's text holds an id that no reference of any part names. Find the key it is stored
@@ -264,6 +267,7 @@ def assemble(
         },
         "no_bare_reference": _no_bare_reference(references),
         "versions_dropped": sum(line.version_dropped is True for line in kept),
+        "store_shares": store_shares(parts),
         "accepted_stores": accepted_stores,
         "accepted_unextracted": accepted,
         "accepted_unextracted_versions": accepted_versions,
@@ -477,28 +481,61 @@ def _absent(parts: Sequence[Part]) -> dict[str, Any]:
     }
 
 
-def unmatched_stores(parts: Sequence[Part]) -> dict[str, str]:
-    """Why each database or bucket of the parts, as `store.database`, could be the wrong one: no
-    reference comes from it, or the Datasets database has recorded none of its ids."""
+def store_shares(parts: Sequence[Part]) -> dict[str, dict[str, int]]:
+    """How many of the distinct dataset ids of each database or bucket, as `store.database`, the
+    Datasets database has recorded (`known`), and how many there are (`ids`).
+
+    An id recorded at identity version 2 counts as known, since the version of an unrecorded id
+    cannot be told. An `ops_` id counts only where a store has no `spec_` id, since apis can
+    lack a record of a derived frame that `ai` holds."""
     recorded = {
         line.spec_id
         for part in parts
         for line in part.references
         if line.source in _RECORDING_SOURCES
     }.union(*(part.identity_v2 for part in parts))
-    unmatched: dict[str, str] = {}
+    shares: dict[str, dict[str, int]] = {}
     for part in parts:
-        databases: dict[str, set[str]] = {}
-        for column, stated in part.trailer.columns.items():
+        for database, sources in _databases(part).items():
+            named = {line.spec_id for line in part.references if line.source in sources}
+            ids = {spec_id for spec_id in named if spec_id.startswith("spec_")} or named
+            shares[f"{part.header.store}.{database}"] = {
+                "known": len(ids & recorded),
+                "ids": len(ids),
+            }
+    return dict(sorted(shares.items()))
+
+
+def _databases(part: Part) -> dict[str, set[str]]:
+    """The sources read from each database or bucket of `part`."""
+    databases: dict[str, set[str]] = {}
+    for column, stated in part.trailer.columns.items():
+        if stated.sources:
             databases.setdefault(column.partition(".")[0], set()).update(stated.sources)
-        for database, sources in databases.items():
-            ids = {line.spec_id for line in part.references if line.source in sources}
-            name = f"{part.header.store}.{database}"
-            if sources and not ids:
-                unmatched[name] = "no reference"
-            elif ids and not sources & _RECORDING_SOURCES and not ids & recorded:
-                unmatched[name] = f"{len(ids)} ids, none recorded in the Datasets database"
-    return dict(sorted(unmatched.items()))
+    return databases
+
+
+def _share(stated: Mapping[str, int]) -> str:
+    return f"{stated['known']} of {stated['ids']} ids known"
+
+
+def unmatched_stores(parts: Sequence[Part]) -> dict[str, str]:
+    """Why each database or bucket of the parts, as `store.database`, could be the wrong one: no
+    reference comes from it, or the Datasets database has recorded fewer than half of its ids.
+    The Datasets database is what the others are compared with, so its own share refuses nothing."""
+    recording = {
+        f"{part.header.store}.{database}"
+        for part in parts
+        for database, sources in _databases(part).items()
+        if sources & _RECORDING_SOURCES
+    }
+    unmatched: dict[str, str] = {}
+    for name, stated in store_shares(parts).items():
+        if not stated["ids"]:
+            unmatched[name] = "no reference"
+        elif name not in recording and 2 * stated["known"] < stated["ids"]:
+            unmatched[name] = _share(stated)
+    return unmatched
 
 
 def _check_stores(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
@@ -635,16 +672,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="STORE.DATABASE",
-        help="a database or bucket that gives no reference or no id apis has recorded, as the "
-        "refusal names it; repeat per store",
+        help="a database or bucket that gives no reference, or of whose ids apis has recorded fewer "
+        "than half, as the refusal names it; repeat per store",
     )
     args = parser.parse_args(argv)
     cutover, working = identity_runtime.TAXONOMY_FILES
+    shares: list[str] = []
     try:
         parts = []
         for path in args.parts:
             with path.open(encoding="utf-8") as lines:
                 parts.append(read_part(lines, name=path.name))
+        shares = [f"{name}: {_share(stated)}" for name, stated in store_shares(parts).items()]
         document, summary = assemble(
             parts,
             taxonomy=_packaged(cutover),
@@ -659,6 +698,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         Snapshot.model_validate(document)
     except PartRefused as exc:
+        for line in shares:
+            print(line, file=sys.stderr)
         print(f"refused: {exc}", file=sys.stderr)
         return 1
     except ValidationError as exc:
@@ -671,7 +712,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         json.dumps({**summary, "snapshot_sha256": hashlib.sha256(data).hexdigest()}, sort_keys=True)
     )
-    for line in _reported(summary["reported_without_stopping"]):
+    for line in [*shares, *_reported(summary["reported_without_stopping"])]:
         print(line, file=sys.stderr)
     for store, holds in summary["not_read"].items():
         print(f"not read: {store}, {holds}", file=sys.stderr)

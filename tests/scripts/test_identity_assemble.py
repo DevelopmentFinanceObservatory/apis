@@ -359,7 +359,9 @@ def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path
     captured = capsys.readouterr()
     classes = json.loads(captured.out)["reported_without_stopping"]
     lines = captured.err.splitlines()
-    assert len(lines) == len(classes) + len(NOT_READ)
+    stores = {"apis.public": "1 of 2", "ai.public": "0 of 0", "website.public": "0 of 0"}
+    assert len(lines) == len(classes) + len(NOT_READ) + len(stores)
+    assert all(f"{store}: {share} ids known" in lines for store, share in stores.items())
     assert all(any(store in line for line in lines) for store in NOT_READ)
     counts = {
         name: next(int(n) for n in re.findall(r"\b\d+\b", line))
@@ -384,7 +386,9 @@ def test_an_environment_with_no_version_1_reference_is_refused_in_words(tmp_path
 
     out = tmp_path / "snapshot.json"
     assert main([*(str(tmp_path / name) for name in texts), "--out", str(out)]) == 1
-    assert "no version 1 reference is left. 2 references" in capsys.readouterr().err
+    printed = capsys.readouterr().err
+    assert "no version 1 reference is left. 2 references" in printed
+    assert "ai.public: 1 of 1 ids known" in printed.splitlines()
     assert not out.exists()
 
 
@@ -454,7 +458,20 @@ def test_a_source_is_absent_only_where_its_table_can_be():
     ("ai", "reason"),
     [
         pytest.param((), "no reference", id="empty"),
-        pytest.param((line(5, "turn_specs", _UNKNOWN),), "1 ids, none recorded", id="other-ids"),
+        pytest.param((line(5, "turn_specs", _UNKNOWN),), "0 of 1 ids", id="other-ids"),
+        pytest.param(
+            (
+                line(5, "turn_specs", _OLD),
+                line(6, "turn_specs", _UNKNOWN),
+                line(8, "turn_specs", "spec_" + "1" * 32),
+                line(9, "turn_frame_lineage", _OLD),
+            ),
+            "1 of 3 ids",
+            id="below-half",
+        ),
+        pytest.param(
+            (line(5, "turn_specs", "ops_" + "1" * 10),), "0 of 1 ids", id="other-derived-ids"
+        ),
     ],
 )
 def test_a_store_that_could_be_the_wrong_one_is_refused_until_accepted(ai, reason):
@@ -465,6 +482,23 @@ def test_a_store_that_could_be_the_wrong_one_is_refused_until_accepted(ai, reaso
     assert summary["accepted_stores"].keys() == {"ai.public"}
     with pytest.raises(PartRefused, match="need no acceptance"):
         joined(*parts, accept_stores=["ai.public", "website.public"])
+
+
+@pytest.mark.parametrize(
+    ("ids", "share"),
+    [
+        pytest.param((_OLD,), (1, 1), id="one-id"),
+        pytest.param((_OLD, _UNKNOWN), (1, 2), id="half"),
+        pytest.param((_OLD, _V2, _UNKNOWN), (2, 3), id="above-half-with-an-identity-v2-id"),
+        pytest.param((_OLD, "ops_" + "1" * 10, "ops_" + "2" * 10), (1, 1), id="unpublished-frames"),
+    ],
+)
+def test_a_store_with_half_of_its_ids_recorded_passes_with_its_share(ids, share):
+    ai = part("ai", *(line(10 + n, "turn_specs", spec_id) for n, spec_id in enumerate(ids)))
+    website = part("website", line(7, "share_ref", _OLD))
+    _, summary = joined(part("apis", *APIS, v2=(_V2,)), ai, website, accept_stores=())
+    assert summary["accepted_stores"] == {}
+    assert tuple(summary["store_shares"]["ai.public"].values()) == share
 
 
 def test_a_bucket_object_gone_before_its_read_is_reported_with_the_ids_of_its_name():
