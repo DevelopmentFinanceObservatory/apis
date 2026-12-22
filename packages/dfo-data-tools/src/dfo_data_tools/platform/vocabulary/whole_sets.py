@@ -6,11 +6,8 @@ the refusal of one a caller posts, so both read it here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 
-from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
 
 _QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
@@ -22,16 +19,6 @@ _NARROWING_PREPOSITIONS: frozenset[str] = ROLE_PREPOSITIONS | {"in", "within", "
 PLACE_NOUNS: frozenset[str] = frozenset(
     {"country", "countries", "nation", "nations", "economy", "economies", "place", "places"}
 )
-
-ENGLISH_PARTIES: Mapping[str, str] = MappingProxyType({
-    noun: plural_noun(noun)
-    for noun in (
-        "donor", "provider", "funder", "creditor", "lender", "exporter",
-        "recipient", "beneficiary", "debtor", "borrower", "importer",
-    )
-})  # fmt: skip
-"""The English role words that name a party, each with its plural. "origin", "destination",
-"source" and "target" name a side of a flow or something else ("emissions target")."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +38,8 @@ def whole_set(text: str) -> WholeSet | None:
 
     A quantifier opens one ("all countries", "every provider", "all of the recipients"),
     and nouns for places as a class or for a role are one alone ("countries", "donor
-    countries"). A text that narrows the set
-    with a preposition ("all countries in Africa") names none.
+    countries"). A text that narrows the set with a preposition ("all countries in Africa")
+    names none.
     """
     words = [stripped for word in text.casefold().split() if (stripped := word.strip(".,;:!?\"'"))]
     if words and words[0] == "the":

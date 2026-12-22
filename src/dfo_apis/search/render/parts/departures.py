@@ -51,7 +51,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_wording,
 )
-from dfo_data_tools.platform.vocabulary.whole_sets import ENGLISH_PARTIES
 
 _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyType(
     {
@@ -65,11 +64,6 @@ _OPERATION_NOUNS: Final[Mapping[OperationVerb, tuple[str, str]]] = MappingProxyT
     }
 )
 """Each operation verb as an article noun and its plural."""
-
-_ENGLISH_NOUNS: Final[frozenset[str]] = frozenset(ENGLISH_PARTIES.values())
-"""The parties an English role word names, in the plural."""
-_DONOR_WORDS: Final[frozenset[str]] = frozenset({"donors", "providers"})
-"""The role words whose places a group the reader can type stands for ("DAC countries")."""
 
 type _TextWriter = Callable[[DepartureFact, FlowFamily | None, bool], str]
 """A departure code's text writer: the fact, the flow family of the part's answer, and
@@ -220,32 +214,30 @@ def _operation_not_applied(
 def _breakdown_not_applied(fact: DepartureFact, family: FlowFamily | None, shows_data: bool) -> str:
     if fact.over is None:
         raise ValueError("breakdown_not_applied needs the flow axis it is over")
-    if fact.parties:
-        return _parties_not_marked(fact, shows_data)
+    if fact.places is not None:
+        return _givers_not_marked(fact, shows_data)
     noun = role_wording(family).noun(fact.over).singular
     total = "This is the total" if shows_data else "This checked the total"
     return f"You asked for a breakdown by {noun}. {total}; name a {noun} to see one."
 
 
-def unmarked_parties_text(fact: DepartureFact) -> str:
-    """What the answer's series does not record of the places `fact` was asked for: "You asked
-    for donors. This data doesn't mark which places are donors." A word outside the English
-    role vocabulary is quoted, since the rest of the sentence is English."""
-    english = [noun if noun in _ENGLISH_NOUNS else f'"{noun}"' for noun in fact.parties]
-    lead = f"You asked for {join_labels(english)}. " if fact.asked is not None else ""
-    return f"{lead}This data doesn't mark which places are {' or '.join(english)}."
+def givers_not_marked_text(fact: DepartureFact) -> str:
+    """What the answer's series does not record of the donors or creditors `fact` was asked
+    for."""
+    return f"You asked for {fact.asked}. This data doesn't mark which places are {fact.asked}."
 
 
-def _parties_not_marked(fact: DepartureFact, shows_data: bool) -> str:
-    """`unmarked_parties_text`, and what the figures cover. An answer that names no place
+def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
+    """`givers_not_marked_text`, and what the figures cover. An answer that names no place
     states its places in its assumptions ("Assumed: every country."), so here it says nothing
-    of them, and an asker who named donors or providers is offered a group to name."""
-    text = unmarked_parties_text(fact)
+    of them, and an asker who named donors is offered a group to name."""
+    text = givers_not_marked_text(fact)
     if fact.places != "none":
         figures = "The figures cover" if shows_data else "The check covers"
-        return f"{text} {figures} the {'place' if fact.places == 'one' else 'places'} named."
-    if offered := [noun for noun in fact.parties if fact.asked and noun in _DONOR_WORDS]:
-        text += f' For {offered[0]} alone, name a group such as "DAC countries".'
+        noun = "place" if fact.places == "one" else "places"
+        return f"{text} {figures} the {noun} in the question."
+    if fact.asked == "donors":
+        text += ' For donors alone, name a group such as "DAC countries".'
     return text
 
 

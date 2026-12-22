@@ -277,54 +277,55 @@ def fold_word(word: str) -> str:
     return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
-# The party nouns of the languages the parser serves besides English, each with its plural, by
-# the side they name: a giver, lender or creditor on the origin, a receiver, borrower or
-# debtor on the destination.
-FOREIGN_PARTY_FORMS: Mapping[RoleAxis, tuple[tuple[str, str], ...]] = {
-    "origin": (
-        # Spanish
-        ("donante", "donantes"), ("donador", "donadores"), ("proveedor", "proveedores"),
-        ("acreedor", "acreedores"), ("prestamista", "prestamistas"),
-        # French
-        ("donateur", "donateurs"), ("donneur", "donneurs"), ("bailleur", "bailleurs"),
-        ("fournisseur", "fournisseurs"), ("créancier", "créanciers"), ("prêteur", "prêteurs"),
-        # Portuguese
-        ("doador", "doadores"), ("financiador", "financiadores"), ("provedor", "provedores"),
-        ("credor", "credores"),
-        # German
-        ("Geber", "Geber"), ("Geberland", "Geberländer"), ("Geldgeber", "Geldgeber"),
-        ("Spender", "Spender"), ("Gläubiger", "Gläubiger"), ("Kreditgeber", "Kreditgeber"),
-        # Swahili
-        ("mfadhili", "wafadhili"), ("mkopeshaji", "wakopeshaji"), ("mdai", "wadai"),
-    ),
-    "destination": (
-        # Spanish
-        ("receptor", "receptores"), ("beneficiario", "beneficiarios"),
-        ("destinatario", "destinatarios"), ("deudor", "deudores"),
-        ("prestatario", "prestatarios"),
-        # French
-        ("bénéficiaire", "bénéficiaires"), ("destinataire", "destinataires"),
-        ("récipiendaire", "récipiendaires"), ("débiteur", "débiteurs"),
-        ("emprunteur", "emprunteurs"),
-        # Portuguese
-        ("beneficiário", "beneficiários"), ("recetor", "recetores"),
-        ("destinatário", "destinatários"), ("devedor", "devedores"),
-        ("mutuário", "mutuários"),
-        # German
-        ("Empfänger", "Empfänger"), ("Empfängerland", "Empfängerländer"),
-        ("Nehmerland", "Nehmerländer"), ("Schuldner", "Schuldner"),
-        ("Kreditnehmer", "Kreditnehmer"),
-        # Swahili
-        ("mpokeaji", "wapokeaji"), ("mdaiwa", "wadaiwa"), ("mkopaji", "wakopaji"),
-    ),
-}  # fmt: skip
-# The same nouns in either number, folded (`fold_word`), each to its side.
+# The party nouns of the languages the parser serves besides English, singular and plural,
+# by the side they name: a giver, lender or creditor on the origin, a receiver, borrower or
+# debtor on the destination. Kept folded (`fold_word`).
 _FOREIGN_PARTY_NOUNS: Mapping[str, RoleAxis] = {
     fold_word(noun): axis
-    for axis, forms in FOREIGN_PARTY_FORMS.items()
-    for form in forms
-    for noun in form
-}
+    for axis, nouns in (
+        (
+            "origin",
+            (
+                # Spanish
+                "donante", "donantes", "donador", "donadores", "proveedor", "proveedores",
+                "acreedor", "acreedores", "prestamista", "prestamistas",
+                # French
+                "donateur", "donateurs", "donneur", "donneurs", "bailleur", "bailleurs",
+                "fournisseur", "fournisseurs", "créancier", "créanciers", "prêteur",
+                "prêteurs",
+                # Portuguese
+                "doador", "doadores", "financiador", "financiadores", "provedor",
+                "provedores", "credor", "credores",
+                # German
+                "Geber", "Geberland", "Geberländer", "Geldgeber", "Spender", "Gläubiger",
+                "Kreditgeber",
+                # Swahili
+                "mfadhili", "wafadhili", "mkopeshaji", "wakopeshaji", "mdai", "wadai",
+            ),
+        ),
+        (
+            "destination",
+            (
+                # Spanish
+                "receptor", "receptores", "beneficiario", "beneficiarios", "destinatario",
+                "destinatarios", "deudor", "deudores", "prestatario", "prestatarios",
+                # French
+                "bénéficiaire", "bénéficiaires", "destinataire", "destinataires",
+                "récipiendaire", "récipiendaires", "débiteur", "débiteurs", "emprunteur",
+                "emprunteurs",
+                # Portuguese
+                "beneficiário", "beneficiários", "recetor", "recetores", "destinatário",
+                "destinatários", "devedor", "devedores", "mutuário", "mutuários",
+                # German
+                "Empfänger", "Empfängerland", "Empfängerländer", "Nehmerland",
+                "Nehmerländer", "Schuldner", "Kreditnehmer",
+                # Swahili
+                "mpokeaji", "wapokeaji", "mdaiwa", "wadaiwa", "mkopaji", "wakopaji",
+            ),
+        ),
+    )
+    for noun in nouns
+}  # fmt: skip
 
 
 def _noun_axis(token: str) -> RoleAxis | None:

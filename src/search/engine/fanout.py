@@ -408,8 +408,7 @@ async def _stream_one_variable(
         region = with_dropped_open_roles(
             with_runnable_operations(region, operations),
             open_axes | region.listed_axes,
-            named=part.role_sets,
-            posted=not request.members_in_words,
+            giving_role=part.giving_role,
         )
     region = finished_region(region, part, request=request, max_candidates=policy.max_candidates)
     # Release the buffered events ahead of the marker when the final region's words name

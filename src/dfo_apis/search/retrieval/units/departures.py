@@ -86,6 +86,7 @@ from dfo_apis.search.models.terms.vocab import (
     OperationVerb,
     PartyClass,
 )
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.render.facts.departure_fact import (
     DepartureFact,
     SummedCode,
@@ -102,8 +103,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, D
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
-from dfo_data_tools.platform.vocabulary.columns import plural_noun
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
     role_key_axis,
@@ -297,20 +296,16 @@ def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact
     )
 
 
-def parties_not_marked(
-    axes: Sequence[RoleAxis], *, asked: Sequence[str], places: Literal["none", "one", "many"]
-) -> DepartureFact:
-    """The sets of places on the flow `axes` that the request asked for, answered by a series
-    that declares no role. `asked` is each set's own plural noun ("donors"), empty where the
-    request has no word for them. `places` is how many places the answer names. The place slot
-    clears it where that is none; a named place is the request's own, which no edit drops."""
+def givers_not_marked(role: GivingRole, *, places: int) -> DepartureFact:
+    """The donors or creditors the request asked for by `role`, answered by a series that
+    declares no role and names `places` places. The place slot clears it where that is none; a
+    named place is the request's own, which no edit drops."""
     return DepartureFact(
         code="breakdown_not_applied",
-        binding_ref=WHERE_REF if places == "none" else None,
-        asked=join_labels(list(asked)) or None,
-        over=axes[0],
-        parties=tuple(asked) or tuple(plural_noun(axis_noun(axis)) for axis in axes),
-        places=places,
+        binding_ref=None if places else WHERE_REF,
+        asked=f"{role}s",
+        over="origin",
+        places="many" if places > 1 else "one" if places else "none",
     )
 
 

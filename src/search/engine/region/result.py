@@ -70,11 +70,11 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
-from dfo_apis.search.reading.words.role_sets import RoleSet
+from dfo_apis.search.reading.words.role_sets import GivingRole
 from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
-from dfo_apis.search.render.parts.departures import unmarked_parties_text
+from dfo_apis.search.render.parts.departures import givers_not_marked_text
 from dfo_apis.search.render.parts.no_data import (
     OtherPartyRatio,
     UnfilteredRatio,
@@ -85,7 +85,7 @@ from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
     FactsByWarning,
     breakdown_not_applied,
-    parties_not_marked,
+    givers_not_marked,
     warning_key,
 )
 from dfo_apis.search.scope.sources import AmbiguousSource, SourceRefusal, SourceScope
@@ -864,8 +864,7 @@ def with_dropped_open_roles(
     region: RegionResult,
     open_axes: Collection[RoleAxis],
     *,
-    named: Sequence[RoleSet] = (),
-    posted: bool = True,
+    giving_role: GivingRole | None = None,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -878,12 +877,12 @@ def with_dropped_open_roles(
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
     operation already departs on raises nothing more. A subject-only answer declares no role
-    on any axis, so it warns and departs once for `named`, the sets of places the part asks
-    its measure for by a role word (`InterpretedPart.role_sets`): "GDP by donor" answers with
-    every place, donor or not. Where a client `posted` the open roles, it departs for each of
-    `open_axes` too. One a reader opened with no such word raises nothing: the places of
-    "which countries receive the most remittances" are the ones asked for. A result that
-    answers nothing warns only for a bound axis. An axis every Spec binding it reads as
+    on any axis, so it warns and departs for `giving_role`, the word the part opens its giving
+    side by (`InterpretedPart.giving_role`): "GDP by donor" answers with every place, donor or
+    not. A side opened by no such word raises nothing there: the places of "which countries
+    receive the most remittances" are the ones asked for. A candidate set departs only where
+    every candidate declares no role. A result that answers nothing warns only for a bound
+    axis. An axis every Spec binding it reads as
     a group's members (`_reads_members`) delivers the requested breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
@@ -912,42 +911,21 @@ def with_dropped_open_roles(
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
     answers = region.candidate_answered_roles or (region.answered_roles or (),)
-    if region.specs and any(answer == ("observationAbout",) for answer in answers):
-        fact = _unmarked_parties(
-            region,
-            named=[role_set for role_set in named if role_set.axis not in bound],
-            open_axes=set(open_axes) - bound if posted else frozenset(),
+    unmarked = region.specs and all(answer == ("observationAbout",) for answer in answers)
+    if giving_role is not None and unmarked:
+        places = {
+            dcid
+            for spec in region.specs
+            for dcids in spec.definition.identity.entities.values()
+            for dcid in dcids
+        }
+        fact = givers_not_marked(giving_role, places=len(places))
+        warning = Warning(
+            code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=givers_not_marked_text(fact)
         )
-        if fact is not None:
-            warning = Warning(
-                code=QUERY_QUALIFIER_DROPPED,
-                severity="degraded",
-                message=unmarked_parties_text(fact),
-            )
-            warnings.append(warning)
-            departure_facts[warning_key(warning)] = fact
+        warnings.append(warning)
+        departure_facts[warning_key(warning)] = fact
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
-
-
-def _unmarked_parties(
-    region: RegionResult, *, named: Sequence[RoleSet], open_axes: Collection[RoleAxis]
-) -> DepartureFact | None:
-    """The departure of `region`, answered by a series with no roles, for the sets of places
-    `named` by a role word, or, with none, for the parties on `open_axes`. None where there
-    is neither."""
-    parties = [role_set.noun for role_set in named]
-    axes = [role_set.axis for role_set in named] or sorted(open_axes)
-    if not axes:
-        return None
-    places = {
-        dcid
-        for spec in region.specs
-        for dcids in spec.definition.identity.entities.values()
-        for dcid in dcids
-    }
-    return parties_not_marked(
-        axes, asked=parties, places="none" if not places else "one" if len(places) == 1 else "many"
-    )
 
 
 def _reads_members(spec: Spec, role: str) -> bool:

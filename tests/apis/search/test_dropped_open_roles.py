@@ -9,7 +9,6 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.terms.entity import EntityGroup
-from dfo_apis.search.reading.words.role_sets import RoleSet
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 
@@ -95,38 +94,31 @@ def _country_region(places: dict[str, list[str]]) -> RegionResult:
         ({"observationAbout": ["country/KEN", "country/UGA"]}, "many", None),
     ],
 )
-@pytest.mark.parametrize(
-    ("named", "asked", "parties"),
-    [
-        (["origin"], "donors", ("donors",)),
-        (["origin", "destination"], "donors and recipients", ("donors", "recipients")),
-        ([], None, ("providers",)),
-    ],
-)
-def test_a_role_a_series_does_not_record_warns_and_departs_once(
-    places, count, binding_ref, named, asked, parties
-):
-    """The note names every set asked for. It clears the place slot only where the answer names
-    no place, so no edit drops a place the request named."""
-    nouns = {"origin": "donors", "destination": "recipients"}
-    region = with_dropped_open_roles(
-        _country_region(places),
-        {"origin"},
-        named=[RoleSet(noun=nouns[axis], axis=axis) for axis in named],
-    )
+def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, count, binding_ref):
+    """The note clears the place slot only where the answer names no place, so no edit drops a
+    place the request named."""
+    region = with_dropped_open_roles(_country_region(places), {"origin"}, giving_role="creditor")
 
     assert [w.code for w in region.warnings] == [QUERY_QUALIFIER_DROPPED]
     (fact,) = region.departure_facts.values()
-    assert (fact.code, fact.asked, fact.parties, fact.places, fact.binding_ref) == (
+    assert (fact.code, fact.asked, fact.places, fact.binding_ref) == (
         "breakdown_not_applied",
-        asked,
-        parties,
+        "creditors",
         count,
         binding_ref,
     )
 
 
-def test_a_role_a_reader_opened_with_no_word_for_it_raises_nothing():
-    """ "Which countries receive the most remittances" asks for the places the series covers."""
-    dropped = with_dropped_open_roles(_country_region({}), {"destination"}, posted=False)
+@pytest.mark.parametrize(
+    ("candidates", "axis", "giving_role"),
+    [
+        # "Which countries receive the most remittances" asks for the places the series covers.
+        (None, "destination", None),
+        # One candidate records the role, so the note would be false of it.
+        ((("observationAbout",), ("financingProvider",)), "origin", "donor"),
+    ],
+)
+def test_a_role_no_note_is_true_of_raises_nothing(candidates, axis, giving_role):
+    region = dataclasses.replace(_country_region({}), candidate_answered_roles=candidates)
+    dropped = with_dropped_open_roles(region, {axis}, giving_role=giving_role)
     assert (dropped.warnings, dropped.departure_facts) == ((), {})

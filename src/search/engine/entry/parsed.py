@@ -61,7 +61,7 @@ from dfo_apis.search.reading.words.entity_text import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.posted_unit import UnitReading, measure_text, unit_text
-from dfo_apis.search.reading.words.role_sets import RoleSet, posted_role_sets, role_sets
+from dfo_apis.search.reading.words.role_sets import GIVING_ROLES, GivingRole
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,
@@ -532,7 +532,6 @@ def interpret_parts(
     ]
     part_pins = pins if pins is not None else [{} for _ in parts]
     part_table_words = table_words if table_words is not None else [None] * len(parts)
-    part_role_sets = _role_sets(parts, query=parser_query if reader is not None else None)
     unit_best_effort = any(p.unit is not None for p in parts)
     interpreted = tuple(
         InterpretedPart(
@@ -548,7 +547,7 @@ def interpret_parts(
             whole_entities=entities[i].whole_entities,
             role_query=role_queries_and_warnings[i][0],
             open_axes=open_axes[i],
-            role_sets=part_role_sets[i],
+            giving_role=_giving_role(p),
             pins=part_pins[i],
             dates=tuple(derived[i].dates),
             date_request=dates_to_request(derived[i].dates),
@@ -581,29 +580,10 @@ def interpret_parts(
     )
 
 
-def _role_sets(parts: Sequence[ParsedPart], *, query: str | None) -> list[tuple[RoleSet, ...]]:
-    """The sets of places each part's measure is asked for by a role word: those of the
-    `query` its reader read, or, with none, of the words the client posts for its open roles
-    and for the operations it runs over a flow side ("top 10 donors")."""
-    if query is None:
-        return [
-            posted_role_sets(p.open_roles or (), ranked=[(o.phrase, o.over) for o in p.operations])
-            for p in parts
-        ]
-    return role_sets(
-        query,
-        measures=[p.variable_text for p in parts],
-        claimed=[
-            (
-                *(entity.text for entity in p.entities or ()),
-                *p.qualifiers,
-                *p.breakdowns,
-                p.time_text or "",
-                p.unit_text or "",
-            )
-            for p in parts
-        ],
-    )
+def _giving_role(part: ParsedPart) -> GivingRole | None:
+    """The word among the part's open roles that names donors or creditors."""
+    words = {word.casefold() for word in part.open_roles or ()}
+    return next((role for role in GIVING_ROLES if role in words), None)
 
 
 def _check_phrase_partition(
