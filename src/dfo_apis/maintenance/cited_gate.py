@@ -114,6 +114,7 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.share_holds import slot_digest
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
@@ -154,6 +155,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text, key_digest
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +172,17 @@ codebook. The prepared xlsx and bundle are left out."""
 def ai_frame_object_name(spec_id: str, content_version: str) -> str:
     """The name under which `ai`'s frame bucket keeps the frame of `spec_id@content_version`."""
     return f"{AI_FRAME_PREFIX}/{spec_id}/{content_version}.parquet"
+
+
+def holder_label(holder: Holder) -> str:
+    """How a report names `holder`: `pin:cited-frames` as it is, and any other by its kind and
+    the digest of its id, since a share's or a component's id opens it and a pin's names its
+    caller. A share slot is the digest of the share's id and the slot."""
+    if holder == CITED_FRAMES_HOLDER:
+        return f"{holder.kind}:{holder.id}"
+    if holder.kind == "share":
+        return f"share digest {slot_digest(holder.id)}"
+    return f"{holder.kind} digest {key_digest(holder.kind, holder.id)}"
 
 
 class GateClass(StrEnum):
@@ -373,7 +386,7 @@ def accept_map(entries: Iterable[AcceptEntry]) -> dict[FramePair, str]:
     accepts: dict[FramePair, str] = {}
     for dataset_id, version_id, reason in entries:
         if (dataset_id, version_id) in accepts:
-            raise ValueError(f"--accept names {dataset_id}@{version_id} twice")
+            raise JobRefusal(f"--accept names {dataset_id}@{version_id} twice")
         accepts[(dataset_id, version_id)] = reason
     return accepts
 
@@ -562,7 +575,7 @@ def classify(
         gate_class, detail = classed.gate_class, classed.detail
     except Exception as exc:
         logger.exception("judging %s@%s raised", spec_id, content_version)
-        gate_class, detail = GateClass.ERROR, f"{type(exc).__name__}: {exc}"
+        gate_class, detail = GateClass.ERROR, failure_text(exc)
     return Judged(spec_id, content_version, gate_class, detail, kept)
 
 
@@ -829,7 +842,7 @@ def _mapped(
         )
     if missing := _objects_present(row, pinned, frozenset(row.files)):
         return missing
-    if lacking := sorted(f"{holder.kind}:{holder.id}" for holder in required - holds):
+    if lacking := sorted(holder_label(holder) for holder in required - holds):
         return (
             GateClass.KEPT_UNHELD,
             f"{version_id} is kept with no live hold of {', '.join(lacking)}",
@@ -920,20 +933,20 @@ def cited_frames_gate_command(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="cited-frames-gate",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     try:
         settings = MaintenanceSettings()
         if mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no pair has a v2 dataset")
+            raise JobRefusal("identity version 2 is off, so no pair has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="cited-frames-gate",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     with ExitStack() as stores:
@@ -948,7 +961,7 @@ def cited_frames_gate_command(
                 severity="ERROR",
                 task="cited-frames-gate",
                 reason=exc.reason.value,
-                error=str(exc),
+                error=failure_text(exc),
             )
             return 1
         store = LiveDatasetStore(connections=shared_pool())
@@ -987,7 +1000,7 @@ def cited_frames_gate_command(
                 "datasets_maintenance_failed",
                 severity="ERROR",
                 task="cited-frames-gate",
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             return 1
     return report_gate(gate, conversation_export=conversation_export)
@@ -1054,6 +1067,7 @@ __all__ = [
     "cited_sources",
     "classify",
     "emit_accepts",
+    "holder_label",
     "is_accepted",
     "missing_objects",
     "pairs_outcome",

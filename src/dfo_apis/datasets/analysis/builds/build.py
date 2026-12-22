@@ -48,6 +48,16 @@ base build's facts fold them, records the sources its inputs' versions recorded,
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
 one of whose inputs is withdrawn.
 
+The engine leaves a party that totals other parties out of a sum, a rank or a share, and reads
+which parties those are from columns the canonical frame does not store. `StoredVersions.reading`
+supplies them for the steps that read them (`_PARTY_OPS`), and a rank's place types, for the
+length of the run. The version stores none of them.
+
+A sum also needs the members of each total, to tell whether the parties beside it stand for it
+(`dfo_analysis_engine.kernel.party_totals`). `total_members` gives them from the code index and the
+membership policy. The facts name each party a step left out, with how many rows
+(`left_out_warnings`).
+
 A root read summed over statistical variables, an input whose lines keep a slot or an
 `aggregate` by a role at a level, is its version's canonical frame summed as v1 renders the
 same `groupby` (`grouped_frame`), so each kept axis is a `stat_var_<axis>` column rolled up
@@ -56,12 +66,13 @@ to its level.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -69,13 +80,16 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, build_frame_from_arrow, stream_frame_sha256
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN
 
+from dfo_analysis_engine.run.evaluate import EvaluatedStep
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
     UNTYPED,
+    class_column,
     kind_column,
     type_column,
+    whole_column,
 )
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
@@ -87,6 +101,7 @@ from dfo_apis.datasets.analysis.builds.tree import (
     derived_request,
     growth_inputs,
     input_root,
+    steps_running,
     subtree_request,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
@@ -158,6 +173,7 @@ from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.declarations import PARTIES_COUNTED_IN_TOTALS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
@@ -171,7 +187,9 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.reads.enrichment import (
+    PARTY_CLASS_FIELD,
     PARTY_KIND_FIELD,
+    PARTY_WHOLE_FIELD,
     EnrichmentLookup,
     row_party_cell,
 )
@@ -182,6 +200,19 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 HALF_RULE = "half1"
+
+_RANK = "rank"
+# The steps whose verbs leave a party's totals out (`kernel.common.without_party_totals`) and
+# refuse several parties whose kinds the frame lacks. `growth`, `compare`, `join` and `filter`
+# read no kind.
+_PARTY_OPS = frozenset({_RANK, "aggregate", "share"})
+# The party columns those verbs read: a party's kind, and the class and whole cells that decide
+# which totals add up beside other parties.
+_PARTY_COLUMNS = (
+    (PARTY_KIND_FIELD, kind_column),
+    (PARTY_CLASS_FIELD, class_column),
+    (PARTY_WHOLE_FIELD, whole_column),
+)
 
 
 class InputUnreadable(RuntimeError):
@@ -292,15 +323,27 @@ def _dataset_of(value: Any) -> str:
 @dataclass(kw_only=True)
 class StoredVersions:
     """`analysis.RootSource` over stored v2 versions: a root is the version it names, read
-    from the canonical Parquet its row records."""
+    from the canonical Parquet its row records. `reading` gives the source a definition's steps
+    are computed over, whose frames carry the columns those steps read and no version stores.
+    `ops` are those steps' names, and `temporary_fields` tells of each column a read met whether
+    the source supplied it."""
 
     store: DatasetStore
     reads: Mapping[Tier, NamedReads]
+    enrichment: EnrichmentLookup
     groupby_index: CodeIndex | None = None
-    rank_enrichment: EnrichmentLookup | None = None
-    rank_deadline: float | None = None
+    deadline: float | None = None
     versions: dict[str, Version] = field(default_factory=dict)
-    temporary_rank_fields: dict[str, bool] = field(default_factory=dict, init=False)
+    ops: frozenset[str] = frozenset()
+    temporary_fields: dict[str, bool] = field(default_factory=dict, init=False)
+
+    def reading(self, definition: Mapping[str, Any]) -> StoredVersions:
+        """This source for a run of the derived `definition`'s steps."""
+        return replace(self, ops=frozenset(step["op"] for step in definition["steps"]))
+
+    def party_members(self, total: str) -> frozenset[str] | None:
+        """The members of `total` (`total_members`)."""
+        return None if self.groupby_index is None else total_members(self.groupby_index, total)
 
     @property
     def code_index(self) -> None:
@@ -431,72 +474,91 @@ class StoredVersions:
     def read(self, root: LocatedRoot) -> Frame:
         version = self.version(str(root.source))
         frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
-        index = self.groupby_index
-        if self.rank_enrichment is not None and index is not None:
-            frame = _rank_frame(
-                frame,
-                code_index=index,
-                enrichment=self.rank_enrichment,
-                deadline=self.rank_deadline,
-                temporary=self.temporary_rank_fields,
-            )
-        return frame
+        columns = {name for name, _ in _PARTY_COLUMNS} if self.ops & _PARTY_OPS else set()
+        if _RANK in self.ops:
+            columns.add(type_column(PLACE_ROLE))
+        return self._described(frame, columns)
+
+    def asked_for(self, root: LocatedRoot, columns: Collection[str]) -> Frame:
+        """The frame of `root` with the enrichment columns `columns` names as a version 1 root
+        option does, and no other: `party_kind` for every flow role, or
+        `observationAbout_type`."""
+        version = self.version(str(root.source))
+        frame = self.root_frame(version, groupby=root.rendering.get("groupby"))
+        return self._described(frame, columns)
+
+    def _described(self, frame: Frame, columns: Collection[str]) -> Frame:
+        if self.groupby_index is None or not columns:
+            return frame
+        return _step_frame(
+            frame,
+            columns=columns,
+            code_index=self.groupby_index,
+            enrichment=self.enrichment,
+            deadline=self.deadline,
+            temporary=self.temporary_fields,
+        )
 
     def recipe(self, **_: object) -> None:
         return None
 
 
-def _rank_frame(
+def total_members(code_index: CodeIndex, total: str) -> frozenset[str] | None:
+    """The parties and unallocated residuals the code index and the membership policy declare
+    inside the party total `total`, with those `PARTIES_COUNTED_IN_TOTALS` adds, `None` where
+    they declare none. A regional total includes
+    aid to states outside the United Nations, to territories and to former states, so the
+    members come from every country projection (`COUNTRY_PROJECTIONS`). The policy is imported
+    here, as `requests.policy_members` imports it, since building it loads resolvekit."""
+    from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_PROJECTIONS
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    row = code_index.parties.get(total)
+    policy = shared_membership_policy()
+    if row is None or row.totals is None or row.totals not in policy:
+        return None
+    answers = (
+        policy.members(row.totals, projection=projection).members
+        for projection in COUNTRY_PROJECTIONS
+    )
+    members = frozenset().union(*(held for held in answers if isinstance(held, tuple)))
+    if not members:
+        return None
+    return members.union(row.residuals, PARTIES_COUNTED_IN_TOTALS.get(total, ()))
+
+
+def _step_frame(
     frame: Frame,
     *,
+    columns: Collection[str],
     code_index: CodeIndex,
     enrichment: EnrichmentLookup,
     deadline: float | None,
     temporary: dict[str, bool],
 ) -> Frame:
-    """Supply the rank engine with party kinds by dataset and year, and graph place types."""
+    """`frame` with the enrichment `columns` the engine reads: a party column (`_PARTY_COLUMNS`)
+    by dataset and year for each flow role with several parties, and a role's graph types."""
     table = frame.table
     roles = frame_entity_columns(frame.columns)
     extra: dict[str, pa.ChunkedArray] = {}
     for role in sorted(PARTY_ROLES.intersection(roles)):
-        name = kind_column(role)
+        several = pc.count_distinct(table[role]).as_py() > 1
+        for party_field, column_of in _PARTY_COLUMNS:
+            if party_field not in columns:
+                continue
+            name = column_of(role)
+            if name in frame.columns:
+                temporary[name] = False
+            elif several:
+                extra[name] = _party_cells(table, party_field, role=role, code_index=code_index)
+                temporary.setdefault(name, True)
+    for role in roles:
+        name = type_column(role)
+        if name not in columns:
+            continue
         if name in frame.columns:
             temporary[name] = False
-            continue
-        if pc.count_distinct(table[role]).as_py() < 2:
-            continue
-        batches = table.select([role, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN]).to_batches(
-            max_chunksize=ENRICHMENT_SLICE_ROWS
-        )
-        extra[name] = pa.chunked_array(
-            [
-                pa.array(
-                    [
-                        row_party_cell(
-                            PARTY_KIND_FIELD,
-                            ref,
-                            role=role,
-                            parties=code_index.parties,
-                            period=period,
-                            provenance=provenance,
-                        )
-                        or UNTYPED
-                        for ref, period, provenance in zip(
-                            *(column.to_pylist() for column in batch.columns), strict=True
-                        )
-                    ],
-                    type=pa.string(),
-                )
-                for batch in batches
-            ],
-            type=pa.string(),
-        )
-        temporary.setdefault(name, True)
-    if PLACE_ROLE in roles:
-        name = type_column(PLACE_ROLE)
-        if name in frame.columns:
-            temporary[name] = False
-        elif (cells := _place_type_cells(table[PLACE_ROLE], enrichment, deadline)) is not None:
+        elif (cells := _place_type_cells(table[role], enrichment, deadline)) is not None:
             extra[name] = cells
             temporary.setdefault(name, True)
     if not extra:
@@ -505,6 +567,44 @@ def _rank_frame(
     for name, cells in extra.items():
         table = table.append_column(name, cells)
     return build_frame_from_arrow(table, role_keys=(*roles, *extra))
+
+
+def without_columns(frame: Frame, names: Sequence[str]) -> Frame:
+    """`frame` less the role columns `names`."""
+    if not names:
+        return frame
+    table = frame.table.drop([STATUS_COLUMN, *names])
+    return build_frame_from_arrow(table, role_keys=frame_entity_columns(table.column_names))
+
+
+def _party_cells(
+    table: pa.Table, party_field: str, *, role: str, code_index: CodeIndex
+) -> pa.ChunkedArray:
+    """The `party_field` cell of each row's `role` party (`row_party_cell`), `UNTYPED` where it
+    has none. Each distinct party, period and dataset is read once."""
+
+    @functools.cache
+    def cell(ref: object, period: object, provenance: object) -> str:
+        found = row_party_cell(
+            party_field,
+            ref,
+            role=role,
+            parties=code_index.parties,
+            period=period,
+            provenance=provenance,
+        )
+        return found or UNTYPED
+
+    batches = table.select([role, TIME_PERIOD_COLUMN, PROVENANCE_COLUMN]).to_batches(
+        max_chunksize=ENRICHMENT_SLICE_ROWS
+    )
+    return pa.chunked_array(
+        [
+            pa.array(map(cell, *(column.to_pylist() for column in batch.columns)), type=pa.string())
+            for batch in batches
+        ],
+        type=pa.string(),
+    )
 
 
 def _place_type_cells(
@@ -626,12 +726,10 @@ def build_derived(
     source = StoredVersions(
         store=services.store,
         reads=services.reads,
+        enrichment=deps.enrichment,
         groupby_index=deps.code_index,
-        rank_enrichment=(
-            deps.enrichment if any(step["op"] == "rank" for step in definition["steps"]) else None
-        ),
-        rank_deadline=deps.deadline,
-    )
+        deadline=deps.deadline,
+    ).reading(definition)
     with services.store.transaction() as tx:
         lines = input_lines(tx, definition, versions=versions)
     growth_from = dict(recorded.growth_from)
@@ -654,13 +752,11 @@ def build_derived(
     def written(computed: Computed) -> BuiltVersion | _Withdrawn:
         """The version's files and facts from the computed frame, inside the run's permit."""
         frame = computed.evaluation.frame
-        # Rank's temporary classifications belong to the analysis, outside the stored grain.
-        extra = [name for name in frame.columns if source.temporary_rank_fields.get(name)]
-        if extra:
-            table = frame.table.drop([STATUS_COLUMN, *extra])
-            frame = build_frame_from_arrow(
-                table, role_keys=frame_entity_columns(table.column_names)
-            )
+        # The columns the source supplied belong to the analysis, outside the stored grain.
+        frame = without_columns(
+            frame, [name for name in frame.columns if source.temporary_fields.get(name)]
+        )
+        left_out = parties_left_out(computed.evaluation.steps)
         periods = computed.evaluation.resolved_periods
         resolved = resolution(
             periods,
@@ -693,7 +789,12 @@ def build_derived(
             )
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
-        fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
+        named = [party for entry in left_out for party in entry.parties]
+        fields = read_entity_fields(
+            deps.enrichment,
+            list(dict.fromkeys([*frame_refs(chunks), *named])),
+            deadline=deps.deadline,
+        )
         try:
             files = write_version_files(
                 chunks,
@@ -718,6 +819,8 @@ def build_derived(
             resolved=resolved,
             continuing=continuing,
         )
+        if left_out:
+            facts["warnings"] = left_out_warnings(left_out, definition=definition, fields=fields)
         return BuiltVersion(
             dataset_id=job.dataset,
             version_id=version_id,
@@ -739,6 +842,7 @@ def build_derived(
         source=source,
         permit=derived_permit(deps),
         ledger=deps.materialise_ledger,
+        party_members=source.party_members,
         then=written,
     )
     if isinstance(built, _Withdrawn):
@@ -852,6 +956,7 @@ def _start(
             source=source,
             permit=permit,
             ledger=deps.materialise_ledger,
+            party_members=source.party_members,
             then=lambda computed: start_of(computed.evaluation.frame),
         )
     if start is None:
@@ -940,6 +1045,83 @@ def input_continuations(
     return tuple(found)
 
 
+@dataclass(frozen=True)
+class PartiesLeftOut:
+    """The rows of flow parties one step of a tree left out: the engine verb it ran, the kind of
+    the parties, the role they are on, how many rows, and each party, sorted."""
+
+    verb: str
+    kind: Literal["total", "residual"]
+    role: str
+    rows: int
+    parties: tuple[str, ...]
+
+
+_LEFT_OUT_KINDS: Mapping[str, Literal["total", "residual"]] = {
+    "party_total": "total",
+    "party_residual": "residual",
+}
+
+
+def parties_left_out(steps: Iterable[EvaluatedStep]) -> list[PartiesLeftOut]:
+    """What each of `steps` left out of its flow roles (`EvaluatedStep.exclusions`), each once: a
+    step two others read is computed twice, and both sides of a share can read one input."""
+    found: dict[PartiesLeftOut, None] = {}
+    for step in steps:
+        for record in step.exclusions.records:
+            if (kind := _LEFT_OUT_KINDS.get(record.reason)) is None or record.parties is None:
+                continue
+            (role,) = record.entities
+            entry = PartiesLeftOut(
+                verb=step.verb,
+                kind=kind,
+                role=role,
+                rows=record.row_count,
+                parties=record.parties,
+            )
+            found[entry] = None
+    return list(found)
+
+
+def left_out_warnings(
+    left_out: Iterable[PartiesLeftOut],
+    *,
+    definition: Mapping[str, Any],
+    fields: Mapping[str, Mapping[str, str]],
+) -> list[dict[str, object]]:
+    """A `members_left_out` warning for each entry of `left_out`: the parties with their labels,
+    their kind, how many rows, and the step where one step alone runs its verb."""
+    warnings: list[dict[str, object]] = []
+    for entry in left_out:
+        members = [
+            {"id": party, "label": fields.get(party, {}).get("label") or party}
+            for party in entry.parties
+        ]
+        names = steps_running(definition, entry.verb)
+        step = names[0] if len(names) == 1 else None
+        rows = f"{entry.rows} row{'' if entry.rows == 1 else 's'}"
+        why = (
+            f"of group totals, such as {members[0]['label']}, because the rows beside them can "
+            "include the same amounts"
+            if entry.kind == "total"
+            else f"of amounts that name no single member, such as {members[0]['label']}"
+        )
+        warnings.append(
+            {
+                "code": "members_left_out",
+                "severity": "warn",
+                "detail": f"{'A step' if step is None else f'The step {step}'} leaves out {rows} {why}.",
+                "params": {
+                    "members": members,
+                    "kind": entry.kind,
+                    "rows": entry.rows,
+                    **({} if step is None else {"step": step}),
+                },
+            }
+        )
+    return warnings
+
+
 def derived_facts(
     chunks: Callable[[], Iterator[Frame]],
     *,
@@ -997,6 +1179,7 @@ def _year(period: str | None) -> int | None:
 __all__ = [
     "HALF_RULE",
     "InputUnreadable",
+    "PartiesLeftOut",
     "Recorded",
     "StoredVersions",
     "build_derived",
@@ -1006,7 +1189,11 @@ __all__ = [
     "half_start",
     "input_continuations",
     "input_lines",
+    "left_out_warnings",
+    "parties_left_out",
     "read_version_frame",
     "resolution",
+    "total_members",
     "version_rows",
+    "without_columns",
 ]

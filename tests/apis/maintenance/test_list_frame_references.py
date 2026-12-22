@@ -1183,7 +1183,8 @@ def test_a_defect_exits_2_with_its_class_and_traceback(
         "datasets_maintenance_failed",
         "ZeroDivisionError",
     )
-    assert "ZeroDivisionError: a defect" in failure["traceback"]
+    assert failure["traceback"].startswith("Traceback")
+    assert failure["traceback"].endswith("\nZeroDivisionError: a defect")
 
 
 def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
@@ -1244,7 +1245,7 @@ def test_a_bad_flag_exits_2_with_the_failure_line(
 ):
     assert main(["list-frame-references", *flags]) == 2
 
-    assert _failure(capsys)["error_type"] == "ValueError"
+    assert _failure(capsys)["error_type"] == "JobRefusal"
 
 
 def test_a_local_out_never_overwrites_a_file(
@@ -1537,7 +1538,7 @@ def test_a_malformed_gate_exception_exits_2(
     captured = capsys.readouterr()
     assert captured.out == ""
     *_, failure = [json.loads(line) for line in captured.err.splitlines()]
-    assert (failure["task"], failure["error_type"]) == ("reference-gate", "ValueError")
+    assert (failure["task"], failure["error_type"]) == ("reference-gate", "JobRefusal")
 
 
 _ACCEPTS_OBJECT = "reference-gate/accepts-20261202T120000Z.txt"
@@ -1637,11 +1638,11 @@ def _refuses_before_judging(capsys: pytest.CaptureFixture[str]) -> dict[str, Any
     ("uri", "error_type", "reason"),
     [
         (f"{_ACCEPTS_UNPINNED}#7", "ReferenceGateAcceptsUnreadable", "NotFound"),
-        (_ACCEPTS_UNPINNED, "ValueError", "pins no generation"),
-        (f"{_ACCEPTS_UNPINNED}#", "ValueError", "pins no generation"),
-        (f"{_ACCEPTS_UNPINNED}#latest", "ValueError", "pins no generation"),
-        ("gs://pinned-bucket#7", "ValueError", "names no gs://bucket/object"),
-        ("/tmp/accepts.txt#7", "ValueError", "names no gs://bucket/object"),
+        (_ACCEPTS_UNPINNED, "JobRefusal", "pins no generation"),
+        (f"{_ACCEPTS_UNPINNED}#", "JobRefusal", "pins no generation"),
+        (f"{_ACCEPTS_UNPINNED}#latest", "JobRefusal", "pins no generation"),
+        ("gs://pinned-bucket#7", "JobRefusal", "names no gs://bucket/object"),
+        ("/tmp/accepts.txt#7", "JobRefusal", "names no gs://bucket/object"),
     ],
     ids=["missing", "unpinned", "empty-generation", "named-generation", "no-object", "not-gs"],
 )
@@ -1812,7 +1813,7 @@ def test_a_malformed_exception_fails_the_gate_closed_naming_the_entry(
     failure = _refuses_before_judging(capsys)
     assert where in failure["error"]
     assert named in failure["error"]
-    assert failure["error_type"] == "ValueError"
+    assert failure["error_type"] == "JobRefusal"
 
 
 def test_a_pair_the_two_sources_accept_otherwise_fails_the_gate_closed(
@@ -1826,7 +1827,7 @@ def test_a_pair_the_two_sources_accept_otherwise_fails_the_gate_closed(
     failure = _refuses_before_judging(capsys)
     assert uri in failure["error"]
     assert "ops_0000aa@ocv_0000aa" in failure["error"]
-    assert failure["error_type"] == "ValueError"
+    assert failure["error_type"] == "JobRefusal"
 
 
 def test_the_gate_takes_no_argument():

@@ -42,6 +42,7 @@ from dfo_apis.datasets.serving.builds.keeping import (
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 # The `hold` rows one batch of a pass reads.
 PASS_BATCH = 100
@@ -100,6 +101,16 @@ def holder_slot(holder_id: str) -> tuple[str, int] | None:
     if not share_id or not slot.isdigit():
         return None
     return share_id, int(slot)
+
+
+def slot_digest(holder_id: str) -> str:
+    """How a log line names the `share` holder `holder_id`: the digest of its share's id and
+    the slot, as `DIGEST slot N`, or a digest alone for an id that names no slot."""
+    named = holder_slot(holder_id)
+    if named is None:
+        return key_digest("share", holder_id)
+    share_id, slot = named
+    return f"{key_digest('share', share_id)} slot {slot}"
 
 
 def answer_holder(share_id: str) -> Holder:

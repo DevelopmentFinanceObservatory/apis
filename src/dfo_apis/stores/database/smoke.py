@@ -12,8 +12,10 @@ from dfo_apis.stores.database.connection import ConnectionSettings
 from dfo_apis.stores.database.errors import DatasetStoreConfigError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_data_tools.platform.telemetry.job_output import failure_text, job_entry
 
 
+@job_entry
 def main() -> int:
     try:
         settings = ConnectionSettings.from_env(
@@ -22,7 +24,7 @@ def main() -> int:
             enable_iam_auth=True,
         )
     except DatasetStoreConfigError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
 
     store = LiveDatasetStore(connections=shared_pool())
@@ -31,7 +33,7 @@ def main() -> int:
             row = tx.fetch_one("SELECT 1 AS one")
         assert row == {"one": 1}, row
     except Exception as exc:
-        print(f"FAILED: {exc}", file=sys.stderr)
+        print(f"FAILED: {failure_text(exc)}", file=sys.stderr)
         return 1
     finally:
         close_shared_pool()

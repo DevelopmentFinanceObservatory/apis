@@ -55,7 +55,10 @@ in this order:
    (`422 filter_predicate_type_mismatch`). A request the compiled steps make that the analysis
    request schema refuses answers `400 request_invalid` at the steps. A refusal that depends on the data,
    such as a `join` whose sides are keyed by a column beyond `by`, which the engine refuses
-   only where that column holds two members in one period, is the build's.
+   only where that column holds two members in one period, is the build's. So is a sum, a share
+   or a rank across parties one of which may include another, since a party's kind is read by
+   dataset and year. The build fails with that refusal
+   (`datasets.doors.worker.v2_jobs.step_refused_problem`).
 
 Each input's lines name a base's columns through the node alias table
 (`derived.column_name`), the table the canonicaliser reads a posted step's words through. A

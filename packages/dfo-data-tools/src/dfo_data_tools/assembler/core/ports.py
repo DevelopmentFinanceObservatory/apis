@@ -329,12 +329,14 @@ class CompositionMembership:
 
 
 class DraftNotFound(Exception):
-    """No component or composition exists at this id. Maps to `not_found`."""
+    """No component or composition exists at this id. Maps to `not_found`. `detail`, which a
+    door answers the caller with, names the id, and the message, which a log prints, does not."""
 
     def __init__(self, *, subject_kind: str, subject_id: str) -> None:
         self.subject_kind = subject_kind  # "component" | "composition"
         self.subject_id = subject_id
-        super().__init__(f"no {subject_kind} exists at id {subject_id!r}")
+        self.detail = f"no {subject_kind} exists at id {subject_id!r}"
+        super().__init__(f"no such {subject_kind}")
 
 
 class EditConflict(Exception): ...  # -> edit_conflict (vanished component/revision mid-flight)
