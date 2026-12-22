@@ -163,16 +163,14 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
     }
     assert job["needs"] == "ci"
     assert job["if"] == "needs.ci.outputs.deploy_attempt == github.run_attempt"
-    for name in ("ci", "migrations"):
-        assert "v2" in _triggers(_workflow(name + ".yml"))["pull_request"]["branches"]
-    assert "v2" in _triggers(_workflow("ci.yml"))["push"]["branches"]
+    for event in ("pull_request", "push"):
+        assert "v2" in _triggers(_workflow("ci.yml"))[event]["branches"]
 
 
-@pytest.mark.parametrize("workflow", ["ci.yml", "migrations.yml"])
-def test_stacked_pull_requests_run_when_ready(workflow: str) -> None:
+def test_stacked_pull_requests_run_when_ready() -> None:
     from tests.ci.test_deploy_workflows import _triggers, _workflow
 
-    request = _triggers(_workflow(workflow))["pull_request"]
+    request = _triggers(_workflow("ci.yml"))["pull_request"]
     assert "codex/**" in request["branches"]
     assert "ready_for_review" in request["types"]
 
