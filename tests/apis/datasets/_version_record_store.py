@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import ClassVar
 
 from dfo_apis.datasets.versions.storage.version_lister import ROLE_COLUMNS_SQL
@@ -174,7 +174,6 @@ CREATE TABLE datasets.hold (
     charge TEXT,
     charged_at TEXT
 );
-CREATE TABLE datasets.dataset_block (dataset_id TEXT NOT NULL, version_id TEXT NOT NULL);
 CREATE TABLE datasets.withdrawal (
     version_id TEXT PRIMARY KEY,
     withdrawn_by TEXT NOT NULL,
@@ -694,32 +693,11 @@ class _VersionRecordFakeTransaction:
                 rows.append({"dataset": dataset, "version": version})
         return rows
 
-    def _refusing_block(self, dataset: str, *_: object) -> list[Mapping[str, object]]:
-        """`dataset_blocks.refusing_block`, for a block on the dataset itself."""
-        at = datetime.now(UTC)
-        return [
-            {
-                "dataset_id": dataset,
-                "version_id": row[0],
-                "reason_code": "version_withdrawn",
-                "set_by": "ops",
-                "set_at": at,
-                "lifted_at": None,
-                "lifted_by": None,
-                "lift_reason": None,
-            }
-            for row in self._conn.execute(
-                "SELECT version_id FROM datasets.dataset_block WHERE dataset_id = ? LIMIT 1",
-                (dataset,),
-            )
-        ]
-
     _WITHDRAWAL_READS: ClassVar[Mapping[str, Callable[..., list[Mapping[str, object]]]]] = {
         "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version, named)": _recipe_roots,
         "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS": _without_inputs,
         "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)": _withdrawn_versions,
         "WITH frame AS (": _revoked_pairs,
-        "WITH RECURSIVE tree(dataset_id) AS (": _refusing_block,
     }
 
 

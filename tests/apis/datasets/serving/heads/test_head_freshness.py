@@ -83,7 +83,10 @@ from dfo_data_tools.release.serving.service import Release
 from dfo_data_tools.release.serving.views import CODE_INDEX_PART, DECLARATIONS_PART
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._version_record_store import (
+    FakeVersionRecordDatasetStore,
+    block_dataset,
+)
 from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
     _FACET,
@@ -379,11 +382,7 @@ def _fail_member_read(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
 
 def _block(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
     """A takedown of another version of the dataset blocks its builds."""
-    with rig.version_store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.dataset_block (dataset_id, version_id) VALUES (%s, %s)",
-            (rig.stored.spec_id, "cv_" + "8" * 32),
-        )
+    block_dataset(rig.version_store, rig.stored.spec_id)
 
 
 def _fill_the_queue(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
