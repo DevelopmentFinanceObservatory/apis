@@ -81,6 +81,7 @@ from dfo_apis.search.models.doors.stated_scope_door import (
 from dfo_apis.search.models.spec.scope import (
     TextOrigin,
 )
+from dfo_apis.search.models.spec.spec_id import minted_form
 from dfo_apis.search.reading.matches.stated_scope import read_stated_scope
 from dfo_apis.search.reading.words.normalise import normalise_query
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -890,7 +891,7 @@ async def list_options(
             withhold_options,
             options.items,
             ("side", body.for_.role),
-            identity=body.identity,
+            edited=functools.partial(minted_form, body.identity),
             withdrawn=await datasets.current(),
         )
         options = options.model_copy(update={"items": held.options})

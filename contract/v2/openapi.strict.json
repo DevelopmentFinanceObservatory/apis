@@ -13143,7 +13143,7 @@
      },
      "warnings": {
       "type": "array",
-      "description": "Why the page leaves figures out. observations_withdrawn says the dataset's published figures are withdrawn, so no option has coverage or rows, and axis=currency and axis=base_year list none. withdrawal_check_failed says that the withdrawals could not be read, so the page is the same, or, naming no dataset, that a fault left some options without coverage and rows. An option whose edit gives a withdrawn dataset has neither coverage nor rows, and its page has no warning for that.",
+      "description": "Why the page leaves figures out. observations_withdrawn says the dataset's published figures are withdrawn, so no option has coverage or rows, and axis=currency and axis=base_year list none. withdrawal_check_failed says that the withdrawals could not be read, so the page is the same, or, naming no dataset, that a fault left some options without coverage and rows. An option of an entity role or a constraint slot whose edit gives a withdrawn dataset has neither coverage nor rows, and its page has no warning for that. The years of a currency are those the listed dataset converts, so they stay while the dataset its edit gives is withdrawn.",
       "items": {
        "$ref": "#/components/schemas/Warning"
       }

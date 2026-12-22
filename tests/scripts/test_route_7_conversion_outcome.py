@@ -16,6 +16,7 @@ from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.options import SlotOptions
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.v2.answer.edits import public_of
 from dfo_apis.v2.edit_checks import unchecked
 from dfo_apis.v2.options import role_items
@@ -50,8 +51,15 @@ _CONVERSION = UnitConversion(
     default_base_year=2020,
     role_currencies={"destination": "GTQ"},
 )
+_IDENTITY = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
+    ).read_bytes()
+)["exchanges"][0]["response"]["json"]["parts"][0]["spec"]["definition"]["identity"]
+_DEFINITION = SimpleNamespace(identity=BaseIdentity.model_validate(_IDENTITY))
 _PART = DefinitePart.model_construct(
     spec=SimpleNamespace(
+        definition=_DEFINITION,
         resolved=SimpleNamespace(
             unit_conversion=_CONVERSION,
             facets={},
@@ -59,7 +67,7 @@ _PART = DefinitePart.model_construct(
             entity_options=[],
             facet_options=[],
             slot_options=[],
-        )
+        ),
     )
 )
 
@@ -75,11 +83,6 @@ def _v1(**changes: Any) -> dict[str, Any]:
     return v1
 
 
-_IDENTITY = json.loads(
-    (
-        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
-    ).read_bytes()
-)["exchanges"][0]["response"]["json"]["parts"][0]["spec"]["definition"]["identity"]
 _BASE = public_of(_IDENTITY) | {"unit": {"currency": "EUR", "prices": "current"}}
 """The public definition of a dataset that states current euros."""
 
@@ -265,9 +268,10 @@ _MENU = {
 def _slot_part(menu: dict[str, Any]) -> Any:
     return DefinitePart.model_construct(
         spec=SimpleNamespace(
+            definition=_DEFINITION,
             resolved=SimpleNamespace(
                 slots=[], slot_options=[SlotOptions.model_validate(menu)], facet_options=[]
-            )
+            ),
         )
     )
 

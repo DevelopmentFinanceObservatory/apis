@@ -108,6 +108,19 @@ class Listed:
     partial: bool = False
 
 
+def listed_page(served: Any) -> Listed:
+    """The page route 7 answered with."""
+    assert served.status_code == 200, served.text
+    body = served.json()
+    assert list(_OPTION_PAGE.iter_errors(body)) == []
+    items = {item["id"]: item for item in body["items"]}
+    figures = {
+        ref: {name: item.pop(name) for name in _FIGURES & item.keys()}
+        for ref, item in items.items()
+    }
+    return Listed(figures, items, body.get("warnings", []), served.headers, body["partial"])
+
+
 @dataclass
 class Doors:
     """`/api` over places and route 7 over `spec`, stored, with one reader of the withdrawn
@@ -189,15 +202,7 @@ class Doors:
             params={"axis": axis, **params},
             headers=headers,
         )
-        assert served.status_code == 200, served.text
-        body = served.json()
-        assert list(_OPTION_PAGE.iter_errors(body)) == []
-        items = {item["id"]: item for item in body["items"]}
-        figures = {
-            ref: {name: item.pop(name) for name in _FIGURES & item.keys()}
-            for ref, item in items.items()
-        }
-        return Listed(figures, items, body.get("warnings", []), served.headers, body["partial"])
+        return listed_page(served)
 
 
 @pytest.fixture
@@ -268,6 +273,7 @@ def test_no_option_of_a_withdrawn_dataset_states_a_figure(
     assert not any(after.figures.values())
     assert after.rest == before.rest
     (warning,) = [w for w in after.warnings if w not in before.warnings]
+    assert "answer" not in warning.get("detail", warning.get("message"))
     assert warning["code"] == ("observations_withdrawn" if checked else "withdrawal_check_failed")
     about = warning["dataset"]["id"] if "dataset" in warning else warning["spec_id"]
     assert about == own
@@ -331,6 +337,7 @@ def test_an_option_whose_dataset_cannot_be_worked_out_states_no_figure(
     lost = [ref for ref in before.figures if after.figures[ref] != before.figures[ref]]
     assert [after.figures[ref] for ref in lost] == [{}]
     (warning,) = [w for w in after.warnings if w not in before.warnings]
+    assert "answer" not in warning.get("detail", warning.get("message"))
     assert warning["code"] == "withdrawal_check_failed"
     assert not {"spec_id", "dataset"} & warning.keys()
     assert sum("withholding_failed" in r.getMessage() for r in caplog.records) == 1

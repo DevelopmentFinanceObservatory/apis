@@ -30,8 +30,7 @@ answer beside them, call `withhold_options`.
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from typing import Final, Protocol
@@ -57,7 +56,7 @@ from dfo_apis.search.models.spec.observations import SpecObservations, omitted_o
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
-from dfo_apis.search.models.spec.spec_id import minted_form, unrecorded_spec_id
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
@@ -119,6 +118,14 @@ _OPTIONS_FAULT: Final = (
     "our side."
 )
 """What a part says whose options' datasets could not be told."""
+
+_LIST_WITHDRAWN: Final = (
+    "The published figures of this dataset are withdrawn, so this list shows none of them."
+)
+_LIST_FAULT: Final = (
+    "Some options are shown without their rows and years because of a fault on our side."
+)
+"""The two texts of a list of options, which has no answer beside it."""
 
 
 class WithdrawnReader(Protocol):
@@ -434,9 +441,9 @@ def withhold_part(
     return replace(held, shown=held.shown.model_copy(update={"warnings": warnings}))
 
 
-def _options_fault() -> Warning:
+def _options_fault(message: str = _OPTIONS_FAULT) -> Warning:
     """The warning that names no dataset, since the part's own figures are not left out."""
-    return _omission_warning(WITHDRAWAL_CHECK_FAILED, None, _OPTIONS_FAULT)
+    return _omission_warning(WITHDRAWAL_CHECK_FAILED, None, message)
 
 
 def _without_total_years(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Part:
@@ -624,16 +631,17 @@ def withhold_options(
     options: Sequence[SlotOption],
     axis: OptionAxis | None,
     *,
-    identity: BaseIdentity,
+    edited: Callable[[], BaseIdentity],
     withdrawn: frozenset[str] | None,
     dataset_id: str | None = None,
 ) -> WithheldOptions:
-    """The `options` of `axis` of the dataset `identity` defines, listed without an answer, as an
-    answer with that dataset shows them.
+    """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
+    dataset shows them. `edited` gives the identity a pick of one of them edits. One it cannot
+    give leaves every figure out as a fault does.
 
     An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
     has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
-    is withdrawn under `dataset_id`, the id it was asked for by, or under the id its identity
+    is withdrawn under `dataset_id`, the id it was asked for by, or under the id that identity
     mints. A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
     that state no figure pass unchanged, with no warning."""
     if withdrawn == frozenset() or (axis is not None and not any(map(states_figures, options))):
@@ -641,10 +649,10 @@ def withhold_options(
 
     with Picks() as picks:
         bare = picks.shown_options(options, axis or ("slot", ""), "", None)
-        minted = None
+        identity = minted = None
         try:
-            edited = minted_form(identity)
-            minted = unrecorded_spec_id(edited)
+            identity = edited()
+            minted = unrecorded_spec_id(identity)
         except Exception as exc:
             log_failure(exc, "options_without_figures", options=len(options))
         spec_id = dataset_id or minted
@@ -656,14 +664,16 @@ def withhold_options(
             else None
         )
         if reason is not None:
-            return WithheldOptions(bare, True, [_omission_warning(reason, spec_id)])
-        if minted is None or spec_id is None:
-            return WithheldOptions(bare, True, [_options_fault()])
+            message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else None
+            return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
+        fault = _options_fault(_LIST_FAULT)
+        if identity is None or minted is None or spec_id is None:
+            return WithheldOptions(bare, True, [fault])
         if axis is None:
             return WithheldOptions(list(options))
-        picks.learn(spec_id, edited)
+        picks.learn(spec_id, identity)
         shown = picks.shown_options(options, axis, spec_id, withdrawn)
-        return WithheldOptions(shown, False, [_options_fault()] if picks.faulted() else [])
+        return WithheldOptions(shown, False, [fault] if picks.faulted() else [])
 
 
 def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
@@ -760,8 +770,7 @@ async def withholding(
     The set is read, when it is due, while the engine runs, and looked up once, at the
     `response` event. The events after it follow the same decision. A `sentence` event states
     its part's sentence ahead of the response, so sentence events wait for the next event and
-    are built again from a response that changed. The ids of the options are worked out in a thread,
-    since the import of a version 1 identity takes several milliseconds for each."""
+    are built again from a response that changed."""
     datasets.begin()
     held: list[SentenceEvent] = []
     answer: Withheld[ResolveResponse] | None = None
@@ -774,12 +783,12 @@ async def withholding(
                     continue
                 if isinstance(event, ResponseEvent):
                     withdrawn = await datasets.current()
-                    answer = await asyncio.to_thread(withhold, event.response, withdrawn, picks)
+                    answer = withhold(event.response, withdrawn, picks)
                     if answer.shown is not event.response:
                         held = _sentences(answer.shown) if held else []
                         event = event.model_copy(update={"response": answer.shown})
                 elif answer is not None:
-                    event = await asyncio.to_thread(_trailing, event, answer, withdrawn)
+                    event = _trailing(event, answer, withdrawn)
                 for sentence in held:
                     yield sentence
                 held = []
