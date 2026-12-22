@@ -30,6 +30,7 @@ from tests.apis.v2.answer.test_route import (
     _drained,
     _pinned_date,
     _services,
+    advance_loop_clock,
     call,
     short_budget,
 )
@@ -151,11 +152,14 @@ def test_every_way_an_answer_ends_settles_its_reservations_to_their_cost(exit, m
         RequestSpend, "found_parts", lambda self, parts: (found.append(parts), noted(self, parts))
     )
     if exit == "deadline":
-        # The second model call waits past the hard deadline, which ends the answer.
-        short_budget(monkeypatch, soft=0.5, hard=2.0)
+        # Deadlines no run reaches by itself: the clock passes both while the second call waits.
+        short_budget(monkeypatch, soft=30, hard=60)
 
     async def run():
         answering = asyncio.ensure_future(call(app, body, gone=exit == "disconnect"))
+        if exit == "deadline":
+            await asyncio.wait_for(llm.waiting.wait(), timeout=30)
+            advance_loop_clock(asyncio.get_running_loop(), 3600)
         if exit == "cancellation":
             # As a shutdown does: the run is cancelled mid-call, and so is the response.
             await asyncio.wait_for(llm.waiting.wait(), timeout=30)
