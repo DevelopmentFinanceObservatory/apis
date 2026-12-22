@@ -55,8 +55,9 @@ The rule, per `StatVar`:
    node leaves the scope, and the checked scope is memoised. Each place's answer is memoised too,
    under the generation stamp key and the graph client's backends, and a place another check is
    reading waits for that read, so concurrent requests and a batch of variables read each place
-   once. Availability lists data keys the graph has no node for: on dev
-   `LifeExpectancy_Person_Female` lists `country/SouthAfrica` beside `country/ZAF`.
+   once. A check that fails or runs past its window keeps the answers of the requests that
+   finished, and the places of the rest stay unanswered. Availability lists data keys the
+   graph has no node for: on dev `LifeExpectancy_Person_Female` lists `country/SouthAfrica` beside `country/ZAF`.
 4. Every other `StatVar` takes its countries with data, from one `entities_with_data_by_variable`
    read over Earth's countries and Earth for all of them, else Earth when only Earth has data,
    else nothing. That scope is memoised when availability's answer was definite. A `StatVar` whose
@@ -124,6 +125,7 @@ from typing import Final, NamedTuple, Protocol
 from cachetools import TLRUCache
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.presence import recording_presence
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxClientError,
 )
@@ -930,12 +932,17 @@ def _read_places(
 ) -> frozenset[str]:
     """The places found in `unread`, from one `typeOf` read bounded by `deadline`.
     The answers are memoised under `key` and resolve `unread`'s future, and a failed read
-    fails it, so a check waiting on it falls back as this one does."""
+    fails it, so a check waiting on it falls back as this one does. A failed read memoises
+    the answers of its requests that finished (`recording_presence`), so a later check reads
+    only the rest."""
     places, own = unread
+    recorded: dict[str, bool] = {}
     try:
-        arcs = graph.node_arcs_many(places, properties=_NODE_PROBE, deadline=deadline)
+        with recording_presence() as recorded:
+            arcs = graph.node_arcs_many(places, properties=_NODE_PROBE, deadline=deadline)
     except BaseException as exc:
-        _settle_places(key, places, own, answers={})
+        answered = dict(recorded)
+        _settle_places(key, places, own, answers={p: answered[p] for p in places if p in answered})
         own.set_exception(exc)
         raise
     answers = {place: arcs.get(place) is not None for place in places}
