@@ -110,6 +110,9 @@ reads. A new read of an older marker goes in `_BY_STATEMENT`, since an image can
 and lack the read."""
 
 _BY_STATEMENT = {
+    "withdrawn_versions_in_components": {
+        "presentation/reads/withdrawn.py": {"withdrawn_references"},
+    },
     "withdrawn_versions_in_shares": {
         "presentation/components/mapping.py": {"withdrawn_references"},
         "presentation/shares/door.py": {"withdrawn_references"},

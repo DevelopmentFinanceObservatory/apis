@@ -1028,6 +1028,7 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
     refusal (`NO_PINS`, `ID_MAP_EMPTY`, `run_outcome.NOTHING_PROVEN`). Exits 0 only when every
     pin left is out of scope or accepted, and the summary line counts them."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
 
@@ -1045,7 +1046,8 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         presentation = LivePresentationStore(
-            store=LiveDatasetStore(connections=presentation_provider.shared_pool())
+            store=LiveDatasetStore(connections=presentation_provider.shared_pool()),
+            check=refusing_withdrawn(store),
         )
         stores.callback(presentation_provider.close_shared_pool)
         artifacts = LiveArtifactStore(

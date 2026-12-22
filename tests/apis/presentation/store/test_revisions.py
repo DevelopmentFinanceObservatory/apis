@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -26,6 +28,7 @@ from tests.apis.presentation.store.conftest import (
     FakePresentationStore,
     SqlstateExplodingFakePresentationStore,
     TransactionEntryExplodingFakePresentationStore,
+    none_withdrawn,
 )
 
 
@@ -33,7 +36,7 @@ def _make_store(
     *, fake: FakePresentationStore | None = None
 ) -> tuple[LivePresentationStore, FakePresentationStore]:
     fake = fake or FakePresentationStore()
-    return LivePresentationStore(store=fake), fake
+    return LivePresentationStore(store=fake, check=none_withdrawn), fake
 
 
 def _minimal_record(*, component_id: str, revision: int) -> RevisionRecord:
@@ -91,7 +94,7 @@ def test_a_second_store_over_the_same_database_reads_and_revises_by_id():
     """A store holding no state of its own reads and revises a draft another store created."""
     creator, fake = _make_store()
     ctx = _create(creator)
-    other = LivePresentationStore(store=FakePresentationStore(fake.state))
+    other = LivePresentationStore(store=FakePresentationStore(fake.state), check=none_withdrawn)
 
     assert other.read_current(component_id=ctx.component_id) is not None
     with other.begin_write(
@@ -747,7 +750,7 @@ def test_create_in_composition_lands_neither_row_when_the_component_insert_fails
     fake = FakePresentationStore(
         fail_before=lambda sql, params: sql.startswith("INSERT INTO presentation.component ("),
     )
-    store = LivePresentationStore(store=fake)
+    store = LivePresentationStore(store=fake, check=none_withdrawn)
 
     with (
         pytest.raises(PresentationStoreUnavailable),
@@ -801,6 +804,7 @@ def test_read_current_wraps_a_driver_failure_with_no_leaked_context():
     distinctive = "distinctive_driver_boom_presentation_read_f7a1"
     store = LivePresentationStore(
         store=DriverExplodingFakePresentationStore(message=distinctive),
+        check=none_withdrawn,
     )
 
     with pytest.raises(PresentationStoreUnavailable) as excinfo:
@@ -821,6 +825,7 @@ def test_a_driver_failure_carrying_a_sqlstate_attaches_it_to_the_raised_exceptio
     """
     store = LivePresentationStore(
         store=SqlstateExplodingFakePresentationStore(sqlstate="42601"),
+        check=none_withdrawn,
     )
 
     with pytest.raises(PresentationStoreUnavailable) as excinfo:
@@ -832,6 +837,7 @@ def test_a_driver_failure_carrying_a_sqlstate_attaches_it_to_the_raised_exceptio
 def test_a_bare_driver_failure_with_no_sqlstate_leaves_sqlstate_none():
     store = LivePresentationStore(
         store=DriverExplodingFakePresentationStore(message="distinctive_driver_boom_no_sqlstate"),
+        check=none_withdrawn,
     )
 
     with pytest.raises(PresentationStoreUnavailable) as excinfo:
@@ -844,6 +850,7 @@ def test_begin_write_wraps_a_driver_failure_with_no_leaked_context():
     distinctive = "distinctive_driver_boom_presentation_write_a291"
     store = LivePresentationStore(
         store=DriverExplodingFakePresentationStore(message=distinctive),
+        check=none_withdrawn,
     )
 
     with (
@@ -866,6 +873,7 @@ def test_begin_write_wraps_a_failure_borrowing_the_transactions_own_connection()
     distinctive = "distinctive_driver_boom_presentation_borrow_c481"
     store = LivePresentationStore(
         store=TransactionEntryExplodingFakePresentationStore(message=distinctive),
+        check=none_withdrawn,
     )
 
     with (
@@ -887,6 +895,7 @@ def test_begin_write_wraps_a_failure_committing_after_a_clean_exit():
     distinctive = "distinctive_driver_boom_presentation_commit_e930"
     store = LivePresentationStore(
         store=CommitExplodingFakePresentationStore(message=distinctive),
+        check=none_withdrawn,
     )
 
     with (
@@ -909,6 +918,7 @@ def test_begin_write_attaches_the_sqlstate_of_a_failure_committing_after_a_clean
     """
     store = LivePresentationStore(
         store=CommitExplodingFakePresentationStore(message="commit boom", sqlstate="42601"),
+        check=none_withdrawn,
     )
 
     with (
@@ -942,3 +952,41 @@ def test_begin_write_lets_the_callers_own_exception_propagate_through_rollback_u
         ),
     ):
         raise _CallerOwnError("business logic failed, not a store failure")
+
+
+# -- the check each loaded revision passes
+
+
+def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
+    """The callers that load a stored revision without the check. Each gives out no value it
+    stores: each answers for the version it draws, which can be another one."""
+    src = Path(store_module.__file__).parents[3]
+    exempt: dict[str, set[str]] = {}
+    for path in src.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            name = None
+            if isinstance(node, ast.Attribute):
+                if not (isinstance(node.value, ast.Name) and node.value.id == "SeesWithdrawn"):
+                    continue
+                name = node.attr
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                name = node.func.id
+                if name != "read_revision_under":
+                    continue
+            if name is not None:
+                exempt.setdefault(name, set()).add(path.relative_to(src).as_posix())
+    assert exempt == {
+        "SHARE": {"dfo_apis/presentation/store/revisions.py"},
+        "SLOT": {
+            "dfo_apis/presentation/shares/slot_pass.py",
+            "dfo_apis/presentation/store/revisions.py",
+        },
+        "MAPPED": {
+            "dfo_apis/presentation/components/component_pass.py",
+            "dfo_apis/v2/component_render.py",
+        },
+        "read_revision_under": {
+            "dfo_apis/presentation/store/revisions.py",
+            "dfo_apis/v2/component_compatibility.py",
+        },
+    }

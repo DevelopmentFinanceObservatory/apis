@@ -34,16 +34,8 @@ _CHECKED_AT_HEADER = "x-dfo-checked-at"
 _SLOT_DATA_EXPOSED = f"ETag, {_FRESHNESS_HEADER}, {_CHECKED_AT_HEADER}"
 
 
-_LIVE_CACHE_CONTROL = "no-cache"
-
-
-_SNAPSHOT_CACHE_CONTROL = "public, max-age=300"
-
-
-# A read naming a frame states the share's mode, the frame's retention and its standing in the
-# slot's history as they are now, so caches revalidate it as often as a snapshot's reply and a
-# takedown, an expiry or a newer frame reaches them within five minutes.
-_NAMED_FRAME_CACHE_CONTROL = _SNAPSHOT_CACHE_CONTROL
+# A takedown withholds any slot's reply, so a cache asks again with its ETag before each use.
+_CACHE_CONTROL = "no-cache"
 
 
 def renderings(share: ShareRecord, *, revision_store: RevisionStore) -> Renderings:
@@ -135,20 +127,12 @@ class SlotState:
         return cls(frame=data.frame, freshness=data.freshness, checked_at=data.checked_at)
 
 
-def slot_headers(
-    share: ShareRecord, *, state: SlotState, etag: str, named: bool = False
-) -> dict[str, str]:
-    """A slot reply's headers. `named` marks a read that named its frame."""
-    if named:
-        cache_control = _NAMED_FRAME_CACHE_CONTROL
-    elif share.mode == "live":
-        cache_control = _LIVE_CACHE_CONTROL
-    else:
-        cache_control = _SNAPSHOT_CACHE_CONTROL
+def slot_headers(*, state: SlotState, etag: str) -> dict[str, str]:
+    """A slot reply's headers."""
     headers = {
         "ETag": etag,
         _FRESHNESS_HEADER: state.freshness,
-        "Cache-Control": cache_control,
+        "Cache-Control": _CACHE_CONTROL,
         "Access-Control-Expose-Headers": _SLOT_DATA_EXPOSED,
     }
     if state.checked_at is not None:
@@ -159,14 +143,12 @@ def slot_headers(
 def slot_response(
     data: SlotData,
     *,
-    share: ShareRecord,
     etag: str,
     if_none_match: str | None,
-    named: bool = False,
 ) -> Response:
     """A slot read's reply: its freshness, caching and strong ETag, 304 when `If-None-Match`
     names that ETag."""
-    headers = slot_headers(share, state=SlotState.of(data), etag=etag, named=named)
+    headers = slot_headers(state=SlotState.of(data), etag=etag)
     if matches(if_none_match, etag):
         return Response(status_code=304, headers=headers)
     if data.file_name is not None:

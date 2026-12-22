@@ -132,7 +132,7 @@ def test_a_named_read_and_the_history_of_a_v2_frame_state_its_v2_retention(
 
 
 @pytest.mark.parametrize("route", ["data", "card"])
-def test_a_named_read_of_a_withdrawn_v2_frame_refuses_frame_expired(door, route):
+def test_a_named_read_of_a_withdrawn_v2_frame_says_it_was_withdrawn(door, route):
     served, store = door
     _v2_version(store, kept=True, expires_at=None, withdrawn=True)
     share = served.share(served.card(), latest=True)
@@ -141,6 +141,7 @@ def test_a_named_read_of_a_withdrawn_v2_frame_refuses_frame_expired(door, route)
     named = _named(served, route, share["id"])
     history = served.client.get(f"/api/presentation/shares/{share['id']}/history").json()
 
-    assert (named.status_code, named.json()["code"]) == (410, "frame_expired")
+    assert (named.status_code, named.json()["code"]) == (404, "frame_unavailable")
+    assert named.json()["cause"]["code"] == "revoked"
     (entry,) = history["served"]
     assert (entry["retention"], entry["fetchable"]) == (None, False)

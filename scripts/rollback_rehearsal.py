@@ -129,6 +129,8 @@ STATE_CODES = {
         "account_pin_principals": "1021_v2_live_components.sql",
         "share_withdrawals_present": "withdrawn_versions_in_shares",
         "share_revocations_present": "withdrawn_versions_in_shares",
+        "component_card_withdrawals_present": "withdrawn_versions_in_components",
+        "component_card_revocations_present": "withdrawn_versions_in_components",
     },
     PRESENTATION: {
         "answer_shares_present": "1000_v2_component.sql",
