@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.reading.words.role_sets import giving_role
+from dfo_apis.search.reading.words.role_sets import asks_for_all, giving_role
 
 
 @pytest.mark.parametrize(
@@ -54,7 +54,28 @@ def test_a_closed_form_names_the_role_the_question_uses(query, role):
         "GDP funded by donors",
         "Donors Forum GDP",
         "do all donors report GDP",
+        # The total over them.
+        "public debt owed to all creditors",
+        "health spending from all donors",
+        "gross government debt by country, all creditors",
     ],
 )
 def test_a_role_word_outside_the_closed_forms_names_none(query):
     assert giving_role(query) is None
+
+
+@pytest.mark.parametrize(
+    ("phrase", "for_all"),
+    [
+        ("from all donors", True),
+        ("total from all donor countries", True),
+        ("owed to all creditors", True),
+        ("of all donors", True),
+        ("of every donor", False),
+        ("by donor", False),
+        ("from all recipients", False),
+        ("all donor types", False),
+    ],
+)
+def test_a_phrase_for_all_givers_is_met_by_their_total(phrase, for_all):
+    assert asks_for_all(phrase) is for_all

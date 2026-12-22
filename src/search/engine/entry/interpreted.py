@@ -21,13 +21,14 @@ from dfo_apis.search.models.doors.request import (
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest, forecast_target_of
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.role_sets import GivingRole
+from dfo_apis.search.reading.words.role_sets import GivingRole, asks_for_all
 from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -38,7 +39,8 @@ from dfo_apis.search.scope.sources import SourceRefusal, SourceScope
 from dfo_apis.search.scope.state import ScopeIntake
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
+from search.engine.asked import whole_sides_of
 from search.engine.entry.dropped_phrases import (
     NARROWING_WORDS,
     binds_value_named,
@@ -310,17 +312,23 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
     case-folded. A narrowing word is applied when every Spec binds a value or party it
     names (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
     Concessional. A phrase that asks for givers (`InterpretedPart.giver_phrases`) is unapplied
-    on an answer whose data has sides and lists none of them; one whose data has none notes the
-    word (`result.with_dropped_open_roles`)."""
+    on an answer whose data has sides and lists none of them, and one for all of them
+    (`role_sets.asks_for_all`) on an answer that binds some alone, since the total over them
+    meets it. An answer whose data has no side notes the word
+    (`result.with_dropped_open_roles`)."""
     lists_givers = "origin" in part.open_axes | region.listed_axes
+    some_givers = any(_binds_some_givers(spec) for spec in region.specs)
     judged = [
         *(qualifier.phrase for qualifier in part.coded_qualifiers),
         *part.bind_phrases,
         *(part.measure_qualifiers if region.specs else ()),
         *(
-            part.giver_phrases
-            if region.specs and not lists_givers and not marks_no_side(region)
-            else ()
+            phrase
+            for phrase in part.giver_phrases
+            if region.specs
+            and not lists_givers
+            and not marks_no_side(region)
+            and (some_givers or not asks_for_all(phrase))
         ),
     ]
     return [
@@ -333,6 +341,12 @@ def _unapplied_phrases(region: RegionResult, part: InterpretedPart) -> list[str]
             and all(binds_value_named(phrase, spec) for spec in region.specs)
         )
     ]
+
+
+def _binds_some_givers(spec: Spec) -> bool:
+    """Whether `spec` binds its giving side to places other than the whole of it."""
+    sides = {role_key_axis(role) for role in spec.definition.identity.entities}
+    return "origin" in sides and "origin" not in dict(whole_sides_of(spec))
 
 
 def answered_provenance(region: RegionResult) -> str | None:

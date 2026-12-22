@@ -4,17 +4,20 @@
 The word names those places in four closed forms, where <role> is "donor", "creditor" or one of
 their forms in the other languages the parser serves (`_FORMS`):
 
-- `each|every <role>` and `all <role>s`: "GDP of each donor", "every donor's GDP";
+- `each|every <role>`, and `of|for|in all <role>s` or `all <role>s' M`: "GDP of each donor",
+  "GDP of all donors";
 - `<role>s' M`: "donors' GDP";
 - `of|for|in <role> countries`: "GDP of donor countries";
 - `by <role>`, alone or in a list, and `per <role> country`: "GDP by year and donor".
 
 Every form takes a noun for places after the word ("each donor country"). A role word in any
-other place ("bilateral donors' GDP", "GDP by donor type", "Donors Forum") asks for none.
+other place ("bilateral donors' GDP", "GDP by donor type", "Donors Forum") asks for none, and
+"debt owed to all creditors" asks for the total over them (`asks_for_all`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -88,15 +91,29 @@ class _Phrase:
 
 def giving_role(query: str) -> GivingRole | None:
     """The first role word `query` asks for places by in a closed form."""
-    words = [token.text.casefold() for token in tokenize(query)]
-    return next(
-        (
-            phrase.role
-            for i in range(len(words))
-            if (phrase := _phrase(words, i)) is not None and _asks(words, i, phrase)
-        ),
-        None,
-    )
+    words = _words(query)
+    return next((phrase.role for i, phrase in _phrases(words) if _asks(words, i, phrase)), None)
+
+
+def asks_for_all(phrase: str) -> bool:
+    """Whether `phrase` names donors or creditors as `all <role>s` ("from all donors", "of all
+    creditors"), which the total over them answers as a list of them does. "Of every donor"
+    asks for the list alone."""
+    words = _words(phrase)
+    return any(_is_all(words, i, found) for i, found in _phrases(words))
+
+
+def _words(text: str) -> list[str]:
+    return [token.text.casefold() for token in tokenize(text)]
+
+
+def _phrases(words: list[str]) -> Iterator[tuple[int, _Phrase]]:
+    return ((i, found) for i in range(len(words)) if (found := _phrase(words, i)) is not None)
+
+
+def _is_all(words: list[str], i: int, phrase: _Phrase) -> bool:
+    before = words[i - 1] if i else None
+    return before == "all" and phrase.plural and (phrase.possessive or phrase.whole)
 
 
 def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
@@ -105,7 +122,9 @@ def _asks(words: list[str], i: int, phrase: _Phrase) -> bool:
     if before in _EACH:
         return phrase.singular and (phrase.possessive or phrase.whole)
     if before == "all":
-        return phrase.plural and (phrase.possessive or phrase.whole)
+        # After any other word the total over them is as likely: "aid from all donors".
+        named = phrase.possessive or (i > 1 and words[i - 2] in _OF)
+        return named and _is_all(words, i, phrase)
     if phrase.possessive:
         return phrase.plural and (before is None or before in _LEADERS or not before.isalnum())
     if not phrase.whole:

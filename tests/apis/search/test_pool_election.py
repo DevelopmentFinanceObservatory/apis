@@ -1378,16 +1378,18 @@ def _answer_of(result: RegionResult) -> tuple[Part, dict]:
     return part, projected
 
 
-_YOUTH = "youth literacy rate, "
-_CLOSEST = "You asked for literacy rate. This shows {}the closest measure the data holds."
+_CLOSEST = (
+    "You asked for literacy rate. This shows youth literacy rate, the closest measure the data "
+    "holds."
+)
 
 
 @pytest.mark.parametrize(
     ("doubting", "data", "answers", "said"),
     [
-        pytest.param(("ours", "un_system"), (OURS, _UN), OURS, _CLOSEST.format(""), id="both"),
+        pytest.param(("ours", "un_system"), (OURS, _UN), OURS, None, id="ours-named-so"),
         # Ours has no data, so the UN answer stands, as doubted as ours.
-        pytest.param(("ours", "un_system"), (_UN,), _UN, _CLOSEST.format(_YOUTH), id="ours-empty"),
+        pytest.param(("ours", "un_system"), (_UN,), _UN, _CLOSEST, id="ours-empty"),
         pytest.param(("un_system",), (_UN,), _UN, None, id="ours-empty-and-sure"),
         pytest.param((), (OURS, _UN), OURS, None, id="neither"),
     ],
@@ -1395,8 +1397,9 @@ _CLOSEST = "You asked for literacy rate. This shows {}the closest measure the da
 def test_an_answer_both_binders_doubt_is_the_closest_match(
     monkeypatch, doubting: tuple[Pool, ...], data: tuple[str, ...], answers: str, said: str | None
 ) -> None:
-    """The measure's name has the question's words, so no words tell the two apart, and the mark
-    names the measure only where its name adds a word. The search finished, so the answer is not partial."""
+    """The youth rate's name has the question's words, so no words tell the two apart. A measure
+    named as the question names it is the one asked for, whatever the binders say. The search
+    finished, so the answer is not partial."""
     _doubting(monkeypatch, *doubting)
 
     youth = sv_node(_UN, meas_prop="youthLiteracyRate")
@@ -1414,23 +1417,25 @@ def test_an_answer_both_binders_doubt_is_the_closest_match(
     assert "partial" not in projected
 
 
-def test_two_readings_both_binders_doubt_are_the_closest_measures(monkeypatch) -> None:
-    """A set of candidates has no one measure to name, so its departure speaks of them all."""
+@pytest.mark.parametrize(("measure", "marked"), [("youthLiteracyRate", True), (None, False)])
+def test_two_readings_both_binders_doubt_are_the_closest_measures(
+    monkeypatch, measure: str | None, marked: bool
+) -> None:
+    """A set of candidates has no one measure to name, so its departure speaks of them all. One
+    that offers the measure asked for beside another states none."""
     _doubting(monkeypatch, "ours", "un_system")
     adults = "Share_Adult_Literate"
-    node = sv_node(adults, population_type="Adult", meas_prop="literacyRate")
-    graph = _graph(
-        ours=((OURS, 0.9), (adults, 0.9)),
-        data=(OURS, adults, _UN),
-        nodes={**NODES, adults: node},
-    )
+    nodes = {**NODES, adults: sv_node(adults, meas_prop="adultLiteracyRate")}
+    if measure is not None:
+        nodes[OURS] = sv_node(OURS, meas_prop=measure)
+    graph = _graph(ours=((OURS, 0.9), (adults, 0.9)), data=(OURS, adults, _UN), nodes=nodes)
 
     result = resolve(graph, llm=ElectLLM(OURS, nominate=(adults,)))
     part, _ = _answer_of(result)
 
     assert part.status == "candidates"
-    (closest,) = [d for d in part.departures if d.code == "closest_match"]
-    assert (closest.asked, closest.shown) == (QUERY, None)
+    closest = [(d.asked, d.shown) for d in part.departures if d.code == "closest_match"]
+    assert closest == [(QUERY, None)] * marked
 
 
 @pytest.mark.parametrize(

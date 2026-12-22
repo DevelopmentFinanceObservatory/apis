@@ -61,7 +61,6 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, ordered_facts
-from dfo_apis.search.render.facts.words import content_words
 from dfo_apis.search.render.heading import (
     HeadingPlan,
     declared_axis_names,
@@ -97,7 +96,6 @@ from dfo_apis.search.retrieval.units.departures import (
 )
 from dfo_apis.search.scope.axes.basis import offers_basis_of, with_deflation_basis
 from dfo_apis.search.scope.composite import composite_exclusions
-from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -106,7 +104,11 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.asked import QuestionInputs, part_asked
-from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
+from search.engine.closest_match import (
+    shows_measure_asked,
+    spec_closest_match_fact,
+    substituted_readings_fact,
+)
 
 if TYPE_CHECKING:
     from dfo_apis.search.binding.source_code import SourceCodeRefusal
@@ -360,20 +362,14 @@ def closest_only_fact(
     """The `closest_match` departure of an answer no binder was sure of
     (`RegionResult.closest_only`), which the lexical rule (`closest_match.closest_match_fact`)
     misses where its name has a word of the question: "exports" answered with exports of
-    electricity. It names the measure shown under `measure_noun`, unless the noun adds no word
-    to `variable_text`. A `merged` Spec shows the series of several parts, so the fact speaks
-    of its readings."""
+    electricity. It names the measure shown under `measure_noun`. A `merged` Spec shows the
+    series of several parts, so the fact speaks of its readings."""
     if merged:
         return DepartureFact(
             code="closest_match", binding_ref=None, asked=variable_text, readings=True
         )
-    asked = {fold_word(word) for word in content_words(variable_text or "")}
-    adds = any(fold_word(word) not in asked for word in content_words(measure_noun))
     return DepartureFact(
-        code="closest_match",
-        binding_ref=None,
-        asked=variable_text,
-        shown=measure_noun if adds or variable_text is None else None,
+        code="closest_match", binding_ref=None, asked=variable_text, shown=measure_noun
     )
 
 
@@ -389,11 +385,16 @@ def _with_closest_match(
     heading's `measure_noun` (`spec_closest_match_fact`), at any retrieval score. A
     part states one `closest_match`, so `facts` with one already, such as an answer on
     the elected shape's measure sibling, take none. An answer no binder was sure of
-    (`closest_only`) states one where the lexical rule finds none (`closest_only_fact`)."""
+    (`closest_only`) states one where the lexical rule finds none (`closest_only_fact`), unless
+    it shows the measure asked for (`shows_measure_asked`)."""
     if variable_text is None or any(fact.code == "closest_match" for fact in facts):
         return ordered_facts(facts)
     closest = spec_closest_match_fact(spec, variable_text=variable_text, measure_noun=measure_noun)
-    if closest is None and closest_only is not None:
+    if (
+        closest is None
+        and closest_only is not None
+        and not shows_measure_asked(spec, variable_text=variable_text, measure_noun=measure_noun)
+    ):
         closest = closest_only_fact(
             variable_text=variable_text,
             measure_noun=measure_noun,
@@ -414,7 +415,8 @@ def _with_readings_substituted(
     (`substituted_readings_fact`) when `warnings` have `elected_shape_no_data`, no fact of
     `facts` states a closest match yet, and none of the readings `shown` names the measure
     asked: the readings were elected in place of a measure that has no data. Readings no
-    binder was sure of (`closest_only`) state it whatever they are named. A resubmit
+    binder was sure of (`closest_only`) state it unless one shows the measure asked for
+    (`shows_measure_asked`). A resubmit
     (`variable_text` `None`) names no measure in words for the plural text to ask for, so
     it states none."""
     if (
@@ -423,13 +425,16 @@ def _with_readings_substituted(
         or not (closest_only or any(w.code == ELECTED_SHAPE_NO_DATA for w in warnings))
     ):
         return ordered_facts(facts)
+    nouns = [(spec, _heading(spec).heading.noun.inline_text) for spec in shown]
     if closest_only:
+        if any(
+            shows_measure_asked(spec, variable_text=variable_text, measure_noun=noun)
+            for spec, noun in nouns
+        ):
+            return ordered_facts(facts)
         fact = closest_only_fact(variable_text=variable_text, measure_noun="", merged=True)
         return ordered_facts([*facts, fact])
-    readings = substituted_readings_fact(
-        variable_text=variable_text,
-        readings=[(spec, _heading(spec).heading.noun.inline_text) for spec in shown],
-    )
+    readings = substituted_readings_fact(variable_text=variable_text, readings=nouns)
     return ordered_facts([*facts, readings] if readings is not None else facts)
 
 
