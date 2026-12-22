@@ -446,8 +446,12 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     # The definition, whose hash is the dataset's id. A composite answering "latest" holds the
     # year it elected here, which cannot go without changing the id.
     definition.SpecDefinition: _row("schema_version spec_id identity"),
+    # `family` and `party_totals` are fields at identity version 2 alone. They name the
+    # family of variables the definition reads, and say whether it keeps the group totals of its
+    # open party roles.
     identity.BaseIdentity: _row(
-        "identity_version shape slots entities requested_window facets open_roles"
+        "identity_version family party_totals shape slots entities requested_window facets"
+        " open_roles"
     ),
     identity.IdentityShapeSchema: _row(
         "kind population_type measured_property stat_type measurement_qualifier"
@@ -460,6 +464,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     identity.IdentityBindingValue: _row("state ref"),
     identity.IdentityBindingSet: _row("state refs"),
     identity.IdentityBindingUnbound: _row("state"),
+    # At identity version 2 alone.
+    identity.IdentityBindingAbsent: _row("state"),
     identity.IdentityBindingExact: _row("state ref"),
     identity.IdentityWindowAll: _row("include kind"),
     identity.IdentityWindowLatest: _row("include kind"),

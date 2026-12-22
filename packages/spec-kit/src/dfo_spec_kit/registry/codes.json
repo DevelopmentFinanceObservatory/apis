@@ -11828,7 +11828,7 @@
     {
       "code": "withdrawal_check_failed",
       "classification": "warning",
-      "definition": "The answer could not check whether the current stored version of the dataset is withdrawn, so it states what was asked and leaves out the dataset's figures as it does for a withdrawn one. The same request succeeds once the check does.",
+      "definition": "The answer leaves out the dataset's figures, as it does for a withdrawn one, because it could not check whether the dataset's current stored version is withdrawn, or because a fault stopped it from being shown without them. It states what was asked. After a failed check the same request succeeds once the check does. Without a dataset, the warning says that a fault left options beside the answer without their rows and years. The answer then keeps its own figures.",
       "owning_contract": "search",
       "owner": "platform",
       "introduced_in": "v1",

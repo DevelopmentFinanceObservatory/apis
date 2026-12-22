@@ -3,6 +3,7 @@ and nothing read from the data (`search.engine.withheld_figures`)."""
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import re
@@ -47,18 +48,21 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.grammar import GraphRef, SlotValue, TimeWindow
-from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityBindingAbsent
 from dfo_apis.search.models.terms.vocab import DepartureCode
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.search.scope.axes.provider_options import scope_option
+from dfo_apis.search.scope.axes.provider_options import basis_conflicts, scope_option
 from dfo_apis.search.scope.compile import Compiled
 from dfo_apis.search.scope.compile import compile as compile_scope
 from dfo_apis.search.scope.edits import apply_binding
+from dfo_apis.search.scope.rules import CONFLICTS
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict
+from dfo_apis.stores.specs.runtime import mint_version
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.candidates import Expanded, PartReadings
 from dfo_apis.v2.answer.expand import withheld
 from dfo_apis.v2.answer.projection import project, project_named
+from dfo_data_tools.indexes.code_index.model.scope_conventions import INCLUSIVE_SOURCES
 from search.engine import withheld_fields, withheld_figures, withheld_options
 from search.engine.app import search_documents
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, search_deps
@@ -91,10 +95,12 @@ from search.engine.withheld_fields import (
 )
 from search.engine.withheld_figures import withhold, withholding
 from search.engine.withheld_options import Picks
+from search.scope.side import side_rule
 from tests.apis.search import test_composite_answer as composite
 from tests.apis.search import test_dac2a_destination_populations as dac2a
 from tests.apis.search import test_whole_total_bind_e2e as whole
 from tests.apis.search.scope import test_provider as provider
+from tests.apis.search.scope import test_whole_option as whole_option
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,
     offline_events,
@@ -830,11 +836,15 @@ def test_every_field_an_answer_or_its_stream_can_hold_has_a_ruling() -> None:
             if name not in row.emptied
             for inner in models_in(info.annotation)
         ]
+    # The identity takes these from its version when it is imported, and
+    # `v2_identity/test_withheld_answers.py` runs this test at version 2.
+    at_2 = {"BaseIdentity.family", "BaseIdentity.party_totals"}
     # A withheld Spec's preview is built new, from the reason alone.
-    assert unruled == {SpecObservations.__name__}
+    legacy = mint_version() != 2
+    assert unruled == {SpecObservations.__name__} | (at_2 if legacy else set())
     # A row for a model nothing holds rules on nothing.
     held_models = {m.__pydantic_generic_metadata__["origin"] or m for m in seen}
-    assert FIELDS.keys() - held_models == set()
+    assert FIELDS.keys() - held_models == ({IdentityBindingAbsent} if legacy else set())
 
 
 def test_a_figure_of_two_datasets_or_of_an_unknown_one_goes() -> None:
@@ -975,6 +985,42 @@ def test_a_switch_that_moves_a_default_of_another_axis_reads_the_moved_dataset()
             assert ("scope", "provider:inclusive") not in stated_picks(shown)
             moved += 1
     assert moved
+
+
+def test_a_switch_moves_at_most_one_default_of_another_axis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`withheld_options._switches` moves one default at a time. Of the declared conflicts, only
+    those of the inclusive scope with a measure basis make a switch to an option that states
+    years move one."""
+    stale = (
+        "a conflict between scope options is declared that withheld_options._switches was not "
+        "written for: a switch that moves two defaults reads a dataset it does not look up"
+    )
+    src = Path(__file__).parents[3] / "src"
+    declared = Counter(
+        path.name
+        for folder in ("dfo_apis/search", "search")
+        for path in (src / folder).rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.Call)
+        and "Conflict" in (getattr(node.func, "id", None), getattr(node.func, "attr", None))
+    )
+    assert declared == {"rules.py": 1, "provider_options.py": 1, "side.py": 1}, stale
+
+    every_part = [*CONFLICTS, *(c for row in INCLUSIVE_SOURCES for c in basis_conflicts(row))]
+    pairs = {(c.first, c.second.partition(":")[0]) for c in every_part}
+    assert pairs == {("provider:inclusive", "measure_basis")}, stale
+
+    # The donor side declares its conflicts only while its members are not the option in force.
+    base, _ = whole_option._total_base(monkeypatch)
+    donors = side_rule("donor")(base, None, whole_option._facts())
+    assert donors is not None
+    pairs = {(c.first, c.second.partition(":")[0]) for c in donors.conflicts}
+    assert pairs == {("donor:members", "provider")}, stale
+    members = donors.option("donor:members")
+    assert members is not None and donors.held != members.option_id, stale
+    assert not withheld_options._years_stated(members), stale
 
 
 def _failing_at(monkeypatch: pytest.MonkeyPatch, call: int | None) -> list[int]:
