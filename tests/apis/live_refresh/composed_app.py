@@ -450,8 +450,8 @@ class _Facets(Mapping[tuple[str, str], list[Facet]]):
 
 
 class _Arcs(Mapping[str, Mapping[str, tuple[str, ...]]]):
-    """The graph's node arcs: `static`, and the source provenance dated by the observations'
-    release, so every move refreshes it."""
+    """The graph's node arcs: `static`, and the source provenance with its name and a date set by the
+    observations' release, so every move refreshes it."""
 
     def __init__(
         self, observations: Observations, static: Mapping[str, Mapping[str, tuple[str, ...]]]
@@ -462,7 +462,10 @@ class _Arcs(Mapping[str, Mapping[str, tuple[str, ...]]]):
     def __getitem__(self, dcid: str) -> Mapping[str, tuple[str, ...]]:
         if dcid == _PROVENANCE:
             refreshed = _FIRST_REFRESH + timedelta(days=self._observations.release)
-            return {"lastDataRefreshDate": (refreshed.date().isoformat(),)}
+            return {
+                "name": (_LABELS[_PROVENANCE],),
+                "lastDataRefreshDate": (refreshed.date().isoformat(),),
+            }
         return self._static[dcid]
 
     def __iter__(self) -> Iterator[str]:

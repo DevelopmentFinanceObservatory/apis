@@ -841,7 +841,7 @@ def drawn_series(
         coordinates=[
             Coordinate(column=column, value=value) for column, value in coordinates.items()
         ],
-        source=CRS,
+        sources=[CRS],
         unit=USD,
         first_period="2010",
         last_period="2020",
@@ -1706,7 +1706,9 @@ def _ids_record(variables: Sequence[str]) -> DescriptionRecord:
 def _ids_selection(variables: Sequence[str]) -> SelectionFacts:
     return selection_facts(
         *[
-            drawn_series(variable, {STAT_VAR_COLUMN: variable}).model_copy(update={"source": _IDS})
+            drawn_series(variable, {STAT_VAR_COLUMN: variable}).model_copy(
+                update={"sources": [_IDS]}
+            )
             for variable in variables
         ]
     )

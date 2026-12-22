@@ -15,8 +15,11 @@ import pytest
 
 from dfo_apis.presentation.components.write import Edit
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
+from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.migrate import apply_pending
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
 
 _DSN = os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN")
 _RUNTIME = os.environ.get(
@@ -228,5 +231,76 @@ def test_the_citation_kind_migration_rewrites_cited_sources_once(tmp_path):
         assert _rows(conn) == after
         conn.close()
     finally:
+        admin.run(f'DROP DATABASE "{name}" WITH (FORCE)')
+        admin.close()
+
+
+def test_citations_the_image_without_the_kind_writes_after_1005_are_rewritten_by_a_later_file(
+    tmp_path,
+):
+    """The image without the citation kind keeps writing cite flags while it serves beside
+    1005. The migrations after 1005 bring its citation, its create and its uncite of a
+    citation to the citation kind, and leave rows of the citation kind untouched, row
+    versions included."""
+    through = tmp_path / "through"
+    through.mkdir()
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if path.name <= _FILE:
+            shutil.copy(path, through / path.name)
+    name = f"citation_kind_t{uuid4().hex[:12]}"
+    admin = _connect("postgres")
+    admin.autocommit = True
+    admin.run(f'CREATE DATABASE "{name}"')
+    pool = ConnectionPool(connect=lambda: _connect(name), size=1)
+    try:
+        _migrate(name, through)
+        cited, new = _citation_request(_CITED), _citation_request(_NEW)
+        state = dict(cast(dict[str, object], cited["editing_state"]))
+        plain = {**state, "kind": "source"}
+        conn = _connect(name)
+        cur = conn.cursor()
+        _component(cur, _CITED, "source", [plain, {**plain, "cite": True}])
+        _intent(cur, _CITED, _old_form(cited, cite=True))
+        unsettled = _citation_request(_UNSETTLED)
+        _intent(cur, _UNSETTLED, _old_form(unsettled, cite=True), settled=False)
+        _component(cur, _NEW, "citation", [state])
+        _intent(cur, _NEW, new)
+        uncite = _old_form(_revise_request(_NEW, "uncite-unsettled"), cite=False)
+        _intent(cur, _NEW, uncite, settled=False)
+        conn.commit()
+        current = (
+            "SELECT c.kind, c.xmin::text, r.editing_state::text, r.xmin::text, "
+            "w.request::text, w.state, w.xmin::text "
+            "FROM presentation.v2_component AS c "
+            "JOIN presentation.v2_component_revision AS r ON r.component_id = c.id "
+            "JOIN presentation.component_write AS w ON w.component_id = c.id "
+            "WHERE c.id = %s AND w.dedup_key = %s"
+        )
+        cur.execute(current, (_NEW, _NEW))
+        untouched = cur.fetchall()
+        conn.close()
+
+        _migrate(name, MIGRATIONS_DIR)
+
+        with LiveDatasetStore(connections=pool).transaction() as tx:
+            read = component_revision(tx, _CITED)
+            first = component_revision(tx, _CITED, revision=1)
+        assert read is not None and first is not None
+        assert (read.kind, read.editing_state) == ("citation", state)
+        assert first.editing_state == plain
+        conn = _connect(name)
+        after = _rows(conn)
+        assert after["intents"][_CITED] == cited
+        assert after["intents"][_UNSETTLED] == unsettled
+        assert after["states"][_UNSETTLED] == ("pending", None)
+        assert after["states"]["uncite-unsettled"] == ("abandoned", "citation_kind")
+        for request in after["intents"].values():
+            Edit.model_validate(request)
+        cur = conn.cursor()
+        cur.execute(current, (_NEW, _NEW))
+        assert cur.fetchall() == untouched
+        conn.close()
+    finally:
+        pool.close_all()
         admin.run(f'DROP DATABASE "{name}" WITH (FORCE)')
         admin.close()

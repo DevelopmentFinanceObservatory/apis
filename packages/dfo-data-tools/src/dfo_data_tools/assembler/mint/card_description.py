@@ -138,8 +138,9 @@ def with_card_description(
         # lists.
         computed_from = _computed_from(record, selection) if member != "source_card" else None
         if computed_from is None or any(
-            bound.source_ref is not None and minted.source_ids[bound.source_ref] == unattributed
+            minted.source_ids[ref] == unattributed
             for bound in bound_series
+            for ref in bound.source_refs
         ):
             return minted
         names[unattributed] = computed_from

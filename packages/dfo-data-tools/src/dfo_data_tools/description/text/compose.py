@@ -40,7 +40,7 @@ from dfo_data_tools.description.records.steps import (
 from dfo_data_tools.description.records.stored import clipped
 from dfo_data_tools.description.text import blocks
 from dfo_data_tools.description.text.blocks import Wire, Words
-from dfo_data_tools.description.text.citation import cite, join_names
+from dfo_data_tools.description.text.citation import cite, join_names, join_sources
 from dfo_data_tools.description.text.lead_text import ComputedLead, lead_sentence
 from dfo_data_tools.description.text.steps_text import describe_steps, name_computed, stored_chain
 from dfo_data_tools.description.words.vocabulary import Vocabulary
@@ -304,7 +304,7 @@ def describe_source_card(
     """
     words = Words.for_record(record, vocabulary)
     evidence = blocks.recorded_sources(record, sources)
-    named = clipped(join_names([blocks.source_name(source, words) for source in evidence]))
+    named = clipped(join_sources([blocks.source_name(source, words) for source in evidence]))
     description: dict[str, Any] = {
         "describes": {"kind": "card_revision", "component_id": component_id, "revision": revision},
         "title": named,

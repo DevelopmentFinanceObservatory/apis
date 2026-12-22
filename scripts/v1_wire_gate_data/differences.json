@@ -201,6 +201,18 @@
    "why": "GET /api/presentation/capabilities derives its ETag from the capability_version above."
   },
   {
+   "pointer": "/replay/datasets/mint-population-kenya/7/body/built_from/vocabulary",
+   "base": "voc_38679b68ec7794dbb87ec56b3ee6dd6d",
+   "head": "voc_20320acc2c4272ee23736ac08d4ba3f1",
+   "why": "The description's vocabulary id, and the ETag that hashes the body holding it, follow COMPOSER_VERSION, which is 10 because a card over a composite names the tables its version cites."
+  },
+  {
+   "pointer": "/replay/datasets/mint-population-kenya/7/headers/etag",
+   "base": "W/\"960e4db415db9b01\"",
+   "head": "W/\"e59217cc75c4d6f6\"",
+   "why": "The description's vocabulary id, and the ETag that hashes the body holding it, follow COMPOSER_VERSION, which is 10 because a card over a composite names the tables its version cites."
+  },
+  {
    "pointer": "/replay/presentation/capabilities/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
    "head": "pres_dc8b19fe76ee9a5a",
