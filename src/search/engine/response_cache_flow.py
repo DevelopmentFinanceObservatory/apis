@@ -368,9 +368,8 @@ class CacheScope:
         # The entry both layers publish and its verdict, taken once its bytes are final
         # (`_finalise`).
         self._final: _Final | None = None
-        # Whether a layer stored the answer, and why the last layer that did not refused it.
-        self._stored = False
-        self._refused: NotStored | None = None
+        # Whether the cache refused the answer for its size.
+        self._oversized = False
         self._outcome: str = "inactive" if not self.active else "miss"
 
     @property
@@ -383,14 +382,19 @@ class CacheScope:
 
     @property
     def not_stored(self) -> NotStored | None:
-        """Why this process's response cache stored a `miss`'s answer on neither layer: it
-        timed out, ran a degraded leg, lost a read to the fail-open budget (`read_cut`) or is
-        too large, plain or compressed (`size`). `not_cacheable` is every other reason, such as
-        an unstorable warning or a request without a lease. None when a layer stored the
-        answer, a cache served it, the cache is inactive, or the run ended before an answer."""
-        if not self._local or self._outcome != "miss" or self._stored or self._final is None:
+        """Why this process's response cache keeps no entry of a `miss`'s answer: the answer's
+        own verdict (`_finalise`), else `size` when the cache refused its size, plain or
+        compressed. The verdict is `timed_out`, `degraded_leg`, `read_cut` (a read lost to the
+        fail-open budget) or `not_cacheable`, any other failed check, such as an unstorable
+        warning.
+
+        None when the cache keeps the answer, a cache served it, this cache is off or the run
+        ended before its answer was final. None too for an answer that passed its checks and
+        that this request could not store, such as one without a lease or one that ended
+        before `done`."""
+        if not self._local or self._outcome != "miss" or self._final is None:
             return None
-        return self._refused or "not_cacheable"
+        return self._final.refused or ("size" if self._oversized else None)
 
     async def _acquire(self, key: str) -> tuple[bytes | None, Lease | None]:
         """Return `key`'s value, compressed (`_Final.compressed`), or `None` with the leader
@@ -797,7 +801,7 @@ class CacheScope:
                 storable = storable and not self.durable.unavailable
                 if layer == 2:
                     storable = storable and not self.durable.sample_refused
-            stored = await self._cache.publish(
+            kept = await self._cache.publish(
                 lease,
                 entry,
                 len(entry),
@@ -807,12 +811,8 @@ class CacheScope:
                 degraded_leg=final.degraded_leg,
                 max_age_s=self._stamp.max_age_s,
             )
-            if stored:
-                self._stored = True
-            elif final.refused is not None:
-                self._refused = final.refused
-            elif storable:
-                self._refused = "size"
+            if storable and not kept:
+                self._oversized = True
             if layer == 1:
                 self._layer1_lease = None
             else:

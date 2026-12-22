@@ -880,10 +880,21 @@ def test_the_entry_cap_counts_compressed_bytes_and_a_constant_bounds_the_plain_o
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("reason", ["timed_out", "degraded_leg", "read_cut", "not_cacheable", None])
-def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None):
-    """The request's `resolve` line logs `not_stored`. An unstorable warning reads
-    `not_cacheable`."""
+@pytest.mark.parametrize(
+    ("reason", "ends"),
+    [
+        *[
+            pytest.param(reason, "done", id=str(reason))
+            for reason in ("timed_out", "degraded_leg", "read_cut", "not_cacheable", None)
+        ],
+        pytest.param("timed_out", "unleased", id="timed_out-after-waiting-for-a-leader"),
+        pytest.param(None, "response", id="ended-before-done"),
+    ],
+)
+def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None, ends: str):
+    """The request's `resolve` line logs `not_stored`, the answer's own verdict whether or not
+    the request holds a lease. An unstorable warning reads `not_cacheable`. An answer that
+    passed its checks reads None when the request ends before it can store it."""
     base = _base_response()
     if reason == "not_cacheable":
         base.diagnostics.warnings.append(
@@ -894,13 +905,24 @@ def test_a_miss_says_why_its_answer_was_not_stored(reason: str | None):
         reads = DegradedReads()
         if reason == "read_cut":
             reads.cut.append("place options")
-        scope = make_scope(_new_cache(), request_reads=reads)
+        cache = _new_cache()
+        leader = make_scope(cache)
+        if ends == "unleased":
+            assert await leader.lookup_raw("q", reader=READER) is None
+        deadline = time.monotonic() + 0.05 if ends == "unleased" else None
+        scope = make_scope(cache, request_reads=reads, deadline=deadline)
         assert await scope.lookup_raw("q", reader=READER) is None
+        assert (scope._layer1_lease is None) == (ends == "unleased")
         scope.note_health(
             timed_out=reason == "timed_out", degraded_leg=reason in ("timed_out", "degraded_leg")
         )
         assert scope.not_stored is None
-        await observe_answer(scope, base)
+        if ends == "response":
+            await scope.observe(_terminal_events(base, start_ms=now_ms(), degraded_leg=False)[0])
+        else:
+            await observe_answer(scope, base)
+        await scope.release()
+        await leader.release()
         return scope.not_stored
 
     assert asyncio.run(run()) == reason
