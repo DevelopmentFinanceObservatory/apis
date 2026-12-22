@@ -1511,6 +1511,7 @@ def test_overflow_facet_filter_keeps_only_the_matching_facets_role_pairs(monkeyp
             id="cap",
         ),
         pytest.param(GraphDeadlineFailure("cut"), OBSERVATIONS_TIMED_OUT, id="graph-deadline"),
+        pytest.param(TimeoutError("cut"), OBSERVATIONS_TIMED_OUT, id="sdmx-deadline"),
     ],
 )
 def test_a_failed_series_read_omits_the_preview_under_its_reason(monkeypatch, exc, code):

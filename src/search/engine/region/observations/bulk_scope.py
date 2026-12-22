@@ -370,7 +370,7 @@ def _bulk_scope_series(
     observations = assemble_scope_bulk(
         reads,
         label_source=graph,
-        on_names_unread=partial(note_degraded_read, "provenance names"),
+        on_names_unread=partial(note_degraded_read, "preview names"),
         index=get_index(),
         member_constraints=member_constraints or {},
         stated_units=stated_units,

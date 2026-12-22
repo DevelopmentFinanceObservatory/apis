@@ -113,7 +113,6 @@ from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import (
     READ_DEADLINE_ERRORS,
     UPSTREAM_READ_ERRORS,
-    GraphInfraError,
 )
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
@@ -1607,18 +1606,6 @@ def _run_pair_fetch_pool(
             pool.shutdown(wait=True, cancel_futures=True)
 
 
-def _timed_out_omission(*, dispatched: int | None = None) -> tuple[SpecObservations, Warning]:
-    """The omitted preview, and its matching warning, of a fetch that crossed its deadline."""
-    message = (
-        "the observation fetch did not finish before the request deadline; "
-        "coverage stands, series were not populated."
-    )
-    return (
-        omitted_observations(OBSERVATIONS_TIMED_OUT, message, dispatched=dispatched),
-        Warning(code=OBSERVATIONS_TIMED_OUT, severity="warn", message=message),
-    )
-
-
 def _no_pairs_succeeded_omission(
     requested: int,
     outcome: _PairFetchOutcome,
@@ -1665,7 +1652,14 @@ def _no_pairs_succeeded_omission(
             Warning(code=OBSERVATIONS_PROBE_FAILED, severity="warn", message=_message),
         )
     if outcome.timed_out_pairs:
-        return _timed_out_omission(dispatched=requested)
+        _message = (
+            "the observation fetch did not finish before the request deadline; "
+            "coverage stands, series were not populated."
+        )
+        return (
+            omitted_observations(OBSERVATIONS_TIMED_OUT, _message, dispatched=requested),
+            Warning(code=OBSERVATIONS_TIMED_OUT, severity="warn", message=_message),
+        )
     if (facet_filter or elected_mode) and (
         outcome.facet_rejected_pairs or outcome.conversion_rejected_pairs
     ):
@@ -1733,8 +1727,6 @@ def _series_read(read: _SeriesRead) -> SeriesRead:
 def _assemble_pair_series(
     outcome: _PairFetchOutcome,
     requested: int,
-    sv_dcids: list[str],
-    obs_entities: Mapping[str, Sequence[str]],
     *,
     member_constraints: Mapping[str, Mapping[str, str]],
     graph: EngineGraphClient,
@@ -1747,10 +1739,8 @@ def _assemble_pair_series(
     """Build observation groups from successful pairs (`dfo_apis.search.render.observations.assemble_per_series`) and
     add any partial-result warning.
 
-    A label batch that crosses the deadline returns `OBSERVATIONS_TIMED_OUT`, and any other
-    `GraphInfraError` from it `OBSERVATIONS_PROBE_FAILED`, rather than failing the resolved
-    answer. Warning priority is hard failure, timeout, then rejected
-    filter/conversion when other pairs succeeded. `left_out` leaves the group totals of the
+    A lost label read leaves the figures under their dcids. Warning priority is hard failure,
+    timeout, then rejected filter/conversion when other pairs succeeded. `left_out` leaves the group totals of the
     read's open party roles out of the groups before they are assembled
     (`party_totals.without_party_totals`), cutting their frame when every group has all its
     rows. When a row limit cut one, it keeps the years the build's cut keeps where coverage
@@ -1771,36 +1761,14 @@ def _assemble_pair_series(
                 for key, read in reads.items()
                 if (points := kept.points(*key, read.points)) is not None
             }
-    try:
-        observations = assemble_per_series(
-            reads,
-            label_source=graph,
-            on_names_unread=partial(note_degraded_read, "provenance names"),
-            index=get_index(),
-            member_constraints=member_constraints,
-            target_currency_ref=target_currency_ref,
-        )
-    except READ_DEADLINE_ERRORS:
-        logger.warning(
-            "the label read of the observations for sv_dcids=%r entities=%r crossed the request "
-            "deadline; returning no observations",
-            sv_dcids,
-            obs_entities,
-            exc_info=True,
-        )
-        return _timed_out_omission()
-    except GraphInfraError:
-        logger.warning(
-            "observations fetch failed for sv_dcids=%r entities=%r; returning no observations",
-            sv_dcids,
-            obs_entities,
-            exc_info=True,
-        )
-        _message = "observations fetch failed; Spec.resolved.observations was not populated."
-        return (
-            omitted_observations(OBSERVATIONS_PROBE_FAILED, _message),
-            Warning(code=OBSERVATIONS_PROBE_FAILED, severity="warn", message=_message),
-        )
+    observations = assemble_per_series(
+        reads,
+        label_source=graph,
+        on_names_unread=partial(note_degraded_read, "preview names"),
+        index=get_index(),
+        member_constraints=member_constraints,
+        target_currency_ref=target_currency_ref,
+    )
 
     if unserved := outcome.hard_failed_pairs + outcome.short_of_latest_pairs:
         # Covers upstream failures, pairs with no dispatchable facet and groups a
@@ -2065,8 +2033,6 @@ def _fetch_pair_observations(
     observations, warning = _assemble_pair_series(
         outcome,
         requested,
-        sv_dcids,
-        obs_entities,
         member_constraints=member_constraints,
         graph=graph,
         target_currency_ref=target_currency_ref,

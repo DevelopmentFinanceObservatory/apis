@@ -781,6 +781,8 @@ class FakeGraph:
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """`node_arcs_many`'s values, each node target carrying the label and type this fake
         holds for it, as the mixer answers beside an arc's targets."""
+        if self._impl is not None:
+            return self._impl.node_arc_targets_many(dcids, properties=properties)
         arcs = self.node_arcs_many(dcids, properties=properties, deadline=deadline)
         result: dict[str, dict[str, tuple[ArcTarget, ...]] | None] = {}
         for dcid, entry in arcs.items():

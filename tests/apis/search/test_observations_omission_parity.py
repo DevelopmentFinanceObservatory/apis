@@ -16,11 +16,13 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
-from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from search.engine.region.observations import fetch
 from search.engine.region.result import FacetAxisFilter
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -99,15 +101,15 @@ def test_no_matching_source_parity():
 @pytest.mark.parametrize(
     ("exc", "code"),
     [
-        pytest.param(GraphInfraError("down"), OBSERVATIONS_PROBE_FAILED, id="failed"),
-        pytest.param(GraphDeadlineFailure("cut"), OBSERVATIONS_TIMED_OUT, id="graph-deadline"),
+        pytest.param(GraphReadError("down"), OBSERVATIONS_PROBE_FAILED, id="failed"),
+        pytest.param(GraphDeadlineExceededError("cut"), OBSERVATIONS_TIMED_OUT, id="deadline"),
     ],
 )
-def test_a_lost_label_read_parity(exc: Exception, code: str):
-    class _LosingLabels(FakeGraph):
-        def node_labels_batch(self, *_args, **_kwargs):
-            raise exc
+def test_a_lost_pair_read_parity(monkeypatch: pytest.MonkeyPatch, exc: Exception, code: str):
+    def lost(*_args, **_kwargs):
+        raise exc
 
+    monkeypatch.setattr(fetch, "_preview_one", lost)
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -124,7 +126,7 @@ def test_a_lost_label_read_parity(exc: Exception, code: str):
     observations, warn = build_observations_planned(
         ["Count_Person"],
         {"observationAbout": ["country/IND"]},
-        graph=_LosingLabels(),
+        graph=FakeGraph(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
