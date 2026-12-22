@@ -180,6 +180,7 @@ _FAILED_READS: tuple[ObservationsOmissionReason, ...] = (
     "observations_bulk_fetch_failed",
     "observations_probe_failed",
     "observations_clients_unavailable",
+    "withdrawal_check_failed",
 )
 _EMPTY_PREVIEWS: tuple[ObservationsOmissionReason, ...] = (
     "observations_no_points",
@@ -189,6 +190,7 @@ _EMPTY_PREVIEWS: tuple[ObservationsOmissionReason, ...] = (
     "observations_windowed_scope_unsupported",
     "observations_converted_scope_unsupported",
     "observations_preview_too_large",
+    "observations_withdrawn",
 )
 
 
