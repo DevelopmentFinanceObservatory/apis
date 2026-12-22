@@ -393,9 +393,9 @@ def removed_by_operator(tx: Transaction, component_ids: Set[str]) -> set[str]:
     return {cast(str, row["id"]) for row in rows}
 
 
-def slots_removed_by_operator(tx: Transaction, share_id: str) -> set[int]:
-    """The slots of the share whose own component, the one the slot maps to, an operator withdrew.
-    The card such a slot shows can stand in another slot or share."""
+def slots_removed_by_operator(tx: Transaction, share_ids: Set[str]) -> set[tuple[str, int]]:
+    """The slots of the shares, by share id and number, whose own component, the one the slot maps
+    to, an operator withdrew. The card such a slot shows can stand in another slot or share."""
     if (
         tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
         is None
@@ -403,15 +403,15 @@ def slots_removed_by_operator(tx: Transaction, share_id: str) -> set[int]:
         return set()
     rows = tx.fetch_all(
         """
-        SELECT DISTINCT sl.slot FROM presentation.share_slot sl
+        SELECT DISTINCT sl.share_id, sl.slot FROM presentation.share_slot sl
         JOIN presentation.v2_component_map m
             ON m.old_id = sl.share_id || ':' || sl.slot AND m.kind = 'slot'
         JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
-        WHERE sl.share_id = %s AND starts_with(w.cause, %s)
+        WHERE sl.share_id = ANY(%s) AND starts_with(w.cause, %s)
         """,
-        (share_id, OPERATOR_CAUSE),
+        (sorted(share_ids), OPERATOR_CAUSE),
     )
-    return {cast(int, row["slot"]) for row in rows}
+    return {(cast(str, row["share_id"]), cast(int, row["slot"])) for row in rows}
 
 
 def hides_v1_drawing(cause: str) -> bool:
