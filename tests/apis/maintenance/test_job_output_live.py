@@ -4,6 +4,7 @@ the row's values. Skipped unless DFO_DATASET_STORE_LIVE_DSN is set."""
 import functools
 import json
 import logging
+import traceback
 from pathlib import Path
 
 import pytest
@@ -90,11 +91,14 @@ def test_a_refused_task_names_the_constraint_and_no_value(
 ):
     sql, refusal = _REFUSED[case]
 
+    printed: list[str] = []
+
     def refused(store: upkeep.DatasetStore) -> int:
         try:
             with store.transaction() as tx:
                 tx.execute(_TABLES + sql)
-        except Exception:
+        except Exception as exc:
+            printed.append("".join(traceback.format_exception(exc)) + repr(exc) + str(exc.args))
             logging.getLogger("a.library").exception("the write failed")
             raise
         return 0
@@ -106,6 +110,9 @@ def test_a_refused_task_names_the_constraint_and_no_value(
     out, err = capfd.readouterr()
     assert status == 1
     assert _MARKER not in out + err
+    # The driver's own error holds no value, however it is printed.
+    assert _MARKER not in printed[0]
+    assert refusal.split("sqlstate=")[1][:5] in printed[0]
     (failed,) = [
         line
         for line in map(json.loads, out.splitlines())

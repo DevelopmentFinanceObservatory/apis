@@ -8,6 +8,7 @@ import time
 import pg8000
 import pg8000.exceptions
 import pytest
+from pg8000.core import ERROR_RESPONSE, Context
 
 from dfo_apis.stores.database.connection import ConnectionSettings, connect, default_is_broken
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
@@ -23,9 +24,17 @@ class _FakeUsock:
         self.settimeout_calls.append(value)
 
 
+def _read_error(data: bytes, context: Context) -> None:
+    """Stands in for pg8000's handler of an error the server sends."""
+    context.error = pg8000.exceptions.DatabaseError(
+        {field[:1].decode(): field[1:].decode() for field in data.split(b"\0") if field}
+    )
+
+
 class _FakeConnection:
     def __init__(self) -> None:
         self._usock = _FakeUsock()
+        self.message_types = {ERROR_RESPONSE: _read_error}
 
 
 class _FakeConnector:
@@ -84,7 +93,7 @@ def test_plain_tcp_branch_calls_pg8000_connect_with_expected_args(monkeypatch):
 
     def fake_pg8000_connect(**kwargs):
         calls.append(kwargs)
-        return object()
+        return _FakeConnection()
 
     monkeypatch.setattr(pg8000, "connect", fake_pg8000_connect)
 
@@ -176,6 +185,46 @@ def test_connector_path_connection_without_usock_raises():
         )
 
 
+def _dial(monkeypatch: pytest.MonkeyPatch, path: str, opened: object) -> object:
+    monkeypatch.setattr(pg8000, "connect", lambda **kwargs: opened)
+    return connect(
+        connector=_FakeConnector(connection=opened) if path == "connector" else None,
+        instance_connection_name="proj:region:inst" if path == "connector" else None,
+        host="unused",
+        port=5432,
+        database="datasets",
+        user="runtime",
+        password="x",
+    )
+
+
+@pytest.mark.parametrize("path", ["connector", "tcp"])
+def test_an_error_the_server_sends_keeps_its_names_and_no_value(monkeypatch, path: str):
+    opened = _FakeConnection()
+    _dial(monkeypatch, path, opened)
+    context = Context(None)
+
+    opened.message_types[ERROR_RESPONSE](
+        b"SERROR\0C23505\0Mduplicate key\0DKey (name)=(marker)\0WCOPY marker\0qINSERT marker\0"
+        b"sdatasets\0tjob_row\0cname\0njob_row_name\0",
+        context,
+    )
+
+    assert context.error is not None
+    assert context.error.args == (
+        {"C": "23505", "s": "datasets", "t": "job_row", "c": "name", "n": "job_row_name"},
+    )
+
+
+@pytest.mark.parametrize("path", ["connector", "tcp"])
+def test_a_connection_whose_errors_cannot_be_cleaned_is_refused(monkeypatch, path: str):
+    opened = _FakeConnection()
+    del opened.message_types
+
+    with pytest.raises(DatasetStoreConnectionError, match="message_types"):
+        _dial(monkeypatch, path, opened)
+
+
 def test_connector_path_hung_connect_raises_promptly_instead_of_blocking():
     release = threading.Event()
 
@@ -208,6 +257,7 @@ def test_connector_path_late_completing_dial_closes_the_connection():
     class _FakeCloseableConnection:
         def __init__(self) -> None:
             self._usock = _FakeUsock()
+            self.message_types = {ERROR_RESPONSE: _read_error}
             self.close_calls = 0
 
         def close(self) -> None:
@@ -244,6 +294,7 @@ def test_connector_path_on_time_success_does_not_close_the_connection():
     class _FakeCloseableConnection:
         def __init__(self) -> None:
             self._usock = _FakeUsock()
+            self.message_types = {ERROR_RESPONSE: _read_error}
             self.close_calls = 0
 
         def close(self) -> None:
@@ -520,7 +571,7 @@ class TestConnectCallable:
 
         def fake_connect(**kwargs):
             captured.update(kwargs)
-            return object()
+            return _FakeConnection()
 
         monkeypatch.setattr(pg8000, "connect", fake_connect)
 

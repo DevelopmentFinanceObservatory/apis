@@ -1,13 +1,15 @@
 """What a one-off job prints when it fails: which error, where, and never a row's values.
 
-Postgres quotes a refused row in its error's message and detail, a pydantic error quotes its
-input, and a `KeyError`, a JSON error or a failed conversion quotes the value it read. A traceback
-ends with the same text. So a job states an error only through this module, which builds its text
-from an allowed list: the exception's type, the SQLSTATE, the schema, table, column and
-constraint names, the job's step, and the file, line and function names of the frames. The
-message is printed for two kinds of error alone. An exception class whose own body sets
-`message_quotes_no_row = True` states that its messages are built from ids, counts, settings names
-and fixed text. A settings model's validation error names the settings and the rule each broke.
+A pydantic error quotes its input, and a `KeyError`, a JSON error or a failed conversion quotes
+the value it read. A traceback ends with the same text. A Postgres error arrives with its names
+alone, since `dfo_apis.stores.database.connection` drops its text as the driver reads it.
+
+So a job states an error only through this module, which builds its text from an allowed list:
+the exception's type, the SQLSTATE, the schema, table, column and constraint names, the job's
+step, and the file, line and function names of the frames. The message is printed for two kinds
+of error alone. An exception class whose own body sets `message_quotes_no_row = True` states that
+its messages are built from ids, counts, settings names and fixed text. A settings model's
+validation error names the settings and the rule each broke.
 
 `job_entry` decorates the `main` of every job. While `main` runs, each log line's exceptions are
 printed the same way, an exception that leaves `main` or a thread prints one `job_failed` line,
@@ -81,26 +83,17 @@ def failure_text(exc: BaseException) -> str:
 
 def failure_trace(exc: BaseException) -> str:
     """The traceback of `exc` and its causes, the first cause first as Python prints them, with
-    each message replaced by the error's `failure_text`."""
+    each message replaced by the error's `failure_text` and each frame given as its file, line
+    and function, without its source line."""
     return "\n\n".join(
         "Traceback (most recent call last):\n"
-        f"{''.join(traceback.format_tb(error.__traceback__))}{_one_failure(error)}"
+        + "".join(
+            f'  File "{frame.filename}", line {frame.lineno}, in {frame.name}\n'
+            for frame in traceback.extract_tb(error.__traceback__)
+        )
+        + _one_failure(error)
         for error in reversed(list(_causes(exc)))
     )
-
-
-def is_database_error(exc: BaseException) -> bool:
-    """Whether `exc` or one of its causes is an error Postgres sent."""
-    return any(extract_sqlstate(error) is not None for error in _causes(exc))
-
-
-def record_message(record: logging.LogRecord, shown: Callable[[object], object]) -> str:
-    """`record`'s message with `shown` applied to it and to each of its arguments."""
-    message = str(shown(record.msg))
-    args: Any = record.args
-    if isinstance(args, Mapping):
-        return message % {name: shown(arg) for name, arg in args.items()}
-    return message % tuple(shown(arg) for arg in args) if args else message
 
 
 def key_digest(key: str) -> str:
@@ -203,9 +196,15 @@ class _JobFormatter(logging.Formatter):
     this module's text."""
 
     def format(self, record: logging.LogRecord) -> str:
+        message = str(_shown(record.msg))
+        args: Any = record.args
+        if isinstance(args, Mapping):
+            message %= {name: _shown(arg) for name, arg in args.items()}
+        elif args:
+            message %= tuple(_shown(arg) for arg in args)
         entry = {
             "severity": record.levelname,
-            "message": record_message(record, _shown),
+            "message": message,
             "logger": record.name,
         }
         if record.exc_info and record.exc_info[1] is not None:
@@ -263,9 +262,7 @@ __all__ = [
     "failure_fields",
     "failure_text",
     "failure_trace",
-    "is_database_error",
     "job_entry",
     "job_step",
     "key_digest",
-    "record_message",
 ]

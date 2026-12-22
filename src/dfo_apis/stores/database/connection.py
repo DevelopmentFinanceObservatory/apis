@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import ClassVar, Protocol, Self, cast
 
 import pg8000
+import pg8000.core
 import pg8000.exceptions
 from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,6 +21,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
+
+# The fields of a Postgres error that name something: the SQLSTATE, schema, table, column and
+# constraint.
+_ERROR_NAMES = ("C", "s", "t", "c", "n")
 
 
 class _Connector(Protocol):
@@ -119,6 +124,32 @@ def _bound_connector_socket_io(conn: DBAPIConnection, *, timeout: float) -> None
     usock.settimeout(timeout)
 
 
+def _keep_error_names_only(conn: DBAPIConnection) -> None:
+    """Drop what a Postgres error quotes as the driver reads it off the connection.
+
+    The message, the detail and the statement can hold a row's values. An error raised from
+    `conn` keeps its class, and its `args[0]` holds the fields of `_ERROR_NAMES` alone, so no
+    log line, span, traceback or stored text built from it can state a value. The driver's table
+    of message handlers is test-pinned. A connection without it raises a connection error.
+    """
+    handlers = getattr(conn, "message_types", None)
+    if not isinstance(handlers, dict) or pg8000.core.ERROR_RESPONSE not in handlers:
+        raise DatasetStoreConnectionError(
+            "connection has no error handler to replace -- pg8000's `message_types` contract broke"
+        )
+    read_error = handlers[pg8000.core.ERROR_RESPONSE]
+
+    def read_names(data: bytes, context: pg8000.core.Context) -> None:
+        read_error(data, context)
+        assert context.error is not None
+        sent = context.error.args[0]
+        context.error = pg8000.exceptions.DatabaseError(
+            {key: sent[key] for key in _ERROR_NAMES if key in sent}
+        )
+
+    handlers[pg8000.core.ERROR_RESPONSE] = read_names
+
+
 def connect(
     *,
     connector: object | None,
@@ -134,7 +165,8 @@ def connect(
     """Open one pg8000 connection via Cloud SQL Connector or plain TCP.
 
     The connector path uses IAM when enabled. Plain TCP requires a password.
-    Transport and authentication failures become `DatasetStoreConnectionError`.
+    Transport and authentication failures become `DatasetStoreConnectionError`. An error the
+    server sends on the open connection states names and no values (`_keep_error_names_only`).
     """
     try:
         if connector is not None and instance_connection_name:
@@ -152,12 +184,13 @@ def connect(
                 kwargs=kwargs,
             )
             _bound_connector_socket_io(conn, timeout=timeout)
+            _keep_error_names_only(conn)
             return conn
         if password is None:
             raise DatasetStoreConnectionError(
                 "plain-TCP connect requires a password (no IAM fallback without the connector)"
             )
-        return pg8000.connect(
+        conn = pg8000.connect(
             host=host,
             port=port,
             database=database,
@@ -165,6 +198,8 @@ def connect(
             password=password,
             timeout=timeout,
         )
+        _keep_error_names_only(conn)
+        return conn
     except DatasetStoreConnectionError:
         raise
     except Exception as exc:
