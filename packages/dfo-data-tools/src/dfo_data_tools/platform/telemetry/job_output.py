@@ -21,9 +21,11 @@ A job names the failing row only by an id that is neither personal nor a link: a
 version id. For a share, a component or a conversation, whose id opens it, it prints
 `key_digest`, and an operator with database access finds the row with
 `encode(sha256(convert_to(KEY_COLUMN, 'UTF8')), 'hex') LIKE 'DIGEST%'`, which can match two
-shares, since a share's digest is short. A migration has no key to
-print: the line names the constraint, and the rows it refuses are those of the named table that
-fail `pg_get_constraintdef`.
+shares, since a share's digest is short. The reports of `admin takedown`, `admin withdraw` and
+`take-down-share` are the exception: they print the ids, because the operator passes them to the
+next command or checks that their pages are gone. A migration has no key to print: the line
+names the constraint, and the rows it refuses are those of the named table that fail
+`pg_get_constraintdef`.
 """
 
 from __future__ import annotations
@@ -102,9 +104,10 @@ def failure_trace(exc: BaseException) -> str:
 
 def key_digest(kind: KeyKind, key: str) -> str:
     """The start of the SHA-256 of `key`, the id of a `kind`: a name for a row whose key opens
-    it. A share's id has 62**8 values, few enough to hash them all, so its digest keeps 8 hex
-    digits, which about 50,000 ids share. Any other kind's keeps 16."""
-    return hashlib.sha256(key.encode()).hexdigest()[: 8 if kind == "share" else 16]
+    it. A share's id has 62**8 values, few enough to hash them all, and the share route is
+    public, so a reader could request every id a digest leaves. A share's digest therefore keeps
+    4 hex digits, which about 3.3 billion ids share. Any other kind's keeps 16."""
+    return hashlib.sha256(key.encode()).hexdigest()[: 4 if kind == "share" else 16]
 
 
 @contextmanager

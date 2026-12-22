@@ -185,7 +185,8 @@ def map_components(
     mapped = deferred = 0
     for row in candidates[:limit]:
         old_id = cast(str, row["old_id"])
-        digest = key_digest("component" if row["kind"] == "component" else "share", old_id)
+        kind = "component" if row["kind"] == "component" else "share"
+        digest = key_digest(kind, old_id)
         try:
             if row["kind"] == "component":
                 mapper.card(old_id)
@@ -205,13 +206,15 @@ def map_components(
             keeping.VersionWithdrawn,
         ) as exc:
             deferred += 1
-            logger.info("component_mapping_deferred digest=%s reason=%s", digest, str(exc))
+            logger.info(
+                "component_mapping_deferred kind=%s digest=%s reason=%s", kind, digest, str(exc)
+            )
         except Exception as exc:
             if _store_outage(exc) and not (_answers(presentation) and _answers(datasets)):
                 # The cursor stays before this batch, so the next run starts it again.
                 raise
             deferred += 1
-            logger.exception("component_mapping_failed digest=%s", digest)
+            logger.exception("component_mapping_failed kind=%s digest=%s", kind, digest)
         else:
             mapped += 1
     next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
