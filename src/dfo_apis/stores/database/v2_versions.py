@@ -563,16 +563,21 @@ def refresh_expired_version(
 def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
     """Write the build `version` onto the row of the same `cv_` that no release built
     (`release` `None`, a version `admin migrate-pins` kept): every column the build wrote
-    (`_BUILD_COLUMNS`) but `expires_at`. The row keeps its `kept_at`, `released_at`,
-    `cited_at`, `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row
-    with a release stays as it was. The caller replaces the version's sources with the same
-    build's (`record_version_sources`)."""
+    (`_BUILD_COLUMNS`) but `files` and `expires_at`. The row keeps its files, with the sizes and
+    digests its `facts` state for them, its `kept_at`, `released_at`, `cited_at`,
+    `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row with a
+    release stays as it was. The caller replaces the version's sources with the same build's
+    (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
+    # `facts` and `files` are the fifth and sixth columns.
+    placeholders = ["%s"] * len(values)
+    placeholders[4] = "jsonb_set(%s::jsonb, '{files}', facts -> 'files')"
+    placeholders[5] = "files"
     row = tx.fetch_one(
-        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
+        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(placeholders)}) "
         "WHERE id = %s AND release IS NULL RETURNING id",
-        (*values, version.version_id),
+        (*values[:5], *values[6:], version.version_id),
     )
     return row is not None
 
@@ -597,6 +602,39 @@ def replace_build(
         "WHERE id = %s AND files = %s::jsonb "
         "AND (expires_at IS NULL OR expires_at > %s) RETURNING id",
         (*values, version.version_id, _files_json(expected), version.built_at),
+    )
+    return row is not None
+
+
+def unnamed_versions(tx: Transaction, *, after: str, limit: int) -> list[Version]:
+    """Up to `limit` unexpired versions whose `files` record no named Parquet (`data`), in id
+    order from the first id past `after`, withdrawn ones included."""
+    rows = tx.fetch_all(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version "
+        "WHERE id > %s AND NOT files ? 'data' AND (expires_at IS NULL OR expires_at > now()) "
+        "ORDER BY id LIMIT %s",
+        (after, limit),
+    )
+    return [_version(row) for row in rows]
+
+
+def replace_files(
+    tx: Transaction,
+    version_id: str,
+    files: Mapping[FileFormat, RecordedFile],
+    *,
+    facts: Mapping[str, object],
+    expected: Mapping[FileFormat, RecordedFile],
+) -> bool:
+    """Make `files` the whole of the version's `files`, and `facts` the sizes and digests its
+    `facts` state for them (`facts.files_facts`), while its `files` are still `expected`. Every
+    other column stays. Return whether it did. The caller locks the row first
+    (`lock_version`)."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET files = %s, "
+        "facts = jsonb_set(facts, '{files}', %s::jsonb) "
+        "WHERE id = %s AND files = %s::jsonb RETURNING id",
+        (_files_json(files), dict(facts), version_id, _files_json(expected)),
     )
     return row is not None
 

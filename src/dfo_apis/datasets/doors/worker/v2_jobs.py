@@ -1273,7 +1273,8 @@ def run_file_job(
 
 def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
     """The problem of a file job whose version cannot make its `kind`, such as a bundle of a
-    version kept from a pinned frame, which records no codebook until a build completes it."""
+    version kept from a pinned frame, which records no codebook until `admin write-names`
+    writes one."""
     return {
         "status": 404,
         "code": "not_found",

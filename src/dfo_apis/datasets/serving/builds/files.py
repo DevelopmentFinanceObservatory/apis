@@ -35,8 +35,10 @@ A version `admin migrate-pins` keeps from a frame v1 pinned has the canonical Pa
 `encode_version_files` encodes from the pinned rows, under `{cv}/kept/{sha}/`, named by each
 file's content hash (`kept_prefix`), staged in the working bucket and copied to the pinned
 bucket. It reads no graph and no code index, so its CSV's enrichment columns are empty. It has no
-named Parquet, so its `parquet` and `json` data and its xlsx are not ready until a file with the
-names is recorded, and with no codebook it has no bundle until a build completes its row.
+named Parquet, so its `parquet` and `json` data and its xlsx are not ready, and with no codebook
+it has no bundle, until `admin write-names` (`dfo_apis.maintenance.named_files`) writes the named
+Parquet, the CSV and the codebook from its canonical Parquet. A build of the same rows leaves its
+files as they are.
 """
 
 from __future__ import annotations
@@ -375,10 +377,15 @@ def attempt_prefix(*, version_id: str, job_id: str, attempt: int) -> str:
     return f"{version_id}/{job_id}.{attempt}/"
 
 
-def attempt_names(*, version_id: str, job_id: str, attempt: int) -> tuple[str, ...]:
-    """The object names `write_version_files` writes for one build attempt."""
+def attempt_names(
+    *, version_id: str, job_id: str, attempt: int, formats: Collection[FileFormat] | None = None
+) -> tuple[str, ...]:
+    """The object names `write_version_files` writes for one build attempt, or for its
+    `formats` files only."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
-    return tuple(prefix + name for name in FILE_NAMES.values())
+    return tuple(
+        prefix + name for key, name in FILE_NAMES.items() if formats is None or key in formats
+    )
 
 
 def kept_prefix(version_id: str) -> str:
@@ -497,14 +504,17 @@ def write_version_files(
     grant: WriteGrant,
     enrichment: CsvEnrichment,
     progress: RowProgress | None = None,
+    formats: Collection[FileFormat] | None = None,
 ) -> Mapping[FileFormat, RecordedFile]:
-    """Write every file of the frame `frame_chunks` yields (`FILE_NAMES`) under the attempt's
-    prefix, through `grant`, which registered `attempt_names`, and return each file's object
+    """Write every file of the frame `frame_chunks` yields (`FILE_NAMES`), or its `formats`
+    files only, under the attempt's prefix, through `grant`, which registered `attempt_names`, and return each file's object
     name, size and SHA-256. A cancelled `progress` stops the writes between files
     (`MaterialisationCancelled`)."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
     for file_format, write in _WRITERS.items():
+        if formats is not None and file_format not in formats:
+            continue
         if files and progress is not None:
             progress.raise_if_cancelled()
         name = prefix + FILE_NAMES[file_format]

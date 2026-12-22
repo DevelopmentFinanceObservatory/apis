@@ -29,8 +29,9 @@ give without a graph read: `rows_sha256`, `coverage`, `series` (each labelled by
 `series_total`, `citation`, `dimensions` and `warnings`. Its `manifest` is the v1 record's
 facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at`, and its
 `release` `None`, since no graph release built it. The first build whose rows mint the same
-`cv_` completes the row with its release, files, facts and sources
-(`publication.publish_version`). A v2 version of the same `cv_` built already, or kept and
+`cv_` completes the row with its release, facts and sources and leaves its files
+(`publication.publish_version`); `admin write-names` writes the files with the names
+(`dfo_apis.maintenance.named_files`). A v2 version of the same `cv_` built already, or kept and
 unexpired, keeps its files through `keeping.keep`. The pair's map row precedes every `hold`
 and pinned object of a keep: `map_pair` writes it first for a built version, and
 `keeping.store_in_place` writes it with the version row, so it always names a version row. A

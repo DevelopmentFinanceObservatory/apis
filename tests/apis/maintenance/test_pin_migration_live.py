@@ -7,6 +7,7 @@ what a mint stores; buckets are directories."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import replace
@@ -402,7 +403,7 @@ def test_a_migrated_version_serves_its_frame_and_csv_and_no_named_file(store, tm
         waiting = rig.client.get(path + query)
         assert (waiting.status_code, waiting.json()["cause"]) == (503, "file_pending"), query
 
-    # The row records no codebook, so it makes no bundle until a build completes it.
+    # The row records no codebook, so it makes no bundle.
     refused = rig.client.get(path + "?format=bundle")
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     with store.transaction() as tx:
@@ -429,7 +430,9 @@ def _migrated_before_any_build(store: LiveDatasetStore, rig: _Rig) -> v2.Version
     return migrated
 
 
-def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path: Path):
+def test_a_build_of_the_same_rows_completes_the_migrated_version_and_leaves_its_files(
+    store, tmp_path: Path
+):
     rig = _rig(store, tmp_path)
     _with_copies(rig)
     migrated = _migrated_before_any_build(store, rig)
@@ -447,16 +450,16 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     assert version is not None
     assert version.release == built["release"]
     assert version.kept_at == migrated.kept_at and version.expires_at is None
-    assert set(version.files) == {"parquet", "data", "csv", "codes"}
-    assert version.files != migrated.files
-    # The build wrote the named Parquet, the codebook and the source rows, so the xlsx and the
-    # bundle have their jobs now.
-    assert _sql(
-        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1",
-        kept + ":%",
-    ) == [("bundle", "pending"), ("xlsx", "pending")]
-    for recorded in version.files.values():
-        assert (rig.files.pinned.root / recorded.object_name).is_file()
+    # The row has the build's facts beside the files the migration wrote, which its facts still
+    # state, and no file job.
+    assert version.files == migrated.files
+    assert version.facts["files"] == migrated.facts["files"]
+    assert version.facts["series"] != migrated.facts["series"]
+    assert _sql("SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%") == []
+    pinned = [path for path in (rig.files.pinned.root / kept).rglob("*") if path.is_file()]
+    assert {str(path.relative_to(rig.files.pinned.root)) for path in pinned} == {
+        recorded.object_name for recorded in migrated.files.values()
+    }
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -466,6 +469,23 @@ def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path
     served = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{kept}")
     assert served.status_code == 200, served.text
     assert served.json()["release"] == built["release"]
+
+
+def test_a_rebuild_replaces_the_files_of_a_migrated_version_that_lost_one(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    migrated = _migrated_before_any_build(store, rig)
+    (rig.files.pinned.root / migrated.files["parquet"].object_name).unlink()
+
+    rebuilt = rig.post(body=json.dumps({"rebuild": migrated.version_id}))
+
+    assert rebuilt.status_code in (200, 201), rebuilt.text
+    with store.transaction() as tx:
+        version = v2.get_version(tx, migrated.version_id)
+    assert version is not None and version.release
+    assert set(version.files) == {"parquet", "data", "csv", "codes"}
+    for recorded in version.files.values():
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
 
 
 def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(

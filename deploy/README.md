@@ -232,9 +232,11 @@ A dispatched rollback needs a target built from the current layout, with the `df
 
 A target older than the `dfo_data_tools` package keeps its catalogue and graph release modules at the top level (`origin_catalogue`, `graph_release`), and the dispatch refuses it with `rollback_target_layout`. Roll back to such a commit by hand, from an image a deploy of it pushed: freeze pushes to the branch and disable the caller as [Keeping a manual rollback](#keeping-a-manual-rollback) describes, then move the worker, the apis service and the three scheduled jobs with the commands in [Rollback floor for account callers](#rollback-floor-for-account-callers), with `OLDER_SHA` the target. The hand move runs no compatibility check. Such a target predates v2, so it cannot run beside a store that any of the six events above has reached.
 
-Run these operator commands on the image that serves, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`.
+Run these operator commands on the image that serves, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map`, `admin prove-ops` and `admin write-names`.
 
 Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
+
+The compatibility check lets a rollback reach an image that records no named Parquet, the `data` entry of a version's `files`. That image serves the stored versions and loses none, with three differences. Route 8 and route 10 list `data` among a version's `files`, and the link it gives, `/data?format=data`, answers `400 request_invalid`. `format=parquet` answers the canonical frame, whose cells are ids. Every version that image builds has no `data`. To see whether a version is affected, read `files` in the answer of `GET /v2/datasets/{id}/versions/{cv}`: an entry named `data` is the broken link. Stop a running `admin write-names` before the rollback, and keep the website on v1 versions while that image serves. After rolling forward, run `admin write-names` again ([Files with the names](#files-with-the-names)), since the JSON rows of the versions built in between answer `503` until it has.
 
 A charged `hold` row (migration `1013`) that a rollback ends leaves its units spent. The account's allowance for that UTC day is lost, and nothing refunds it after the roll forward.
 
@@ -848,6 +850,37 @@ A rollback after the `/v2` revision has served takes the steps of dfo-ai's "Roll
    ```
 
 Before rolling forward again, put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
+
+### Files with the names
+
+A build writes four files for a version: the canonical Parquet, the named Parquet (recorded as `data`), the CSV and the codebook. A version kept by `admin migrate-pins` or `admin backfill-cited-frames` has the canonical Parquet and a CSV with empty names, and a version built by an image that writes no named Parquet lacks it too. While a version has no `data`, its `format=json`, `format=parquet` and `format=xlsx` answer `503 service_unavailable` with cause `file_pending`. No build fills it: a later build of the same rows leaves the version's files as they are. `admin write-names` does, for working and kept copies alike.
+
+At the cutover, run it as a step of its own after `ai` reopens and before the website starts to read v2 versions. The website must not read v2 versions until a run has finished with exit status 0, since the JSON rows it draws from answer `503` until then. `ai` reads stored versions as `format=frame`, which every version serves, so it need not wait. The service owner approves the run. Run it on the image that serves, with `--dry-run` first:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,write-names,--dry-run
+```
+
+The dry run reads the canonical Parquet of every unexpired version without `data` and checks its SHA-256. It writes nothing and reads no label from the graph. Then run it without the flag:
+
+```sh
+gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" \
+  --wait --args=admin,write-names
+```
+
+For each version the run writes the named Parquet, the CSV and the codebook with the names the graph gives now, cancels its live xlsx and bundle jobs and queues new ones, which the five-minute `recover` schedule dispatches. It deletes no version and changes no id, row of data, expiry or `hold` row. Each version commits alone, so an execution that is cancelled or reaches the job's timeout is started again with the same command and goes on with the versions that are left.
+
+Each run ends with one `datasets_names_written` line:
+
+- `working` and `kept` count the versions it found without `data`, by the copy their files are read from. A run that finds none reads 0 and 0.
+- `written` counts those that have it now, or that a real run would write when `dry_run` is true.
+- `withdrawn` and `expired` count versions no route serves. They do not fail the run.
+- `unreadable` counts versions whose canonical Parquet is gone, has other bytes than its record or is no canonical frame.
+- `names_unread` counts versions whose graph read failed. Only a real run can count one, so a dry run reads 0.
+- `failed` counts versions left by any other error, such as a build that replaced the version's files during the run.
+
+The command exits 1 when `unreadable`, `names_unread` or `failed` is above 0, and writes one `datasets_names_unwritten` line for each such version with its `version_id`, `reason` and `detail`. Run it again for `names_unread` and `failed`. An `unreadable` version stays so on every run. When its object is gone, `POST /v2/datasets/{id}/versions` with the body `{"rebuild": "cv_..."}` writes all four files, provided the sources still give the same rows. Otherwise take the version to the apis service owner before the website reads v2 versions. The step is done when a run without the flag exits 0.
 
 ### The component pass reads labels
 
