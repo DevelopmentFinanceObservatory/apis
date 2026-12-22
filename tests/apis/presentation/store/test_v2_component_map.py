@@ -907,6 +907,7 @@ def test_admin_withdrawal_blocks_legacy_reader_rollback_after_release(presentati
         ("precondition_rows", "1003_component_withdrawal.sql"),
         *_MAPPED,
         _WITHDRAWALS,
+        ("operator_withdrawals_present", "withdrawn_components_and_inputs_in_shares"),
     ]
 
 

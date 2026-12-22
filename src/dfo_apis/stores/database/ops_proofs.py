@@ -97,65 +97,41 @@ def trace_frames(
     tx: Transaction, frames: Set[tuple[str, str]], versions: Set[VersionReference]
 ) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """Two sets of the analysis `frames`, each an `ops_` id with its `ocv_`. The first has those
-    whose stored recipe reads one of `versions`, or reads another analysis frame that does. The
-    second has the others that cannot be judged: such a recipe is not stored, or does not name the
-    version of each root."""
-    roots: dict[tuple[str, str], set[tuple[str, str]]] = {}
-    unread: set[tuple[str, str]] = set()
-    pending = set(frames)
-    while pending:
-        datasets, held = zip(*sorted(pending), strict=True)
-        roots.update({frame: set() for frame in pending})
-        rows = tx.fetch_all(
-            "SELECT r.subject_id, r.content_version, root -> 'dataset' ->> 'spec_id' AS dataset, "
-            "root -> 'dataset' ->> 'content_version' AS version "
-            "FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version) "
-            "JOIN datasets.frame_recipe r "
-            "ON r.subject_id = frame.dataset AND r.content_version = frame.version, "
-            "jsonb_path_query(r.recipe, '$.roots[*]') AS root",
-            (list(datasets), list(held)),
-        )
-        for row in rows:
-            frame = (cast(str, row["subject_id"]), cast(str, row["content_version"]))
-            if row["dataset"] is not None and row["version"] is not None:
-                roots[frame].add((cast(str, row["dataset"]), cast(str, row["version"])))
-            else:
-                unread.add(frame)
-        unread |= {frame for frame in pending if not roots[frame]}
-        read = {root for frame in pending for root in roots[frame]}
-        pending = {root for root in read if root[1].startswith("ocv_")} - roots.keys()
-
-    def reading(found: set[tuple[str, str]]) -> set[tuple[str, str]]:
-        """`found` and every frame that reads one of them, at any depth."""
-        while more := {
-            frame for frame, read in roots.items() if frame not in found and read & found
-        }:
-            found = found | more
-        return found
-
-    computed = reading(
-        {
-            frame
-            for frame, read in roots.items()
-            if any(root in versions or root[1] in versions for root in read)
-        }
-    )
-    return computed & frames, (reading(unread) - computed) & frames
+    computed, at any depth, from one of `versions` (`recipe_roots_of`). The second has the others
+    that cannot be judged, since the store cannot name the inputs of the frame, or of an analysis
+    it was computed from (`frames_without_inputs`)."""
+    roots = recipe_roots_of(tx, frames)
+    computed = {
+        frame
+        for frame, read in roots.items()
+        if any(root in versions or root[1] in versions for root in read)
+    }
+    read = {frame: {frame} | found for frame, found in roots.items()}
+    analyses = {pair for pairs in read.values() for pair in pairs if pair[1].startswith("ocv_")}
+    unnamed = frames_without_inputs(tx, analyses)
+    return computed, {frame for frame, pairs in read.items() if pairs & unnamed} - computed
 
 
-def recipe_roots_of(tx: Transaction, frame: tuple[str, str]) -> set[tuple[str, str]]:
-    """Every version the analysis `frame`, an `ops_` id with its `ocv_`, was computed from, and
-    those its analysis roots were, at any depth. A frame's versions are the roots of its recipe
-    and the inputs its version record lists (`input_content_versions`), which a frame stored
-    without a recipe has too. The record names an input by its version alone, so an input gives
-    a pair for each dataset recorded at that version, or one with an empty dataset for none.
-    `frames_without_inputs` says which frames neither covers."""
+def recipe_roots_of(
+    tx: Transaction, frames: Set[tuple[str, str]]
+) -> dict[tuple[str, str], set[tuple[str, str]]]:
+    """For each of the analysis `frames`, an `ops_` id with its `ocv_`, every version it was
+    computed from, and those its analysis roots were, at any depth. A frame's versions are the
+    roots of its recipe and the inputs its version record lists (`input_content_versions`), which
+    a frame stored without a recipe has too. The record names an input by its version alone, so an
+    input gives a pair for each dataset recorded at that version, or one with an empty dataset for
+    none. `frames_without_inputs` says which frames neither covers. One statement reads them all."""
+    roots: dict[tuple[str, str], set[tuple[str, str]]] = {frame: set() for frame in frames}
+    if not frames:
+        return roots
+    datasets, versions = zip(*sorted(frames), strict=True)
     rows = tx.fetch_all(
         """
-        WITH RECURSIVE root(dataset, version) AS (
-            SELECT %s::text, %s::text
+        WITH RECURSIVE root(frame_dataset, frame_version, dataset, version) AS (
+            SELECT dataset, version, dataset, version
+            FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
             UNION
-            SELECT read.dataset, read.version
+            SELECT frame_dataset, frame_version, read.dataset, read.version
             FROM root CROSS JOIN LATERAL (
                 SELECT named -> 'dataset' ->> 'spec_id',
                     named -> 'dataset' ->> 'content_version'
@@ -170,11 +146,16 @@ def recipe_roots_of(tx: Transaction, frame: tuple[str, str]) -> set[tuple[str, s
                 WHERE v.subject_id = root.dataset AND v.content_version = root.version
             ) AS read(dataset, version)
         )
-        SELECT dataset, version FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
+        SELECT * FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
         """,
-        frame,
+        (list(datasets), list(versions)),
     )
-    return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows} - {frame}
+    for row in rows:
+        frame = (cast(str, row["frame_dataset"]), cast(str, row["frame_version"]))
+        root = (cast(str, row["dataset"]), cast(str, row["version"]))
+        if root != frame:
+            roots[frame].add(root)
+    return roots
 
 
 def frames_without_inputs(tx: Transaction, frames: Set[tuple[str, str]]) -> set[tuple[str, str]]:
@@ -265,4 +246,5 @@ __all__ = [
     "insert_proven_mapping",
     "recipe_roots_of",
     "recipes_of",
+    "trace_frames",
 ]

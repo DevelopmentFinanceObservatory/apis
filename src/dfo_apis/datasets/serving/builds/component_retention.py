@@ -9,14 +9,14 @@ fence and checks the reserved attempt and active component in that transaction.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date
 from functools import partial
 from typing import Literal, cast
 
 from dfo_apis.datasets.serving.builds import keeping, permanent_bytes
-from dfo_apis.datasets.serving.operations.jobs import insert_pass_job
+from dfo_apis.datasets.serving.operations.jobs import insert_pass_job, pass_fingerprint
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import component_counts, component_live, v2_versions
 from dfo_apis.stores.database.component_counts import Count
@@ -480,6 +480,104 @@ def _update_live_subscription(
         insert_pass_job(
             tx, dataset=dataset_id, version_id=latest, kind="component_pass", rewind_to=cursor - 1
         )
+
+
+@dataclass(frozen=True, slots=True)
+class SlotMoves:
+    """The live slots a takedown need not withdraw. The component pass moves the `moving` ones.
+    It could move the `unscheduled` ones too, but no pass is scheduled
+    (`component_live.scheduling_enabled`), so a takedown withdraws them."""
+
+    moving: frozenset[str] = frozenset()
+    unscheduled: frozenset[str] = frozenset()
+
+
+def moving_components(
+    tx: Transaction,
+    component_ids: Collection[str],
+    *,
+    versions: Collection[str],
+    job: Literal["add", "plan", "live"],
+) -> SlotMoves:
+    """Which of the live `component_ids`, drawn on one of the `versions` a takedown withdraws, the
+    component pass can move to their dataset's head. The head must stand and be none of
+    `versions`, and the pass must not have tried it: neither fallen back on it (`checked_on`) nor
+    completed a job for it since the withdrawal. A job that failed did not try every slot, so it
+    is queued again.
+
+    `add` adds the pass job of each head, or joins the live one. `plan` answers as `add` would and
+    writes nothing, before the withdrawal too. With `live` only a component whose job is live is
+    `moving`. No job is added while passes are not scheduled."""
+    if not component_ids or not component_live.present(tx):
+        return SlotMoves()
+    scheduled = component_live.scheduling_enabled()
+    rows = tx.fetch_all(
+        "SELECT s.component_id, s.pass_id, s.dataset_id, s.drawn_on, "
+        "d.latest_version AS head "
+        "FROM datasets.component_live_subscription s "
+        "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id "
+        "WHERE s.component_id = ANY(%s) AND s.drawn_on = ANY(%s) "
+        "AND d.latest_version <> ALL(%s) AND s.checked_on IS DISTINCT FROM d.latest_version "
+        "ORDER BY s.dataset_id, s.pass_id",
+        (list(component_ids), list(versions), list(versions)),
+    )
+    heads = [cast(str, row["head"]) for row in rows]
+    withdrawn_at = {
+        withdrawal.version_id: withdrawal.withdrawn_at
+        for withdrawal in v2_versions.withdrawals_of(tx, [*heads, *versions])
+    }
+    movable: set[str] = set()
+    added: set[tuple[str, str]] = set()
+    for row in rows:
+        dataset, head = cast(str, row["dataset_id"]), cast(str, row["head"])
+        if head in withdrawn_at:
+            continue
+        if (dataset, head) not in added:
+            # With no withdrawal yet, no job has completed since it.
+            found = tx.fetch_one(
+                "SELECT count(*) FILTER (WHERE state IN ('pending', 'running')) > 0 AS live, "
+                "coalesce(max(updated_at) FILTER (WHERE state = 'done') "
+                "> %s::timestamptz, false) AS tried "
+                "FROM datasets.operation WHERE dataset = %s AND fingerprint = %s",
+                (
+                    withdrawn_at.get(cast(str, row["drawn_on"])),
+                    dataset,
+                    pass_fingerprint(head, kind="component_pass"),
+                ),
+            )
+            assert found is not None
+            if not found["live"] and (found["tried"] or (scheduled and job == "live")):
+                continue
+            if scheduled and job == "add":
+                # The first row of a dataset has its lowest cursor, so the job visits them all.
+                insert_pass_job(
+                    tx,
+                    dataset=dataset,
+                    version_id=head,
+                    kind="component_pass",
+                    rewind_to=cast(int, row["pass_id"]) - 1,
+                )
+                added.add((dataset, head))
+        movable.add(cast(str, row["component_id"]))
+    found_slots = frozenset(movable)
+    return SlotMoves(moving=found_slots) if scheduled else SlotMoves(unscheduled=found_slots)
+
+
+def waiting_components(tx: Transaction, versions: Collection[str]) -> list[str]:
+    """The live components drawn on a version withdrawn before, in a dataset whose head is one of
+    the `versions` a takedown withdraws. The component pass cannot move them there any more, so
+    they wait for the dataset's next build."""
+    if not versions or not component_live.present(tx):
+        return []
+    rows = tx.fetch_all(
+        "SELECT s.component_id, s.drawn_on FROM datasets.component_live_subscription s "
+        "JOIN datasets.v2_dataset d ON d.dataset_id = s.dataset_id "
+        "WHERE d.latest_version = ANY(%s) AND s.drawn_on <> ALL(%s) ORDER BY s.component_id",
+        (list(versions), list(versions)),
+    )
+    drawn_on = {cast(str, row["drawn_on"]) for row in rows}
+    withdrawn = {each.version_id for each in v2_versions.withdrawals_of(tx, sorted(drawn_on))}
+    return [cast(str, row["component_id"]) for row in rows if row["drawn_on"] in withdrawn]
 
 
 def _finish_reservation(
