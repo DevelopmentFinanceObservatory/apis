@@ -16,11 +16,13 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
 import yaml
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import (
     PROMPT,
     Target,
@@ -39,7 +41,9 @@ from search.engine.entry.parsed import (
 from search.engine.entry.parsed_fields import negated_words
 from search.engine.entry.parser_parts import parsed_sources_alone, read_parser_query
 from search.engine.entry.parser_read import clamped
+from search.engine.region.result import RegionResult, with_dropped_open_roles
 from search.engine.region.state import PartExclusions
+from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.fixtures import PINNED_DATE
 from tests.fixtures.keys import fixture_key
 
@@ -210,9 +214,28 @@ def _misses(read: InterpretedPart, repost: InterpretedPart) -> set[str]:
     return names
 
 
+def _role_note(part: InterpretedPart) -> list[str]:
+    """What `part` says of its open roles where a series that declares none answers it."""
+    region = RegionResult(
+        variable_text=part.variable_text,
+        status="definite",
+        specs=(make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN"),),
+        no_data_reason=None,
+        warnings=(),
+        timing_by_step={},
+        answered_roles=("observationAbout",),
+    )
+    noted = with_dropped_open_roles(region, part.open_axes, giving_role=part.giving_role)
+    return [
+        departure_text(fact, family=None, shows_data=True)
+        for fact in noted.departure_facts.values()
+    ]
+
+
 def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
-    """Over every recorded reading, about 6 seconds."""
-    read_count = compared = 0
+    """Over every recorded reading, about 6 seconds. A repost also states the same note on the
+    donors or creditors a series does not mark."""
+    read_count = compared = noted = 0
     misses: collections.Counter[str] = collections.Counter()
     for reader, query, target in _readings():
         read_count += 1
@@ -228,7 +251,11 @@ def test_a_restatement_reposted_reads_as_its_reader_read_it() -> None:
         compared += 1
         for read, again in zip(request.parts, repost.parts, strict=True):
             misses.update(_misses(read, again))
+            if note := _role_note(read):
+                noted += 1
+                assert _role_note(again) == note, query
     assert (read_count, compared) == (_READ, _COMPARED)
+    assert noted
     assert dict(misses) == _GAPS
 
 
@@ -259,3 +286,24 @@ def test_a_part_the_normal_form_grows_past_a_cap_still_restates() -> None:
     assert QUERY_QUALIFIER_DROPPED in {warning.code for warning in part.warnings}
     (again,) = interpret_parts([part.restatement], pointer_prefixes=["/input/parts/0"]).parts
     assert again.restatement == part.restatement
+
+
+@pytest.mark.parametrize(
+    ("query", "measure", "side", "notes"),
+    [
+        ("government debt by creditor", "government debt", "origin", 1),
+        ("which countries receive the most remittances", "remittances", "destination", 0),
+    ],
+)
+def test_only_a_giving_role_the_question_words_is_noted_on_either_read(
+    query, measure, side, notes
+) -> None:
+    target = {"kind": "resolution", "parts": [{"measure": measure, "members": [side]}]}
+    request = _read("parser", query, target)
+    assert request is not None
+    (part,) = request.parts
+    assert part.open_axes == {side}
+    assert part.restatement is not None
+    (again,) = interpret_parts([part.restatement], pointer_prefixes=["/input/parts/0"]).parts
+    assert len(_role_note(part)) == notes
+    assert _role_note(again) == _role_note(part)
