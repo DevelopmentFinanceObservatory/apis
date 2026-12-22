@@ -51,6 +51,7 @@ from dataclasses import dataclass, field, replace
 from typing import cast
 
 from dfo_apis.presentation.store.shares import CardRevision, ShareCard, ShareKind, card_versions
+from dfo_apis.presentation.store.v2_components import STILL_DRAWS
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 
@@ -67,6 +68,9 @@ __all__ = [
 
 # A derived frame's `ocv_` id is no `cv_`.
 _VERSION = re.compile(r"(?<![a-z])cv_[0-9a-f]{32}(?![0-9a-f])")
+
+# A version id and nothing else. A payload can have any text where a version belongs.
+_VERSION_ID = re.compile(r"o?cv_[0-9a-f]{32}")
 
 _SEARCH_PARTS = ("parts", "version_parts")
 
@@ -373,7 +377,8 @@ class AffectedShares:
     of its slots on the version, or once showed a card that drew on it. A share can be in
     several. Two lists are for a person to settle: `unnamed`, the shares with a stored card that
     names no version or an analysis frame with no stored recipe, which no takedown can judge, and
-    `computed`, those that show an analysis frame computed from the version."""
+    `computed`, those that show an analysis frame computed from the version, each with those
+    frames in `computed_frames`. A read of a share in either list still answers with its rows."""
 
     cards: list[str] = field(default_factory=list)
     whole: list[str] = field(default_factory=list)
@@ -381,6 +386,7 @@ class AffectedShares:
     text: list[str] = field(default_factory=list)
     unnamed: list[str] = field(default_factory=list)
     computed: list[str] = field(default_factory=list)
+    computed_frames: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
 
     @property
     def affected(self) -> list[str]:
@@ -443,7 +449,12 @@ def affected_shares(
             analysed.setdefault(share_id, set()).update(pairs)
     if pairs := {pair for each in analysed.values() for pair in each}:
         computed, untraced = trace(pairs)
-        found.computed = sorted(share_id for share_id, each in analysed.items() if each & computed)
+        found.computed_frames = {
+            share_id: sorted(each & computed)
+            for share_id, each in analysed.items()
+            if each & computed
+        }
+        found.computed = sorted(found.computed_frames)
         unjudged = {share_id for share_id, each in analysed.items() if each & untraced}
         found.unnamed = sorted(unjudged.union(found.unnamed))
     return found
@@ -617,7 +628,7 @@ class Drawings:
     """What draws on each version, by the reference that names it: `shares` by id, the live
     slots among them as `<share id>:<slot>`, and `components`, pages included, by id.
     `analysed` has the `ocv_` frames each share shows, by share id. `named` has the frames of
-    the datasets asked about that a share shows."""
+    the datasets asked about that a share shows, those with a well-formed version id alone."""
 
     shares: dict[VersionReference, set[str]] = field(default_factory=dict)
     live_slots: dict[VersionReference, set[str]] = field(default_factory=dict)
@@ -658,7 +669,11 @@ def find_drawings(
             for version in references & versions:
                 found.shares.setdefault(version, set()).add(share_id)
             for version in references:
-                if not isinstance(version, str) and version[0] in datasets:
+                if (
+                    not isinstance(version, str)
+                    and version[0] in datasets
+                    and _VERSION_ID.fullmatch(version[1])
+                ):
                     found.named.setdefault(version, set()).add(share_id)
         for share_id, pairs in frames.items():
             if pairs:
@@ -680,6 +695,33 @@ def _payload_references(tx: Transaction, share_id: str) -> set[VersionReference]
     return _references(row["payload"], whole=False).union(*card_versions(tx, untied).values())
 
 
+def old_cards(tx: Transaction, versions: Set[VersionReference]) -> list[str]:
+    """The v1 cards (`cmp_`) that drew on `versions` at any revision, by id, without those whose v2
+    component is withdrawn, since that closes the card too."""
+    names = sorted({v if isinstance(v, str) else v[1] for v in versions})
+    closed = ""
+    if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL"):
+        closed = (
+            "AND NOT EXISTS (SELECT 1 FROM presentation.v2_component_map m "
+            "JOIN presentation.v2_component c ON c.id = m.comp_id "
+            "WHERE m.old_id = r.component_id AND c.withdrawn_at IS NOT NULL)"
+        )
+    rows = tx.fetch_all(
+        "SELECT DISTINCT r.component_id AS id, r.stored_intent -> 'frame_ref' ->> 'spec_id' "
+        "AS dataset, r.stored_intent -> 'frame_ref' ->> 'content_version' AS version "
+        "FROM presentation.component_revision r "
+        f"WHERE r.stored_intent -> 'frame_ref' ->> 'content_version' = ANY(%s) {closed}",
+        (names,),
+    )
+    return sorted(
+        {
+            cast(str, row["id"])
+            for row in rows
+            if _frame_references(row["dataset"], row["version"]) & versions
+        }
+    )
+
+
 def _drawn_components(
     tx: Transaction, versions: Set[VersionReference]
 ) -> dict[VersionReference, set[str]]:
@@ -693,7 +735,7 @@ def _drawn_components(
             "SELECT DISTINCT c.id, NULL AS dataset, v.version_id AS version "
             "FROM presentation.v2_component_version v "
             "JOIN presentation.v2_component c ON c.id = v.comp_id "
-            "WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL",
+            f"WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL AND {STILL_DRAWS}",
             (names,),
         )
     if tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL"):

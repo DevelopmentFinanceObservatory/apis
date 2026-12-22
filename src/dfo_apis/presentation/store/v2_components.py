@@ -328,6 +328,17 @@ def can_replace_withdrawn_slot(cause: object) -> bool:
     return isinstance(cause, str) and (cause == "legacy_slot_empty" or _is_takedown(cause))
 
 
+STILL_DRAWS = """(
+    c.source_version IS NOT NULL OR c.drawn_on IS NULL OR c.drawn_on = v.version_id
+    OR NOT EXISTS (
+        SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = c.id AND m.kind = 'slot'
+    )
+)"""
+"""Whether a takedown of the version of the `v2_component_version` row `v` withdraws its component
+`c`. A live share slot counts by the version it shows now: one that showed `v` before and shows
+another version stays up. Every other component counts by every version it ever drew."""
+
+
 def hides_v1_drawing(cause: str) -> bool:
     """Whether a withdrawal of a card, or of a slot's component, closes the v1 slots showing it.
 

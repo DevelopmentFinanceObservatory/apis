@@ -67,10 +67,16 @@ object needs the delete right. Components and pages drawn on the versions, and c
 the edge, are left as they are, as the line says. `--by` names who took it down,
 `datasets-maintenance` when not given.
 
-While `DFO_TAKEDOWN_COMPONENTS` is off, the last line is `datasets_takedown_unfinished`, with what
-the run hid (`hidden`), what it left (`not_done`) and the command to repeat once components are on
-(`next`, `command`). `admin withdraw` withdraws nothing then, exits 1 and gives the same members on
-its `datasets_maintenance_failed` line. Nothing records a refused `admin withdraw`.
+The last line of a run that leaves anything undone, as every run does while
+`DFO_TAKEDOWN_COMPONENTS` is off, is `datasets_takedown_unfinished`, with counts of what the run did
+(`done`) and left (`not_done`), the steps to take (`next`) and the command to repeat (`command`).
+`admin withdraw` withdraws nothing while components are off, exits 1 and says so on its
+`datasets_maintenance_failed` line. Nothing records a refused `admin withdraw`.
+
+Every run and dry run counts the v1 cards (`cmp_`) that draw on the versions and are not withdrawn as
+`old_cards`, names them on `datasets_takedown_old_cards` lines, and exits 1 with `old_cards_unread`
+when they cannot be read. A live share slot that showed a version before and shows a clean one now is
+not withdrawn.
 
 A share keeps some cards in its stored payload. From the moment a withdrawal commits, each read
 of a share leaves out what the payload shows of that version
@@ -81,7 +87,9 @@ as withdrawn, `slots` show the version in a slot, and `text` show a notice in pl
 assistant's words, since they lost or replaced a card those words may quote (`shares_text_withheld`). Two
 lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a card
 that names no version or an `ocv_` frame with no stored recipe, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
-computed from the version. An operator reads each, and runs `take-down-share` on it or revokes the
+computed from the version. Each `computed` share is still public, and has a
+`datasets_takedown_share_still_public` line with its frames and the command that removes it. An
+operator reads each, and runs `take-down-share` on it or revokes the
 `ocv_` frame. The run exits 4 until none is left, or `--accept-unnamed` and `--accept-computed`
 name the exact counts left as they are. When the shares cannot be read, the run exits 1 with
 `shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
@@ -90,11 +98,13 @@ would withdraw, the same counts and lines, and exits as the run would for those 
 
 Every run and dry run also searches for the other stored versions that may hold the same data
 (`dfo_apis.stores.database.same_data`): other versions of the same dataset, versions of any dataset
-with an equal recorded rows digest, and versions derived from one of those. It names each on a
-`datasets_takedown_other_version` line, and the shares, live slots and components that still draw
-on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them, and finding some
-leaves the exit code as it was. The run's own line counts them: `other_versions` is 0 when the
-search ran and found none, and null, with `other_versions_unread` and exit 1, when it failed.
+with equal rows, versions derived from one of those, and the inputs of the version taken down. It
+names each on a `datasets_takedown_other_version` line, and the shares, live slots and components
+that still draw on it on `datasets_takedown_other_version_draws` lines. It withdraws none of them,
+and finding some leaves the exit code as it was. The run's own line counts them: `other_versions` is 0 when every
+search ran to its end and found none, and null otherwise. `other_versions_unread` and
+`other_version_draws_unread` name an error that exits 1. `other_versions_incomplete` names each
+search that failed or ran out of time, which leaves the exit code alone.
 `other_versions_cut` is true when more were found than were listed. No command reverses a
 takedown, as `undo` on the line says.
 
@@ -339,8 +349,9 @@ migrate-pins` kept as a v2 version that has no withdrawal, and names each such v
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
 version withdraws it. It also names each takedown whose components are not all withdrawn, with
 the command that finishes it, on one `datasets_takedowns_unfinished` line: a `WARNING`, and an
-`ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone. It
-writes one `datasets_recovered` line after every step, with the
+`ERROR` once the withdrawal is more than 24 hours old, which leaves the exit code alone.
+`unfinished_takedowns` on the line below is `not checked` when the job has no Presentation
+database user or the search raised. It writes one `datasets_recovered` line after every step, with the
 finished, expired and failed keeps, the dispatched, failed and undispatched jobs, the restarted
 and inserted file jobs, the task lookups made, failed and denied, whether the budget cut the
 run short, and the steps that raised (`failed_steps`). It exits 1 when a keep failed again, a job's task create failed, the

@@ -236,6 +236,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
     # share shows them.
     monkeypatch.setattr(upkeep, "drawn_components", lambda versions: 0)
     monkeypatch.setattr(upkeep, "shares_showing", lambda store, versions: AffectedShares())
+    monkeypatch.setattr(upkeep, "old_cards_on", lambda store, versions: [])
     monkeypatch.setattr(upkeep, "drawings_on", lambda versions, datasets: Drawings())
 
     def run(
