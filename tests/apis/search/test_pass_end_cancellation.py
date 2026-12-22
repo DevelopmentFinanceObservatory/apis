@@ -10,10 +10,12 @@ import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any, cast, override
 
 import pytest
 
+from dfo_apis.search.binding.binders.base import BindResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -172,6 +174,22 @@ def test_a_terminal_result_cancels_the_queued_walk(
     result = asyncio.run(pipeline._run_phases(state))
 
     assert result.status == "no_data"
+    assert _walk_of(state).cancelled()
+    assert pool.drain() == []
+
+
+def test_a_pass_ended_on_its_binders_doubt_cancels_the_queued_walk(
+    pool: _Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def doubt(state: ResolveState) -> None:
+        state.bind_decision = cast(BindResult, SimpleNamespace(none_first=True))
+
+    monkeypatch.setattr(pipeline, "_PHASES", (_start_walk(pool), doubt, _raises))
+    state = _state()
+    state.ends_on_doubt = True
+
+    asyncio.run(pipeline._run_phases(state))
+
     assert _walk_of(state).cancelled()
     assert pool.drain() == []
 

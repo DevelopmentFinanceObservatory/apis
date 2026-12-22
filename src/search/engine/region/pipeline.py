@@ -1274,7 +1274,7 @@ def _defaulted_facts(
     reads DAC2a's net ODA, and IATI answers with its gross disbursements."""
     if second.status != "definite":
         return (), f"kept:{second.status}/{second.no_data_reason}"
-    if state.bind_decision is not None and state.bind_decision.none_first:
+    if _pick_doubted(state):
         return (), "kept:doubted"
     ours = elected_measure_values(first.shape_draft, first.bindings)
     theirs = elected_measure_values(state.shape_draft, state.bindings)
@@ -1431,6 +1431,13 @@ async def _fill_gap(
     `result` standing with a cut read noted, so no cache stores it, and a `no_data` one marked
     `RegionResult.source_unsearched`. Cancellation propagates. The UN pass does not
     send any events: the frame, shape and step events on the stream describe our pass.
+
+    After a doubted answer of ours, a UN pass whose binder doubts its pick too ends after its
+    bind (`ResolveState.ends_on_doubt`), since `result` stands whatever it would read. That
+    pass is complete: it adds no warning, and leaves the part cacheable and undegraded. It
+    runs in full where `result` rests on a measure the words do not name
+    (`RegionResult.elected_measure_unnamed`), since whether the UN answer does too is read
+    from its specs.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
@@ -1473,6 +1480,9 @@ async def _fill_gap(
     state = un_state(bound)
     state.rcl = first.rcl
     state.shapes_found = shapes
+    # `result.elected_measure_unnamed` holds only if the words do not name the UN answer's
+    # measure either, which is read from the specs of a pass that runs to its end.
+    state.ends_on_doubt = doubted and not result.elected_measure_unnamed
     t0 = now_ms()
     try:
         async with asyncio.timeout(None if bound is None else bound - time.monotonic()):
@@ -1496,16 +1506,17 @@ async def _fill_gap(
             dataclasses.replace(result, source_unsearched=result.status == "no_data")
         )
     un_elected = state.shape_draft
+    un_doubted = _pick_doubted(state)
+    ended = state.ends_on_doubt and un_doubted
     _log_gap_fill(
         first,
         result,
-        un_pass=f"ran:{second.status}/{second.no_data_reason}",
+        un_pass="ended:doubted" if ended else f"ran:{second.status}/{second.no_data_reason}",
         un_ms=now_ms() - t0,
     )
     un_score = None if un_elected is None else un_elected.measured_score
     un_weak = _representative_score_is_weak(un_score)
     displaces_alternate = result.alternate_match is None or (un_elected is not None and not un_weak)
-    un_doubted = state.bind_decision is not None and state.bind_decision.none_first
     answers = (
         second.status in ("definite", "candidates")
         and displaces_alternate
@@ -1553,17 +1564,21 @@ async def _fill_gap(
     )
 
 
+def _pick_doubted(state: ResolveState) -> bool:
+    """Whether the pass `state` ran has bound, and its binder rated "none of the shapes"
+    above its pick (`BindResult.none_first`). Only the bind writes that rating."""
+    return state.bind_decision is not None and state.bind_decision.none_first
+
+
 def _doubted(result: RegionResult, first: ResolveState) -> bool:
     """Whether our pass's `result` answers on a pick its binder rated "none of the shapes"
     above (`BindResult.none_first`), on the resolution without party words
     (`ResolveState.party_words_off`). A UN answer binds no party, so on the resolution with
     them it could only fail `binds_each_party` and send the part to the other one."""
-    decision = first.bind_decision
     return (
         result.status in ("definite", "candidates")
         and first.party_words_off
-        and decision is not None
-        and decision.none_first
+        and _pick_doubted(first)
     )
 
 
@@ -1643,7 +1658,8 @@ def _log_gap_fill(
 ) -> None:
     """One line per part: our pass's status, the pool of the shape it elected
     (`ShapeDraft.pool`, `-` when it elected none), what the UN pass did (why it was
-    skipped, or the status it reached and its time), whether our pass's bind asked
+    skipped, `ended:doubted` when it ended after its bind (`ResolveState.ends_on_doubt`), or
+    the status it reached, and its time), whether our pass's bind asked
     (`_UniversalBindOutput.ask`), which its status alone does not show once a declined
     reading or a source-named term refuses in its place, whether our pass's menu included
     the UN pool (`ResolveState.un_pool`), and whether its binder doubted its answer
@@ -1733,7 +1749,11 @@ async def _run_phases(state: ResolveState) -> RegionResult:
     (`phase_election.judge_coverage`): when materialisation has read the answer, or
     before a refusal returned once the bindings are final is first judged. Each candidate
     offered beside or in place of it is judged on its read at assembly
-    (`phase_election.judge_answer_coverage`)."""
+    (`phase_election.judge_answer_coverage`).
+
+    A pass told to end on its binder's doubt (`ResolveState.ends_on_doubt`) ends there as
+    `variable_not_resolved`, before it elects, with its timing and model usage. That refusal
+    is no answer to serve: the caller has one that stands over it."""
     scoped = False
     settled = False
     unbooked: dict[str, int] = {}
@@ -1785,6 +1805,11 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                 )
                 if result is None:
                     settled = settled or phase is _phase_settle
+                    if state.ends_on_doubt and _pick_doubted(state):
+                        ended = state.no_data("variable_not_resolved", llm_usage=state.var_usage)
+                        return dataclasses.replace(
+                            ended, timing_by_step={**ended.timing_by_step, **unbooked}
+                        )
                 else:
                     # Only a vetted election can report qualifier matches: earlier terminals
                     # may include pre-bind candidates without a forced binding or elected shape.

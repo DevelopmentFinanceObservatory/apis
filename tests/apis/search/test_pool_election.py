@@ -28,8 +28,14 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
 from dfo_apis.search.families.shape import Pool, ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.models.doors.request import ParsedQuantity
-from dfo_apis.search.models.doors.response import NoDataPart
+from dfo_apis.search.models.doors.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ParsedQuantity,
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import NoDataPart, ResolveResponse
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
@@ -41,15 +47,29 @@ from dfo_apis.search.retrieval.clients.graph import (
     UnRefused,
 )
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
+from dfo_apis.search.runtime.errors import (
+    DefaultScopeIndexSourcedError,
+    GraphCapExceededError,
+    GraphInfraError,
+)
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.v2.answer.projection import project, projection_context, refusal_code
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.conjoin import assemble_region
-from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, StepEvent
+from search.engine.events import (
+    DoneEvent,
+    Event,
+    EventSink,
+    FrameEvent,
+    ResponseEvent,
+    SentenceEvent,
+    StepEvent,
+)
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates
 from search.engine.region.pipeline import resolve_variable
@@ -58,6 +78,7 @@ from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPoo
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader, offline_events
 from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_ids_index_sourcing import crs_shape
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -405,6 +426,197 @@ def test_a_doubted_answer_reaches_the_un_shape_its_menu_left_unseated(
     result = resolve(graph, llm=ElectLLM(_UN))
 
     assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
+
+
+class _LoggedGraph(FakeGraph):
+    """Records the name of every public method called on it."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.calls: list[str] = []
+
+    def __getattribute__(self, name: str):
+        value = super().__getattribute__(name)
+        if not name.startswith("_") and callable(value):
+            self.calls.append(name)
+        return value
+
+
+def _doubt_ours(
+    monkeypatch, *, un_doubted: bool, at_un_bind: Callable[[], None] = lambda: None
+) -> None:
+    """Our binder doubts its pick (`BindResult.none_first`), and the UN pass's when
+    `un_doubted`. `at_un_bind` runs as the UN pass's bind answers."""
+    bind = GeminiBinder.bind
+
+    async def doubting(self, request, *, llm):
+        result, usage = await bind(self, request, llm=llm)
+        if request.pool == "un_system":
+            at_un_bind()
+        return dataclasses.replace(result, none_first=request.pool == "ours" or un_doubted), usage
+
+    monkeypatch.setattr(GeminiBinder, "bind", doubting)
+
+
+@pytest.mark.parametrize("un_doubted", [True, False], ids=["un-doubted", "un-undoubted"])
+def test_a_doubted_un_pass_reads_nothing_after_its_bind(
+    monkeypatch, caplog, un_doubted: bool
+) -> None:
+    """Our binder doubts its pick of our literacy rate, so the UN pass runs. Where its
+    binder doubts its pick too, no phase and no graph read follows its bind, and our answer
+    stands as a finished search's, with the model usage of both binds. Where it does not,
+    the UN pass reads on and its answer stands."""
+    graph = _graph(data=(OURS, _UN), cls=_LoggedGraph)
+    llm = ElectLLM(_UN)
+    reads_at_un_bind: list[int] = []
+    phases_after: list[str] = []
+    enter_phase = pipeline.enter_phase
+
+    def entering(name: str, **kwargs) -> None:
+        if reads_at_un_bind and kwargs.get("pool") == "un_system":
+            phases_after.append(name)
+        enter_phase(name, **kwargs)
+
+    _doubt_ours(
+        monkeypatch,
+        un_doubted=un_doubted,
+        at_un_bind=lambda: reads_at_un_bind.append(len(graph.calls)),
+    )
+    monkeypatch.setattr(pipeline, "enter_phase", entering)
+
+    with caplog.at_level(logging.INFO, logger=pipeline.__name__):
+        result = resolve(graph, llm=llm)
+
+    (at_bind,) = reads_at_un_bind
+    assert _named(llm, _UN) == [False, True]
+    assert result.status == "definite"
+    assert result.llm_usage == {"input_tokens": 2, "output_tokens": 2, "cached_tokens": 0}
+    if un_doubted:
+        assert elected_stat_vars(result) == [OURS]
+        assert (phases_after, graph.calls[at_bind:]) == (["end_related_reads"], [])
+        assert " un_pass=ended:doubted " in _gap_fill_line(caplog)
+        assert not (result.search_unfinished or result.source_unsearched or result.degraded)
+        assert "un_system_unavailable" not in _codes(result)
+    else:
+        assert elected_stat_vars(result) == [_UN]
+        assert "outcome" in phases_after and graph.calls[at_bind:]
+        assert " un_pass=ran:definite/None " in _gap_fill_line(caplog)
+
+
+def _literacy_graph(cls: type[FakeGraph] = FakeGraph) -> FakeGraph:
+    """Our literacy rate and the UN's, both with data at Kenya and both named "Literacy
+    rate", so no word of the query is left for the stated-words read."""
+    return _graph(
+        data=(OURS, _UN),
+        cls=cls,
+        nodes={
+            **NODES,
+            OURS: _with_name(sv_node(OURS, meas_prop="literacyRate"), "Literacy rate"),
+            _UN: _with_name(sv_node(_UN, population_type=_UN, meas_prop="value"), "Literacy rate"),
+        },
+    )
+
+
+@pytest.mark.parametrize("un_doubted", [True, False], ids=["un-doubted", "un-undoubted"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(DefaultScopeIndexSourcedError("scope"), id="default-scope-index-sourced"),
+        pytest.param(RateTableInvalidError("table"), id="rate-table-invalid"),
+        pytest.param(UpstreamVersionChangedError("moved"), id="upstream-version-changed"),
+    ],
+)
+def test_a_refusal_after_the_un_bind_refuses_the_request_only_when_undoubted(
+    monkeypatch, error: Exception, un_doubted: bool
+) -> None:
+    """The UN pass's materialise refuses the whole request. An undoubted UN pass reaches it
+    and the refusal propagates; a doubted one ends at its bind, so our answer stands."""
+    materialise = pipeline._phase_materialise
+
+    async def refusing(state: ResolveState) -> RegionResult | None:
+        if state.pool == "un_system":
+            raise error
+        return await materialise(state)
+
+    monkeypatch.setattr(
+        pipeline,
+        "_PHASES",
+        tuple(refusing if phase is materialise else phase for phase in pipeline._PHASES),
+    )
+    _doubt_ours(monkeypatch, un_doubted=un_doubted)
+    graph = _literacy_graph()
+
+    if un_doubted:
+        assert elected_stat_vars(resolve(graph, llm=ElectLLM(_UN))) == [OURS]
+    else:
+        with pytest.raises(type(error)):
+            resolve(graph, llm=ElectLLM(_UN))
+
+
+class _FailingGraph(FakeGraph):
+    """Fails every observation facet read once `down` is set."""
+
+    down = False
+
+    def observation_facets(self, **kwargs):
+        if self.down:
+            raise GraphInfraError("the facet read failed", upstream_status=503)
+        return super().observation_facets(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("un_doubted", "reads_fail", "elected", "stored"),
+    [
+        pytest.param(True, True, OURS, True, id="un-doubted"),
+        pytest.param(False, True, OURS, False, id="un-undoubted"),
+        pytest.param(False, False, _UN, True, id="un-undoubted-reads-served"),
+    ],
+)
+def test_an_answer_is_stored_when_the_failing_reads_follow_a_doubted_un_bind(
+    monkeypatch, un_doubted: bool, reads_fail: bool, elected: str, stored: bool
+) -> None:
+    """Every facet read after the UN pass's bind fails. A doubted UN pass makes none, so the
+    response cache stores our answer and serves the next request without a bind. An
+    undoubted one loses its reads, so the part states `un_system_unavailable` and no layer
+    stores it."""
+    graph = _literacy_graph(_FailingGraph)
+    _doubt_ours(
+        monkeypatch,
+        un_doubted=un_doubted,
+        at_un_bind=lambda: setattr(graph, "down", reads_fail),
+    )
+    cache = ResponseCache()
+    llm = ElectLLM(_UN)
+    request = ResolveRequest(
+        input=ParsedInput(
+            parts=[ParsedPart(variable_text=QUERY, entities=[ParsedEntity(text="Kenya")])],
+            raw_query=f"{QUERY} in Kenya",
+        )
+    )
+
+    def ask() -> tuple[ResolveResponse, DoneEvent]:
+        graph.down = False
+        events = offline_events(
+            request,
+            graph=graph,
+            llm=llm,
+            response_cache=cache,
+            materialise_graph=member_walk_reader(graph),
+        )
+        done = events[-1]
+        assert isinstance(done, DoneEvent)
+        return next(e.response for e in events if isinstance(e, ResponseEvent)), done
+
+    response, done = ask()
+
+    (part,) = response.parts
+    assert [sv.ref.ref for sv in part.spec.resolved.members] == [elected]
+    assert not done.degraded_leg
+    assert ("un_system_unavailable" in {w.code for w in part.warnings}) is not stored
+    assert (cache.stats().entries > 0) is stored
+    binds = len(llm.prompts)
+    ask()
+    assert (len(llm.prompts) == binds) is stored
 
 
 @pytest.mark.parametrize("nominated", [True, False], ids=["nominated", "not-nominated"])
@@ -1151,7 +1363,8 @@ def _fill(
     `trailing`, each pass's result holds a pending observations task, and `trailing` maps
     "ours" and "un" to whether `_fill_gap` cancelled it. `un_score` is the measured
     score of the shape the UN pass elects; it elects one when `un_elected`, which defaults
-    to whether `un_score` is given."""
+    to whether `un_score` is given. A UN pass told to end on its binder's doubt
+    (`ResolveState.ends_on_doubt`) returns the refusal such a pass ends on, not `un`."""
     ran: list[list[ShapeDraft]] = []
 
     async def fill() -> RegionResult:
@@ -1197,6 +1410,15 @@ def _fill(
             ran.append(state.shapes_found)
             if isinstance(un, Exception):
                 raise un
+            if state.ends_on_doubt and un_doubted:
+                return dataclasses.replace(
+                    un,
+                    status="no_data",
+                    no_data_reason="variable_not_resolved",
+                    specs=(),
+                    no_measure_matched=False,
+                    elected_measure_unnamed=False,
+                )
             return un
 
         with pytest.MonkeyPatch.context() as patch:
@@ -1268,6 +1490,32 @@ def test_no_measure_matched_only_where_neither_pass_found_one(
     assert ran is not None
     assert chosen.status == "no_data"
     assert (chosen.no_measure_matched or chosen.elected_measure_unnamed) is matched
+
+
+@pytest.mark.parametrize("un_unnamed", [True, False])
+@pytest.mark.parametrize(
+    ("ours", "field"),
+    [
+        (_gap_result("no_data", reason="variable_not_resolved"), "no_measure_matched"),
+        (_gap_result("definite"), "elected_measure_unnamed"),
+    ],
+    ids=["no_measure_matched", "elected_measure_unnamed"],
+)
+def test_a_doubted_un_pass_still_says_whether_the_words_name_its_measure(
+    ours: RegionResult, field: str, un_unnamed: bool
+) -> None:
+    """Where our answer says the words name no measure, what the UN answer rests on decides
+    whether that holds, so the UN pass runs to its end though both binders doubt."""
+    ours = dataclasses.replace(ours, **{field: True})
+    un = dataclasses.replace(_gap_result("definite"), elected_measure_unnamed=un_unnamed)
+    if ours.status == "no_data":
+        un = dataclasses.replace(un, status="no_data", no_data_reason="no_observations")
+
+    chosen, ran = _fill(ours, un, ours_doubted=True, un_doubted=True)
+
+    assert ran is not None
+    assert chosen.status == ours.status
+    assert getattr(chosen, field) is un_unnamed
 
 
 @pytest.mark.parametrize("ours_offers", [False, True], ids=["ours_bare", "ours_offers"])
