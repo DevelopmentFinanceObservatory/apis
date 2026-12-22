@@ -928,6 +928,7 @@ Before rolling forward again, put the triggers back with the same job on the `/v
 
 Do these steps in this order in every environment that keeps its data:
 
+1. Keep `DFO_V2_MOUNT_COMPONENTS` off for the maintenance job, and map no real records by hand, while a mapped live card refuses a new version that lacks one of its countries. V1 drops that country and draws the rest, or, for a card that listed every country of its own version, draws every country of the new one. `recover` maps by itself wherever the setting is on.
 1. Deploy an image that has migration `1007_component_intent_fill.sql`, before `DFO_V2_MOUNT_COMPONENTS` is on for the maintenance job and before anyone runs the map by hand. An earlier image maps cards without `select.intent`. The website draws a table or key number from the intent, and moves an old link to its component page only when every item has rows and an intent.
 1. Run `admin load-id-map`, `admin migrate-pins` and `admin backfill-cited-frames`. A share that refreshed onto a frame built by v1 has no `/v2` version until the back-fill writes one, and is deferred as `frame_unmapped` before that.
 1. Run the dry run and read its counts.
@@ -945,7 +946,7 @@ A card gets its intent only once it draws alike on every frame it is shown on: i
 
 The sources and warnings of the two drawings are compared as well. A difference there is counted and does not defer the card, since `/v2` may state more about the data than v1 did.
 
-A card mapped by an earlier image gets its intent from the same command, in the revisions it already has, after the same check. Its live drawing stays on the version it last refreshed to.
+A card mapped by an earlier image gets its intent from the same command, in the revisions it already has, after the same check. Its live drawing stays on the version it last refreshed to. A live slot that has refreshed since the earlier image mapped it gets no intent once the frame it was mapped on expires: every run lists it as `unchanged` with `frame_gone`, and its link stays on the v1 page.
 
 A deferred id is unchanged: its link opens on its v1 page with the numbers it showed before. A mapped card that cannot take an intent keeps its component, and its link stays on the v1 page as well. Each later run lists it as `unchanged` until the frame is back. The command exits 1 while any id is deferred. It writes these lines, in a dry run too, where nothing is stored and `--owner-export` is not applied:
 
@@ -967,7 +968,8 @@ A deferred id is unchanged: its link opens on its v1 page with the numbers it sh
 | `version_unavailable` | The version expired or was withdrawn during the run | Run the map again |
 | `record_missing` | V1 has no stored revision for it | Leave it |
 | `failed` | An unexpected error, with its trace on `component_mapping_failed` | Read the trace |
-| `frame_gone` | The id is mapped, but an item has no rows or no intent on `/v2`, because a frame it is shown on expired or was withdrawn | Nothing. It does not change the exit code |
+| `frame_gone`, `result` `mapped` or `unchanged` | The id is mapped, but an item has no rows or no intent on `/v2`, because a frame it is shown on expired or was withdrawn | Nothing. It does not change the exit code |
+| `frame_gone`, `result` `deferred` | A share shows a card on a frame that expired or was withdrawn, and the card got its intent before the share was made, so the drawing there was not compared | Leave it. It maps once a rebuild brings the frame back |
 | `no_figures` | The id is mapped, but an item is a note or source card, which has no rows | Nothing. It does not change the exit code |
 
 ### The component pass reads labels

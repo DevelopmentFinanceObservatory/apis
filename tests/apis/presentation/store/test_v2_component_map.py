@@ -431,6 +431,31 @@ def test_a_card_gets_its_intent_only_once_every_frame_it_is_shown_on_is_checked(
 @pytest.mark.live
 @pytest.mark.usefixtures("live_database")
 @pg
+def test_a_later_share_on_a_frame_that_is_gone_waits_until_its_drawing_is_checked(
+    presentation, store, copies
+):
+    """The card has its intent already, so a page that pinned it there would draw unchecked."""
+    _card_revision(presentation, 1, _DERIVED)
+    assert _map(presentation, store, copies).deferred == 0
+    _share(presentation, "snapOneA", version=_OTHER)
+    _expire(store, _OTHER)
+    for dry_run in (True, False):
+        (outcome,) = _map(presentation, store, copies, dry_run=dry_run).outcomes
+        assert (outcome.old_id, outcome.result, outcome.code) == (
+            "snapOneA",
+            "deferred",
+            "frame_gone",
+        )
+    assert mapping.mapped_component_id(presentation, "snapOneA") is None
+
+    _expire(store, _OTHER, back=True)
+    (mapped,) = _map(presentation, store, copies).outcomes
+    assert (mapped.old_id, mapped.result, mapped.code) == ("snapOneA", "mapped", None)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
 def test_a_dry_run_counts_as_the_real_run_does_when_a_share_is_in_a_later_batch(
     presentation, store, copies
 ):

@@ -644,7 +644,13 @@ class _Mapper:
             if saved:
                 version = self.resolve(saved)
                 versions.add(version.version_id)
-                self.selection(record, kind, [(saved, version)])
+                compared = self.selection(record, kind, [(saved, version)]) is not None
+                if not compared and self.draws_from_intent(item_id, item_revision):
+                    raise MappingDeferred(
+                        "frame_gone",
+                        f"the card in slot {slot['slot']} has an intent, and its drawing on "
+                        f"{version.version_id} cannot be compared",
+                    )
             if live and (served := _frame(slot, prefix="served_") or saved):
                 target = self.slot_source(_slot_id(source, slot), source.head, served)
                 if not target.includes(source.head):
@@ -662,6 +668,19 @@ class _Mapper:
                 PageItem(id=self.slot(old_slot, source.head, card_id, card_revision, slot))
             )
         return tuple(items), tuple(saved_items), versions
+
+    def draws_from_intent(self, component_id: str, revision: int) -> bool:
+        """Whether a read draws the stored revision from its intent. A withdrawn component
+        draws nothing."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            row = tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component_revision r "
+                "JOIN presentation.v2_component c ON c.id = r.component_id "
+                "WHERE r.component_id = %s AND r.revision = %s AND c.withdrawn_at IS NULL "
+                "AND r.editing_state->'select'->'intent' IS NOT NULL",
+                (component_id, revision),
+            )
+        return row is not None
 
     def retained_page_versions(self, source: _Source) -> set[str]:
         if source.mapped_id is None or source.deleted_at is not None:

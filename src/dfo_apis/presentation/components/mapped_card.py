@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, Self, cast
 from pyarrow import ArrowInvalid
 
 from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.versions.manifests.description_facts import WARNING_DESTINATIONS
 from dfo_apis.presentation.components.row_projection import served_rows, stored_rows
 from dfo_apis.presentation.components.selection import SelectionRejected, encoded
 from dfo_apis.stores.artifacts.named import ObjectMissing
@@ -59,6 +60,7 @@ type DeferralCode = Literal[
     "kind_unsupported",
     "too_many_items",
     "frame_unmapped",
+    "frame_gone",
     "intent_unsupported",
     "drawing_refused",
     "values_differ",
@@ -116,6 +118,7 @@ _INTERNAL = frozenset({"id", "series_id", "source_ref"})
 
 _CODE_BY_KEY: Mapping[str, DeferralCode] = {
     "value": "values_differ",
+    "change": "values_differ",
     "series": "values_differ",
     "points": "values_differ",
     "rows": "values_differ",
@@ -183,8 +186,8 @@ def stated_differences(
     saved: Mapping[str, object], drawn: Mapping[str, object]
 ) -> frozenset[StatedDifference]:
     """Which statements about the data differ between two payloads. Sources compare by their
-    graph id, or by name when a payload recorded no id. Warnings compare by kind and text, or
-    by kind alone when v1 stated them as the caveats of a description."""
+    graph id, or by name when a payload recorded no id. Warnings compare by kind and text. When
+    v1 stated them as the caveats of a description, the kinds that both forms state compare."""
     old, new = _sources(saved), _sources(drawn)
     by = "ref" if all("ref" in source for source in (*old, *new)) else "name"
     found: set[StatedDifference] = set()
@@ -199,15 +202,30 @@ def stated_differences(
         }
     else:
         caveats = cast("list[Mapping[str, object]]", description.get("caveats") or [])
-        kinds = {_WARNING_OF_CAVEAT.get(cast(str, one["kind"]), one["kind"]) for one in caveats}
-        differ = kinds != {one["kind"] for one in stated}
+        kinds = {_WARNING_OF_CAVEAT.get(cast(str, one["kind"])) for one in caveats} - {None}
+        differ = kinds != {
+            one["kind"] for one in stated if one.get("code") in {None, *_CODES_WITH_CAVEAT}
+        }
     if differ:
         found.add("warnings_differ")
     return frozenset(found)
 
 
-_WARNING_OF_CAVEAT = {"break_in_series": "comparability_break"}
-"""The warning kind of each caveat kind with another name."""
+_WARNING_OF_CAVEAT = {
+    "coverage_gap": "coverage_gap",
+    "reporters_summed": "comparability_break",
+    "reporters_combined": "comparability_break",
+    "change_left_out": "change_left_out",
+}
+"""The warning kind of each caveat kind that a drawing also states as a warning. `estimated`
+has none, since a manifest states a projected deflator in its description alone."""
+
+_CODES_WITH_CAVEAT = {
+    code for code, route in WARNING_DESTINATIONS.items() if route.destination == "caveat"
+} - {"deflator_projected"} | {"currency_unmapped_omitted", "deflator_missing_omitted"}
+"""The manifest warnings that a description states as a caveat of `_WARNING_OF_CAVEAT`. It
+states the others as a step or a gap, or leaves them out. A warning about the drawing itself,
+such as a series left out, has no code."""
 
 
 def _provenance(payload: Mapping[str, object]) -> Mapping[str, object]:

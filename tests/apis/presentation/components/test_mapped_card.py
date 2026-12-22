@@ -17,6 +17,7 @@ from dfo_apis.presentation.components.mapped_card import (
     mapped_intent,
     stated_differences,
 )
+from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 
 
 def _line(**changes: object) -> dict[str, Any]:
@@ -74,6 +75,12 @@ def test_a_difference_a_reader_could_see_is_named(path, value, code):
     assert (found and found[0]) == code
 
 
+def test_a_key_number_that_gains_a_change_shows_another_figure():
+    saved = {"type": "stat_card", "value": 2}
+    drawn = {**saved, "change": {"value": 1, "basis": ["2023", "2024"]}}
+    assert drawing_difference(saved, drawn, name_of=_NAMES.get) == ("values_differ", "/change")
+
+
 def test_a_unit_that_gains_a_member_is_another_unit():
     saved = _set(_line(), "series/0/unit", {"currency": "USD"})
     drawn = _set(_line(), "series/0/unit", {"currency": "USD", "magnitude": "Million"})
@@ -117,6 +124,35 @@ def _payload(sources=(_SOURCE,), warnings=(_GAP,), **described) -> dict:
 )
 def test_what_two_drawings_state_about_their_data_is_compared_by_identity(saved, stated):
     assert stated_differences(saved, _payload()) == stated
+
+
+@pytest.mark.parametrize(
+    ("caveats", "codes", "differ"),
+    [
+        (["reporters_summed"], ["reporters_summed"], False),
+        (["reporters_combined"], ["reporters_combined"], False),
+        (["coverage_gap"], ["currency_unmapped_omitted"], False),
+        # The description states these as steps, as a gap, or not at all.
+        ([], ["facet_default_selected", "stat_vars_summed"], False),
+        ([], ["revision_unavailable", "processing_level_undeclared"], False),
+        ([], ["coverage_below_scope"], False),
+        (["estimated"], [], False),
+        ([], ["deflator_projected"], False),
+        # A series that a drawing leaves out has a warning without a code.
+        (["coverage_gap"], [None], False),
+        ([], [None], True),
+        ([], ["reporters_summed"], True),
+        (["coverage_gap"], [], True),
+    ],
+)
+def test_a_description_and_warnings_differ_only_on_what_both_can_state(caveats, codes, differ):
+    description = {"sources": [_SOURCE], "caveats": [{"kind": kind} for kind in caveats]}
+    warnings = [
+        {"kind": WARNING_KIND_BY_CODE[code], "code": code, "detail": "d"} if code else _GAP
+        for code in codes
+    ]
+    found = stated_differences({"description": description}, _payload(warnings=warnings))
+    assert found == ({"warnings_differ"} if differ else set())
 
 
 def test_a_name_the_graph_no_longer_gives_and_a_setting_v2_leaves_out_are_differences():
