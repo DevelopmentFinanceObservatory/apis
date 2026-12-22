@@ -322,7 +322,7 @@ def shows_measure_asked(spec: Spec, *, variable_text: str, measure_noun: str) ->
     names = [*bound_code_names(bound_codes), *_also_called(bound_codes)]
     shown = [measure_noun, *names, *_default_names(measure_noun)]
     return any(holds_words(variable_text, name) for name in names) and asked <= _country_words(
-        spec
+        spec, variable_text
     ).union(*(_folded(_evidence_words(name)) for name in shown))
 
 
@@ -336,13 +336,15 @@ def _default_names(noun: str) -> Iterator[str]:
                 yield from default.when_named
 
 
-def _country_words(spec: Spec) -> frozenset[str]:
-    """The adjectives and people forms of the countries `spec` binds: "German" for Germany."""
+def _country_words(spec: Spec, variable_text: str) -> frozenset[str]:
+    """The words of `variable_text` that are an adjective or people form of a country `spec`
+    binds: "German" for Germany. Only a whole form counts: "African" is not South Africa's."""
     return _folded(
         word
         for places in spec.definition.identity.entities.values()
         for place in places
         for form in ADJECTIVES.get(place.removeprefix("country/"), ())
+        if holds_words(variable_text, form)
         for word in _evidence_words(form)
     )
 

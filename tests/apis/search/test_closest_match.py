@@ -649,6 +649,20 @@ def test_words_for_german_aid_show_its_gross_disbursements(variable_text, shown)
     assert shows_measure_asked(reading, variable_text=variable_text, measure_noun=noun) is shown
 
 
+@pytest.mark.parametrize(
+    ("variable_text", "shown"), [("South African aid", True), ("African aid", False)]
+)
+def test_only_a_country_s_whole_adjective_counts_as_its_name(variable_text, shown) -> None:
+    reading = _panel_reading("crs-040", "gross disbursements (official development assistance)")
+    identity = reading.definition.identity.model_copy(
+        update={"entities": {"origin": ["country/ZAF"]}}
+    )
+    definition = reading.definition.model_copy(update={"identity": identity})
+    reading = reading.model_copy(update={"definition": definition})
+    noun = "gross ODA disbursements"
+    assert shows_measure_asked(reading, variable_text=variable_text, measure_noun=noun) is shown
+
+
 def test_rule_four_and_closest_match_read_a_split_reading_alike() -> None:
     """A shape whose two members split on the product tax basis, one including the taxes
     and one excluding them, and the reading those members serve read "GDP per capita PPP"
