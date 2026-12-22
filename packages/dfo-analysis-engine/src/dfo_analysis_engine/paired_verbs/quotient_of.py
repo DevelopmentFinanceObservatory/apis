@@ -89,6 +89,7 @@ from dfo_analysis_engine.kernel.common import (
     frame_keeping_role_types,
     require_single_stat_var,
 )
+from dfo_analysis_engine.kernel.party_totals import PartyMembers
 from dfo_analysis_engine.paired_verbs.two_sided import (
     Cells,
     Key,
@@ -316,6 +317,7 @@ def _sum_side(
     by: Sequence[str],
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
+    party_members: PartyMembers | None = None,
 ) -> SideSums:
     """`sum_side` for `side`. A composed side refuses as `_unit_part`
     refuses it (`QuotientOfSideUnitUnsupportedError`) whether its cells have
@@ -328,6 +330,7 @@ def _sum_side(
             by=by,
             pinned_unit=pinned_unit,
             numerator_by=numerator_by,
+            party_members=party_members,
         )
     except ComposedUnitSumError as exc:
         raise QuotientOfSideUnitUnsupportedError(
@@ -347,6 +350,7 @@ def run_quotient_of(
     numerator_pinned_unit: UnitCell | None = None,
     denominator_pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    party_members: PartyMembers | None = None,
 ) -> QuotientOfResult:
     """Divide `numerator_frame`'s (narrowed by `numerator_entity`) sum by
     `denominator_frame`'s (narrowed by `denominator_entity`) per matched
@@ -359,7 +363,8 @@ def run_quotient_of(
     column out raises `DenominatorByPartialError`, which
     `QuotientOfOpSpec` refuses first.
     `overlapping_reporters` names the member provenances whose accounts overlap,
-    which the result's `reporters_summed` counts.
+    which the result's `reporters_summed` counts. `party_members` is
+    `without_party_totals`'s `members`, for both sides.
     """
     numerator_by = tuple(numerator_by)
     denominator_columns = denominator_key_columns(
@@ -371,6 +376,7 @@ def run_quotient_of(
         entity=numerator_entity,
         by=numerator_by,
         pinned_unit=numerator_pinned_unit,
+        party_members=party_members,
     )
     denominator = _sum_side(
         denominator_frame,
@@ -379,6 +385,7 @@ def run_quotient_of(
         by=denominator_columns,
         pinned_unit=denominator_pinned_unit,
         numerator_by=numerator_by,
+        party_members=party_members,
     )
     refuse_untyped_key_matches(
         numerator_frame,

@@ -277,8 +277,8 @@ def _record_passes(monkeypatch: pytest.MonkeyPatch) -> list[Pass]:
     passes: list[Pass] = []
     run_phases = pipeline._run_phases
 
-    async def _recording(state: ResolveState) -> RegionResult:
-        result = await run_phases(state)
+    async def _recording(state: ResolveState, **kwargs) -> RegionResult:
+        result = await run_phases(state, **kwargs)
         passes.append((state, result))
         return result
 

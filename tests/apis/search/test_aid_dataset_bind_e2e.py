@@ -1072,14 +1072,14 @@ def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
             note_unsettled_scope("Count_Consulted")
         return stating(result, state)
 
-    async def withdrawing(state):
+    async def withdrawing(state, **kwargs):
         if not state.party_words_off and first_reading == "withdrawn":
             note_unsettled_scope("Count_Consulted")
             raise PartyReadingWithdrawn
         if not state.party_words_off and first_reading == "unsupported":
             note_unsettled_scope("Count_Consulted")
-            return dataclasses.replace(await run_phases(state), status="unsupported")
-        return await run_phases(state)
+            return dataclasses.replace(await run_phases(state, **kwargs), status="unsupported")
+        return await run_phases(state, **kwargs)
 
     monkeypatch.setattr(pipeline_module, "_stating_unevaluated", leaving_an_alternate)
     monkeypatch.setattr(pipeline_module, "_run_phases", withdrawing)

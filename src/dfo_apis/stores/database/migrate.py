@@ -27,6 +27,12 @@ from typing import Literal, cast
 from dfo_apis.stores.database import connection
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreError
+from dfo_data_tools.platform.telemetry.job_output import (
+    JobRefusal,
+    failure_text,
+    job_entry,
+    job_step,
+)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "datasets"
@@ -45,12 +51,12 @@ class MigrationTemplateError(DatasetStoreError):
 def _validate_bookkeeping_identifiers(*, bookkeeping_schema: str, bookkeeping_table: str) -> None:
     """Validate DDL identifiers before SQL runs. Invalid names raise `ValueError`."""
     if not _VALID_BOOKKEEPING_SCHEMA.fullmatch(bookkeeping_schema):
-        raise ValueError(
+        raise JobRefusal(
             f"invalid bookkeeping_schema {bookkeeping_schema!r}: must match "
             f"{_VALID_BOOKKEEPING_SCHEMA.pattern}"
         )
     if not _VALID_BOOKKEEPING_TABLE.fullmatch(bookkeeping_table):
-        raise ValueError(
+        raise JobRefusal(
             f"invalid bookkeeping_table {bookkeeping_table!r}: must match "
             f"{_VALID_BOOKKEEPING_TABLE.pattern}"
         )
@@ -297,6 +303,17 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
+    # One more read grant to the reference gate's role. The prior image reads and writes as before.
+    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
+        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
+    ),
+    # A new table the prior image never names, and an index on `spec_alias`, whose rows it reads
+    # and writes as before. The prior image runs beside both and enforces no block: it
+    # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
+    # versions taken down stay withdrawn.
+    (_BOOKKEEPING_TABLE, "1029_v2_dataset_block.sql"): RollbackApproval(
+        "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -353,6 +370,17 @@ _ROLLBACK_SAFE = {
     (_PRESENTATION_TABLE, "1006_citation_kind_cite_flags.sql"): RollbackApproval(
         "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a"
     ),
+    # Nullable columns and a function the earlier image never names. A cause the function wrote
+    # reads as any operator's does, and an image can lack the code that hides a stored card for
+    # one: `operator_withdrawals_present` refuses that image.
+    (_PRESENTATION_TABLE, "1008_operator_withdrawal.sql"): RollbackApproval(
+        "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6"
+    ),
+    # One new function that only the mapper calls, and two indexes. The earlier image draws a mapped card from its
+    # saved v1 card, whether or not its state has an intent.
+    (_PRESENTATION_TABLE, "1009_component_intent_fill.sql"): RollbackApproval(
+        "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d"
+    ),
 }
 
 
@@ -372,9 +400,6 @@ def migration_manifest(migrations_dir: Path = MIGRATIONS_DIR) -> dict[str, str]:
 
 COMPATIBLE_EXIT = 0
 """`verify-compatible`'s exit status when the other image can run beside the store."""
-
-REFUSED_EXIT = 3
-"""`verify-compatible`'s exit status when at least one reason refuses the other image."""
 
 UNCHECKED_EXIT = 4
 """`verify-compatible`'s exit status when the manifest or the store cannot be read."""
@@ -408,7 +433,7 @@ def read_manifest(text: str, *, bookkeeping_table: str) -> Manifest:
     try:
         manifest = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ManifestError(f"the manifest is not JSON: {exc}") from exc
+        raise ManifestError(f"the manifest is not JSON: {failure_text(exc)}") from exc
     if not isinstance(manifest, dict) or manifest.keys() - {"honours"} != {
         "bookkeeping_table",
         "migrations",
@@ -494,6 +519,13 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "WHERE reference_kind = 'pin' AND starts_with(principal, 'account:')",
             created_by="0007_artifact_references.sql",
         ),
+        # The earlier image reads no block, so it would build and publish the withdrawn figures
+        # again under another version. A lifted block refuses nothing.
+        StateCheck(
+            "dataset_blocks_present",
+            "1029_v2_dataset_block.sql",
+            "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
+        ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are
         # in the Presentation database, so any takedown counts, whether or not a share shows it.
@@ -519,6 +551,38 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         StateCheck(
             "component_card_revocations_present",
             "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
+        # An analysis computed from a version has an address of its own. An image can refuse the
+        # version and still serve the analysis. A count of the analyses a takedown reaches would
+        # repeat here the rule of `ops_proofs.withdrawn_frame`, and let through an analysis the
+        # two disagree on, so any takedown counts.
+        StateCheck(
+            "computed_address_withdrawals_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "computed_address_revocations_present",
+            "withdrawn_inputs_at_computed_addresses",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
+        # A share can store the numbers of an analysis computed from a version, and v2 has a copy
+        # of the title a one-card share or a card was given. An image can hide the version's own
+        # cards and still serve these. No record here says which analysis a share shows, so any
+        # takedown counts.
+        StateCheck(
+            "share_input_withdrawals_present",
+            "withdrawn_components_and_inputs_in_shares",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "share_input_revocations_present",
+            "withdrawn_components_and_inputs_in_shares",
             "SELECT count(*) FROM datasets.version_revocation",
             created_by="0006_version_revocation.sql",
         ),
@@ -556,7 +620,9 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM presentation.component_withdrawal",
         ),
         # A withdrawal by an operator or owner takes down no version, and an image can have the
-        # table's migration and still serve the v1 slots that show the card. The causes left out
+        # table's migration and still serve the v1 slots that show the card, or the card's own v1
+        # routes, so the query counts the components of cards (`component`) as well as of slots.
+        # Every image that states the protection refuses both. The causes left out
         # hide no v1 slot (`v2_components.hides_v1_drawing`), or follow the deletion of a v1 share,
         # which every image reads from the share.
         StateCheck(
@@ -568,8 +634,60 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "AND substr(w.cause, 1, 7) <> 'legacy_'",
             created_by="1003_component_withdrawal.sql",
         ),
+        # An operator's withdrawal also hides the copies of the card that shares store, which name
+        # a v2 component or a v1 card, so one that maps to no card counts too.
+        StateCheck(
+            "operator_withdrawals_present",
+            "withdrawn_components_and_inputs_in_shares",
+            "SELECT count(*) FROM presentation.component_withdrawal "
+            "WHERE substr(cause, 1, 6) = 'admin:'",
+            created_by="1003_component_withdrawal.sql",
+        ),
     ),
 }
+
+# Beside any of these the other image misreads, rewrites or publishes state, or `up` would refuse
+# the store, so no override passes them. The deploy cannot read the check's log, and learns the
+# code from the exit status alone. `.github/scripts/deploy_compatibility.sh` stops on every status
+# from 20 to 99 and has the same names. Images of other ages return these statuses too, so a new
+# code takes a new status, and no status changes or is used again. Earlier images return 3 for
+# every refusal, so no code has it.
+NEVER_OVERRIDE: dict[str, int] = {
+    "v2_jobs_present": 20,
+    "v2_versions_present": 21,
+    "v2_definitions_present": 22,
+    "account_pin_principals": 23,
+    "answer_shares_present": 24,
+    "v2_components_present": 25,
+    "component_writes_present": 26,
+    "component_subjects_present": 27,
+    "component_withdrawals_present": 28,
+    # A target that hides withdrawn versions in shares and predates that `HONOURS` line also gives
+    # a `component_card` code after a takedown, so no takedown leaves an override to allow.
+    "share_withdrawals_present": 29,
+    "share_revocations_present": 30,
+    "component_card_withdrawals_present": 31,
+    "component_card_revocations_present": 32,
+    "computed_address_withdrawals_present": 33,
+    "computed_address_revocations_present": 34,
+    "share_input_withdrawals_present": 35,
+    "share_input_revocations_present": 36,
+    "operator_withdrawals_present": 37,
+    "precondition_rows": 38,
+    "history_ambiguous": 39,
+    "migration_unrecorded": 40,
+    "migration_absent": 41,
+    "migration_unapproved": 42,
+    "dataset_blocks_present": 43,
+}
+"""Each code no override passes, and `verify-compatible`'s exit status when it refuses."""
+
+# Each of these can be false: the target can hide withdrawn cards and predate its `HONOURS` line,
+# which the deploy script tests, or the two files can apply the same statements, which the operator
+# reads (deploy/README.md). The slot code is the lower one, so that no other status hides it.
+OVERRIDABLE: dict[str, int] = {"slot_withdrawals_present": 10, "migration_digest_differs": 11}
+"""Each code an operator may override, and `verify-compatible`'s exit status when no code in
+`NEVER_OVERRIDE` refuses beside it. Every code is here or in `NEVER_OVERRIDE`."""
 
 
 @dataclass(frozen=True)
@@ -749,8 +867,9 @@ def run_compatibility_check(
     variable `other_manifest_env`, exactly one of them. An unset or empty variable is
     `manifest_invalid`.
 
-    A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason and
-    returns `REFUSED_EXIT`. When `subject` is a protection the line also has a `reason`, which
+    A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason. It
+    returns the lowest status in `NEVER_OVERRIDE` of the codes that refuse, and the lowest in
+    `OVERRIDABLE` when none of them is there. When `subject` is a protection the line also has a `reason`, which
     says that the other image does not state it: the check cannot tell whether that image has
     the code and predates the statement. A warning prints a `{"warning": code, ...}` line of the same shape
     and refuses nothing. An unreadable manifest or store prints one
@@ -765,7 +884,7 @@ def run_compatibility_check(
     if bookkeeping_table not in V2_STATE:
         return unchecked("config_invalid", f"{bookkeeping_table} is no store's bookkeeping table")
     if (other_manifest is None) == (other_manifest_env is None):
-        raise ValueError("name exactly one of other_manifest and other_manifest_env")
+        raise JobRefusal("name exactly one of other_manifest and other_manifest_env")
     if other_manifest_env is not None:
         source = f"${other_manifest_env}"
         text = os.environ.get(other_manifest_env, "")
@@ -776,11 +895,11 @@ def run_compatibility_check(
         try:
             text = cast(Path, other_manifest).read_text()
         except (OSError, UnicodeDecodeError) as exc:
-            return unchecked("manifest_invalid", f"{source}: {exc}")
+            return unchecked("manifest_invalid", f"{source}: {failure_text(exc)}")
     try:
         other = read_manifest(text, bookkeeping_table=bookkeeping_table)
     except ManifestError as exc:
-        return unchecked("manifest_invalid", f"{source}: {exc}")
+        return unchecked("manifest_invalid", f"{source}: {failure_text(exc)}")
     try:
         refusals = verify_compatible(
             connect=connect,
@@ -791,7 +910,7 @@ def run_compatibility_check(
             direction=direction,
         )
     except Exception as exc:  # at the process boundary, any failure to read is unchecked
-        return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
+        return unchecked("store_unreadable", failure_text(exc))
     for refusal in refusals:
         line = {
             "warning" if refusal.warning else "refused": refusal.code,
@@ -802,8 +921,10 @@ def run_compatibility_check(
         if _PROTECTION.fullmatch(refusal.subject):
             line["reason"] = f"the other image does not state that it honours {refusal.subject}"
         print(json.dumps(line))
-    if any(not refusal.warning for refusal in refusals):
-        return REFUSED_EXIT
+    refused = {refusal.code for refusal in refusals if not refusal.warning}
+    if refused:
+        never = refused & NEVER_OVERRIDE.keys()
+        return min((NEVER_OVERRIDE if never else OVERRIDABLE)[code] for code in never or refused)
     own = migration_manifest(migrations_dir)
     lacked = sorted(name for name in own if name not in other.migrations)
     triggers = {check.trigger for check in V2_STATE[bookkeeping_table]} - other.honours
@@ -872,16 +993,17 @@ def apply_pending(
                     )
                 continue
             rendered = render(path.read_text(), substitutions=substitutions)
-            cursor = conn.cursor()
-            try:
-                cursor.execute(rendered)
-                cursor.execute(
-                    f"INSERT INTO {bookkeeping_table} (version, content_sha256) VALUES (%s, %s)",
-                    (version, content_hash),
-                )
-            finally:
-                cursor.close()
-            conn.commit()
+            with job_step(f"migration {version}"):
+                cursor = conn.cursor()
+                try:
+                    cursor.execute(rendered)
+                    cursor.execute(
+                        f"INSERT INTO {bookkeeping_table} (version, content_sha256) VALUES (%s, %s)",
+                        (version, content_hash),
+                    )
+                finally:
+                    cursor.close()
+                conn.commit()
             applied.append(version)
         return applied
     except BaseException:
@@ -891,6 +1013,7 @@ def apply_pending(
         conn.close()
 
 
+@job_entry
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `python -m dfo_apis.stores.database.migrate up` or `verify-compatible`.
 
@@ -919,12 +1042,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_iam_auth=False,
         )
         if not compatible:
-            runtime_user = os.environ["DATASET_STORE_RUNTIME_DB_USER"]
-            worker_user = os.environ["DATASET_STORE_WORKER_DB_USER"]
-    except (DatasetStoreConfigError, KeyError) as exc:
+            runtime_user = connection.required_env("DATASET_STORE_RUNTIME_DB_USER")
+            worker_user = connection.required_env("DATASET_STORE_WORKER_DB_USER")
+    except DatasetStoreConfigError as exc:
         if compatible:
-            return print_unchecked("config_invalid", store=table, error=f"{exc}")
-        print(f"ERROR: {exc}", file=sys.stderr)
+            return print_unchecked("config_invalid", store=table, error=failure_text(exc))
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
 
     if compatible:
@@ -945,7 +1068,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bookkeeping_table=table,
         )
     except (DatasetStoreError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
     if applied:
         print(f"applied: {', '.join(applied)}")

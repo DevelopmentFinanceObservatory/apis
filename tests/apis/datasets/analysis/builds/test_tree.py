@@ -324,7 +324,12 @@ class _Stored(StoredVersions):
         manifest: Mapping[str, object] | None = None,
         inputs: Mapping[str, str] | None = None,
     ) -> None:
-        super().__init__(store=None, reads={}, groupby_index=index)  # ty: ignore[invalid-argument-type]
+        super().__init__(
+            store=None,  # ty: ignore[invalid-argument-type]
+            reads={},
+            enrichment=None,  # ty: ignore[invalid-argument-type]
+            groupby_index=index,
+        )
         self.frames = frames
         self.recorded = rows or {}
         self.manifest = manifest

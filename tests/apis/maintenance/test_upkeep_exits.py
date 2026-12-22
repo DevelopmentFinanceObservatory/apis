@@ -10,6 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.maintenance import upkeep
+from dfo_apis.presentation.components.mapping import Mapped, Outcome
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
@@ -196,20 +198,37 @@ def test_recover_counts_a_failed_step_and_still_runs_the_rest(monkeypatch, capsy
     ],
     ids=["batch-with-pages-left", "last-batch", "drained", "drained-with-a-deferral"],
 )
-def test_map_components_exits_1_while_it_leaves_work(monkeypatch, drain, batches, status):
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_map_components_exits_1_while_it_leaves_work(
+    monkeypatch, tmp_path, drain, batches, status, dry_run
+):
+    applied = []
+
     class Artifacts:
         def named_copies(self, **_: object) -> object:
             return None
 
+    share = {"slot": 2, "card_id": "cmp_shown"}
+    stays = [Outcome("old_0", "bar", "snapshot", "deferred", "values_differ", "at /rows", **share)]
     results = iter(
-        SimpleNamespace(mapped=1, deferred=deferred, next_after=next_after)
+        Mapped(
+            1,
+            deferred,
+            next_after,
+            (
+                Outcome("old_1", "line", "live", "mapped", stated=("warnings_differ",)),
+                *stays[:deferred],
+            ),
+        )
         for deferred, next_after in batches
     )
     monkeypatch.setattr(upkeep, "LiveArtifactStore", Artifacts)
     monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: object())
     monkeypatch.setattr(upkeep, "presentation_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_presentation_pool", lambda: None)
-    monkeypatch.setattr(upkeep, "reconcile_owners", lambda presentation, owners: 0)
+    monkeypatch.setattr(
+        upkeep, "reconcile_owners", lambda presentation, owners: applied.append(owners) or 0
+    )
     monkeypatch.setattr(upkeep, "map_components", lambda **_: next(results))
     monkeypatch.setattr(
         upkeep,
@@ -217,7 +236,38 @@ def test_map_components_exits_1_while_it_leaves_work(monkeypatch, drain, batches
         lambda task, run: 1 if run(store=None, artifact_store=Artifacts()) else 0,
     )
 
+    lines: list[dict] = []
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **line: lines.append({"event": event, **line})
+    )
+    owners = tmp_path / "owners.json"
+    owners.write_text("{}")
+
     assert (
-        upkeep.map_components_command(after="", limit=1, owner_export=None, drain=drain) == status
+        upkeep.map_components_command(
+            after="", limit=1, owner_export=owners, drain=drain, dry_run=dry_run
+        )
+        == status
     )
     assert next(results, None) is None
+    assert applied == ([] if dry_run else [{}])
+    assert {line["dry_run"] for line in lines} == {dry_run}
+    deferred = sum(count for count, _ in batches)
+    named = [line for line in lines if line["event"] == "legacy_component_stays_on_v1"]
+    assert [(line["digest"], line["code"], line["severity"]) for line in named] == [
+        (key_digest("share", "old_0"), "values_differ", "WARNING")
+    ] * deferred
+    assert {(line["slot"], line["card_digest"]) for line in named} == (
+        {(2, key_digest("component", "cmp_shown"))} if deferred else set()
+    )
+    assert lines[-1]["event"] == "legacy_component_mapping_counts"
+    assert sum(entry["count"] for entry in lines[-1]["counts"]) == deferred + len(batches)
+    assert lines[-1]["stated_differences"] == [
+        {"difference": "warnings_differ", "kind": "line", "mode": "live", "count": len(batches)}
+    ]
+    stated = [line for line in lines if line["event"] == "legacy_component_states_differently"]
+    assert [line["digest"] for line in stated] == [key_digest("share", "old_1")] * len(batches)
+    batch_lines = [line for line in lines if line["event"] == "legacy_component_mapping"]
+    assert [line["ids_left"] for line in batch_lines] == [after is not None for _, after in batches]
+    # An id opens its page, so no line gives one.
+    assert not any(old_id in json.dumps(lines) for old_id in ("old_", "cmp_shown"))

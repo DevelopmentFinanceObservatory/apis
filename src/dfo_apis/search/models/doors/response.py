@@ -33,10 +33,9 @@ from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.parts.departure import Departure, departures_in_precedence_order
 from dfo_apis.search.models.parts.envelope import Diagnostics, QueryEcho, Timing, Warning
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef, SentenceToken
 from dfo_apis.search.models.terms.identity import BaseIdentity, WireIdentity
-from dfo_apis.search.models.terms.statvar import PER_SERIES_MEMBERS
 from dfo_apis.search.models.terms.vocab import (
     SCHEMA_VERSION,
     DeclinedReason,
@@ -85,14 +84,6 @@ class PartSourceYears(StrictModel):
 
 
 _WIRE_IDENTITY: TypeAdapter[BaseIdentity] = TypeAdapter(WireIdentity)
-
-ROW_IDENTITY = "row_identity"
-"""The serialisation context key under which a dumped `PartSource` carries its `identity`."""
-
-ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True, PER_SERIES_MEMBERS: True}
-"""The serialisation context of a dump the `/v2` projection reads: each source row's `identity`
-(`PartSource.identity`), and the members of an answer with a `per_series` facet
-(`ResolvedStatVars.per_series_members`)."""
 
 
 class PartSource(StrictModel):

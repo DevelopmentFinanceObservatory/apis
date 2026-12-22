@@ -24,7 +24,6 @@ NoData.denominator
 NoData.elected_count
 NoData.flagged_match
 NoData.gate
-NoData.message
 NoData.nearest_real
 NoData.unbound_qualifiers
 NoData.unit_alternatives

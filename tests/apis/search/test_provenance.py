@@ -12,6 +12,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.platform.runtime.config import RouteEmissionSettings, emits_v2_paths
 from search.engine.region.refs import provenance_labels
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
@@ -49,6 +50,24 @@ class TestResolvedSourcesEndToEnd:
         assert "dc/base/WorldDevelopmentIndicators" in dcids
         labels = {s.ref: s.label for s in sources}
         assert labels["dc/base/WorldDevelopmentIndicators"] == "WorldDevelopmentIndicators"
+
+    def test_an_answer_reads_the_route_setting_once(self, monkeypatch: pytest.MonkeyPatch):
+        """Every source an answer cites links its document, and all of them read
+        `DFO_EMIT_V2_PATHS` from the environment once."""
+        loads = []
+        load = RouteEmissionSettings.__init__
+
+        def counted(self, **values):
+            if type(self) is RouteEmissionSettings:
+                loads.append(self)
+            load(self, **values)
+
+        monkeypatch.setattr(RouteEmissionSettings, "__init__", counted)
+        emits_v2_paths.cache_clear()
+
+        offline_resolve(make_request("life expectancy in Kenya"), pac=True, sdmx=FakeSdmxClient())
+
+        assert len(loads) == 1
 
 
 # ---------------------------------------------------------------------------

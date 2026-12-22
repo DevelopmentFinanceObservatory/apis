@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -20,7 +20,8 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
     _PRESENTATION_TABLE,
-    REFUSED_EXIT,
+    NEVER_OVERRIDE,
+    OVERRIDABLE,
     apply_pending,
     read_manifest,
     run_compatibility_check,
@@ -250,7 +251,7 @@ def test_v2_state_refuses_the_pre_v2_image_by_its_kind(store, table, seed, code,
         bookkeeping_table=table,
     )
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert ran == REFUSED_EXIT
+    assert ran in NEVER_OVERRIDE.values()
     assert code in {line["refused"] for line in lines}
 
 
@@ -318,7 +319,7 @@ def test_a_forward_deploy_over_the_pre_v2_image_warns_of_v2_state_a_rollback_ref
     assert [line for line in forward if "refused" in line] == []
     assert forward[-1]["compatible"] is True
 
-    assert run_compatibility_check(**run) == REFUSED_EXIT
+    assert run_compatibility_check(**run) == NEVER_OVERRIDE["v2_jobs_present"]
     rollback = _lines(capsys)
     assert {(line["subject"], line["refused"]) for line in rollback} == reasons
 
@@ -404,14 +405,16 @@ def test_a_withdrawal_refuses_an_image_without_the_withdrawal_table(store):
     ]
 
 
-def _component_withdrawal(tx: Transaction, *, cause: str) -> None:
-    """A withdrawal of a component that a v1 card maps to. No version was taken down."""
+def _component_withdrawal(tx: Transaction, *, cause: str, mapped: bool = True) -> None:
+    """A withdrawal of a component that a v1 card maps to, unless `mapped` is false. No version
+    was taken down."""
     _v2_component(tx)
-    tx.execute(
-        "INSERT INTO presentation.v2_component_map (old_id, comp_id, kind, legacy_revision) "
-        "VALUES ('cmp_a', %s, 'component', 1)",
-        (_COMPONENT,),
-    )
+    if mapped:
+        tx.execute(
+            "INSERT INTO presentation.v2_component_map (old_id, comp_id, kind, legacy_revision) "
+            "VALUES ('cmp_a', %s, 'component', 1)",
+            (_COMPONENT,),
+        )
     tx.execute(
         "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "
         "withdrawn_by, purge_tags) VALUES (%s, 2, %s, 'operator', ARRAY[%s])",
@@ -441,8 +444,17 @@ def _revocation(tx: Transaction) -> None:
     )
 
 
+def _refusal_exit(codes: Collection[str]) -> int:
+    """An owner's withdrawal alone leaves a refusal an operator may override."""
+    if set(codes) == {"slot_withdrawals_present"}:
+        return OVERRIDABLE["slot_withdrawals_present"]
+    return min(NEVER_OVERRIDE[code] for code in codes if code in NEVER_OVERRIDE)
+
+
 _SHARES = "withdrawn_versions_in_shares"
 _CARDS = "withdrawn_versions_in_components"
+_ADDRESSES = "withdrawn_inputs_at_computed_addresses"
+_INPUTS = "withdrawn_components_and_inputs_in_shares"
 
 
 @pytest.mark.parametrize(
@@ -452,24 +464,51 @@ _CARDS = "withdrawn_versions_in_components"
         (
             _BOOKKEEPING_TABLE,
             _withdrawal,
-            {"share_withdrawals_present": _SHARES, "component_card_withdrawals_present": _CARDS},
+            {
+                "share_withdrawals_present": _SHARES,
+                "component_card_withdrawals_present": _CARDS,
+                "computed_address_withdrawals_present": _ADDRESSES,
+                "share_input_withdrawals_present": _INPUTS,
+            },
         ),
         (
             _BOOKKEEPING_TABLE,
             _revocation,
-            {"share_revocations_present": _SHARES, "component_card_revocations_present": _CARDS},
+            {
+                "share_revocations_present": _SHARES,
+                "component_card_revocations_present": _CARDS,
+                "computed_address_revocations_present": _ADDRESSES,
+                "share_input_revocations_present": _INPUTS,
+            },
         ),
         *(
             (_PRESENTATION_TABLE, partial(_component_withdrawal, cause=cause), codes)
             for cause, codes in (
-                ("admin:wrong figures", {"slot_withdrawals_present": _SHARES}),
+                (
+                    "admin:wrong figures",
+                    {"slot_withdrawals_present": _SHARES, "operator_withdrawals_present": _INPUTS},
+                ),
                 ("owner_withdrawn", {"slot_withdrawals_present": _SHARES}),
                 ("takedown:cv_1", {}),
                 ("legacy_slot_empty", {}),
             )
         ),
+        (
+            _PRESENTATION_TABLE,
+            partial(_component_withdrawal, cause="admin:wrong figures", mapped=False),
+            {"operator_withdrawals_present": _INPUTS},
+        ),
     ],
-    ids=["no-takedown", "withdrawal", "revocation", "operator", "owner", "by-takedown", "v1"],
+    ids=[
+        "no-takedown",
+        "withdrawal",
+        "revocation",
+        "operator",
+        "owner",
+        "by-takedown",
+        "v1",
+        "operator-unmapped",
+    ],
 )
 def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_cards(
     store, tmp_path, capsys, table, seed, codes
@@ -498,7 +537,10 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
 
     ran, lines = run(silent)
     if not codes:
-        asked = {_BOOKKEEPING_TABLE: [_CARDS, _SHARES], _PRESENTATION_TABLE: [_SHARES]}
+        asked = {
+            _BOOKKEEPING_TABLE: [_INPUTS, _ADDRESSES, _CARDS, _SHARES],
+            _PRESENTATION_TABLE: [_INPUTS, _SHARES],
+        }
         assert (ran, lines[0]["unstated"]) == (0, asked[table])
         return
     rows = {
@@ -510,13 +552,13 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
         }
         for code, protection in codes.items()
     }
-    assert ran == REFUSED_EXIT
+    assert ran == _refusal_exit(codes)
     assert {line.pop("refused"): line for line in lines} == rows
-    assert run(silent | {"honours": [_CARDS, _SHARES]})[0] == 0
-    for stated in (_CARDS, _SHARES):
+    assert run(silent | {"honours": [_ADDRESSES, _CARDS, _INPUTS, _SHARES]})[0] == 0
+    for stated in (_ADDRESSES, _CARDS, _INPUTS, _SHARES):
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
-        assert ran == (REFUSED_EXIT if left else 0)
+        assert ran == (_refusal_exit(left) if left else 0)
         assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
     assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)
@@ -548,6 +590,29 @@ def test_account_pins_refuse_a_v2_image_older_than_account_labelling(store):
     assert [(r.code, r.subject) for r in refusals] == [
         ("account_pin_principals", "1021_v2_live_components.sql")
     ]
+
+
+@pytest.mark.parametrize("lifted", [False, True], ids=["standing", "lifted"])
+def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
+    """An image without 1029 would build and publish a blocked dataset."""
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES ('spec_x', %s, 'version_withdrawn', 'ops')",
+            ("cv_" + "3" * 32,),
+        )
+        if lifted:
+            tx.execute(
+                "UPDATE datasets.dataset_block SET lifted_at = now(), lifted_by = 'ops', "
+                "lift_reason = 'corrected'"
+            )
+
+    refusals = verify_compatible(
+        connect=connect_live, other=_head_without(migrate.MIGRATIONS_DIR, *_from("1029"))
+    )
+
+    expected = [] if lifted else [("dataset_blocks_present", "1029_v2_dataset_block.sql", 1)]
+    assert [(r.code, r.subject, r.count) for r in refusals] == expected
 
 
 def _unreleased_version(store: LiveDatasetStore) -> None:
@@ -607,7 +672,7 @@ def test_the_check_reads_in_a_read_only_session(store, monkeypatch, capsys):
     line = json.loads(capsys.readouterr().out)
     assert ran == migrate.UNCHECKED_EXIT
     assert line["unchecked"] == "store_unreadable"
-    assert "read-only" in line["error"]
+    assert line["error"] == "ProgrammingError sqlstate=25006"
 
 
 @pytest.mark.parametrize(

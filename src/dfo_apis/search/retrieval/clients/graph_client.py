@@ -28,11 +28,13 @@ import cachetools
 import pydantic
 
 from dfo_apis.search.retrieval.clients.graph import (
+    UN_REFUSED,
     DetectedSV,
     Detection,
     DetectLegs,
     SubjectsCoverage,
     SubjectsPage,
+    UnResolve,
     admit_un_candidates,
     force_full_facets_var,
     recall_hits,
@@ -46,6 +48,7 @@ from dfo_apis.search.runtime.errors import (
     GraphDeadlineFailure,
     GraphInfraError,
     GraphReadFailure,
+    may_answer_later,
 )
 from dfo_data_tools.datacommons.graph.wire import facets, records
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -99,11 +102,13 @@ _UN_RESOLVE_POOL: Final = ThreadPoolExecutor(
 )
 
 
-def _log_un_leg(done: Future[tuple[DetectedSV, ...] | None], started: float) -> None:
+def _log_un_leg(done: Future[UnResolve], started: float) -> None:
     """One line per UN resolve: its time from submission, queue included, and whether it
     answered. A part waits `SEARCH_UN_FIRST_PASS_WAIT_S` for it, a bound set from these
     times."""
-    answered = not done.cancelled() and done.exception() is None and done.result() is not None
+    answered = (
+        not done.cancelled() and done.exception() is None and isinstance(done.result(), tuple)
+    )
     logger.info(
         "un_resolve ms=%d answered=%s", round((time.monotonic() - started) * 1000), answered
     )
@@ -244,7 +249,7 @@ class LiveGraphClient:
         )
         self._cache_lock = threading.Lock()
         # UN resolves queued or running, by query, so concurrent detections of one query share one.
-        self._un_resolves: dict[str, Future[tuple[DetectedSV, ...] | None]] = {}
+        self._un_resolves: dict[str, Future[UnResolve]] = {}
         self._detect_hits = 0
         self._detect_misses = 0
 
@@ -495,7 +500,7 @@ class LiveGraphClient:
         resolved = self._start_un(query)
         # A running future cannot be cancelled, so a waiter that gives up (`asyncio.wrap_future`
         # cancels its source) leaves it for `settle` to finish.
-        un: Future[tuple[DetectedSV, ...] | None] = Future()
+        un: Future[UnResolve] = Future()
         un.set_running_or_notify_cancel()
         hits = recall_hits(
             self._resolve_ours(query), catalogue=catalogue, detect_k=self._detect_k, index=index
@@ -504,15 +509,15 @@ class LiveGraphClient:
             candidates=stand_candidates(hits, catalogue=catalogue), un=un, hits=hits
         )
 
-        def settle(done: Future[tuple[DetectedSV, ...] | None]) -> None:
+        def settle(done: Future[UnResolve]) -> None:
             try:
                 admitted = admit_un_candidates(
                     done.result(), catalogue=catalogue, detect_k=self._detect_k
                 )
             except Exception:
                 logger.exception("UN System Data Commons resolve admission raised")
-                admitted = None
-            if admitted is not None:
+                admitted = UN_REFUSED
+            if isinstance(admitted, tuple):
                 with self._cache_lock:
                     self._detect_cache[cache_key] = detection
             un.set_result(admitted)
@@ -526,7 +531,7 @@ class LiveGraphClient:
         ours = self._resolve_ours(query)
         return DetectLegs(ours=ours, un=un.result())
 
-    def _start_un(self, query: str) -> Future[tuple[DetectedSV, ...] | None]:
+    def _start_un(self, query: str) -> Future[UnResolve]:
         """The UN resolve of `query`, unadmitted, on the process-wide UN resolve pool in the
         caller's context less its request deadline (`submit_detached`), without waiting for it,
         when the request's catalogue has the UN origin on, and an empty resolve when it is off. A detection of a query whose resolve is still
@@ -552,7 +557,7 @@ class LiveGraphClient:
         resolve.add_done_callback(lambda done: _log_un_leg(done, started))
         return resolve
 
-    def _forget_un(self, query: str, done: Future[tuple[DetectedSV, ...] | None]) -> None:
+    def _forget_un(self, query: str, done: Future[UnResolve]) -> None:
         with self._cache_lock:
             if self._un_resolves.get(query) is done:
                 del self._un_resolves[query]
@@ -561,9 +566,11 @@ class LiveGraphClient:
         body = self._client.resolve_indicators(query, target=self._resolve_target)
         return tuple(parse_detect_candidates(body))
 
-    def _resolve_un(self, query: str, *, deadline: float) -> tuple[DetectedSV, ...] | None:
-        """The UN resolve's candidates, or `None` when it fails. The resolve may outlive the
-        request, so an unexpected error is logged with its traceback and returns `None`."""
+    def _resolve_un(self, query: str, *, deadline: float) -> UnResolve:
+        """The UN resolve's candidates, or its failure: `None` when `query` may answer later
+        (`may_answer_later`) and `UN_REFUSED` when it will fail again. The resolve may outlive
+        the request, so an unexpected error is logged with its traceback, and `query` meets it
+        again."""
         try:
             body = self._client.resolve_indicators(
                 query, target="custom_only", un=True, deadline=deadline
@@ -575,10 +582,10 @@ class LiveGraphClient:
                 type(exc).__name__,
                 exc.upstream_status,
             )
-            return None
+            return None if may_answer_later(exc) else UN_REFUSED
         except Exception:
             logger.exception("UN System Data Commons resolve raised")
-            return None
+            return UN_REFUSED
 
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False

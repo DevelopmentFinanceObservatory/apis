@@ -153,7 +153,7 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.output.projection import period_cell, period_grain
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.output.unit_cells import UnitKeyAmbiguous, bind_unit_key
-from dfo_data_tools.platform.runtime.config import RouteEmissionSettings
+from dfo_data_tools.platform.runtime.config import emits_v2_paths
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 __all__ = [
@@ -185,13 +185,16 @@ type _CoordinateKey = tuple[tuple[str, object], ...]
 
 class ComponentHoldsNoData(Exception):
     """The revision has no frame rows to export: a note or source card, or a revision stored
-    before `series_coordinates` existed. Maps to `not_found`."""
+    before `series_coordinates` existed. Maps to `not_found`.
+
+    `detail`, which a door answers the caller with, may name the component. The message, which a
+    log prints, does not, since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(detail)
+        super().__init__(f"revision {revision} of the component has no rows to export")
 
 
 class ComponentPredatesRowIdentities(ComponentHoldsNoData):
@@ -201,13 +204,14 @@ class ComponentPredatesRowIdentities(ComponentHoldsNoData):
 
 class ComponentExportMismatch(Exception):
     """The frame rows do not match the values the card shows one for one. Maps to
-    `internal_error`, since the stored revision and its pinned frame disagree."""
+    `internal_error`, since the stored revision and its pinned frame disagree. The message,
+    which a log prints, leaves out the component's id, since the id opens the component."""
 
     def __init__(self, *, component_id: str, revision: int, detail: str) -> None:
         self.component_id = component_id
         self.revision = revision
         self.detail = detail
-        super().__init__(f"{component_id} revision {revision}: {detail}")
+        super().__init__(f"revision {revision}: {detail}")
 
 
 @dataclass(frozen=True)
@@ -395,7 +399,7 @@ def export_component_data(
                 prepared_at=prepared_at,
                 site_url=site_url,
                 links=BundleLinks(version=f"{site_url}{route}"),
-                emit_v2_paths=RouteEmissionSettings().emit_v2_paths,
+                emit_v2_paths=emits_v2_paths(),
             ),
             codes=codes,
         )
@@ -481,7 +485,7 @@ def _shown_card(
     created_at = record.created_at
     if created_at is None:
         raise RuntimeError(
-            f"the revision store returned revision {revision} of {component_id} without "
+            f"the revision store returned revision {revision} of the component without "
             "its created_at"
         )
     component = cast("Mapping[str, object]", record.resolved_payload["component"])
