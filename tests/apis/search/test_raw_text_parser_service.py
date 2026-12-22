@@ -627,6 +627,7 @@ def test_an_axis_word_beside_a_place_refuses_in_the_querys_word(
     assert part.status == "no_data"
     assert part.no_data.reason == "entity_not_resolved"
     assert part.no_data.entity_terms == [named]
+    assert (f'"{entities[-1]}"' in part.no_data.message) is (named == entities[-1])
 
 
 def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
