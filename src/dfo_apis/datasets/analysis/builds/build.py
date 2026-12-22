@@ -118,7 +118,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     LocatedRoot,
     ResolvedRoot,
     SpecRoot,
-    policy_members,
 )
 from dfo_apis.datasets.frames.groupby import recorded_fold_groups
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
@@ -505,11 +504,22 @@ class StoredVersions:
 
 def total_members(code_index: CodeIndex, total: str) -> frozenset[str] | None:
     """The parties and unallocated residuals the code index and the membership policy declare
-    inside the party total `total`, `None` where they declare none."""
+    inside the party total `total`, `None` where they declare none. A regional total includes
+    aid to states outside the United Nations, to territories and to former states, so the
+    members come from every country projection (`COUNTRY_PROJECTIONS`). The policy is imported
+    here, as `requests.policy_members` imports it, since building it loads resolvekit."""
+    from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_PROJECTIONS
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
     row = code_index.parties.get(total)
-    if row is None or row.totals is None:
+    policy = shared_membership_policy()
+    if row is None or row.totals is None or row.totals not in policy:
         return None
-    members = policy_members(row.totals)
+    answers = (
+        policy.members(row.totals, projection=projection).members
+        for projection in COUNTRY_PROJECTIONS
+    )
+    members = frozenset().union(*(held for held in answers if isinstance(held, tuple)))
     return members.union(row.residuals) if members else None
 
 

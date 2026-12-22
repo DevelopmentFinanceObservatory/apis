@@ -454,6 +454,22 @@ def _in_2020(**amounts: float) -> list[_Row]:
             {("2020",): 5},
             [("total", 2, ["DACCountriesTotal", "DACOfficialDonors"])],
         ),
+        # A state outside the United Nations, a territory and a former state, each beside the
+        # total of its region.
+        (
+            _RECIPIENT,
+            _in_2020(
+                DACAsia=3.0,
+                country_PSE=3.0,
+                DACPolynesia=2.0,
+                country_TKL=2.0,
+                DACCaribbean=1.0,
+                country_ANT=1.0,
+            ),
+            [_sum()],
+            {("2020",): 6},
+            [("total", 3, ["DACAsia", "DACCaribbean", "DACPolynesia"])],
+        ),
         (
             _RECIPIENT,
             _in_2020(country_KEN=3.0, country_NGA=2.0, DACAllRecipients=5.0),
