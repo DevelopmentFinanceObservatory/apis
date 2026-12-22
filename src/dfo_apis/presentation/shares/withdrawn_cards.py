@@ -37,7 +37,9 @@ card's title, and each text card in `widgets`, which holds the assistant's notes
 who wrote one. What the person typed stays: their messages, but for a suggestion of the assistant's
 they clicked, and their own text cards in `textCards`. The titles of the page and of its other
 cards stay. The title of a `card` share is a copy of its one card's, so it goes with that card, and
-the share then reads as one without a title.
+the share then reads as one without a title. A live `card` share given several cards becomes a
+`canvas` one and keeps that title. So the title of a `canvas` share goes when it is, word for word,
+that of a withdrawn card one of its slots was ever given.
 
 A person may have named a card in a slot while it showed other data than it does now. The payload
 does not record which, so the title and the note of such a card go when any version its slot has
@@ -70,10 +72,12 @@ from typing import cast
 
 from dfo_apis.presentation.store.shares import (
     CardRevision,
+    HeldCard,
     ShareKind,
     SlotCards,
     card_versions,
     frame_references,
+    slot_cards,
 )
 from dfo_apis.presentation.store.v2_components import STILL_DRAWS
 from dfo_apis.stores.database.pinned_map import VersionReference
@@ -164,7 +168,8 @@ class PayloadReading:
     it names, if any. `refs` has the component each stored card names, and `named_slots` the slot,
     from 1, of each card in one that a person gave a title or a note. `worded` is whether the payload has words the assistant wrote, and `shown`
     has every revision of the components it says the page has shown, which matter to them alone.
-    `titled` is whether the share has a title that is a copy of its one card's."""
+    `titled` is whether the share has a title that is a copy of its one card's, and `canvas_title`
+    is the title of a `canvas` share, which can be a copy of a card's."""
 
     cards: Mapping[int, Set[VersionReference]]
     loose: Set[VersionReference]
@@ -174,6 +179,7 @@ class PayloadReading:
     worded: bool = False
     shown: Sequence[CardRevision] = ()
     titled: bool = False
+    canvas_title: str | None = None
 
     @property
     def references(self) -> set[VersionReference]:
@@ -257,9 +263,12 @@ def read_payload(payload: object, *, kind: ShareKind, title: str | None = None) 
     """The versions the payload of a share of `kind` with the title `title` names, by the rules of
     the module docstring."""
     titled = kind == "card" and bool(title)
+    canvas_title = title if kind == "canvas" and title else None
     if not isinstance(payload, Mapping):
         loose = _references(payload, whole=True)
-        return PayloadReading(cards={}, loose=loose, untied={}, titled=titled)
+        return PayloadReading(
+            cards={}, loose=loose, untied={}, titled=titled, canvas_title=canvas_title
+        )
     rest = dict(payload)
     if kind == "search":
         for name in _SEARCH_PARTS:
@@ -299,6 +308,7 @@ def read_payload(payload: object, *, kind: ShareKind, title: str | None = None) 
         worded=worded,
         shown=[(component, None) for component in _shown_components(payload)] if worded else (),
         titled=titled,
+        canvas_title=canvas_title,
     )
 
 
@@ -410,7 +420,7 @@ class _Withdrawals:
     cards it reaches, `renamed` those of the cards in a slot whose title and note go, `loose` is
     whether a withdrawn version is named outside a card, and `quoted` whether the words of the page
     are about withdrawn data, through a slot or a card the page has shown. `untitled` is whether the
-    share's own title goes, with the one card it was copied from."""
+    share's own title goes, with the card it was copied from."""
 
     cards: Set[int] = frozenset()
     renamed: Set[int] = frozenset()
@@ -435,14 +445,16 @@ def _withdrawals(
     needs it."""
     # A slot refuses its own data. The cards it was given matter here for what the page says about
     # them alone, as do the cards the page has shown.
-    given = slots() if reading.worded or reading.titled or reading.named_slots else SlotCards()
+    asks = reading.worded or reading.titled or reading.canvas_title or reading.named_slots
+    given = slots() if asks else SlotCards()
     numbers = {held.slot for held in given.held}
     named_slots = {i: number for i, number in reading.named_slots.items() if number in numbers}
     named = numbers if reading.titled else set(named_slots.values())
     placed = [held for held in given.held if reading.worded or held.slot in named]
+    titling = _titling(reading, given)
     components = [
         *reading.components,
-        *(held.card for held in placed if not held.recorded),
+        *(held.card for held in [*placed, *titling] if not held.recorded),
         *reading.shown,
     ]
     found = drawn(components) if components else {}
@@ -460,22 +472,36 @@ def _withdrawals(
         )
     history = served(named) if named else {}
     about = {number: recorded[number] | history.get(number, set()) for number in named}
-    references = reading.references.union(quoted, *about.values())
+    copied = [(held, held.recorded or found.get(held.card, frozenset())) for held in titling]
+    references = reading.references.union(
+        quoted, *about.values(), *(versions for _, versions in copied)
+    )
     gone = withdrawn(references) if references else frozenset()
     shown = {component for component, _ in reading.shown}
-    ids = shown.union(reading.refs.values(), *in_slots.values())
+    ids = shown.union(reading.refs.values(), *in_slots.values(), (each.card[0] for each in titling))
     out = removed(ids) if ids else frozenset()
     cards = {index for index, versions in reading.cards.items() if versions & gone}
     cards |= {index for index, component in reading.refs.items() if component in out}
     dropped = {n for n, shows in in_slots.items() if n in given.removed or shows & out}
     lost = {number for number in named if about[number] & gone or number in dropped}
+    title_lost = any(
+        versions & gone or held.slot in given.removed or held.card[0] in out
+        for held, versions in copied
+    )
     return _Withdrawals(
         cards=cards,
         renamed={index for index, number in named_slots.items() if number in lost},
         loose=bool(reading.loose & gone),
         quoted=reading.worded and bool(quoted & gone or shown & out or dropped),
-        untitled=reading.titled and bool(cards or lost),
+        untitled=title_lost or (reading.titled and bool(cards or lost)),
     )
+
+
+def _titling(reading: PayloadReading, given: SlotCards) -> list[HeldCard]:
+    """The cards in `given` whose title the `canvas` share of `reading` has as its own."""
+    if reading.canvas_title is None:
+        return []
+    return [held for held in given.held if held.title == reading.canvas_title]
 
 
 def require_unwithdrawn(
@@ -569,7 +595,7 @@ class AffectedShares:
     """The shares, by id, that show a version a takedown reaches, or an analysis frame computed
     from one. `cards` lose one or more stored cards, `whole` are withheld in full, and `slots` show
     the data in a slot of their latest revision. `text` lose the assistant's words, the title of a
-    `card` share, or the title or note a person gave a card in a slot, and each lost a card too, or has a slot that once drew
+    share when it is a withdrawn card's, or the title or note a person gave a card in a slot, and each lost a card too, or has a slot that once drew
     on the data, or once showed or was given a card that did. `computed` has those that show such an analysis
     frame, each with those frames in `computed_frames`. A share can be in several.
 
@@ -658,6 +684,11 @@ def affected_shares(
                 found.cards.append(share_id)
             renamed = any((share_id, slot) in moved for slot in reading.named_slots.values())
             renamed |= reading.titled and (bool(lost) or any(each == share_id for each, _ in moved))
+            titling = _titling_cards(presentation, share_id, reading) if share_id in written else []
+            renamed |= any(
+                held.recorded & gone if held.recorded else (share_id, held.slot) in placed
+                for held in titling
+            )
             if renamed or (reading.worded and (lost or share_id in written)):
                 found.text.append(share_id)
             kept = set(reading.loose).union(
@@ -716,9 +747,23 @@ def shares_with_component(presentation: DatasetStore, component_id: str) -> Affe
             quoted = lost or share_id in slotted or names & {each for each, _ in reading.shown}
             renamed = any((share_id, slot) in slots for slot in reading.named_slots.values())
             renamed |= reading.titled and (bool(lost) or share_id in slotted)
+            titling = _titling_cards(presentation, share_id, reading) if share_id in slotted else []
+            renamed |= any(
+                held.card[0] in names or f"{share_id}:{held.slot}" in places for held in titling
+            )
             if renamed or (reading.worded and quoted):
                 found.text.append(share_id)
     return found
+
+
+def _titling_cards(
+    presentation: DatasetStore, share_id: str, reading: PayloadReading
+) -> list[HeldCard]:
+    """`_titling` for a stored share."""
+    if reading.canvas_title is None:
+        return []
+    with presentation.transaction() as tx:
+        return _titling(reading, slot_cards(tx, share_id=share_id))
 
 
 def _by_share(

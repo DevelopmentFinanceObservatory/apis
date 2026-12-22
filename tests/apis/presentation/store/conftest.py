@@ -625,6 +625,14 @@ class FakeTransaction:
                     "component_revision": row["component_revision"],
                     "dataset": row["frame_spec_id"],
                     "version": row["frame_content_version"],
+                    "title": next(
+                        (
+                            card["stored_intent"].get("title")
+                            for card in s.component_revisions.get(row["component_id"], [])
+                            if card["revision"] == row["component_revision"]
+                        ),
+                        None,
+                    ),
                 }
                 for (share, _), rows in s.share_slots.items()
                 for row in rows

@@ -422,6 +422,34 @@ def hides_v1_drawing(cause: str) -> bool:
     }
 
 
+def closed_cards(tx: Transaction, card_ids: Set[str]) -> set[str]:
+    """The v1 cards among `card_ids` whose component was withdrawn for a cause that closes the v1
+    slots showing them (`hides_v1_drawing`)."""
+    if not card_ids:
+        return set()
+    rows = tx.fetch_all(
+        "SELECT m.old_id, w.cause FROM presentation.v2_component_map m "
+        "JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id "
+        "WHERE m.old_id = ANY(%s) AND m.kind = 'component'",
+        (sorted(card_ids),),
+    )
+    return {cast(str, row["old_id"]) for row in rows if hides_v1_drawing(cast(str, row["cause"]))}
+
+
+def slots_given_card(tx: Transaction, component_id: str) -> list[str]:
+    """The components of the v1 slots that were ever given the card `component_id` was mapped
+    from."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map card "
+        "JOIN presentation.share_slot sl ON sl.component_id = card.old_id "
+        "JOIN presentation.v2_component_map slot "
+        "ON slot.old_id = sl.share_id || ':' || sl.slot AND slot.kind = 'slot' "
+        "WHERE card.comp_id = %s AND card.kind = 'component' ORDER BY slot.comp_id",
+        (component_id,),
+    )
+    return [cast(str, row["comp_id"]) for row in rows]
+
+
 def legacy_withdrawals(tx: Transaction, old_ids: Sequence[str]) -> tuple[str, ...]:
     """The causes of the withdrawals of the components these v1 cards and slots map to. A slot's
     old id is its share id and number, joined by a colon."""

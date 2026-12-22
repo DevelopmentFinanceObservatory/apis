@@ -119,10 +119,12 @@ _BY_STATEMENT = {
     "withdrawn_components_and_inputs_in_shares": {
         "presentation/shares/door.py": {"removed_components", "slot_cards"},
         "presentation/shares/mapped_titles.py": {
+            "closed_cards",
             "removed_by_operator",
             "slot_cards",
             "withdrawn_among",
         },
+        "presentation/shares/withdrawn_cards.py": {"slot_cards"},
     },
     "withdrawn_versions_in_shares": {
         "presentation/components/mapping.py": {"withdrawn_references"},

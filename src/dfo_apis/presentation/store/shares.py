@@ -244,12 +244,13 @@ class ShareCard:
 
 @dataclass(frozen=True)
 class HeldCard:
-    """A card revision slot `slot` was given at some revision of its share, and the references
-    `recorded` of the frame it recorded then, none when it recorded none."""
+    """A card revision slot `slot` was given at some revision of its share, the references
+    `recorded` of the frame it recorded then, none when it recorded none, and the card's `title`."""
 
     slot: int
     card: CardRevision
     recorded: Set[VersionReference] = frozenset()
+    title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1327,7 +1328,9 @@ def slot_cards(tx: Transaction, *, share_id: str) -> SlotCards:
     withdrew."""
     rows = tx.fetch_all(
         "SELECT DISTINCT slot, component_id, component_revision, frame_spec_id AS dataset, "
-        "frame_content_version AS version FROM presentation.share_slot "
+        "frame_content_version AS version, (SELECT r.stored_intent ->> 'title' "
+        "FROM presentation.component_revision r WHERE r.component_id = share_slot.component_id "
+        "AND r.revision = share_slot.component_revision) AS title FROM presentation.share_slot "
         "WHERE share_id = %s AND component_id IS NOT NULL",
         (share_id,),
     )
@@ -1336,6 +1339,7 @@ def slot_cards(tx: Transaction, *, share_id: str) -> SlotCards:
             slot=cast(int, row["slot"]),
             card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
             recorded=frame_references(row["dataset"], row["version"]),
+            title=cast("str | None", row["title"]),
         )
         for row in rows
     ]

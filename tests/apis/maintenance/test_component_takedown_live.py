@@ -32,13 +32,16 @@ from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares import slot_pass, withdrawn_cards
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
+from dfo_apis.presentation.shares.mapped_titles import without_withdrawn_titles
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, SlotCheck
+from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import same_data, v2_versions
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.v2.component_render import LegacyFrames
+from dfo_apis.v2.component_writes import _merged
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
@@ -1169,9 +1172,18 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
         return
 
     monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.v2_component SET listed = true WHERE id = %s", (page,))
     client = _component_client(store, presentation, tmp_path)
+
+    def listed_titles():
+        listing = client.get("/v2/components", params={"listed": "true"})
+        assert listing.status_code == 200, listing.text
+        return {item["id"]: item.get("title") for item in listing.json()["items"]}
+
     for component in (page, slot):
         assert client.get(f"/v2/components/{component}").json()["title"] == _FIGURE
+    assert listed_titles() == {page: _FIGURE}
     line = taken_down()
     assert (line["live_slots_unscheduled"], line["components_moving"]) == (0, [slot])
     assert slot not in line["components_withdrawn"]
@@ -1181,9 +1193,7 @@ def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     assert "title" not in client.get(f"/v2/components/{page}").json()
     closed = client.get(f"/v2/components/{slot}")
     assert (closed.status_code, closed.json()["code"]) == (410, "version_withdrawn")
-    listing = client.get("/v2/components", params={"listed": "true"})
-    assert listing.status_code == 200, listing.text
-    assert slot not in {item["id"] for item in listing.json()["items"]}
+    assert listed_titles() == {page: None}
 
     jobs = LiveJobStore(store=store, backlog_max=20)
 
@@ -2502,7 +2512,8 @@ def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
     frames = FakeFrameStore()
     card = _stored_card(presentation, store, frames, monkeypatch, _OTHER)
     share_id = "liveOneA"
-    map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="conversation")
+    # The mapping gives slots a component only in a `card` or `canvas` share.
+    map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="canvas")
     with presentation.transaction() as tx:
         tx.execute(
             "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
@@ -2518,6 +2529,7 @@ def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
     _set_payload(presentation, share_id, _conversation(*slots, stored))
 
     component = mapping.mapped_component_id(presentation, f"{share_id}:1")
+    assert component is not None
     status, _, named = _withdraw_lines(capsys, component)
     assert (status, named) == (
         0,
@@ -2530,6 +2542,162 @@ def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
     _withheld_words(page)
     assert page["widgets"] == [*slots, stored]
     assert page["titles"].keys() == page["notes"].keys() == {"slot2", "stored"}
+
+
+def _title_card(presentation, title):
+    """Give every revision of the card `_share` shows the title `title`."""
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_revision SET stored_intent = stored_intent || %s "
+            "WHERE component_id = %s",
+            (json.dumps({"title": title}), map_fixtures._CARD),
+        )
+
+
+def _edit_selection(presentation, component_id, version):
+    """Store the revision that an edit of the selection makes, now drawn on `version`."""
+    with presentation.transaction() as tx:
+        current = component_revision(tx, component_id)
+        state = _merged(current, {"select": {"limit": 1}})
+        assert "legacy_component_id" not in state
+        tx.execute(
+            "INSERT INTO presentation.v2_component_revision "
+            "(component_id, revision, editing_state, drawn_version) VALUES (%s, %s, %s, %s)",
+            (component_id, current.revision + 1, json.dumps(state), version),
+        )
+        tx.execute(
+            "UPDATE presentation.v2_component SET current_revision = current_revision + 1, "
+            "state_seq = state_seq + 1, drawn_on = %s WHERE id = %s",
+            (version, component_id),
+        )
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_withdrawing_a_card_closes_its_live_slot_under_v2(
+    presentation, store, copies, tmp_path, monkeypatch, capsys, edited
+):
+    """The slot has a component of its own, which stays open in the store. No address gives its
+    rows or its title, whether or not its owner has changed the selection since."""
+    share_id = "liveOneA"
+    _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _OTHER)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, share_id, version=_OTHER, mode="live")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s WHERE id = %s", (_FIGURE, share_id))
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    card, page, slot = (
+        mapping.mapped_component_id(presentation, old_id)
+        for old_id in (map_fixtures._CARD, share_id, f"{share_id}:1")
+    )
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.v2_component SET listed = true WHERE id = %s", (slot,))
+    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    client = _component_client(store, presentation, tmp_path)
+    before = client.get(f"/v2/components/{slot}")
+    assert (before.status_code, before.json()["title"]) == (200, _FIGURE)
+    assert "payload" in before.json()
+    [item] = client.get(f"/v2/components/{page}?expand=items").json()["items"]
+    assert (item["id"], item["title"]) == (slot, _FIGURE)
+    if edited:
+        _edit_selection(presentation, slot, _OTHER)
+
+    status, line, _ = _withdraw_lines(capsys, card)
+    assert (status, {card, page, slot} <= set(line["purge_tags"])) == (0, True)
+    assert writer_fixtures._component(presentation, slot)["withdrawn_at"] is None
+    for query in ("", "?revision=1", "?format=csv", "?format=png"):
+        closed = client.get(
+            f"/v2/components/{slot}{query}", headers={"if-none-match": before.headers["etag"]}
+        )
+        assert (closed.status_code, closed.json()["code"]) == (404, "not_found"), query
+    shown = client.get(f"/v2/components/{page}?expand=items")
+    assert (shown.status_code, shown.json()["items"]) == (200, [slot])
+    assert _FIGURE not in shown.text
+    assert client.get("/v2/components", params={"listed": "true"}).json()["items"] == []
+    refused = client.patch(
+        f"/v2/components/{slot}",
+        json={"select": {"limit": 2}},
+        headers={
+            **headers,
+            "If-Match": before.headers["etag"],
+            "Content-Type": "application/merge-patch+json",
+        },
+    )
+    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+
+
+def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
+    presentation, store, copies
+):
+    """The edit drops the card from the slot's state and leaves the card's title. The slot draws
+    clean data when the version the card was written on is taken down."""
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    map_fixtures._share(presentation, "liveOneA", version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    slot = mapping.mapped_component_id(presentation, "liveOneA:1")
+    assert slot is not None
+    _edit_selection(presentation, slot, _OTHER)
+
+    def title():
+        with presentation.transaction() as tx:
+            current = component_revision(tx, slot)
+        [shown] = without_withdrawn_titles([current], presentation=presentation, datasets=store)
+        return shown.editing_state.get("title")
+
+    assert title() == _FIGURE
+    _takedown(store, copies, presentation)
+    assert title() is None
+
+
+@pytest.mark.parametrize("by", ["takedown", "operator"])
+@pytest.mark.parametrize("title", [_FIGURE, "Mine"])
+def test_a_share_given_more_cards_loses_a_title_copied_from_a_withdrawn_one(
+    presentation, store, copies, tmp_path, monkeypatch, capsys, by, title
+):
+    """A live share of one card on `_DERIVED` was given a second one on `_OTHER`, which makes it a
+    `canvas` share and leaves its title. A title of the editor's own stays."""
+    share_id = "liveOneA"
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    _title_card(presentation, _FIGURE)
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+        _title_card(presentation, "Another figure")
+    map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = %s WHERE id = %s", (title, share_id))
+    _two_card_share(presentation, share_id, mode="live", owner="account", revision=2)
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT kind FROM presentation.share WHERE id = %s", (share_id,))
+    assert row == {"kind": "canvas"}
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, share_id)
+    client = _component_client(store, presentation, tmp_path)
+
+    def titles():
+        with _shares_client(presentation, store, FakeFrameStore()) as v1:
+            old = v1.get(f"/api/presentation/shares/{share_id}")
+        new = client.get(f"/v2/components/{page}")
+        assert (old.status_code, new.status_code) == (200, 200), (old.text, new.text)
+        return old.json()["title"], new.json().get("title")
+
+    assert titles() == (title, title)
+    if by == "takedown":
+        _, lines = run(withdraw_live_slots=True)
+        named = {
+            share
+            for line in lines
+            if line["event"] == "datasets_takedown_shares" and line["shown_in"] == "text"
+            for share in line["share_ids"]
+        }
+    else:
+        card = mapping.mapped_component_id(presentation, map_fixtures._CARD)
+        named = _withdraw_lines(capsys, card)[2].get("text", set())
+    copied = title == _FIGURE
+    assert titles() == ((None, None) if copied else (title, title))
+    assert named == ({share_id} if copied else set())
 
 
 def _takedown_lines(monkeypatch, capsys, store, copies, presentation):

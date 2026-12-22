@@ -118,7 +118,12 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.shares import LiveShareStore
-from dfo_apis.presentation.store.v2_components import LEGACY_LIVE_SLOT, OPERATOR_CAUSE, STILL_DRAWS
+from dfo_apis.presentation.store.v2_components import (
+    LEGACY_LIVE_SLOT,
+    OPERATOR_CAUSE,
+    STILL_DRAWS,
+    slots_given_card,
+)
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -448,7 +453,10 @@ def run_recover(
             ],
             action=(
                 "with DFO_TAKEDOWN_COMPONENTS on, run each `command`, which withdraws the "
-                "components and purges the cached copies. No store keeps the count given to "
+                "components, queues a failed component pass again and purges the cached copies. "
+                "Let a dataset whose head was withdrawn since build again first: a live share "
+                "slot that waits for its next version is withdrawn for good by a run before "
+                "that. No store keeps the count given to "
                 "--accept-unnamed, so the run asks for it again"
             ),
         )
@@ -2224,8 +2232,10 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                         error=f"component {component_id} was not found",
                     )
                     return 1
-                pages = pages_referencing(tx, [component_id]).get(component_id, set())
-            tags = purge_tags(components=[component_id], pages=pages)
+                # The slots given its card close with it, so their copies are purged too.
+                components = [component_id, *slots_given_card(tx, component_id)]
+                pages = set().union(*pages_referencing(tx, components).values())
+            tags = purge_tags(components=components, pages=pages)
             changed = withdraw_component(
                 presentation=presentation,
                 datasets=store,
