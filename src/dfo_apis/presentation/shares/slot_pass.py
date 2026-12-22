@@ -147,6 +147,7 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.pipeline.render import render_component
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 __all__ = [
     "DRAW_TIMEOUT_S",
@@ -404,9 +405,9 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                 with store.transaction() as fence_tx:
                     if unservable(fence_tx, {holder.id: read.on.content_version}):
                         logger.warning(
-                            "Share %s slot %s: %s was withdrawn or is no longer held; its "
-                            "stale check is not written",
-                            share_id,
+                            "Share digest %s slot %s: %s was withdrawn or is no longer held; "
+                            "its stale check is not written",
+                            key_digest(share_id),
                             slot,
                             read.on,
                         )
@@ -424,10 +425,10 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                             read=read.check.frame if read.check is not None else None,
                         )
                 logger.warning(
-                    "Share %s slot %s cannot draw %s on %s; it stays on %s",
-                    share_id,
+                    "Share digest %s slot %s cannot draw %s on %s; it stays on %s",
+                    key_digest(share_id),
                     slot,
-                    read.card.component_id,
+                    key_digest(read.card.component_id),
                     target_frame,
                     read.on,
                     exc_info=failure,
@@ -438,8 +439,8 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                 keeping.keep(store, deps.slots.keeping.copies, version_id=target, holder=holder)
             except _KEEP_REFUSALS:
                 logger.warning(
-                    "Share %s slot %s cannot keep %s; it stays on %s",
-                    share_id,
+                    "Share digest %s slot %s cannot keep %s; it stays on %s",
+                    key_digest(share_id),
                     slot,
                     target_frame,
                     read.on,
@@ -476,9 +477,9 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                 keeping.release(store, version_id=target, holder=holder)
                 if refused is Switch.FAILED:
                     logger.warning(
-                        "Share %s slot %s cannot commit %s, withdrawn or no longer held; it "
-                        "stays on %s",
-                        share_id,
+                        "Share digest %s slot %s cannot commit %s, withdrawn or no longer held; "
+                        "it stays on %s",
+                        key_digest(share_id),
                         slot,
                         target_frame,
                         read.on,
@@ -550,8 +551,8 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
         keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
     except _KEEP_REFUSALS:
         logger.warning(
-            "Share %s slot %s cannot keep %s; it keeps no other version",
-            share_id,
+            "Share digest %s slot %s cannot keep %s; it keeps no other version",
+            key_digest(share_id),
             slot,
             version,
             exc_info=True,
@@ -577,8 +578,9 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
             return None
         if refused:
             logger.warning(
-                "Share %s slot %s: %s was withdrawn or is no longer held; no check is written",
-                share_id,
+                "Share digest %s slot %s: %s was withdrawn or is no longer held; no check is "
+                "written",
+                key_digest(share_id),
                 slot,
                 version,
             )
@@ -605,7 +607,10 @@ def repair_slot(holder_id: str, deps: SlotDeps) -> int:
     """
     parsed = holder_slot(holder_id)
     if parsed is None:
-        logger.error("Share holder %r names no share slot; its holds are left", holder_id)
+        logger.error(
+            "Share holder digest %s names no share slot; its holds are left",
+            key_digest(holder_id),
+        )
         return 0
     share_id, slot = parsed
     holder = slot_holder(share_id, slot)
@@ -620,9 +625,9 @@ def repair_slot(holder_id: str, deps: SlotDeps) -> int:
             holds = holder_holds(tx, holder.id)
         if not any(hold.version_id == version for hold in holds):
             logger.error(
-                "Share %s slot %s has no hold on %s, the version its check names; its holds "
-                "on %s are left",
-                share_id,
+                "Share digest %s slot %s has no hold on %s, the version its check names; its "
+                "holds on %s are left",
+                key_digest(share_id),
                 slot,
                 version,
                 sorted({hold.version_id for hold in holds}),
@@ -673,14 +678,19 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
         for hold in batch:
             parsed = holder_slot(hold.holder_id)
             if parsed is None:
-                logger.error("Share holder %r names no share slot", hold.holder_id)
+                logger.error(
+                    "Share holder digest %s names no share slot", key_digest(hold.holder_id)
+                )
                 outcomes[Switch.FAILED] += 1
                 continue
             try:
                 outcomes[switch_slot(*parsed, target, deps)] += 1
             except Exception:
                 logger.exception(
-                    "Datasets job %r: switching %s to %s failed", job.id, hold.holder_id, target
+                    "Datasets job %r: switching holder digest %s to %s failed",
+                    job.id,
+                    key_digest(hold.holder_id),
+                    target,
                 )
                 outcomes[Switch.FAILED] += 1
         with store.transaction() as tx:

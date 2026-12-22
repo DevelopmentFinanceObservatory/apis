@@ -21,6 +21,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreConnectionError
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 # The fields of a Postgres error that name something: the SQLSTATE, schema, table, column and
 # constraint.
@@ -98,10 +99,7 @@ def _connect_via_connector(
     with cv:
         if not cv.wait_for(lambda: ready, timeout=timeout):
             abandoned = True
-            raise DatasetStoreConnectionError(
-                f"connector.connect to {instance_connection_name!r} did not "
-                f"return within {timeout}s"
-            )
+            raise DatasetStoreConnectionError(f"connector.connect did not return within {timeout}s")
 
     if error is not None:
         _drop_credentials(error)
@@ -233,8 +231,9 @@ def connect(
     except DatasetStoreConnectionError:
         raise
     except Exception as exc:
+        status = getattr(exc, "status", None) or extract_sqlstate(exc)
         raise DatasetStoreConnectionError(
-            f"failed to connect to {host}:{port}/{database} as {user!r}: {exc}"
+            f"failed to connect: {type(exc).__name__}" + (f" {status}" if status else "")
         ) from exc
 
 

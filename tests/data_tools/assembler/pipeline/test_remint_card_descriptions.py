@@ -32,6 +32,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.pipeline.write import changed_members
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.description.records.facts import DescriptionRecord, LateField
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
     computed_frame,
@@ -203,17 +204,19 @@ def test_a_dry_run_lists_the_stale_cards_and_writes_nothing(
     lines = world.run(capsys, apply=False)
 
     planned = {
-        line["component_id"]: line
+        line["component_digest"]: line
         for line in lines[:-1]
         if line["event"] == "presentation_card_remint_planned"
     }
-    assert set(planned) == {world.cards[name] for name in ("malaria", "quotient", "cached")}
-    malaria = planned[world.cards["malaria"]]
+    assert set(planned) == {
+        key_digest(world.cards[name]) for name in ("malaria", "quotient", "cached")
+    }
+    malaria = planned[key_digest(world.cards["malaria"])]
     assert malaria["event"] == "presentation_card_remint_planned"
     assert (malaria["revision"], malaria["new_revision"]) == (1, 2)
     assert malaria["old_title"].startswith(f"{_STALE_TITLE},")
     assert not malaria["new_title"].startswith(f"{_STALE_TITLE},")
-    quotient = planned[world.cards["quotient"]]
+    quotient = planned[key_digest(world.cards["quotient"])]
     assert quotient["old_title"] != quotient["new_title"]
     # Each line names the members the revision would change, and none of those that move on
     # every write.
@@ -251,10 +254,10 @@ def test_an_apply_revises_the_stale_cards_to_todays_records_and_a_second_run_rev
 
     lines = world.run(capsys, apply=True, every=every)
 
-    events = {line["component_id"]: line["event"] for line in lines[:-1]}
+    events = {line["component_digest"]: line["event"] for line in lines[:-1]}
     selected = {name for name in world.cards if every or name != "setless"}
     assert events == {
-        world.cards[name]: "presentation_card_reminted"
+        key_digest(world.cards[name]): "presentation_card_reminted"
         if name in revised
         else "presentation_card_remint_unchanged"
         for name in selected

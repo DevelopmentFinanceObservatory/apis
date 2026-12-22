@@ -18,8 +18,8 @@ entry points in the code and fails when one goes without it, or when a job's mod
 exception another way.
 
 A job names the failing row only by an id that is neither personal nor a link: a dataset or a
-version id. For a share or a conversation, whose id opens it, it prints `key_digest`,
-and an operator with database access finds the row with
+version id. For a share, a component or a conversation, whose id opens it, it prints
+`key_digest`, and an operator with database access finds the row with
 `encode(sha256(convert_to(KEY_COLUMN, 'UTF8')), 'hex') LIKE 'DIGEST%'`. A migration has no key to
 print: the line names the constraint, and the rows it refuses are those of the named table that
 fail `pg_get_constraintdef`.

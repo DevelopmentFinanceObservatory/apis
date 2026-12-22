@@ -91,7 +91,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
     continued_series_of_trace,
 )
 from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace
+from dfo_data_tools.platform.telemetry.job_output import failure_text, failure_trace, key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 from dfo_data_tools.release.serving.service import get_release_service
 
@@ -809,7 +809,7 @@ def run_remint_card_descriptions(
             skipped += 1
             emit(
                 "presentation_card_remint_skipped",
-                component_id=head.component_id,
+                component_digest=key_digest(head.component_id),
                 revision=head.revision,
                 reason="withdrawn",
             )
@@ -820,7 +820,7 @@ def run_remint_card_descriptions(
             emit(
                 "presentation_card_remint_failed",
                 severity="ERROR",
-                component_id=head.component_id,
+                component_digest=key_digest(head.component_id),
                 revision=head.revision,
                 error=failure_text(exc),
                 traceback=failure_trace(exc),
@@ -830,7 +830,7 @@ def run_remint_card_descriptions(
             unchanged += 1
             emit(
                 "presentation_card_remint_unchanged",
-                component_id=head.component_id,
+                component_digest=key_digest(head.component_id),
                 revision=head.revision,
             )
             continue
@@ -840,7 +840,7 @@ def run_remint_card_descriptions(
         new_words = _card_words(reply.resolved_payload)
         emit(
             "presentation_card_reminted" if apply else "presentation_card_remint_planned",
-            component_id=head.component_id,
+            component_digest=key_digest(head.component_id),
             revision=head.revision,
             new_revision=reply.revision,
             changed=list(changed_members(reply.resolved_payload, old_payload)),

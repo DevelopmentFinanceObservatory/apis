@@ -254,18 +254,18 @@ def _behind_another_error() -> Exception:
 
 
 @pytest.mark.parametrize(
-    ("refused", "stated"),
+    ("refused", "stated", "dial"),
     [
-        (_refused_admin_call, "403"),
-        (_malformed_token_answer, "no access token"),
-        (_behind_another_error, "the refresh failed"),
+        (_refused_admin_call, "403", "ClientResponseError 403"),
+        (_malformed_token_answer, "no access token", "RefreshError"),
+        (_behind_another_error, "the refresh failed", "RuntimeError"),
     ],
 )
-def test_a_refused_dial_logs_no_credential(refused, stated: str):
+def test_a_refused_dial_logs_no_credential(refused, stated: str, dial: str):
     original = refused()
     assert _TOKEN in repr(original) + repr(original.__cause__)
 
-    with pytest.raises(DatasetStoreConnectionError, match=stated) as raised:
+    with pytest.raises(DatasetStoreConnectionError) as raised:
         connect(
             connector=_FakeConnector(raises=original),
             instance_connection_name="proj:region:inst",
@@ -276,6 +276,7 @@ def test_a_refused_dial_logs_no_credential(refused, stated: str):
             enable_iam_auth=True,
         )
 
+    assert str(raised.value) == f"failed to connect: {dial}"
     assert raised.value.__cause__ is original
     record = logging.LogRecord(
         "t",

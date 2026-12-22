@@ -31,6 +31,7 @@ from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
@@ -203,13 +204,15 @@ def map_components(
             keeping.VersionWithdrawn,
         ) as exc:
             deferred += 1
-            logger.info("component_mapping_deferred id=%s reason=%s", old_id, str(exc))
+            logger.info(
+                "component_mapping_deferred digest=%s reason=%s", key_digest(old_id), str(exc)
+            )
         except Exception as exc:
             if _store_outage(exc) and not (_answers(presentation) and _answers(datasets)):
                 # The cursor stays before this batch, so the next run starts it again.
                 raise
             deferred += 1
-            logger.exception("component_mapping_failed id=%s", old_id)
+            logger.exception("component_mapping_failed digest=%s", key_digest(old_id))
         else:
             mapped += 1
     next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
