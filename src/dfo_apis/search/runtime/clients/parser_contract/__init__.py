@@ -720,6 +720,13 @@ def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(folded.values())
 
 
+def names_axis(entity: TargetEntity) -> bool:
+    """Whether `entity` holds the contract's word for an axis (`MEMBER_AXES`) as its text, as
+    the parser writes "destination" for the recipients of "exports of every recipient". It
+    names no place."""
+    return entity.text in MEMBER_AXES
+
+
 def _door_members(
     entities: list[TargetEntity], members: list[MemberAxis]
 ) -> tuple[list[dict[str, Any]], list[Side]]:
@@ -728,8 +735,8 @@ def _door_members(
     An entity whose axis (its role, or place without one) is listed asks for its members,
     unless the query leaves it out. A listed side that no included entity binds is an open
     role, since the door refuses an open role an entity binds; an excluded entity binds no
-    side, so "aid to each recipient except Kenya" keeps destination open. Mentions of one place on one side
-    post as one entity (`_folded_entities`).
+    side, so "aid to each recipient except Kenya" keeps destination open. Mentions of one
+    place on one side post as one entity (`_folded_entities`).
     """
     posted = _folded_entities(
         [

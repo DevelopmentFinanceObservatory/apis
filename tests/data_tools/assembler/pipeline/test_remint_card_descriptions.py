@@ -26,13 +26,15 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
+from dfo_apis.presentation.store import revisions
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
+from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.pipeline.write import changed_members
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.description.records.facts import DescriptionRecord, LateField
-from tests.apis.presentation.store.conftest import FakePresentationStore
+from dfo_data_tools.platform.telemetry.job_output import key_digest
+from tests.apis.presentation.store.conftest import FakePresentationStore, none_withdrawn
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
     computed_frame,
     described_frame,
@@ -126,7 +128,12 @@ class _World:
         return {"revision": record.revision, **description}
 
     def run(
-        self, capsys: pytest.CaptureFixture[str], *, apply: bool, every: bool = False
+        self,
+        capsys: pytest.CaptureFixture[str],
+        *,
+        apply: bool,
+        every: bool = False,
+        failing: int = 0,
     ) -> list[dict[str, Any]]:
         capsys.readouterr()
         failed = run_remint_card_descriptions(
@@ -139,7 +146,7 @@ class _World:
             apply=apply,
             every=every,
         )
-        assert failed == 0
+        assert failed == failing
         return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
@@ -154,7 +161,7 @@ def world(release_registry) -> _World:
     world = _World(
         frame_store=FakeFrameStore(),
         presentation=presentation,
-        revision_store=LivePresentationStore(store=presentation),
+        revision_store=LivePresentationStore(store=presentation, check=none_withdrawn),
         descriptions=_Descriptions(),
         release_registry=release_registry,
         cards={},
@@ -203,17 +210,19 @@ def test_a_dry_run_lists_the_stale_cards_and_writes_nothing(
     lines = world.run(capsys, apply=False)
 
     planned = {
-        line["component_id"]: line
+        line["component_digest"]: line
         for line in lines[:-1]
         if line["event"] == "presentation_card_remint_planned"
     }
-    assert set(planned) == {world.cards[name] for name in ("malaria", "quotient", "cached")}
-    malaria = planned[world.cards["malaria"]]
+    assert set(planned) == {
+        key_digest("component", world.cards[name]) for name in ("malaria", "quotient", "cached")
+    }
+    malaria = planned[key_digest("component", world.cards["malaria"])]
     assert malaria["event"] == "presentation_card_remint_planned"
     assert (malaria["revision"], malaria["new_revision"]) == (1, 2)
     assert malaria["old_title"].startswith(f"{_STALE_TITLE},")
     assert not malaria["new_title"].startswith(f"{_STALE_TITLE},")
-    quotient = planned[world.cards["quotient"]]
+    quotient = planned[key_digest("component", world.cards["quotient"])]
     assert quotient["old_title"] != quotient["new_title"]
     # Each line names the members the revision would change, and none of those that move on
     # every write.
@@ -251,10 +260,10 @@ def test_an_apply_revises_the_stale_cards_to_todays_records_and_a_second_run_rev
 
     lines = world.run(capsys, apply=True, every=every)
 
-    events = {line["component_id"]: line["event"] for line in lines[:-1]}
+    events = {line["component_digest"]: line["event"] for line in lines[:-1]}
     selected = {name for name in world.cards if every or name != "setless"}
     assert events == {
-        world.cards[name]: "presentation_card_reminted"
+        key_digest("component", world.cards[name]): "presentation_card_reminted"
         if name in revised
         else "presentation_card_remint_unchanged"
         for name in selected
@@ -280,6 +289,24 @@ def test_an_apply_revises_the_stale_cards_to_todays_records_and_a_second_run_rev
     n = len(selected)
     assert {key: again[-1][key] for key in counts} == {"selected": n, "revised": 0, "unchanged": n}
     assert {name: world.head(name) for name in world.cards} == after
+
+
+def test_a_card_moved_during_the_run_fails_without_its_id(
+    world: _World, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def moved(_tx: object, component_id: str) -> None:
+        raise EditConflict(f"{component_id!r} is edited at /v2/components/mapped")
+
+    monkeypatch.setattr(revisions, "guard_legacy_write", moved)
+
+    lines = world.run(capsys, apply=True, failing=4)
+
+    failed = [line for line in lines if line["event"] == "presentation_card_remint_failed"]
+    assert {line["component_digest"] for line in failed} == {
+        key_digest("component", card) for name, card in world.cards.items() if name != "setless"
+    }
+    assert {line["error"] for line in failed} == {"EditConflict"}
+    assert not [card for card in world.cards.values() if card in json.dumps(lines)]
 
 
 _HEAD = {

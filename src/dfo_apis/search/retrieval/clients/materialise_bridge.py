@@ -21,7 +21,7 @@ import httpx
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import CachingMaterialiseSdmxClient
 from dfo_apis.search.retrieval.clients.sdmx import SDMX_TOTAL_SEMAPHORE
-from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError, graph_read_cut
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
@@ -119,7 +119,8 @@ def observation_facets_via_materialise(
     The absolute monotonic ``deadline``, narrowed by the bound request deadline
     (``bounded_deadline``), reaches every read and permit wait.
 
-    A ``GraphReadError`` becomes ``GraphInfraError`` with its upstream status.
+    A ``GraphDeadlineExceededError`` becomes ``GraphDeadlineFailure``, and any other
+    ``GraphReadError`` becomes ``GraphInfraError`` with its upstream status.
     Results return only after all chunks succeed. Failure cancels queued chunks
     and waits for running ones. Empty pairs map to ``[]``.
     """
@@ -175,8 +176,9 @@ def observation_facets_via_materialise(
                 # Cancel queued POSTs after failure. Wait for running POSTs to finish.
                 pool.shutdown(wait=True, cancel_futures=True)
     except GraphReadError as exc:
-        if graph_read_cut(exc):
-            # Keep both the Search infrastructure type and the shorter read budget.
+        if isinstance(exc, GraphDeadlineExceededError):
+            # Keep the deadline, and whether a shorter read budget cut the read, beside the
+            # Search infrastructure type.
             if isinstance(exc, GraphDeadlineFailure):
                 raise
             raise GraphDeadlineFailure.from_cut(exc) from exc

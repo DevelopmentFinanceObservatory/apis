@@ -34,8 +34,8 @@ A worker attempt that a graph release swap refused its ledger bytes
 (`MintBackpressure.for_swap`), as one claimed while a swap outlasts the refresh cap, goes back on
 the queue and is dispatched at once (`_defer_for_swap`), using no attempt: its next delivery waits for the swap
 before it claims. A file job goes back the same way. From the `SWAP_DEFERRALS_FLAGGED`th such
-deferral of a job each logs a `SWAP_DEFERRED` warning, and a job still refused `SWAP_WAIT_LIMIT`
-after its first fails with the retryable `503` of a full ledger. An inline attempt the ledger
+deferral of a job each logs a `SWAP_DEFERRED` warning, and a job deferred that often and
+still refused `SWAP_WAIT_LIMIT` after its first fails with the retryable `503` of a full ledger. An inline attempt the ledger
 refuses, for a swap or for want of room, hands its job to the worker and logs
 `LEDGER_HANDED_OFF`. Route 8 gives such an attempt a short wait for its bytes
 (`dfo_apis.v2.builds.INLINE_LEDGER_WAIT_SECONDS`). A worker attempt refused for want
@@ -181,6 +181,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JobKind,
     JobStore,
     problem_for,
+    rebuild_mode,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -218,7 +219,8 @@ SWAP_DEFERRALS_FLAGGED = 3
 swap before it claims, so one or two are ordinary and a third is a swap that does not end."""
 
 SWAP_WAIT_LIMIT = timedelta(hours=1)
-"""How long after its first deferral for a swap a job is deferred again."""
+"""How long after its first deferral for a swap a job is deferred again, and past it until it has
+`SWAP_DEFERRALS_FLAGGED` of them, since two swaps far apart refuse a job that ran well between."""
 
 REBUILD_MODE_PREFIX = "rebuild:"
 
@@ -699,9 +701,9 @@ def _derived_outcome(
 ) -> Publication | None:
     """Check the tree's cost and the job it waited on, take the input versions, record them
     on the job and build the derived version, as the module docstring describes, repairing the
-    row whose files are `lost`. The input builds run under `stop`, and an input job that is
-    live once `stop` has stopped the attempt raises `MaterialisationCancelled`, so the attempt
-    hands the job off. `None` when the job failed or went back on the queue."""
+    row whose files are `lost`. The input builds run under `stop`, and an attempt
+    that finds an input job live hands `job` off to wait on it (`_defer`), stopped or not.
+    `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
         job,
         definition=definition,
@@ -741,7 +743,8 @@ def _derived_outcome(
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
-        progress.raise_if_cancelled()
+        if stop is None:
+            progress.raise_if_cancelled()
         _defer(job, building.input_job, job_store=job_store, services=services, stop=stop)
         return None
     inputs_recorded = {name: version.version_id for name, version in versions.items()}
@@ -890,10 +893,15 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
     queue with no attempt used, waiting on no job (`LiveJobStore.defer`), and dispatch it. The
     worker's delivery waits for a running swap before it claims, so the job meets the release
     the swap serves. `False`, with the job left running for its caller to fail, once
-    `SWAP_WAIT_LIMIT` has passed since the first such deferral: each deferral starts the
+    the job has `SWAP_DEFERRALS_FLAGGED` such deferrals and `SWAP_WAIT_LIMIT` has passed since
+    the first: each deferral starts the
     operation deadline again, so nothing else ends a job that swaps keep refusing."""
     since = job.swap_deferred_since
-    ended = since is not None and job.read_at - since >= SWAP_WAIT_LIMIT
+    ended = (
+        since is not None
+        and job.swap_deferrals >= SWAP_DEFERRALS_FLAGGED
+        and job.read_at - since >= SWAP_WAIT_LIMIT
+    )
     deferrals = job.swap_deferrals if ended else job.swap_deferrals + 1
     log_event(
         logger,
@@ -906,7 +914,7 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
     )
     if ended:
         return False
-    deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None)
+    deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=None, for_swap=True)
     if deferred is not None:
         _dispatch(deferred, services=services)
     return True
@@ -1001,6 +1009,26 @@ def input_versions(
     return versions
 
 
+def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Version | None:
+    """The latest version of `dataset_id` while a build that follows the dataset reads it as it
+    stands: unexpired, not withdrawn, and with a fresh head. `None` when that build asks for a
+    new one."""
+    serving = ServingRelease.of(current_release())
+    with store.transaction() as tx:
+        head = v2_versions.get_head(tx, dataset_id)
+        if head is None or head.dataset.latest_version is None:
+            return None
+        now = v2_versions.database_now(tx)
+        latest = v2_versions.get_version(tx, head.dataset.latest_version)
+        fresh = (
+            latest is not None
+            and (latest.expires_at is None or latest.expires_at > now)
+            and v2_versions.get_withdrawal(tx, latest.version_id) is None
+            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
+        )
+    return latest if fresh else None
+
+
 def _followed_version(
     dataset_id: str,
     *,
@@ -1010,25 +1038,8 @@ def _followed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    release = current_release()
-    serving = ServingRelease.of(release)
-    with services.store.transaction() as tx:
-        head = v2_versions.get_head(tx, dataset_id)
-        now = v2_versions.database_now(tx)
-        latest = (
-            None
-            if head is None or head.dataset.latest_version is None
-            else v2_versions.get_version(tx, head.dataset.latest_version)
-        )
-        fresh = (
-            head is not None
-            and latest is not None
-            and (latest.expires_at is None or latest.expires_at > now)
-            and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
-        )
-    if fresh:
-        assert latest is not None
+    latest = _fresh_latest(dataset_id, store=services.store)
+    if latest is not None:
         return InputVersion(dataset_id=dataset_id, version_id=latest.version_id)
     built = _input_build(
         dataset_id,
@@ -1180,6 +1191,50 @@ def tree_estimate(
             )
         )
     return _inputs_estimate(_estimated_inputs(derived, recorded), deps=deps, store=store)
+
+
+def input_builds(
+    dataset_id: str, *, mode: str, deps: DefinitionDeps, store: DatasetStore
+) -> set[tuple[str, str]]:
+    """The dataset and mode of each build that the job of `dataset_id` in `mode` may wait on,
+    through nested derived inputs: the `latest` of a followed input with no fresh version
+    (`_fresh_latest`), and the rebuild of a fixed input that has expired. An input read as it
+    stands adds nothing. Empty for a base dataset, and for the rebuild of a version with no
+    row."""
+    recorded: v2_versions.Version | None = None
+    if mode.startswith(REBUILD_MODE_PREFIX):
+        with store.transaction() as tx:
+            recorded = v2_versions.get_version(tx, mode.removeprefix(REBUILD_MODE_PREFIX))
+        if recorded is None:
+            return set()
+    found: set[tuple[str, str]] = set()
+    followed: set[str] = set()
+
+    def walk(dataset_id: str, recorded: v2_versions.Version | None) -> None:
+        derived = _build_definition(dataset_id, deps=deps, store=store)
+        if derived is None:
+            return
+        for value in _estimated_inputs(derived, recorded).values():
+            if isinstance(value, str):
+                if value in followed:
+                    continue
+                followed.add(value)
+                if _fresh_latest(value, store=store) is not None:
+                    continue
+                build, row = (value, "latest"), None
+            else:
+                with store.transaction() as tx:
+                    row = v2_versions.get_version(tx, value["version"])
+                    now = v2_versions.database_now(tx)
+                if row is None or row.expires_at is None or row.expires_at > now:
+                    continue
+                build = (row.dataset_id, rebuild_mode(row.version_id))
+            if build not in found:
+                found.add(build)
+                walk(build[0], row)
+
+    walk(dataset_id, recorded)
+    return found
 
 
 def _inputs_estimate(
@@ -1598,6 +1653,7 @@ __all__ = [
     "JobRunner",
     "TreeEstimate",
     "ceiling_problem",
+    "input_builds",
     "job_problem",
     "licence_problem",
     "limit_problem",

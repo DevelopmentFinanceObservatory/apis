@@ -3496,6 +3496,14 @@
           "http_status": 404
         },
         {
+          "endpoint": "presentation.component_read",
+          "operations": [
+            "GET /api/presentation/components/{component_id}"
+          ],
+          "channel": "problem_details",
+          "http_status": 404
+        },
+        {
           "endpoint": "presentation.component_data",
           "operations": [
             "GET /api/presentation/components/{component_id}/revisions/{revision}/data"

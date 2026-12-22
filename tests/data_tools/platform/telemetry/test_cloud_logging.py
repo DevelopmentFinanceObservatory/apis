@@ -157,7 +157,8 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
 
     The Datasets doors log their `datasets.timings` line at INFO on `datasets_api.*`, and
     startup logs its stage timings on `dfo_apis.*`, `dfo_data_tools.release.*` and
-    `dfo_data_tools.indexes.origin_catalogue.*`."""
+    `dfo_data_tools.indexes.origin_catalogue.*`. Uvicorn's access line is off: it prints a
+    path as sent, and `dfo_platform.request` prints it with a share's id as a digest."""
     dockerfile = (_REPO_ROOT / "Dockerfile").read_text()
     assert "--log-config /app/log-config.json" in dockerfile
     assert "COPY log-config.json /app/log-config.json" in dockerfile
@@ -171,6 +172,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
         "logging.getLogger('dfo_apis.app').info('from startup');"
         "logging.getLogger('dfo_data_tools.release.format').info('from release');"
         "logging.getLogger('dfo_data_tools.indexes.origin_catalogue.serving.artifact').info('from catalogue');"
+        "logging.getLogger('uvicorn.access').info('a path with the id it names');"
         "logging.getLogger('httpx').info('below the root level')"
     )
     result = subprocess.run(

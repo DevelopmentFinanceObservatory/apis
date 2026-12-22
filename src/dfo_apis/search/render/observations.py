@@ -12,8 +12,8 @@ A caller selects a mode with `preview_mode`, then builds the preview from its re
 (`SeriesRead`, keyed by `SeriesKey`) with the matching assembly: `assemble_per_series`,
 `assemble_role_bulk` or `assemble_scope_bulk`, or `observations_too_large` for an omitted
 preview. Every assembly reads its labels in one `LabelSource.node_labels_batch` call. A lost
-label read calls `on_names_unread`, and a caller that returns from it gets the figures with
-each unnamed node under its dcid alone. The flow entities' party kinds come from the code index
+label read calls `on_names_unread` with its error, and a caller that returns from it gets the
+figures with each unnamed node under its dcid alone. The flow entities' party kinds come from the code index
 alone (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), with no read.
 """
 
@@ -522,7 +522,7 @@ def _read_labels(
     reads: Mapping[SeriesKey, SeriesRead],
     *,
     label_source: LabelSource,
-    on_names_unread: Callable[[], None],
+    on_names_unread: Callable[[Exception], None],
     member_constraints: Mapping[str, Mapping[str, str]],
     target_currency_ref: str | None = None,
 ) -> dict[str, str]:
@@ -531,8 +531,9 @@ def _read_labels(
     label, and each provenance's name (`dfo_data_tools.materialise.reads.provenance_doc.provenance_names`).
     The figures are read already, so a lost read costs names alone. A failed batch leaves its
     nodes unlabelled, and a failed provenance name read, which that function logs, leaves the
-    provenances the catalogue does not list unnamed. Either calls `on_names_unread`: Search
-    notes a degraded read, and the Datasets observations door refuses."""
+    provenances the catalogue does not list unnamed. Each calls `on_names_unread` with its
+    error as it ends: Search notes a lost read, and the Datasets observations door refuses
+    there, before the next read."""
     provenance_dcids = [
         *(ref for read in reads.values() if (ref := read.facets.get("provenance")) is not None),
         *(
@@ -567,22 +568,21 @@ def _read_labels(
         )
     )
     labels: Mapping[str, str] = {}
-    labels_ok = True
     try:
         if label_dcids:
             labels = label_source.node_labels_batch(label_dcids)
-    except (TimeoutError, GraphReadError):
+    except (TimeoutError, GraphReadError) as exc:
         logger.warning(
             "Label read failed for %d nodes of an observation preview; showing their dcids",
             len(label_dcids),
             exc_info=True,
         )
-        labels_ok = False
-    names, names_ok = provenance_names(
+        on_names_unread(exc)
+    names, lost = provenance_names(
         label_source, provenance_dcids, catalogue=current_catalogue(), deadline=None
     )
-    if not (labels_ok and names_ok):
-        on_names_unread()
+    if lost is not None:
+        on_names_unread(lost)
     return {**labels, **names}
 
 
@@ -680,7 +680,7 @@ def assemble_per_series(
     reads: Mapping[SeriesKey, SeriesRead],
     *,
     label_source: LabelSource,
-    on_names_unread: Callable[[], None],
+    on_names_unread: Callable[[Exception], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
     target_currency_ref: str | None,
@@ -781,7 +781,7 @@ def assemble_role_bulk(
     reads: Mapping[SeriesKey, SeriesRead],
     *,
     label_source: LabelSource,
-    on_names_unread: Callable[[], None],
+    on_names_unread: Callable[[Exception], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
     stated_units: Mapping[str, str],
@@ -838,7 +838,7 @@ def assemble_scope_bulk(
     reads: Mapping[SeriesKey, SeriesRead],
     *,
     label_source: LabelSource,
-    on_names_unread: Callable[[], None],
+    on_names_unread: Callable[[Exception], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
     stated_units: Mapping[str, str],

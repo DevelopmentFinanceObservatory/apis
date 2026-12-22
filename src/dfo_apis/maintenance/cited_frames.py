@@ -162,6 +162,7 @@ from dfo_apis.maintenance.cited_gate import (
     cited_sources,
     classify,
     emit_accepts,
+    holder_label,
     missing_objects,
     pairs_outcome,
     unmatched_among,
@@ -217,6 +218,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal, failure_text
 
 if TYPE_CHECKING:
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
@@ -510,7 +512,7 @@ def backfill_cited_frames(
             action, detail = refused.action, refused.detail
         except Exception as exc:
             logger.exception("backfilling the cited frame %s@%s raised", *pair)
-            action, detail = Action.ERROR, f"{type(exc).__name__}: {exc}"
+            action, detail = Action.ERROR, failure_text(exc)
         if action is not Action.NONE and not dry_run:
             judged = classify_pair(pair, named)
         backfill.pairs.append(BackfilledPair(judged, action, detail))
@@ -547,7 +549,7 @@ def _keep_stored(
             mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
         version_id = old_id if mapped is None else mapped.new_version
     holders = sorted(named.required_holders())
-    listed = ", ".join(f"{holder.kind}:{holder.id}" for holder in holders)
+    listed = ", ".join(holder_label(holder) for holder in holders)
     if dry_run:
         return Action.KEPT, f"{version_id} is kept for {listed}", 0
     placed = 0
@@ -561,10 +563,10 @@ def _keep_stored(
     except keeping.VersionWithdrawn:
         raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
     except keeping.VersionExpired as exc:
-        raise _Refused(Action.OBJECTS_MISSING, str(exc)) from None
+        raise _Refused(Action.OBJECTS_MISSING, failure_text(exc)) from None
     except (keeping.KeepUnfinished, keeping.VersionUnknown) as exc:
         logger.warning("keeping %s failed", version_id, exc_info=True)
-        raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+        raise _Refused(Action.KEEP_FAILED, failure_text(exc)) from None
     placed += _settle_slots(store, named, settle=settle, dispatch=dispatch)
     return Action.KEPT, f"{version_id} is kept for {listed}", placed
 
@@ -618,7 +620,7 @@ def settle_share_holder(holder: Holder, *, slots: SlotDeps) -> Job | None:
 
     named = holder_slot(holder.id)
     if named is None:
-        raise ValueError(f"{holder.id} names no share slot")
+        raise ValueError(f"{holder_label(holder)} names no share slot")
     return settle_slot(*named, slots)
 
 
@@ -729,13 +731,13 @@ def _import(
             Action.MAPPING_CONFLICT, f"the pinned map has {spec_id}@{old_id} elsewhere"
         ) from None
     except KeepInFlight as exc:
-        raise _Refused(Action.KEEP_IN_FLIGHT, str(exc)) from None
+        raise _Refused(Action.KEEP_IN_FLIGHT, failure_text(exc)) from None
     except (keeping.VersionExpired, keeping.DatasetUnregistered, KeptFileDiffers) as exc:
         if isinstance(exc, KeptFileDiffers) and fenced_withdrawal(store, version_id) is not None:
             _map_withdrawn(store, mapping)
             raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
         logger.warning("importing %s failed", version_id, exc_info=True)
-        raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+        raise _Refused(Action.KEEP_FAILED, failure_text(exc)) from None
     return action, detail, version_id
 
 
@@ -922,6 +924,7 @@ def backfill_cited_frames_command(
     raised, an accept entry passed no pair, or a refusal stands (`inventory_empty`,
     `id_map_empty`, `nothing_proven`)."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.shares.slot_pass import SlotDeps
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -932,14 +935,14 @@ def backfill_cited_frames_command(
         settings = MaintenanceSettings()
         tasks = TaskClientSettings.from_env()
         if mint_version() != 2:
-            raise ValueError("identity version 2 is off, so no cited frame has a v2 dataset")
+            raise JobRefusal("identity version 2 is off, so no cited frame has a v2 dataset")
         shortfalls = shortfall_codes(accept_shortfalls or ())
     except (ValidationError, ValueError, DatasetsConfigError) as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="backfill-cited-frames",
-            error=str(exc),
+            error=failure_text(exc),
         )
         return 1
     with ExitStack() as stores:
@@ -956,7 +959,7 @@ def backfill_cited_frames_command(
                 severity="ERROR",
                 task="backfill-cited-frames",
                 reason=exc.reason.value,
-                error=str(exc),
+                error=failure_text(exc),
             )
             return 1
         store = LiveDatasetStore(connections=shared_pool())
@@ -970,7 +973,9 @@ def backfill_cited_frames_command(
         stores.callback(task_client.close)
         jobs = LiveJobStore(store=store)
         presentation_rows = LiveDatasetStore(connections=presentation_provider.shared_pool())
-        presentation = LivePresentationStore(store=presentation_rows)
+        presentation = LivePresentationStore(
+            store=presentation_rows, check=refusing_withdrawn(store)
+        )
         stores.callback(presentation_provider.close_shared_pool)
         artifacts = LiveArtifactStore(
             buckets={
@@ -1015,7 +1020,7 @@ def backfill_cited_frames_command(
                 "datasets_maintenance_failed",
                 severity="ERROR",
                 task="backfill-cited-frames",
-                error=f"{type(exc).__name__}: {exc}",
+                error=failure_text(exc),
             )
             return 1
     return report_backfill(

@@ -18,7 +18,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +27,12 @@ from typing import Literal, cast
 from dfo_apis.stores.database import connection
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreError
+from dfo_data_tools.platform.telemetry.job_output import (
+    JobRefusal,
+    failure_text,
+    job_entry,
+    job_step,
+)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "datasets"
@@ -45,12 +51,12 @@ class MigrationTemplateError(DatasetStoreError):
 def _validate_bookkeeping_identifiers(*, bookkeeping_schema: str, bookkeeping_table: str) -> None:
     """Validate DDL identifiers before SQL runs. Invalid names raise `ValueError`."""
     if not _VALID_BOOKKEEPING_SCHEMA.fullmatch(bookkeeping_schema):
-        raise ValueError(
+        raise JobRefusal(
             f"invalid bookkeeping_schema {bookkeeping_schema!r}: must match "
             f"{_VALID_BOOKKEEPING_SCHEMA.pattern}"
         )
     if not _VALID_BOOKKEEPING_TABLE.fullmatch(bookkeeping_table):
-        raise ValueError(
+        raise JobRefusal(
             f"invalid bookkeeping_table {bookkeeping_table!r}: must match "
             f"{_VALID_BOOKKEEPING_TABLE.pattern}"
         )
@@ -381,25 +387,41 @@ UNCHECKED_EXIT = 4
 
 _MANIFEST_NAME = re.compile(r"^[0-9]{4}_[a-z0-9_]+\.sql$")
 _MANIFEST_DIGEST = re.compile(r"^[0-9a-f]{64}$")
+_PROTECTION = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 class ManifestError(ValueError):
     """A migration manifest is unreadable, malformed, empty, or names another store."""
 
 
-def read_manifest(text: str, *, bookkeeping_table: str) -> dict[str, str]:
+@dataclass(frozen=True)
+class Manifest:
+    """What an image holds: its `migrations`, file name to SHA-256, and the protections its
+    source states it `honours`."""
+
+    migrations: dict[str, str]
+    honours: frozenset[str]
+
+
+def read_manifest(text: str, *, bookkeeping_table: str) -> Manifest:
     """Parse a migration manifest for `bookkeeping_table`.
 
-    The manifest is one JSON object with exactly two keys: `bookkeeping_table`, the store's
-    bookkeeping table, and `migrations`, a nonempty object mapping each `NNNN_name.sql` file
-    directly under the store's migration directory to the lowercase hex SHA-256 of its raw
-    bytes. Key order does not matter. Raises `ManifestError` on anything else."""
+    The manifest is one JSON object: `bookkeeping_table`, the store's bookkeeping table,
+    `migrations`, a nonempty object mapping each `NNNN_name.sql` file directly under the
+    store's migration directory to the lowercase hex SHA-256 of its raw bytes, and optionally
+    `honours`, the list of protections the image states. A manifest without `honours` states
+    none. Key order does not matter. Raises `ManifestError` on anything else."""
     try:
         manifest = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise ManifestError(f"the manifest is not JSON: {exc}") from exc
-    if not isinstance(manifest, dict) or set(manifest) != {"bookkeeping_table", "migrations"}:
-        raise ManifestError("the manifest must hold exactly bookkeeping_table and migrations")
+        raise ManifestError(f"the manifest is not JSON: {failure_text(exc)}") from exc
+    if not isinstance(manifest, dict) or manifest.keys() - {"honours"} != {
+        "bookkeeping_table",
+        "migrations",
+    }:
+        raise ManifestError(
+            "the manifest must hold bookkeeping_table and migrations, and may hold honours alone"
+        )
     if manifest["bookkeeping_table"] != bookkeeping_table:
         raise ManifestError(
             f"the manifest names {manifest['bookkeeping_table']!r}, not {bookkeeping_table!r}"
@@ -412,14 +434,20 @@ def read_manifest(text: str, *, bookkeeping_table: str) -> dict[str, str]:
             raise ManifestError(f"the manifest names {name!r}, which is no migration file name")
         if not isinstance(digest, str) or not _MANIFEST_DIGEST.fullmatch(digest):
             raise ManifestError(f"the manifest's digest for {name} is no lowercase hex SHA-256")
-    return cast(dict[str, str], migrations)
+    honours = manifest.get("honours", [])
+    if not isinstance(honours, list) or not all(
+        isinstance(name, str) and _PROTECTION.fullmatch(name) for name in honours
+    ):
+        raise ManifestError("the manifest's honours must be a list of protection names")
+    return Manifest(migrations=migrations, honours=frozenset(honours))
 
 
 @dataclass(frozen=True)
 class StateCheck:
-    """A kind of v2 state an image whose manifest lacks `trigger` cannot run beside. `sql`
+    """A kind of state an image whose manifest lacks `trigger` cannot run beside. `sql`
     counts the rows found, and runs only once `created_by`, the migration that creates the
-    table it reads, has applied. `trigger` is `created_by` unless the table predates v2."""
+    table it reads, has applied. `trigger` is a migration, `created_by` unless the table
+    predates v2, or a protection the image must state."""
 
     code: str
     trigger: str
@@ -435,6 +463,12 @@ class StateCheck:
 # branch (`v2`, `dev`, `main`) that has the trigger has that code, so an image whose manifest
 # has the trigger can read the state, and one that lacks it may not. Commits on other branches
 # can have a trigger without the code, and no deploy builds from them.
+#
+# Code that starts to honour rows without a migration of its own has no such file. The module
+# that honours them states it in a line of its own, `HONOURS = "<protection>"`, which
+# `.github/scripts/migration_manifests.py` reads at the image's commit, and the check's trigger
+# is that name. An image that states nothing counts as honouring none of them, although it may
+# hold the code from before the line was added.
 V2_STATE: dict[str, tuple[StateCheck, ...]] = {
     _BOOKKEEPING_TABLE: (
         # The earlier image claims an operation row by id and runs it as a v1 operation.
@@ -465,6 +499,34 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.artifact_reference "
             "WHERE reference_kind = 'pin' AND starts_with(principal, 'account:')",
             created_by="0007_artifact_references.sql",
+        ),
+        # A stored share holds the numbers of the cards it shows. An image without the code that
+        # hides them serves them after their version is taken down. The shares are
+        # in the Presentation database, so any takedown counts, whether or not a share shows it.
+        StateCheck(
+            "share_withdrawals_present",
+            "withdrawn_versions_in_shares",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "share_revocations_present",
+            "withdrawn_versions_in_shares",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
+        ),
+        # A stored card revision holds its numbers too, and the card's own v1 read serves them.
+        StateCheck(
+            "component_card_withdrawals_present",
+            "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.withdrawal",
+            created_by="1002_v2_versions.sql",
+        ),
+        StateCheck(
+            "component_card_revocations_present",
+            "withdrawn_versions_in_components",
+            "SELECT count(*) FROM datasets.version_revocation",
+            created_by="0006_version_revocation.sql",
         ),
     ),
     _PRESENTATION_TABLE: (
@@ -499,6 +561,19 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "1003_component_withdrawal.sql",
             "SELECT count(*) FROM presentation.component_withdrawal",
         ),
+        # A withdrawal by an operator or owner takes down no version, and an image can have the
+        # table's migration and still serve the v1 slots that show the card. The causes left out
+        # hide no v1 slot (`v2_components.hides_v1_drawing`), or follow the deletion of a v1 share,
+        # which every image reads from the share.
+        StateCheck(
+            "slot_withdrawals_present",
+            "withdrawn_versions_in_shares",
+            "SELECT count(*) FROM presentation.component_withdrawal w WHERE EXISTS "
+            "(SELECT 1 FROM presentation.v2_component_map m WHERE m.comp_id = w.component_id "
+            "AND m.kind IN ('component', 'slot')) AND substr(w.cause, 1, 9) <> 'takedown:' "
+            "AND substr(w.cause, 1, 7) <> 'legacy_'",
+            created_by="1003_component_withdrawal.sql",
+        ),
     ),
 }
 
@@ -506,8 +581,9 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
 @dataclass(frozen=True)
 class Refusal:
     """One reason the other image cannot run beside the store. `subject` names the migration
-    file, for a state check its trigger. `count` is the rows found, when the reason reads rows.
-    A `warning` reports the reason without refusing: the other image already runs beside it."""
+    file, for a state check its trigger, a file or a protection. `count` is the rows found,
+    when the reason reads rows. A `warning` reports the reason without refusing: the other
+    image already runs beside it."""
 
     code: str
     subject: str
@@ -534,20 +610,21 @@ def verify_compatible(
     *,
     connect: Callable[[], DBAPIConnection],
     other: Mapping[str, str],
+    honours: Set[str] = frozenset(),
     migrations_dir: Path = MIGRATIONS_DIR,
     bookkeeping_table: str = _BOOKKEEPING_TABLE,
     direction: Direction = "rollback",
 ) -> list[Refusal]:
-    """Every reason the image whose manifest is `other` cannot run beside the store once this
-    image's migrations have applied, read in one read-only snapshot. No reason that is not a
-    warning means compatible.
+    """Every reason the image that holds the migrations `other` and states the protections
+    `honours` cannot run beside the store once this image's migrations have applied, read in
+    one read-only snapshot. No reason that is not a warning means compatible.
 
     The files `other` lacks are those the store records and this image's files the store has
     not yet applied. Each needs an approval in this image at its digest, and a recorded one must
     have applied after every recorded file of `other` and match no row of its precondition. A
     file of `other` must match the recorded and this image's digest, and one the store never
-    applied refuses unless this image has it at the same digest. When `other` lacks the
-    trigger migration of a `V2_STATE` check, that check refuses when it finds rows.
+    applied refuses unless this image has it at the same digest. When `other` and `honours`
+    both lack the trigger of a `V2_STATE` check, that check refuses when it finds rows.
 
     On a `forward` deploy the image `other` names is the serving one, already running beside
     every recorded file and every row, and this image replaces it. The reasons about a recorded
@@ -602,7 +679,8 @@ def verify_compatible(
                 if rows:
                     refusals.append(Refusal("precondition_rows", name, rows, warning=warn))
         for check in V2_STATE[bookkeeping_table]:
-            if check.trigger not in other and check.created_by in recorded:
+            held = check.trigger in other or check.trigger in honours
+            if not held and check.created_by in recorded:
                 count = _scalar(conn, check.sql)
                 if count:
                     refusals.append(Refusal(check.code, check.trigger, count, warning=forward))
@@ -678,11 +756,14 @@ def run_compatibility_check(
     `manifest_invalid`.
 
     A refusal prints one `{"refused": code, "store", "subject", "count"}` line per reason and
-    returns `REFUSED_EXIT`. A warning prints a `{"warning": code, ...}` line of the same shape
+    returns `REFUSED_EXIT`. When `subject` is a protection the line also has a `reason`, which
+    says that the other image does not state it: the check cannot tell whether that image has
+    the code and predates the statement. A warning prints a `{"warning": code, ...}` line of the same shape
     and refuses nothing. An unreadable manifest or store prints one
     `{"unchecked": code, "store", "error"}` line and returns `UNCHECKED_EXIT`, with
     `manifest_invalid` or `store_unreadable`. Approval prints `{"compatible": true, "store",
-    "lacked"}`, naming the files the other image lacks, and returns `COMPATIBLE_EXIT`."""
+    "lacked", "unstated"}`, naming the files the other image lacks and the protections it does
+    not state, and returns `COMPATIBLE_EXIT`."""
 
     def unchecked(code: str, error: str) -> int:
         return print_unchecked(code, store=bookkeeping_table, error=error)
@@ -690,7 +771,7 @@ def run_compatibility_check(
     if bookkeeping_table not in V2_STATE:
         return unchecked("config_invalid", f"{bookkeeping_table} is no store's bookkeeping table")
     if (other_manifest is None) == (other_manifest_env is None):
-        raise ValueError("name exactly one of other_manifest and other_manifest_env")
+        raise JobRefusal("name exactly one of other_manifest and other_manifest_env")
     if other_manifest_env is not None:
         source = f"${other_manifest_env}"
         text = os.environ.get(other_manifest_env, "")
@@ -701,37 +782,40 @@ def run_compatibility_check(
         try:
             text = cast(Path, other_manifest).read_text()
         except (OSError, UnicodeDecodeError) as exc:
-            return unchecked("manifest_invalid", f"{source}: {exc}")
+            return unchecked("manifest_invalid", f"{source}: {failure_text(exc)}")
     try:
         other = read_manifest(text, bookkeeping_table=bookkeeping_table)
     except ManifestError as exc:
-        return unchecked("manifest_invalid", f"{source}: {exc}")
+        return unchecked("manifest_invalid", f"{source}: {failure_text(exc)}")
     try:
         refusals = verify_compatible(
             connect=connect,
-            other=other,
+            other=other.migrations,
+            honours=other.honours,
             migrations_dir=migrations_dir,
             bookkeeping_table=bookkeeping_table,
             direction=direction,
         )
     except Exception as exc:  # at the process boundary, any failure to read is unchecked
-        return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
+        return unchecked("store_unreadable", failure_text(exc))
     for refusal in refusals:
-        print(
-            json.dumps(
-                {
-                    "warning" if refusal.warning else "refused": refusal.code,
-                    "store": bookkeeping_table,
-                    "subject": refusal.subject,
-                    "count": refusal.count,
-                }
-            )
-        )
+        line = {
+            "warning" if refusal.warning else "refused": refusal.code,
+            "store": bookkeeping_table,
+            "subject": refusal.subject,
+            "count": refusal.count,
+        }
+        if _PROTECTION.fullmatch(refusal.subject):
+            line["reason"] = f"the other image does not state that it honours {refusal.subject}"
+        print(json.dumps(line))
     if any(not refusal.warning for refusal in refusals):
         return REFUSED_EXIT
     own = migration_manifest(migrations_dir)
-    lacked = sorted(name for name in own if name not in other)
-    print(json.dumps({"compatible": True, "store": bookkeeping_table, "lacked": lacked}))
+    lacked = sorted(name for name in own if name not in other.migrations)
+    triggers = {check.trigger for check in V2_STATE[bookkeeping_table]} - other.honours
+    unstated = sorted(name for name in triggers if _PROTECTION.fullmatch(name))
+    outcome = {"lacked": lacked, "unstated": unstated}
+    print(json.dumps({"compatible": True, "store": bookkeeping_table, **outcome}))
     return COMPATIBLE_EXIT
 
 
@@ -794,16 +878,17 @@ def apply_pending(
                     )
                 continue
             rendered = render(path.read_text(), substitutions=substitutions)
-            cursor = conn.cursor()
-            try:
-                cursor.execute(rendered)
-                cursor.execute(
-                    f"INSERT INTO {bookkeeping_table} (version, content_sha256) VALUES (%s, %s)",
-                    (version, content_hash),
-                )
-            finally:
-                cursor.close()
-            conn.commit()
+            with job_step(f"migration {version}"):
+                cursor = conn.cursor()
+                try:
+                    cursor.execute(rendered)
+                    cursor.execute(
+                        f"INSERT INTO {bookkeeping_table} (version, content_sha256) VALUES (%s, %s)",
+                        (version, content_hash),
+                    )
+                finally:
+                    cursor.close()
+                conn.commit()
             applied.append(version)
         return applied
     except BaseException:
@@ -813,6 +898,7 @@ def apply_pending(
         conn.close()
 
 
+@job_entry
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `python -m dfo_apis.stores.database.migrate up` or `verify-compatible`.
 
@@ -841,12 +927,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_iam_auth=False,
         )
         if not compatible:
-            runtime_user = os.environ["DATASET_STORE_RUNTIME_DB_USER"]
-            worker_user = os.environ["DATASET_STORE_WORKER_DB_USER"]
-    except (DatasetStoreConfigError, KeyError) as exc:
+            runtime_user = connection.required_env("DATASET_STORE_RUNTIME_DB_USER")
+            worker_user = connection.required_env("DATASET_STORE_WORKER_DB_USER")
+    except DatasetStoreConfigError as exc:
         if compatible:
-            return print_unchecked("config_invalid", store=table, error=f"{exc}")
-        print(f"ERROR: {exc}", file=sys.stderr)
+            return print_unchecked("config_invalid", store=table, error=failure_text(exc))
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
 
     if compatible:
@@ -867,7 +953,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bookkeeping_table=table,
         )
     except (DatasetStoreError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {failure_text(exc)}", file=sys.stderr)
         return 1
     if applied:
         print(f"applied: {', '.join(applied)}")
