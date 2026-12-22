@@ -1900,15 +1900,14 @@ def _pair_kept(
         facets.setdefault(series.stat_var, set()).update(series.group_ids)
     return sampled_cut(
         coverage,
-        [
-            CoverageRead(
-                variables=(sv,),
+        {
+            sv: CoverageRead(
                 facets=frozenset(found),
                 first_year=None if window is None else window.start_year,
                 last_year=None if window is None else window.end_year,
             )
             for sv, found in sorted(facets.items())
-        ],
+        },
         bound=plan.roles.bound,
         role_names=plan.roles.role_names,
         left_out=left_out,
