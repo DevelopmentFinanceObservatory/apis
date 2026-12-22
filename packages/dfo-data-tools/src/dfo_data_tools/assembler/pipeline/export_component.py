@@ -93,6 +93,7 @@ from dfo_analysis_engine.vocabulary.place_type import (
     kind_column,
     type_column,
 )
+from dfo_data_tools.assembler.core.cited_sources import cited_rows
 from dfo_data_tools.assembler.core.frame_view import series_keys
 from dfo_data_tools.assembler.core.ports import (
     FrameRef,
@@ -108,7 +109,6 @@ from dfo_data_tools.assembler.mint.provenance import (
 )
 from dfo_data_tools.assembler.pipeline.render import render_on_frame
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
-from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
@@ -329,7 +329,7 @@ def export_component_data(
         resolved_frame = frame_store.load(frame_ref=frame_ref)
     keyed = _keyed_frame(resolved_frame)
     shown = _bind_units(shown, keyed=keyed, mismatch=mismatch)
-    table, provenance_refs, generated = _export_table(
+    table, source_cells, generated = _export_table(
         resolved_frame=resolved_frame,
         rows=_shown_rows(keyed=keyed, shown=shown, mismatch=mismatch),
     )
@@ -388,13 +388,13 @@ def export_component_data(
                 zf,
                 path=data_path,
                 member_table=table,
-                refs=provenance_refs,
+                source_cells=source_cells,
                 description=shown_description,
                 partly_shown=False,
             )
         ]
         if all_members is not None:
-            all_table, all_refs, _ = _export_table(
+            all_table, all_cells, _ = _export_table(
                 resolved_frame=resolved_frame, rows=all_members.rows
             )
             series_column = next(name for name, column in generated.items() if column is None)
@@ -403,7 +403,7 @@ def export_component_data(
                     zf,
                     path=all_path,
                     member_table=all_table,
-                    refs=all_refs,
+                    source_cells=all_cells,
                     description=(
                         "Every frame row for the card's measure at the periods it shows, "
                         f"across all {all_members.members} {all_members.dimension} values "
@@ -551,6 +551,8 @@ def _coordinate_key(coordinates: Mapping[str, object]) -> _CoordinateKey:
 
 type _ExportRow = tuple[str | None, Sequence[object]]
 """A frame row and the card's label for its series, `None` for a row the card does not show."""
+type _SourceCells = tuple[str | None, str | None]
+"""A row's `provenance` and `stat_var`, the cells its sources are read from."""
 
 
 @dataclass(frozen=True)
@@ -738,8 +740,8 @@ def _column_note(
 
 def _export_table(
     *, resolved_frame: ResolvedFrame, rows: Sequence[_ExportRow]
-) -> tuple[Table, tuple[str | None, ...], dict[str, str | None]]:
-    """The export table of `rows`. Also returns the distinct provenance refs of the rows in
+) -> tuple[Table, tuple[_SourceCells, ...], dict[str, str | None]]:
+    """The export table of `rows`. Also returns the rows' distinct `_SourceCells` in
     first-seen order, and each generated column's name mapped to the frame column it labels,
     `None` for the `series` column."""
     columns = tuple(cast("Sequence[str]", resolved_frame.frame["columns"]))
@@ -768,14 +770,15 @@ def _export_table(
                 cells.append(labels.get(cast(str, cell), cell) if cell is not None else None)
         out_rows.append(tuple(cells))
 
-    provenance_refs: tuple[str | None, ...] = ()
+    source_cells: tuple[_SourceCells, ...] = ()
     if PROVENANCE_COLUMN in index:
-        provenance_refs = tuple(
-            dict.fromkeys(cast("str | None", row[index[PROVENANCE_COLUMN]]) for _, row in rows)
+        provenance, stat_var = index[PROVENANCE_COLUMN], index[STAT_VAR_COLUMN]
+        source_cells = tuple(
+            dict.fromkeys(cast("_SourceCells", (row[provenance], row[stat_var])) for _, row in rows)
         )
     return (
         ReshapeTable(columns=tuple(out_columns), rows=tuple(out_rows)),
-        provenance_refs,
+        source_cells,
         generated,
     )
 
@@ -810,7 +813,7 @@ def _bundled_member(
     *,
     path: str,
     member_table: Table,
-    refs: Sequence[str | None],
+    source_cells: Sequence[_SourceCells],
     description: str,
     partly_shown: bool,
     format: str,
@@ -838,32 +841,28 @@ def _bundled_member(
             media_type=written.media_type,
             table_schema=table_schema_for(member_table, rendering=Rendering()),
         ),
-        sources=_sources(resolved_frame=resolved_frame, provenance_refs=refs),
+        sources=_sources(resolved_frame=resolved_frame, source_cells=source_cells),
         columns=_column_docs(scan, generated=generated, partly_shown=partly_shown),
         description=description,
-        composites=composite_notes(refs, index=get_index()),
+        composites=composite_notes(
+            tuple(dict.fromkeys(ref for ref, _ in source_cells)), index=get_index()
+        ),
     )
     return provenance, scan
 
 
 def _sources(
-    *, resolved_frame: ResolvedFrame, provenance_refs: Sequence[str | None]
+    *, resolved_frame: ResolvedFrame, source_cells: Sequence[_SourceCells]
 ) -> tuple[SourceProvenance, ...]:
-    """One source per provenance ref, cited from the frame manifest's citation. A declared
-    composite's rows are cited by its component tables (`dfo_data_tools.indexes.code_index.model.composites
-    .provenance_datasets`), as its citation names them, each once. Rows without a provenance
-    cite one unattributed source."""
+    """One source per ref the rows with `source_cells` are cited by (`cited_rows`), as the
+    card cites them, from the frame manifest's citation. Rows without a provenance cite one
+    unattributed source."""
     cited_by_ref = citation_sources_by_ref(resolved_frame.manifest)
-    cited = dict.fromkeys(
-        dataset
-        for ref in provenance_refs
-        for dataset in ((None,) if ref is None else provenance_datasets(ref))
-    )
     return tuple(
         source_provenance(ref, cited_by_ref.get(ref))
         if ref is not None
         else SourceProvenance(ref=None, name=UNATTRIBUTED_SOURCE_NAME)
-        for ref in cited
+        for ref in cited_rows(resolved_frame.manifest, source_cells)
     )
 
 

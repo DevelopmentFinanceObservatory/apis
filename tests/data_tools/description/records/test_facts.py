@@ -214,7 +214,7 @@ def _selection() -> SelectionFacts:
                     Coordinate(column="variableMeasured", value="dcid:health_grant"),
                     Coordinate(column="measurementMethod", value=None),
                 ],
-                source=_CRS,
+                sources=[_CRS],
                 unit=SimpleUnit(ref="USDollar", prices="constant", base_year=2023),
                 first_period="2012",
                 last_period="2019",

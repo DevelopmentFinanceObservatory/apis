@@ -88,6 +88,13 @@ from dfo_data_tools.description.words.vocabulary import (
     build_vocabulary,
     vocabulary_revision,
 )
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CRS_INCLUSIVE,
+    DAC1,
+    DAC2A,
+    DAC2A_BILATERAL,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from tests.data_tools.assembler._pipeline_support import computed_record, malaria_intent
 
@@ -526,8 +533,8 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
 _OPS_FRAME = FrameRef(spec_id="ops_" + "c" * 32, content_version="ocv_" + "d" * 32)
 
 
-_DATASET_CITATION = "src_oecd_dac (2026), via the Development Finance Observatory"
-_OPS_CITATION = "src_oecd_dac (2026), processed by the Development Finance Observatory"
+_DATASET_CITATION = "Unnamed source (2026), via the Development Finance Observatory"
+_OPS_CITATION = "Unnamed source (2026), processed by the Development Finance Observatory"
 
 
 @pytest.mark.parametrize(
@@ -596,6 +603,8 @@ def test_a_revise_of_a_head_issued_before_descriptions(
         frame = dataclasses.replace(frame, frame_ref=ops_frame, replay_key=replay_key)
     legacy = json.loads(legacy_text)
     legacy["resolved_payload"]["provenance"]["execution_ref"] = head_execution_ref
+    # The frame's manifest cites nothing, so the mint finds no name for its source.
+    legacy["resolved_payload"]["provenance"]["sources"][0]["name"] = "Unnamed source"
     if citation is not None:
         legacy["resolved_payload"]["provenance"]["citation"] = citation
     frame_store.put(
@@ -669,7 +678,7 @@ def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
     frame_store, revision_store, release_registry, manifest, revision
 ):
     """A card issued over a version with no record, while its citation's documentation read
-    had failed, names its source by dcid with no url or licence. A same-intent revise on the
+    had failed, gives its source by dcid with no name, url or licence. A same-intent revise on the
     frame read again writes a revision when the citation has healed or the manifest names a
     warning, and is a no-op on the same manifest."""
     bare = malaria_frame()
@@ -698,7 +707,7 @@ def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
     assert revised.revision == revision
     provenance = cast("dict[str, Any]", revised.resolved_payload["provenance"])
     assert [source["name"] for source in provenance["sources"]] == [
-        _CRS_NAME if "citation" in manifest else _CRS
+        _CRS_NAME if "citation" in manifest else "Unnamed source"
     ]
     assert [warning["detail"] for warning in provenance["warnings"]] == (
         ["Less asked."] if "warnings" in manifest else []
@@ -1891,6 +1900,196 @@ def test_a_source_card_takes_its_sources_document_as_its_description(
     assert description["cite"]["component_id"] == created.component_id
     assert _CRS_NAME in description["cite"]["text"]
     assert set(component["source_refs"]) <= {source["ref"] for source in description["sources"]}
+
+
+_HEADLINE = "provenance/ONEOECDHeadlineODA"
+_IMPUTED = "provenance/ONEImputedMultilateralSectors"
+_TABLE_NAMES = {
+    DAC1: "OECD DAC1",
+    DAC2A: "OECD DAC2A",
+    _CRS: _CRS_NAME,
+    _IMPUTED: "ONE Imputed Multilateral Sectors",
+}
+_TABLE_LICENCE = "OECD Terms and Conditions"
+_SUMMED = "dcid:SummedAcrossComponents"
+
+
+def _composite_frame(composite: str) -> ResolvedFrame:
+    """A frame of `composite` as its version stores it: every row names the composite, each
+    component serves one variable, and one variable no component serves sums them. The trace
+    names each component's table and the citation lists the tables. The frame's labels give
+    the composite its declared label, as the frame store does."""
+    components = [
+        {"role": one.role, "provenance": one.dataset, "stat_vars": [f"dcid:Served_{one.role}"]}
+        for one in DECLARED_COMPOSITES[composite].components
+    ]
+    tables = list(dict.fromkeys(cast("str", one["provenance"]) for one in components))
+    return build_resolved_frame(
+        frame_ref=malaria_ethiopia_frame_ref(),
+        role_keys=("recipient",),
+        rows=[
+            {
+                "stat_var": stat_var,
+                "recipient": "country/ETH",
+                "time_period": period,
+                "value": 100.0,
+                "unit": "CurrencyUSD",
+                "measurementMethod": None,
+                "provenance": composite,
+            }
+            for stat_var in sorted(
+                [*(ref for one in components for ref in one["stat_vars"]), _SUMMED]
+            )
+            for period in _PERIODS
+        ],
+        labels={"country/ETH": "Ethiopia", composite: DECLARED_COMPOSITES[composite].label},
+        manifest={
+            "schema_version": 1,
+            "trace": {
+                "facets": [{"axis": "provenance", "ref": composite}],
+                "components": components,
+            },
+            "citation": {
+                "text": "as cited",
+                "sources": [
+                    {"ref": table, "label": _TABLE_NAMES[table], "license": _TABLE_LICENCE}
+                    for table in tables
+                ],
+            },
+        },
+    )
+
+
+def _composite_record(frame: ResolvedFrame, composite: str) -> DescriptionRecord:
+    record = description_record(frame, source=composite, series=3)
+    cited = cast("dict[str, Any]", frame.manifest["citation"])["sources"]
+    evidence = [
+        SourceEvidence(
+            ref=one["ref"],
+            name=one["label"],
+            licence=one["license"],
+            downloaded=None,
+            pipeline_steps=None,
+        )
+        for one in cited
+    ]
+    return record.model_copy(
+        update={"evidence": record.evidence.model_copy(update={"sources": evidence})}
+    )
+
+
+@pytest.mark.parametrize(
+    ("composite", "stat_var", "tables"),
+    [
+        pytest.param(_HEADLINE, "dcid:Served_headline_ge", [DAC1], id="dac1"),
+        pytest.param(DAC2A_BILATERAL, "dcid:Served_bilateral", [DAC2A], id="dac2a"),
+        pytest.param(CRS_INCLUSIVE, "dcid:Served_bilateral", [_CRS], id="crs-bilateral"),
+        pytest.param(CRS_INCLUSIVE, "dcid:Served_imputed", [_IMPUTED], id="crs-imputed"),
+        pytest.param(CRS_INCLUSIVE, _SUMMED, [_CRS, _IMPUTED], id="crs-summed"),
+        pytest.param(CRS_INCLUSIVE, None, [_CRS, _IMPUTED], id="crs-source-card"),
+        pytest.param(DAC2A_BILATERAL, None, [DAC2A], id="dac2a-source-card"),
+    ],
+)
+@pytest.mark.parametrize("described", [True, False], ids=["described", "undescribed"])
+def test_a_card_over_a_composite_cites_the_tables_its_version_cites(
+    composite, stat_var, tables, described, frame_store, revision_store, release_registry
+):
+    """A composite's rows name the composite, which no citation lists. The card names the
+    component table serving each variable it draws, every table for a variable no component
+    serves, with the name and licence its version cites it under."""
+    frame = _composite_frame(composite)
+    if described:
+        frame = described_frame(frame, _composite_record(frame, composite))
+    frame_store.put(resolved_frame=frame)
+    member = "source_card" if stat_var is None else "line_chart"
+    selected = (
+        {} if stat_var is None else {"select": {"stat_var": stat_var, "recipient": "country/ETH"}}
+    )
+    payload = write(
+        member_intent(frame, member, **selected),
+        vocabulary=todays_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    ).resolved_payload
+
+    names = [_TABLE_NAMES[table] for table in tables]
+    if described:
+        description = _description(payload)
+        sources = description["sources"]
+        cite = description["cite"]["text"]
+        assert [one["label"] for one in sources] == names
+        # The record counts a composite's series together, so a source card over one composed
+        # of several tables cannot say how many each serves.
+        drawn = 1 if stat_var is not None else 3 if len(tables) == 1 else None
+        assert [one["series"] for one in sources] == [drawn] * len(tables)
+        version_cites = cast("dict[str, Any]", frame.manifest["citation"])["sources"]
+        expected = names if stat_var is None else [one["label"] for one in version_cites]
+    else:
+        provenance = cast("dict[str, Any]", payload["provenance"])
+        sources = provenance["sources"]
+        cite = provenance["citation"]
+        assert [one["name"] for one in sources] == names
+        expected = names
+    assert [one["ref"] for one in sources] == tables
+    assert {one["licence"] for one in sources} == {_TABLE_LICENCE}
+    assert cite.startswith(f"{' and '.join(expected)} (2026), via")
+
+
+@pytest.mark.parametrize("labelled", [True, False], ids=["labelled", "unlabelled"])
+def test_a_table_selecting_a_composite_shows_a_name_in_its_source_cells(
+    labelled, frame_store, revision_store, release_registry
+):
+    """A table's source cell takes the frame's label of the composite, else the names of the
+    tables its version cites the row by."""
+    frame = _composite_frame(DAC2A_BILATERAL)
+    if not labelled:
+        frame = dataclasses.replace(frame, labels={"country/ETH": "Ethiopia"})
+    frame_store.put(resolved_frame=frame)
+    selected = {
+        "stat_var": "dcid:Served_bilateral",
+        "recipient": "country/ETH",
+        "provenance": DAC2A_BILATERAL,
+    }
+    payload = write(
+        member_intent(frame, "table", select=selected),
+        vocabulary=todays_vocabulary(),
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    ).resolved_payload
+
+    rows = cast("dict[str, Any]", payload["component"])["rows"]
+    shown = DECLARED_COMPOSITES[DAC2A_BILATERAL].label if labelled else _TABLE_NAMES[DAC2A]
+    assert {row["dimensions"]["provenance"] for row in rows} == {shown}
+
+
+@pytest.mark.parametrize("member", ["line_chart", "source_card"])
+def test_a_source_nothing_names_is_unnamed_and_a_gap(
+    member, frame_store, revision_store, release_registry
+):
+    """A source neither the vocabulary nor the version names is worded as unnamed in the
+    label, the title and the citation line, with its dcid in `ref` alone and a gap at the
+    label."""
+    unnamed = "provenance/NamedNowhere"
+    frame = malaria_frame(provenance=unnamed)
+    frame = described_frame(frame, description_record(frame, source=unnamed))
+    frame_store.put(resolved_frame=frame)
+    description = _description(
+        write(
+            member_intent(frame, member),
+            vocabulary=todays_vocabulary(),
+            frame_store=frame_store,
+            revision_store=revision_store,
+            release_registry=release_registry,
+        ).resolved_payload
+    )
+
+    (source,) = description["sources"]
+    assert (source["ref"], source["label"]) == (unnamed, "Unnamed source")
+    assert "sources.0.label" in description["gaps"]
+    assert description["cite"]["text"].startswith("Unnamed source (2026)")
+    assert unnamed not in description["title"]
 
 
 def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read(
