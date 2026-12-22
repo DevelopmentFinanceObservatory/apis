@@ -130,10 +130,11 @@ A takedown also blocks the dataset of each version it withdraws
 (`dfo_apis.stores.database.dataset_blocks`), in the same transaction, since the source's next
 change gives the withdrawn figures another `cv_`. Until `admin lift-block` lifts it, no build or
 rebuild of the dataset, or of one derived from it, publishes, and a request for one
-answers the `410` of the version taken down. `--source-corrected` states that the source no longer
-has the figures: the datasets stay open, and only a build that began before the takedown is
-refused. `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`
-and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
+answers the `410` of the version taken down, through `/api` too. `--source-corrected` states that
+the source no longer has the figures: the datasets stay open, and only a build that began before
+the takedown is refused. `--replaced-by` alone does not say so. The line names `blocked_datasets`, `open_datasets`,
+which have no block of their own that stands, though one on a dataset they are derived from still
+refuses their builds, and `versions_without_dataset`, whose dataset no row names, so nothing was blocked for them and the
 line is a `WARNING`, and says in `block_limits` what a block does not cover. The dry run names the
 datasets it `would_block`. A rerun leaves every block as it is, a lifted one included. `/api` quotes
 the takedown's `--reason` to anyone who asks for a v1 id of the version, as the dry run says in
@@ -153,12 +154,14 @@ run gets a `datasets_blocked_import_accept_unmatched` `WARNING` line. Both lines
 `admin lift-block spec_... --reason TEXT [--by NAME] [--apply]` runs by hand, once the source is
 corrected. It lifts every block of the dataset and those its takedowns put on datasets derived from
 it, and marks stale each of them whose latest version is withdrawn, so the next request builds.
+`/api` marks nothing stale: a dataset whose head names a version taken down answers its `410` until
+the head is past its maximum age or its source changes.
 Without `--apply` it writes nothing. Its `datasets_block_lifted` line, or
 `datasets_block_lift_planned`, gives for each block the version it was set for, by whom and when,
 and `next_build`: `same_withdrawn_version` when the release the job reads gives every source the
 revision the withdrawn version read, so a build makes that version again and is refused,
 `source_changed` when a source has another revision, which does not prove that the figures are
-gone, and `not_known` otherwise. `still_refused_by` names a block on a dataset it is derived from.
+gone, and `not_known` otherwise, as for a v1 version. `still_refused_by` names a block on a dataset it is derived from.
 The withdrawals stay. A dataset with no block exits 1.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
@@ -1152,7 +1155,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
+from dfo_apis.datasets.serving.builds.takedown import TAKEDOWN_TIME_LIMIT, VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
@@ -1216,6 +1219,13 @@ def _count(value: str) -> int:
     if count < 0:
         raise argparse.ArgumentTypeError(f"{value} is below 0")
     return count
+
+
+def _seconds(value: str) -> int:
+    seconds = int(value)
+    if seconds < 1:
+        raise argparse.ArgumentTypeError(f"{value} is below 1")
+    return seconds
 
 
 def _version_id(value: str) -> str:
@@ -1359,6 +1369,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--source-corrected",
         action="store_true",
         help="the source no longer has the withdrawn figures, so block no dataset",
+    )
+    takedown.add_argument(
+        "--time-limit",
+        type=_seconds,
+        default=int(TAKEDOWN_TIME_LIMIT.total_seconds()),
+        metavar="SECONDS",
+        help="how long the withdrawal may take, while new versions of every dataset wait",
     )
     takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
     takedown.add_argument(

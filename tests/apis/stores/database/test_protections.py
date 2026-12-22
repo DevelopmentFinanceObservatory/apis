@@ -112,6 +112,14 @@ reads. A new read of an older marker goes in `_BY_STATEMENT`, since an image can
 and lack the read."""
 
 _BY_STATEMENT = {
+    "dataset_blocks_in_api": {
+        "datasets/analysis/published.py": {"record_version"},
+        "datasets/doors/stored/observations.py": {"record_version"},
+        "datasets/runtime/delivery.py": {"record_version"},
+        "datasets/serving/builds/takedown.py": {"v2_pairs"},
+        "datasets/serving/reads/serve.py": {"record_version"},
+        "datasets/versions/manifests/manifest.py": {"record_version"},
+    },
     "withdrawn_inputs_at_computed_addresses": {
         "datasets/analysis/published.py": {"read_version_state"},
         "datasets/doors/computed/export_files.py": {"read_version_state"},

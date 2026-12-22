@@ -163,10 +163,15 @@ class OperationNotFound(Refusal):
 
 class OperationFailed(Exception):
     """A failed operation. Maps to `operation_failed` (500) with the stored refusal code as
-    `cause.code` and the stored `retryable` flag. `refusal` is the classified refusal a
+    `cause.code`. `refusal` is the classified refusal a
     deterministic failure stored, whose detail, pointer, alternatives, issues, ceiling fields
     and cause entities the problem body includes. Without one the detail names the refusal
-    code alone."""
+    code alone.
+
+    `retryable` is the refusal's own, or the row's when it stored none. The row's flag says that
+    a new submission resets the row, which one failed by a takedown allows for the build after the
+    lift. The refusal's tells the caller whether to submit again now, and a caller that did so for
+    a withdrawn version would build it again each time."""
 
     def __init__(
         self,
@@ -178,7 +183,7 @@ class OperationFailed(Exception):
     ) -> None:
         self.operation_id = operation_id
         self.refusal_code = refusal_code
-        self.retryable = bool(retryable)
+        self.retryable = bool(retryable) if refusal is None else refusal.retryable
         self.refusal = refusal
         detail = f"operation {operation_id!r} did not complete successfully"
         if refusal_code is not None:

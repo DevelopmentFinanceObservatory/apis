@@ -202,6 +202,25 @@ def test_a_publish_whose_recipe_alone_names_a_withdrawn_version_is_refused(deps:
     assert deps.stored_recipe() is None
 
 
+def test_a_republish_whose_new_recipe_names_a_withdrawn_version_is_refused(deps: _Deps) -> None:
+    """The stored frame is clean, and the recipe it is given now has a root taken down."""
+    clean = "cv_" + "c" * 32
+    client = deps.client()
+    assert deps.publish(client, input_content_versions=[clean]).status_code == 200
+    with deps.store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
+            "VALUES (%s, 'operator', 'wrong', %s)",
+            (_canonical_root()["dataset"]["content_version"], deps.now),
+        )
+
+    response = deps.publish(client, recipe=_canonical(), input_content_versions=[clean])
+
+    assert (response.status_code, response.json()["code"]) == (410, "snapshot_revoked")
+    assert deps.stored_recipe() is None
+    assert deps.publish(client, input_content_versions=[clean]).status_code == 200
+
+
 def test_republish_with_the_same_recipe_answers_as_a_republish(deps: _Deps) -> None:
     client = deps.client()
     deps.publish(client, recipe=_canonical())

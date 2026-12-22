@@ -29,7 +29,10 @@ The legs run in order over both stores, Datasets and Presentation:
 7. v2 refusal: the head seeds one row of each v2 state kind with the v2 settings on, and its
    check against the previous manifest refuses with exactly the codes in `STATE_CODES` whose
    trigger, a migration or a stated protection, the previous image lacks, or exits 0 when it lacks none. The codes are
-   written out here, so a state check missing from the head's table fails the leg.
+   written out here, so a state check missing from the head's table fails the leg. The check's
+   exit status must say whether an operator may override the refusal: one from
+   `OVERRIDABLE_EXITS` when every code is in `OVERRIDABLE_CODES`, and one from
+   `NEVER_OVERRIDE_EXITS` otherwise.
    When the previous image lacks `WITHDRAWAL_MIGRATION`, the Presentation check adds
    `PRECONDITION_CODE`, since the approval of that migration allows no operator's withdrawal.
 8. v2 refusal with a queued job: the head queues a v2 build job. When the previous image
@@ -128,6 +131,7 @@ STATE_CODES = {
         "v2_definitions_present": "1001_reference_gate_registry.sql",
         "account_pin_principals": "1021_v2_live_components.sql",
         "dataset_blocks_present": "1029_v2_dataset_block.sql",
+        "dataset_blocks_in_api_present": "dataset_blocks_in_api",
         "share_withdrawals_present": "withdrawn_versions_in_shares",
         "share_revocations_present": "withdrawn_versions_in_shares",
         "component_card_withdrawals_present": "withdrawn_versions_in_components",
@@ -152,6 +156,12 @@ migration or a protection the image states."""
 PRECONDITION_CODE = "precondition_rows"
 """The code the Datasets check adds while a v2 job is queued over an image lacking
 `JOB_MIGRATION`."""
+OVERRIDABLE_CODES = frozenset({"slot_withdrawals_present"})
+"""The codes the legs can meet that an operator may override."""
+OVERRIDABLE_EXITS = range(10, 20)
+"""The check's exit statuses for a refusal an operator may override."""
+NEVER_OVERRIDE_EXITS = range(20, 100)
+"""The check's exit statuses for a refusal that `deploy_compatibility.sh` never overrides."""
 RUNTIME_PASSWORD = "rehearsal-runtime"
 ROLES = {
     "runtime-placeholder@ci.dev": True,
@@ -335,7 +345,7 @@ class Rehearsal:
             ],
         )
         lines = [json.loads(line) for line in ran.out.splitlines() if line.startswith("{")]
-        if ran.code not in (0, 3):
+        if ran.code not in (0, *OVERRIDABLE_EXITS, *NEVER_OVERRIDE_EXITS):
             raise LegFailed("check", f"{store} check exited {ran.code}: {lines or ran.err[-2000:]}")
         return ran.code, lines
 
@@ -455,7 +465,10 @@ def expect_refusals(
     for store, codes in expected.items():
         code, lines = r.check(store)
         refused = {str(line["refused"]) for line in lines if "refused" in line}
-        if code != (3 if codes else 0) or refused != codes:
+        exits: Sequence[int] = (0,)
+        if codes:
+            exits = NEVER_OVERRIDE_EXITS if codes - OVERRIDABLE_CODES else OVERRIDABLE_EXITS
+        if code not in exits or refused != codes:
             raise LegFailed(
                 leg, f"{store} check exited {code} with {sorted(refused)}, not {sorted(codes)}"
             )
