@@ -128,6 +128,7 @@ def _key(
     flag: str | None = None,
     un_system_enabled: bool = True,
     preview_years: frozenset[int] | None = None,
+    unshown_left_out: bool = False,
     **stamps: str | None,
 ) -> str:
     """The key of `payload` under the baseline flags and stamps, with `flag` turned on,
@@ -143,6 +144,7 @@ def _key(
         conversion_catalogue=scope["conversion_catalogue"],
         origin_catalogue=scope["origin_catalogue"] or "",
         un_system_enabled=un_system_enabled,
+        unshown_left_out=unshown_left_out,
         today=scope["today"] or "",
     )
 
@@ -163,6 +165,7 @@ _GROUPS = {"observationAbout": EntityGroup(ref=None, label="East Africa")}
         pytest.param(lambda: _key(conversion_catalogue=None), id="no_conversion_catalogue"),
         pytest.param(lambda: _key(un_system_enabled=False), id="un_system_enabled"),
         pytest.param(lambda: _key(preview_years=frozenset({2020})), id="preview_years"),
+        pytest.param(lambda: _key(unshown_left_out=True), id="unshown_left_out"),
     ],
 )
 def test_each_key_input_alone_changes_the_key(perturbed):

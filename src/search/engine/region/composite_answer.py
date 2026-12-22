@@ -140,6 +140,7 @@ from search.engine.region.result import (
 )
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
+from search.engine.region.unshown_reads import leaves_unshown_out, leaving_unshown_out
 from search.engine.response_cache_keys import is_region_storable
 
 if TYPE_CHECKING:
@@ -543,7 +544,12 @@ async def _resubmit(
         try:
             # The worker thread copies this context, so the resolve reads through the
             # request's catalogue, which only `identity`'s pin narrows.
-            with bound_catalogue(reads.catalogue):
+            # The composite's preview is built from its component's, so the component reads its
+            # own whatever the composite's answer shows.
+            with (
+                bound_catalogue(reads.catalogue),
+                leaving_unshown_out(leaves_unshown_out() and not observations),
+            ):
                 region, stored, key = await asyncio.to_thread(
                     _resolve_component,
                     identity,

@@ -10,6 +10,7 @@ import threading
 
 import pytest
 
+import search.engine.region.candidate_collapse as candidate_collapse
 import search.engine.region.candidate_options as candidate_options_module
 import search.engine.region.observations.dispatch as region_dispatch
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
@@ -524,6 +525,16 @@ def test_candidates_lone_survivor_collapse_launches_place_options_task():
             place_options_pool.shutdown()
 
     asyncio.run(_run())
+
+
+def test_a_lone_survivor_that_does_not_show_its_preview_reads_none(monkeypatch):
+    monkeypatch.setattr(candidate_collapse, "shows_preview", lambda _read, _spec: False)
+
+    result = run_candidate_unit(
+        obs=LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars", include_observations=True
+    )
+
+    assert result.specs[0].resolved.observations is None
 
 
 def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(monkeypatch):
