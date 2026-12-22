@@ -669,6 +669,18 @@
     "v2_live_slot_pass": false
    },
    "why": "`_IdleSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/CreateShareBody/properties/payload/description",
+   "base": "website-owned JSON stored with the share as given and read back on GET, at most 10485760 bytes as compact UTF-8",
+   "head": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8",
+   "why": "The description states what a takedown leaves of a stored payload. `payload` keeps its type, and a share that shows no withdrawn version is served as stored."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/ShareReadResponse/properties/payload/description",
+   "base": "website-owned JSON stored with the share as given, null when there is none",
+   "head": "website-owned JSON stored with the share, null when there is none. A stored card on a withdrawn version is a text card that says so. A share that lost a card, or whose conversation once showed a card on a withdrawn version, has a notice in place of each text the assistant wrote",
+   "why": "The description states what a takedown leaves of a stored payload. `payload` keeps its type, and a share that shows no withdrawn version is served as stored."
   }
  ],
  "pending": []
