@@ -281,7 +281,11 @@ def _typed_role_sets(region: RegionResult) -> list[str]:
     """The sets of places a typed part names by a role word ("all donors", "all recipient
     countries"; `whole_sets.whole_set`), in the question's words (`RegionResult.words_of`).
     Empty for a part a caller posted, and where the refusal already says how to ask for a
-    population (`_unlisted_populations`)."""
+    population (`_unlisted_populations`). Donors a series does not mark are such a set on
+    either door (`RegionResult.unmarked_givers`). Creditors are not: a group in their place
+    would answer with its own debt."""
+    if region.unmarked_givers == "donors":
+        return [region.unmarked_givers]
     if not region.members_in_words or region.restatement is None or _unlisted_populations(region):
         return []
     return [
@@ -299,10 +303,10 @@ def _no_data_entity_terms(
     """Return entity terms and candidates for no-data reasons that include them.
 
     Ambiguous entities supply terms and ordered candidate names. Role-not-admitted
-    entities supply terms only, in the request's words (``RegionResult.entity_words``).
-    Unresolved entities use ``unresolved_entity_names`` in the request's words: an
-    ambiguous one in the words its resolution read (`asked`, the region's `_asked_words`),
-    any other through ``RegionResult.words_of``. So do the names whose direction a
+    entities supply terms only, in the request's words (``RegionResult.entity_words``), and so
+    do the givers a series does not mark (``RegionResult.unmarked_givers``). Unresolved
+    entities use ``unresolved_entity_names`` in the request's words: an ambiguous one in the
+    words its resolution read (`asked`, the region's `_asked_words`), any other through ``RegionResult.words_of``. So do the names whose direction a
     ``role_not_resolved`` refusal could not tell and the whole populations a
     ``role_incompatible`` refusal found directed to the other side, each in the words the request used for it (``RegionResult.entity_words``). Other reasons or empty values return
     ``None``.
@@ -315,6 +319,8 @@ def _no_data_entity_terms(
         return entity_terms, candidates or None
     if region.no_data_reason == "entity_role_not_admitted":
         entity_terms = [region.words_of(e.text) for e in region.role_not_admitted_entities]
+        if region.unmarked_givers is not None:
+            entity_terms.append(region.unmarked_givers)
         return entity_terms or None, None
     if region.no_data_reason == "entity_not_resolved":
         terms = [

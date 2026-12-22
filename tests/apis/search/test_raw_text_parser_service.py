@@ -545,6 +545,28 @@ def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
         assert "open_roles" not in said
 
 
+def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> None:
+    """ "Every donor's fertility rate" matches a series that marks no donor. The part refuses,
+    names a group to ask for, and sends no sentence of the answer it withdrew."""
+    target = {"kind": "resolution", "parts": [{"measure": "fertility rate"}]}
+    _serve(monkeypatch, _ok(target))
+
+    async def events() -> list:
+        request = ResolveRequest(input=RawTextInput(query="every donor's fertility rate"))
+        stream = resolve_events(
+            request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient()
+        )
+        return [event async for event in stream]
+
+    sent = asyncio.run(events())
+    (response,) = [event.response for event in sent if event.kind == "response"]
+    (part,) = response.parts
+    assert (part.status, part.no_data.reason) == ("no_data", "entity_role_not_admitted")
+    assert part.no_data.entity_terms == ["donors"]
+    assert '"DAC countries"' in part.rendered_sentence
+    assert "sentence" not in [event.kind for event in sent]
+
+
 def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
     """The service's reply to "education aid to Kenya excluding multilateral donors" leaves
     the stretch out as the raw-text door does: the fan-out reads the query with it blanked,

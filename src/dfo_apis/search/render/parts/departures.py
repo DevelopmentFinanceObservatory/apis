@@ -228,17 +228,10 @@ def givers_not_marked_text(fact: DepartureFact) -> str:
 
 
 def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
-    """`givers_not_marked_text`, and what the figures cover. An answer that names no place
-    states its places in its assumptions ("Assumed: every country."), so here it says nothing
-    of them, and an asker who named donors is offered a group to name."""
-    text = givers_not_marked_text(fact)
-    if fact.places != "none":
-        figures = "The figures cover" if shows_data else "The check covers"
-        noun = "place" if fact.places == "one" else "places"
-        return f"{text} {figures} the {noun} in the question."
-    if fact.asked == "donors":
-        text += ' For donors alone, name a group such as "DAC countries".'
-    return text
+    """`givers_not_marked_text`, and what the figures cover."""
+    figures = "The figures cover" if shows_data else "The check covers"
+    noun = "place" if fact.places == "one" else "places"
+    return f"{givers_not_marked_text(fact)} {figures} the {noun} in the question."
 
 
 def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:

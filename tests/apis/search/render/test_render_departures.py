@@ -155,28 +155,6 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
     (
         DepartureFact(
             code="breakdown_not_applied",
-            binding_ref="where:",
-            asked="donors",
-            over="origin",
-            places="none",
-        ),
-        None,
-        'You asked for donors. This data doesn\'t mark which places are donors. For donors alone, name a group such as "DAC countries".',
-    ),
-    (
-        DepartureFact(
-            code="breakdown_not_applied",
-            binding_ref="where:",
-            asked="creditors",
-            over="origin",
-            places="none",
-        ),
-        None,
-        "You asked for creditors. This data doesn't mark which places are creditors.",
-    ),
-    (
-        DepartureFact(
-            code="breakdown_not_applied",
             binding_ref=None,
             asked="donors",
             over="origin",

@@ -297,8 +297,12 @@ class RegionResult:
     # clears `no_measure_matched`.
     elected_measure_unnamed: bool = False
     # Resolved entities without an admitted role in resolution order, populated
-    # only for `entity_role_not_admitted`.
+    # only for `entity_role_not_admitted`, less the givers of `unmarked_givers`.
     role_not_admitted_entities: tuple[RoleNotAdmittedEntity, ...] = ()
+    # The givers the part asks for by a role word ("donors"), naming no place, on a series
+    # that declares no role (`with_dropped_open_roles`). Set only for
+    # `entity_role_not_admitted`.
+    unmarked_givers: str | None = None
     # Open wire role (`origin` or `destination`) on `no_observations` outcomes
     # from role-bearing shapes, even when scope discovery did not find any members, and on a
     # `role_incompatible` refusal of misdirected whole populations the side they sit on
@@ -978,13 +982,15 @@ def with_dropped_open_roles(
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
     operation already departs on raises nothing more. A subject-only answer declares no role
-    on any axis, so it warns and departs for `giving_role`, the word the part asks for its givers
-    by (`InterpretedPart.giving_role`): "GDP by donor" answers with every place, donor or
-    not. A side opened by no such word raises nothing there: the places of "which countries
-    receive the most remittances" are the ones asked for. A candidate set departs only where
-    every candidate declares no role. A result that answers nothing warns only for a bound
-    axis. An axis every Spec binding it reads as
-    a group's members (`_reads_members`) delivers the requested breakdown without a warning.
+    on any axis. Where the part asks for its givers by a word (`giving_role`,
+    `InterpretedPart.giving_role`), an answer over the places it names warns and departs for
+    that word: "government debt of Kenya by creditor" answers with Kenya's debt. One that names
+    no place refuses (`_givers_refusal`), since "GDP by donor" would answer with every place,
+    donor or not. A side opened by no such word raises nothing there: the places of "which
+    countries receive the most remittances" are the ones asked for. A candidate set departs or
+    refuses only where every candidate declares no role. A result that answers nothing warns
+    only for a bound axis. An axis every Spec binding it reads as a group's members
+    (`_reads_members`) delivers the requested breakdown without a warning.
     """
     bound = {key for spec in region.specs for key in spec.definition.identity.entities}
     bound_alone = {
@@ -1018,6 +1024,8 @@ def with_dropped_open_roles(
             for dcids in spec.definition.identity.entities.values()
             for dcid in dcids
         }
+        if not places:
+            return _givers_refusal(region, giving_role)
         fact = givers_not_marked(giving_role, places=len(places))
         warning = Warning(
             code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=givers_not_marked_text(fact)
@@ -1025,6 +1033,26 @@ def with_dropped_open_roles(
         warnings.append(warning)
         departure_facts[warning_key(warning)] = fact
     return dataclasses.replace(region, warnings=tuple(warnings), departure_facts=departure_facts)
+
+
+def _givers_refusal(region: RegionResult, giving_role: GivingRole) -> RegionResult:
+    """The refusal of a part that asks for `giving_role` alone, in place of `region`, whose
+    series does not mark which places are. The caller cancels `region`'s trailing tasks
+    (`deadline.cancel_trailing_tasks`)."""
+    return RegionResult(
+        variable_text=region.variable_text,
+        status="no_data",
+        specs=(),
+        no_data_reason="entity_role_not_admitted",
+        warnings=(),
+        timing_by_step=region.timing_by_step,
+        earliest_index=region.earliest_index,
+        operations=region.operations,
+        separate=region.separate,
+        degraded=region.degraded,
+        llm_usage=region.llm_usage,
+        unmarked_givers=f"{giving_role}s",
+    )
 
 
 def _reads_members(spec: Spec, role: str) -> bool:

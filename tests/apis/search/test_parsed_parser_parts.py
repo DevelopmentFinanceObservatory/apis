@@ -17,7 +17,6 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
-from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.v2.answer.request_map import ask_body, to_resolve_request
@@ -296,7 +295,7 @@ def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
 
 
 @pytest.mark.parametrize(
-    ("reply", "opened", "notes"),
+    ("reply", "opened", "refusals"),
     [
         ("gdp_and_aid_donor", [["donor"], ["donor"]], 2),
         ("gdp_donor", [None], 1),
@@ -304,13 +303,13 @@ def test_an_axis_word_posted_as_an_entity_leaves_only_a_side_the_part_opens(
         ("debt", [["destination"], None], 0),
     ],
 )
-def test_a_series_that_marks_no_givers_says_the_word_for_them_was_not_applied(
-    reply, opened, notes
+def test_a_series_that_marks_no_givers_refuses_a_part_that_asks_for_them_alone(
+    reply, opened, refusals
 ) -> None:
     """Over the parser service's recorded replies: "GDP and aid of every donor" opens the giving
     side of both parts, "GDP of every donor" opens none, and the other two ask for no givers. An
-    answer that marks no side notes the word and still answers, and its restatement, posted back
-    without the query on either door, notes the same. The repost hands the binder the sides and
+    answer that marks no side refuses for the word, and its restatement, posted back without the
+    query on either door, refuses the same. The repost hands the binder the sides and
     phrases the question did, so it elects the same series. An answer whose data has sides opens
     none it was not asked for, and states no word."""
     recorded = json.loads((_REPLIES / f"{reply}.json").read_text())
@@ -325,13 +324,12 @@ def test_a_series_that_marks_no_givers_says_the_word_for_them_was_not_applied(
         query=query,
         reader=reader_of(query),
     )
-    noted = [_answered(read, part, role="observationAbout") for part in read.parts]
-    texts = [_notes(region) for region in noted]
-    assert sum(map(bool, texts)) == notes
-    assert all("You asked for donors." in text for text in filter(None, texts))
+    ended = [_answered(read, part, role="observationAbout") for part in read.parts]
+    givers = [region.unmarked_givers for region in ended]
+    assert [word for word in givers if word] == ["donors"] * refusals
 
     restated = ParsedInput(
-        kind="parsed", parts=[part for region in noted if (part := region.restatement)]
+        kind="parsed", parts=[part for region in ended if (part := region.restatement)]
     )
     v2 = to_resolve_request(ask_body(restated)).input
     assert isinstance(v2, ParsedInput)
@@ -342,7 +340,7 @@ def test_a_series_that_marks_no_givers_says_the_word_for_them_was_not_applied(
             query=posted.raw_query or "",
         )
         again = [_answered(repost, part, role="observationAbout") for part in repost.parts]
-        assert [_notes(region) for region in again] == texts
+        assert [region.unmarked_givers for region in again] == givers
         assert list(map(_asked_of_the_binder, repost.parts)) == list(
             map(_asked_of_the_binder, read.parts)
         )
@@ -369,11 +367,15 @@ def test_a_phrase_for_every_donor_is_reported_where_the_data_has_sides() -> None
 
 
 def _answered(request: InterpretedRequest, part: InterpretedPart, *, role: str) -> RegionResult:
-    """The finished leg of `part`, answered by a series that declares `role` alone."""
+    """The finished leg of `part`, answered for every place by a series that declares `role`
+    alone."""
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN")
+    identity = spec.definition.identity.model_copy(update={"entities": {}})
+    definition = spec.definition.model_copy(update={"identity": identity})
     region = RegionResult(
         variable_text=part.variable_text,
         status="definite",
-        specs=(make_spec(sv_dcid="Count_Person", purpose_dcid="p", place_dcid="country/KEN"),),
+        specs=(spec.model_copy(update={"definition": definition}),),
         no_data_reason=None,
         warnings=(),
         timing_by_step={},
@@ -381,15 +383,6 @@ def _answered(request: InterpretedRequest, part: InterpretedPart, *, role: str) 
     )
     region = with_dropped_open_roles(region, part.open_axes, giving_role=part.giving_role)
     return finished_region(region, part, request=request)
-
-
-def _notes(region: RegionResult) -> str:
-    """What `region` says of the givers it was asked for."""
-    return " ".join(
-        departure_text(fact, family=None, shows_data=True)
-        for fact in region.departure_facts.values()
-        if fact.over == "origin"
-    )
 
 
 def test_an_axis_word_beside_a_place_on_its_side_is_no_word_of_the_measure() -> None:

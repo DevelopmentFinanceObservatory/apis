@@ -298,14 +298,14 @@ def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact
 
 def givers_not_marked(role: GivingRole, *, places: int) -> DepartureFact:
     """The donors or creditors the request asked for by `role`, answered by a series that
-    declares no role and names `places` places. The place slot clears it where that is none; a
-    named place is the request's own, which no edit drops."""
+    declares no role and names `places` places, one or more. The places are the request's own,
+    so no edit clears the note."""
     return DepartureFact(
         code="breakdown_not_applied",
-        binding_ref=None if places else WHERE_REF,
+        binding_ref=None,
         asked=f"{role}s",
         over="origin",
-        places="many" if places > 1 else "one" if places else "none",
+        places="many" if places > 1 else "one",
     )
 
 

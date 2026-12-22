@@ -1,5 +1,6 @@
 """The `query_qualifier_dropped` warning an open role the answer binds raises
-(`region.result.with_dropped_open_roles`)."""
+(`region.result.with_dropped_open_roles`), and the refusal of a part that asks for donors or
+creditors alone of a series that marks none."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.terms.entity import EntityGroup
+from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
 from search.engine.region.result import RegionResult, with_dropped_open_roles
 from tests.apis.search.support._assemble_fixtures import make_spec
 
@@ -87,17 +89,15 @@ def _country_region(places: dict[str, list[str]]) -> RegionResult:
 
 
 @pytest.mark.parametrize(
-    ("places", "count", "binding_ref"),
-    [
-        ({}, "none", "where:"),
-        ({"observationAbout": ["country/KEN"]}, "one", None),
-        ({"observationAbout": ["country/KEN", "country/UGA"]}, "many", None),
-    ],
+    ("places", "count"),
+    [(["country/KEN"], "one"), (["country/KEN", "country/UGA"], "many")],
 )
-def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, count, binding_ref):
-    """The note clears the place slot only where the answer names no place, so no edit drops a
-    place the request named."""
-    region = with_dropped_open_roles(_country_region(places), {"origin"}, giving_role="creditor")
+def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, count):
+    """ "Government debt of Kenya by creditor" keeps its answer. No edit clears the note, since
+    the place is the request's own."""
+    region = _country_region({"observationAbout": places})
+    region = with_dropped_open_roles(region, {"origin"}, giving_role="creditor")
+    assert region.status == "definite"
 
     assert [w.code for w in region.warnings] == [QUERY_QUALIFIER_DROPPED]
     (fact,) = region.departure_facts.values()
@@ -105,8 +105,41 @@ def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, c
         "breakdown_not_applied",
         "creditors",
         count,
-        binding_ref,
+        None,
     )
+
+
+@pytest.mark.parametrize("word", ["donor", "creditor"])
+def test_a_part_that_asks_for_givers_alone_refuses_where_none_are_marked(word):
+    """ "Every donor's GDP" names no place, so the answer would cover every place."""
+    region = with_dropped_open_roles(_country_region({}), {"origin"}, giving_role=word)
+    assert (region.status, region.no_data_reason, region.unmarked_givers, region.specs) == (
+        "no_data",
+        "entity_role_not_admitted",
+        f"{word}s",
+        (),
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "ODA to Kenya from each donor, 2020 to 2024",
+        "ODA to Kenya by donor in 2022",
+        "net ODA received by Kenya from all donors in 2022",
+        "ODA to Kenya from every donor in 2022",
+        "Nigeria debt service for PPG debt by creditor, 2024",
+        "official development assistance to Ethiopia from all donors, 2021",
+        "official development assistance received, to Kenya, total from all donors, 2015 to 2022",
+    ],
+)
+def test_a_question_for_givers_a_series_marks_keeps_its_answer(query):
+    """The corpus questions that name donors or creditors, each answered by data with sides."""
+    word = giving_role_of(query)
+    assert word is not None
+    sides = ("recipient", "creditor" if word == "creditor" else "financingProvider")
+    region = dataclasses.replace(_country_region({}), answered_roles=sides)
+    assert with_dropped_open_roles(region, {"origin"}, giving_role=word) == region
 
 
 @pytest.mark.parametrize(

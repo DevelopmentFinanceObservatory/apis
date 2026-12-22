@@ -206,7 +206,7 @@ class InterpretedRequest:
 def _restated_qualifiers(
     restatement: ParsedPart, region: RegionResult, giving_role: GivingRole | None
 ) -> list[str]:
-    """The qualifiers `restatement` posts back. Where `region`'s answer notes that its data does
+    """The qualifiers `restatement` posts back. Where `region` answers or refuses on data that does
     not mark `giving_role` (`result.with_dropped_open_roles`), they include that word as the
     phrase "of every donor", since a client's post has no query to read it from. A phrase opens no
     side (`parsed_fields.QualifierReading.givers`), so the repost asks the binder what the
@@ -215,7 +215,7 @@ def _restated_qualifiers(
     posted = restatement.qualifiers
     if (
         giving_role is None
-        or not marks_no_side(region)
+        or not (marks_no_side(region) or region.unmarked_givers is not None)
         or any(giving_role_of(phrase) == giving_role for phrase in posted)
         or len(posted) >= PARSED_MAX_PART_QUALIFIERS
     ):
