@@ -8,6 +8,7 @@ import pytest
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from tests.fixtures import FakeGraph
 
 _FIRST = "country/NOWHERE"
@@ -31,6 +32,43 @@ def _check(
     edit_checks.check_graph_refs(
         checks, roles=roles, facets=facets, pointer="/definition", aliases=aliases
     )
+
+
+def test_the_names_read_are_all_the_check_reads(monkeypatch: pytest.MonkeyPatch):
+    """A caller that primes `names_read` leaves `check_graph_refs` nothing to read, a party the
+    code index lists on the other axis than its role's and a member under an alias included."""
+    index, policy = get_index(), shared_membership_policy()
+    recipient_only = next(
+        dcid
+        for dcid, party in sorted(index.parties.items())
+        if {axis for _dataset, axis in party.published} == {"destination"}
+        and policy.kind_of(dcid) is None
+    )
+    nodes = {
+        recipient_only: {"type": "Country"},
+        _LATER: {"type": "Country"},
+        _UNIT_LATER: {"type": "UnitOfMeasure"},
+        "dc/base/Undeclared": {"type": "Provenance"},
+    }
+    graph = FakeGraph(nodes=nodes, obs={})
+    reads: list[list[str]] = []
+    answer = graph.node_arcs_many
+
+    def recorded(dcids, **kwargs):
+        reads.append(list(dcids))
+        return answer(dcids, **kwargs)
+
+    monkeypatch.setattr(graph, "node_arcs_many", recorded)
+    checks = edit_checks.edit_checks(code_index=index, graph=graph)
+    refs = {
+        "roles": {"provider": [_FIRST, recipient_only], "recipient": [_PARTY]},
+        "facets": {"unit": _UNIT_FIRST, "provenance": "dc/base/Undeclared"},
+    }
+    names = edit_checks.names_read(checks, **refs, aliases=_ALIASES)
+    assert set(names) == {_FIRST, _UNIT_FIRST, *nodes}
+    checks.prime(names, aliases=_ALIASES)
+    edit_checks.check_graph_refs(checks, **refs, pointer="/definition", aliases=_ALIASES)
+    assert len(reads) == 1
 
 
 @pytest.mark.parametrize("ref", [_FIRST, _LATER])

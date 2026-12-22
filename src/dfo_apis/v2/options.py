@@ -52,8 +52,8 @@ axis and currency. A token issued for another answers `400 request_invalid` with
 that moved answers `308`. A page is in the `short` cache class with an `ETag` and `partial`
 false. A page is `partial`, and `no-store`, when a read behind the part or behind an entity
 role's options was cut, which marks every page of the listing. It is also `partial` and
-`no-store` when the graph did not answer an edit check of the page, whose items then have no
-edit (`edit_checks.CheckScope`).
+`no-store` when the graph did not answer an edit check of the page. An item that
+needs the missing answer then has no edit (`edit_checks.CheckScope.unanswered`).
 
 A role's options are listed whole, their coverage, membership and order fixed by the reads
 behind the listing (`RoleListing`). Only the page's items are checked and given their edits
@@ -251,12 +251,12 @@ def _decorated(
 ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
     """The items of the options `shown`, a page of `listing`, the page's `clear` member, and
     whether the graph left an edit check of the page unanswered, every edit checked by
-    `checks` in one scope serving `subject`. An item checked after an unanswered check
-    has no edit (`edit_checks.checking`)."""
+    `checks` in one scope serving `subject`. An item whose check the graph
+    left unanswered has no edit (`edit_checks.checking`)."""
     with edit_checks.checking(checks, subject=subject) as scope:
         items = listing.decorate(shown)
         clear = listing.clear()
-    return items, clear, scope.failure is not None
+    return items, clear, scope.unanswered
 
 
 async def _role_listing(

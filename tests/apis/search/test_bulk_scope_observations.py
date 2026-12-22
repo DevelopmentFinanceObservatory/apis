@@ -33,11 +33,11 @@ from dfo_apis.search.render.observations import (
 )
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_apis.search.runtime.observation_settings import (
     observation_settings,
 )
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
@@ -1184,12 +1184,19 @@ def test_mixed_variables_split_between_sdmx_and_the_graph():
     assert {series.stat_var.ref for series in observations.series} == {_SV, _UN_SV}
 
 
-def test_un_graph_read_failure_delivers_coverage_without_series():
+@pytest.mark.parametrize(
+    ("exc", "code"),
+    [
+        pytest.param(GraphInfraError("down"), OBSERVATIONS_BULK_FETCH_FAILED, id="failed"),
+        pytest.param(GraphDeadlineFailure("cut"), OBSERVATIONS_TIMED_OUT, id="graph-deadline"),
+    ],
+)
+def test_un_graph_read_failure_delivers_coverage_without_series(exc: Exception, code: str):
     un_facets = {c: [_dated("FU", {"2023": 1.0})] for c in _COUNTRIES}
 
     class _FailingGraph(_DatedGraph):
         def observation_facets_batch(self, *args, **kwargs):
-            raise GraphInfraError("simulated UN read failure")
+            raise exc
 
     observations, warn = _bulk_with_graph(
         [_UN_SV],
@@ -1199,9 +1206,9 @@ def test_un_graph_read_failure_delivers_coverage_without_series():
     )
 
     assert observations.omitted is not None
-    assert observations.omitted.reason == OBSERVATIONS_BULK_FETCH_FAILED
+    assert observations.omitted.reason == code
     assert warn is not None
-    assert warn.code == OBSERVATIONS_BULK_FETCH_FAILED
+    assert warn.code == code
 
 
 def test_shared_facet_unit_and_method_carry_their_graph_names():
@@ -1466,6 +1473,9 @@ class _FailingGraphReader:
     [
         pytest.param(GraphReadError("transient"), OBSERVATIONS_BULK_FETCH_FAILED, id="graph"),
         pytest.param(TimeoutError("deadline"), OBSERVATIONS_TIMED_OUT, id="deadline"),
+        pytest.param(
+            GraphDeadlineExceededError("cut"), OBSERVATIONS_TIMED_OUT, id="graph-deadline"
+        ),
     ],
 )
 def test_a_converted_scope_whose_conversion_read_fails_omits_the_preview(
