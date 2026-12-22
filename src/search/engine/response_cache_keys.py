@@ -33,7 +33,6 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     ROW_IDENTITY,
-    ROW_IDENTITY_CONTEXT,
     NoDataPart,
     Part,
     ResolveResponse,
@@ -55,6 +54,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
     UNIT_CONVERSION_UNAVAILABLE,
 )
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms

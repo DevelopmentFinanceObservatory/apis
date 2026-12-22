@@ -24,7 +24,7 @@ on:
         type: string
         default: ""
       override_compatibility:
-        description: Type the full commit this run deploys to proceed when the compatibility check refuses or cannot run; leave empty otherwise
+        description: Leave empty, or type the full commit this run deploys to pass a refusal that may be overridden, or that commit and the word unread to also pass what the compatibility check could not read
         type: string
         default: ""
 

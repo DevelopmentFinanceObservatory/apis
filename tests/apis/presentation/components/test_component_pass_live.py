@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from types import SimpleNamespace
@@ -17,10 +18,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
+from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.doors.minting import definition as definition_module
 from dfo_apis.datasets.serving.builds.keeping import KeepUnfinished, VersionExpired
 from dfo_apis.datasets.serving.builds.publication import Published
+from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import (
     JOB_LEASE_SECONDS,
     JOB_MAX_ATTEMPTS,
@@ -35,7 +38,9 @@ from dfo_apis.presentation.components.write import Edit
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.artifacts.named import SourceObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import dataset_blocks
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph import transport as transport_module
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
@@ -52,6 +57,7 @@ from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.test_versions_live import _Files, _rig
 
 copies = dataset_fixtures.copies
 store = dataset_fixtures.store
@@ -246,6 +252,65 @@ def test_daily_refresh_and_old_worker_compatibility(presentation, store, copies,
     row = writer_fixtures._component(presentation, item.component_id)
     assert row["drawn_on"] == _C
     assert _holders(store, _C) == set()
+
+
+def test_a_block_leaves_a_card_on_a_version_that_stands_as_it_was(
+    presentation, store, copies, monkeypatch, tmp_path
+):
+    """The head is taken down with a pass to it queued, which blocks the dataset. The pass ends,
+    the card stays on the earlier version, and its card and rows read as before."""
+    monkeypatch.setenv("DFO_V2_COMPONENT_WRITES", "true")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "false")
+    jobs = LiveJobStore(store=store, backlog_max=20)
+    _publish(store, copies, jobs, _A)
+    owner = Owner(kind="guest", subject="visitor")
+    item = writer_fixtures._write(
+        presentation,
+        store,
+        copies,
+        Edit(
+            actor_key=owner.subject,
+            dedup_key="read",
+            owner=owner,
+            editing_state={
+                "kind": "line",
+                "published": True,
+                "source": {"dataset": _DATASET},
+                "select": {"series": "region"},
+            },
+            source_dataset=_DATASET,
+            drawn_on=_A,
+        ),
+    )
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=replace(_rig(store, tmp_path / "rig").runtime, files=_Files(copies.source)),
+            component_store=presentation,
+        )
+    )
+
+    def reads() -> list[tuple[int, bytes]]:
+        path = f"/v2/components/{item.component_id}"
+        return [(r.status_code, r.content) for r in map(client.get, (path, f"{path}?format=csv"))]
+
+    before = reads()
+    assert [status for status, _ in before] == [200, 200]
+    published = _publish(store, copies, jobs, _B, step=1)
+    take_down(
+        store,
+        {Tier.working: copies.source, Tier.pinned: copies.target},
+        version_id=_B,
+        reason="licence",
+        withdrawn_by="ops",
+    )
+
+    _run(presentation, store, copies, jobs, published)
+
+    with store.transaction() as tx:
+        assert dataset_blocks.blocked_datasets(tx, [_DATASET]) == {_DATASET}
+    assert writer_fixtures._component(presentation, item.component_id)["drawn_on"] == _A
+    assert reads() == before
 
 
 def test_an_old_pass_cannot_move_a_later_drawing_backwards(

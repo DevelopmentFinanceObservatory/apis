@@ -235,6 +235,7 @@ CREATED_BY: Mapping[str, str] = MappingProxyType(
         "datasets.component_settlement": "1020_v2_component_settlement.sql",
         "datasets.copy_claim": "0045_copy_claim.sql",
         "datasets.daily_count": "1018_daily_count.sql",
+        "datasets.dataset_block": "1029_v2_dataset_block.sql",
         "datasets.description_record": "0034_description_record.sql",
         "datasets.export": "0044_export.sql",
         "datasets.file_read": "0064_file_read.sql",

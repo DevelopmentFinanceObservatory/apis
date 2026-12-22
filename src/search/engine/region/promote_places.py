@@ -15,7 +15,7 @@ from search.engine.region.promote_results import _no_data_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.refs import confirm_dcids_present, refuse_wrong_kind
 from search.engine.region.result import RegionResult
-from search.engine.region.state import identity_served_stat_vars, presence_stat_vars
+from search.engine.region.state import identity_served_stat_vars, resubmit_stat_vars
 
 
 def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:
@@ -153,7 +153,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
             read_default_presence(
                 graph=state.graph,
                 sdmx=state.sdmx,
-                stat_vars=presence_stat_vars(state.shape_draft, state.bindings, RoleKeys()),
+                stat_vars=resubmit_stat_vars(state.shape_draft, state.bindings, RoleKeys()),
                 consulted=served,
                 deadline=state.deadline,
             )

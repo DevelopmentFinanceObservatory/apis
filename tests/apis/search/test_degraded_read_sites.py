@@ -167,7 +167,7 @@ def _relaxation_ctx(**changes: object) -> SimpleNamespace:
                 presence_for=lambda presence: presence,
             ),
             "unsettled": None,
-            "presence": SimpleNamespace(lacks=lambda _stat_var, *, consulted: True),
+            "presence": SimpleNamespace(lacks=lambda _stat_var: True),
             "date_request": None,
             "deadline": None,
             "role_class_walks": object(),
@@ -197,7 +197,7 @@ def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
     monkeypatch.setattr(
         region_state,
         "taker_stat_vars",
-        lambda *_args: region_state.TakerStatVars(("Count_Person",), ("Count_Person",)),
+        lambda *_args: ("Count_Person",),
     )
     monkeypatch.setattr(grounding, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(place, "read_default_presence", _raising(error))

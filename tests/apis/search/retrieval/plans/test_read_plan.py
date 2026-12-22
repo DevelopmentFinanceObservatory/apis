@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 
 import pytest
@@ -2549,6 +2550,88 @@ def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
         assert plan_series.kept_dates(facet, (months[0], months[-1])) == ("2024-01", "2025-05")
         assert series.latest_period == "2025-05"
         assert plan_series.kept_points(facet, months, include=frozenset())[-1] == "2025-05"
+
+
+def test_a_plan_serves_what_each_scope_and_build_serves_and_counts_it_once(monkeypatch) -> None:
+    """South marks 2025 partial and North marks nothing. A read admitting both ends the ledger's
+    series in 2024 beside the plain one, and a read of the same plan admitting North alone, or
+    under a build with no mark, serves the ledger's 2025. A second read under the same scope and
+    build finds the groups and dates of the first, and a facet's source is judged once for all
+    its dates."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
+    from dfo_data_tools.indexes.series_coverage.reads import held_cut
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, bound_ledger_index
+
+    def series(provenance: str, last: int) -> PlanSeries:
+        dates = tuple(str(year) for year in range(2020, last + 1))
+        facet = Facet(
+            obs_count=len(dates),
+            earliest_date=dates[0],
+            latest_date=dates[-1],
+            facet_id=provenance,
+            provenance_id=provenance,
+            dates=dates,
+            values=(1.0,) * len(dates),
+        )
+        return PlanSeries(stat_var=provenance, role_tuple=(), candidates=(facet,), group=(facet,))
+
+    ledger, plain = series(LEDGER, 2025), series(PLAIN, 2024)
+    plan = PairPlan(
+        members=(LEDGER, PLAIN),
+        years="latest",
+        series=(ledger, plain),
+        declared=NO_DECLARED_POLICIES,
+    )
+    in_2025 = replace(plan, years=TimeWindow(start_year=2025, end_year=2025))
+    dates = {"lastDataRefreshDate": ("2026-10-29",)}
+    marked = {**dates, "partialObservationDate": ("2025",)}
+
+    def read() -> tuple[tuple[PlanSeries, ...], tuple[PlanSeries, ...], str]:
+        return plan.served, in_2025.held, ledger.point_dates(None)[-1]
+
+    with (
+        bound_ledger_index(),
+        bound_catalogue(documenting({NORTH: dates, SOUTH: marked, PLAIN: dates})),
+    ):
+        first = read()
+        with scoped_reads(frozenset({NORTH, PLAIN})):
+            assert read() == ((ledger,), (ledger,), "2025")
+        assert first == ((ledger, plain), (), "2024")
+        assert plan.served is first[0]
+        assert plan.held is plan.held
+        assert ledger.point_dates(None) is ledger.point_dates(None)
+        assert plan_series.opt_in(None) is plan_series.opt_in(in_2025.years)
+        judged, judge_facet = [], held_cut.judge_facet
+        monkeypatch.setattr(
+            held_cut, "judge_facet", lambda **kw: judged.append(kw) or judge_facet(**kw)
+        )
+        plan_series.kept_points(ledger.group[0], ledger.group[0].dates, include=frozenset())
+        assert len(judged) == 1
+
+    with (
+        bound_ledger_index(),
+        bound_catalogue(
+            replace(
+                documenting({NORTH: dates, SOUTH: dates, PLAIN: dates}), build_id="unmarked-build"
+            )
+        ),
+    ):
+        assert read() == ((ledger,), (ledger,), "2025")
+
+
+def test_no_dates_need_no_catalogue() -> None:
+    from dfo_data_tools.indexes.binding import catalogue
+
+    facet = Facet(obs_count=1, earliest_date="2020", latest_date="2020", provenance_id="p")
+
+    def kept_unbound(*dates: str) -> list[str]:
+        catalogue.BOUND.set(None)
+        return plan_series.kept_points(facet, dates, include=frozenset())
+
+    with pytest.raises(catalogue.CatalogueNotBound):
+        copy_context().run(kept_unbound, "2020")
+    assert copy_context().run(kept_unbound) == []
 
 
 def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_keeps(

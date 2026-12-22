@@ -13,7 +13,8 @@ and `ocv_` content version, as a format 2 ref's member names it.
   derived member names by its `artifact.digest`, as the dataset link
   (`doors.files`) serves a dataset version's: 302 to a signed storage URL with
   `x-dfo-artifact-tier`, `snapshot_not_found` for an unknown pair, `snapshot_revoked` for one
-  taken down, `artifact_not_found` for a digest the pair never linked, and `artifact_expired`
+  taken down or computed from a version that was, `artifact_not_found` for a digest the pair
+  never linked, and `artifact_expired`
   for one a re-render replaced or whose bytes and stored frame are both gone. A location past
   working retention renews on the work executor: its object by a server-side copy when it
   survives, else the frame file rendered again from the stored frame under a ledger
@@ -21,7 +22,8 @@ and `ocv_` content version, as a format 2 ref's member names it.
   `Cache-Control: public, max-age=<n>`, `n` the whole seconds until the signed URL expires
   less 60 (`_LINK_CACHE_MARGIN`), and for a frame in the working tier no more than the seconds
   until its `held_until`; `no-store` when `n` would be under 60, as on every refusal. A pair
-  taken down thus stays reachable from a cache for at most `n` seconds.
+  taken down thus stays reachable from a cache for at most `n` seconds, and its signed URL until
+  that expires. The route sends no `ETag`, so nothing revalidates to a 304.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/file?format=&bundle=&layout=` answers the frame's rows as
   a file (`derived.render_derived_file`), 200 with the bytes and a `Content-Disposition`
   naming the download, gzip-encoded for a client that accepts gzip when it is a CSV file of
@@ -138,6 +140,7 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, store_answering
 from dfo_apis.stores.artifacts.errors import ArtifactSigningError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
@@ -305,7 +308,8 @@ def derived_manifest_model(
     left unread, null, for a caller that states a record it read.
 
     Raises:
-        SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
+        SnapshotNotFound, SnapshotRevoked, ArtifactExpired, DatasetsStoreUnavailable: As
+            `read_derived_manifest` does.
     """
     facts = read_derived_manifest(
         spec_id=id,
@@ -322,7 +326,8 @@ def derived_manifest(*, id: str, content_version: str, current: Deps) -> dict[st
     """The body `GET /api/datasets/derived/{id}/{content_version}` answers, read now.
 
     Raises:
-        SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As `read_derived_manifest` does.
+        SnapshotNotFound, SnapshotRevoked, ArtifactExpired, DatasetsStoreUnavailable: As
+            `read_derived_manifest` does.
     """
     return derived_manifest_model(
         id=id, content_version=content_version, current=current, code_index=current.code_index
@@ -452,15 +457,17 @@ def _read_link(
 
     Raises:
         SnapshotNotFound, SnapshotRevoked, ArtifactNotFound, ArtifactExpired.
+        DatasetsStoreUnavailable: The store could not be read, so nothing is signed.
     """
     try:
-        return read_servable_version(
-            deps.snapshot_reader,
-            subject_id=id,
-            content_version=content_version,
-            artifact_digest=digest,
-            now=deps.now(),
-        )
+        with store_answering("the check of a derived frame"):
+            return read_servable_version(
+                deps.snapshot_reader,
+                subject_id=id,
+                content_version=content_version,
+                artifact_digest=digest,
+                now=deps.now(),
+            )
     except ArtifactNotFound:
         if deps.snapshot_reader.artifact_inventoried(digest):
             raise ArtifactExpired(id=id, content_version=content_version) from None
@@ -941,6 +948,7 @@ def build_derived_door(*, deps: DepsCell) -> DoorContribution:
             ArtifactExpired,
             StoredRecipeInvalid,
             DerivedBackpressure,
+            DatasetsStoreUnavailable,
         ),
         endpoint_exemplars={
             "datasets.snapshot": (
@@ -953,6 +961,7 @@ def build_derived_door(*, deps: DepsCell) -> DoorContribution:
                     at="tree.op_spec.parameters.rolling.window_end",
                 ),
                 DerivedBackpressure(),
+                DatasetsStoreUnavailable("exemplar"),
             )
         },
     )
@@ -1010,6 +1019,7 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
             ArtifactExpired,
             QueryOptionsInvalid,
             DerivedBackpressure,
+            DatasetsStoreUnavailable,
             MintBackpressure,
             SnapshotSigningFailed,
             # Wrapped before classification, but signing can raise it.
@@ -1026,6 +1036,7 @@ def build_derived_files_door(*, deps: DepsCell) -> DoorContribution:
                     artifact_digest="sha256:exemplar",
                 ),
                 ArtifactExpired(id="ops_exemplar", content_version="ocv_exemplar"),
+                DatasetsStoreUnavailable("exemplar"),
                 SnapshotSigningFailed(
                     bucket="exemplar-bucket",
                     object_name="sha256:exemplar",

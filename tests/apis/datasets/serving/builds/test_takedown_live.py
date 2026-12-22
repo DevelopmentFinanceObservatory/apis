@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import Forbidden
 
-from dfo_apis.datasets.serving.builds import keeping, publication, takedown
+from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
@@ -248,6 +248,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
         replaced_by: str | None = None,
         *,
         dry_run: bool = False,
+        **options: int,
     ) -> tuple[int, list[dict[str, object]]]:
         current.clear()
         current.update(buckets)
@@ -267,6 +268,7 @@ def command(monkeypatch, store) -> Callable[..., tuple[int, list[dict[str, objec
             replaced_by=replaced_by,
             by="ops",
             dry_run=dry_run,
+            **options,
         )
         return status, list(lines)
 
@@ -369,6 +371,23 @@ def test_a_failed_tombstone_is_listed_exits_1_and_a_rerun_writes_it(store, jobs,
     # The pinned bucket keeps the replaced generation in soft delete for the operator.
     assert lines[0]["soft_deleted_pinned"] == [f"pinned:{kept}"]
     assert _live(buckets) == _EMPTY
+
+
+def test_a_takedown_that_could_block_nothing_for_a_version_warns(store, jobs, buckets, command):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _, (line, *_) = command(buckets)
+    assert (line["severity"], line["versions_without_dataset"]) == ("INFO", [])
+    # The withdrawal outlives the version's row, and no row then names its dataset.
+    _sql("DELETE FROM datasets.dataset_block")
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
+    _sql("DELETE FROM datasets.version_source")
+    _sql("DELETE FROM datasets.operation")
+    _sql("DELETE FROM datasets.v2_version")
+
+    _, (line, *_) = command(buckets)
+
+    assert (line["severity"], line["versions_without_dataset"]) == ("WARNING", [_BASE])
 
 
 def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
@@ -538,12 +557,13 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _copy_version(_REPLACEMENT)
-    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    # The dataset stays open, so the build is refused for its own `cv_` and not by the block.
+    _take_down(store, buckets, replaced_by=_REPLACEMENT, source_corrected=True)
 
     outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC) + timedelta(minutes=1)),
         serving=None,
     )
 
@@ -658,7 +678,8 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _copy_version(_REPLACEMENT)
-    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    # The dataset stays open, so the build is refused for its own `cv_` and not by the block.
+    _take_down(store, buckets, replaced_by=_REPLACEMENT, source_corrected=True)
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
         _REPLACEMENT,
@@ -667,7 +688,7 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
     outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC) + timedelta(minutes=1)),
         serving=None,
     )
 
@@ -1018,26 +1039,24 @@ def test_a_takedown_reads_the_files_between_the_withdrawal_and_the_tombstones(
     assert _live(buckets) == _EMPTY
 
 
-def test_a_takedown_waiting_past_its_lock_bound_writes_nothing_and_a_rerun_withdraws_the_tree(
-    store, jobs, buckets, command, monkeypatch
+def test_a_takedown_waiting_past_its_time_limit_writes_nothing_and_a_rerun_withdraws_the_tree(
+    store, jobs, buckets, command
 ):
-    """Every lock the takedown's transaction waits for is bounded, a row lock after the
-    retention lock too: a version row another transaction holds fails the run within the
-    bound, with nothing written and the lock named, and a rerun after the holder ends goes
-    on."""
+    """The takedown's transaction is bounded as a whole, a row lock after the retention lock
+    included: a version row another transaction holds fails the run within the limit, with
+    nothing written and the lock named, and a rerun after the holder ends goes on."""
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
     _publish(store, jobs, buckets, base_dataset, _BASE)
     _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
-    monkeypatch.setattr(takedown, "TAKEDOWN_LOCK_TIMEOUT", timedelta(seconds=1))
     holder = connect_live()
     try:
         holder.cursor().execute(
             "SELECT id FROM datasets.v2_version WHERE id = %s FOR UPDATE", (_DERIVED,)
         )
         started = time.monotonic()
-        status, lines = command(buckets)
+        status, lines = command(buckets, time_limit=1)
         waited = time.monotonic() - started
     finally:
         holder.rollback()

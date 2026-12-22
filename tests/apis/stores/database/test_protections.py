@@ -33,13 +33,11 @@ _STORES = _WRITERS[1:]
 _QUERY = "a query"
 """Stands for a marker table named in a module's own query."""
 
-_COMMON = {"register", "write"}
+_COMMON = {"lift", "register", "write"}
 """Store functions that read a marker and share their name with unrelated ones."""
 
 _BY_MIGRATION = {
-    "datasets/analysis/published.py": {"read_revocation", "read_version_state"},
     "datasets/analysis/roots/recorded.py": {"read_version_state"},
-    "datasets/doors/computed/export_files.py": {"read_version_state"},
     "datasets/doors/minting/heads.py": {"read_stored_heads"},
     "datasets/doors/stored/description.py": {"get_withdrawal"},
     "datasets/doors/stored/versions.py": {"read_version_state"},
@@ -71,6 +69,7 @@ _BY_MIGRATION = {
         "insert_withdrawal",
         "revoke_pinned_pairs",
         "revoked_unwithdrawn",
+        "set_blocks",
         "unpurged",
         "withdrawals_of",
     },
@@ -113,10 +112,23 @@ reads. A new read of an older marker goes in `_BY_STATEMENT`, since an image can
 and lack the read."""
 
 _BY_STATEMENT = {
+    "dataset_blocks_in_api": {
+        "datasets/analysis/published.py": {"record_version"},
+        "datasets/doors/stored/observations.py": {"record_version"},
+        "datasets/runtime/delivery.py": {"record_version"},
+        "datasets/serving/builds/takedown.py": {"v2_pairs"},
+        "datasets/serving/reads/serve.py": {"record_version"},
+        "datasets/versions/manifests/manifest.py": {"record_version"},
+    },
+    "withdrawn_inputs_at_computed_addresses": {
+        "datasets/analysis/published.py": {"read_version_state"},
+        "datasets/doors/computed/export_files.py": {"read_version_state"},
+    },
     "withdrawn_versions_in_components": {
-        "presentation/reads/withdrawn.py": {"withdrawn_references"},
+        "presentation/reads/withdrawn.py": {"withdrawn_frame"},
     },
     "withdrawn_components_and_inputs_in_shares": {
+        "presentation/reads/withdrawn.py": {"withdrawn_references"},
         "presentation/shares/door.py": {"removed_components", "slot_cards"},
         "presentation/shares/mapped_titles.py": {
             "closed_cards",

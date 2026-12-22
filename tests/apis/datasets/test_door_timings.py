@@ -115,6 +115,7 @@ def test_mint_response_carries_server_timing_with_every_expected_phase():
     names = _server_timing_metric_names(resp.headers["server-timing"])
     assert names == {
         "total",
+        "block_read",
         "queue",
         "resolve",
         "coverage",
@@ -165,6 +166,7 @@ def test_definition_retrieval_response_carries_server_timing_and_no_cache():
     names = _server_timing_metric_names(resp.headers["server-timing"])
     assert names == {
         "total",
+        "block_read",
         "resolve",
         "coverage",
         "materialise_wait",
@@ -294,6 +296,7 @@ def test_spec_id_mint_server_timing_names_every_stage():
     names = _server_timing_metric_names(resp.headers["server-timing"])
     assert names == {
         "total",
+        "block_read",
         "queue",
         "resolve",
         "coverage",
@@ -327,6 +330,7 @@ def test_over_budget_spec_id_mint_server_timing_names_every_stage(
     names = _server_timing_metric_names(resp.headers["server-timing"])
     assert names == {
         "total",
+        "block_read",
         "queue",
         "resolve",
         "coverage",

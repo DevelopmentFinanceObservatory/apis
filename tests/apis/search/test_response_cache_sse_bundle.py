@@ -80,7 +80,22 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
     "_one_kenya_materialise",
+    "_unhurried_place_options",
 )
+
+
+def _set_place_options_budget(mp: pytest.MonkeyPatch, seconds: float) -> None:
+    for stream in (enrichment._stream_slot_options, enrichment.stream_place_options):
+        kwdefaults = stream.__kwdefaults__
+        assert kwdefaults is not None
+        mp.setitem(kwdefaults, "place_options_budget_s", seconds)
+
+
+@pytest.fixture
+def _unhurried_place_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stream drops place options still unsent at their budget, without a word. Tests that
+    compare the events of two runs give them far longer than a loaded runner needs."""
+    _set_place_options_budget(monkeypatch, 60.0)
 
 
 _CASES = [c for c in load_cases() if c.door in ("raw_text", "parsed")]
@@ -868,6 +883,7 @@ def test_a_cold_run_past_the_place_options_budget_stores_and_fills_the_options_c
     The run keeps the 1 s production budget, so both scope jobs are running when it expires:
     a job still queued when its stream gives up is cancelled and computes nothing."""
     fresh = _fresh_place_options()
+    _set_place_options_budget(monkeypatch, enrichment.PLACE_OPTIONS_BUDGET_S)
     compute = _CountingCompute(hold=True)
     compute.install(monkeypatch)
     cache, options_cache = ResponseCache(), OptionsResponseCache(enabled=True, max_entries=10)
