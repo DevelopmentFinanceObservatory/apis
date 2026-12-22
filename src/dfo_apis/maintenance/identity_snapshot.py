@@ -121,7 +121,7 @@ def _version(row: Mapping[str, object]) -> Options:
     its files record, as the frame refresh reads it, or unknown when they record none."""
     if row["derived"] is not True:
         return {} if row["derived"] is False else None
-    links = cast("list[Mapping[str, object]] | None", row["links"]) or []
+    links = cast("list[Mapping[str, object]] | None", row.get("links")) or []
     mintings = ordered_mintings(recorded_mintings(links))
     if not mintings:
         return None
@@ -241,6 +241,16 @@ DATASETS_SOURCES = (
             "version_artifact.artifact_digest",
             "version_artifact.rendering",
         ),
+        options=_version,
+    ),
+    # `/v2` builds datasets of both identity versions, so this table holds versions of both. Those
+    # of version 1 are plain. Only a version 2 dataset is built from the versions in `inputs`.
+    TableSource(
+        "v2_version",
+        _row("v.dataset_id", "v.id", "jsonb_build_object('derived', v.inputs <> '{}')")
+        + "FROM datasets.v2_version v",
+        "SELECT count(*) AS n FROM datasets.v2_version",
+        columns=("v2_version.id", "v2_version.dataset_id", "v2_version.inputs"),
         options=_version,
     ),
     # A reference to a rendering names it by `frame_version`, so that is the pair's version.
@@ -364,12 +374,38 @@ PRESENTATION_SOURCES = (
         _json_count("presentation.share", "payload"),
         columns=("share.payload",),
     ),
+    # A component names its dataset beside the version it is pinned to, or the one it is drawn on.
+    # The `legacy_` members of an editing state copy component_revision and share_slot rows.
+    TableSource(
+        "v2_component",
+        _row("c.source_dataset", "coalesce(c.source_version, c.drawn_on)")
+        + "FROM presentation.v2_component c WHERE c.source_dataset IS NOT NULL UNION ALL "
+        + _row(
+            "r.editing_state -> 'source' ->> 'dataset'",
+            "coalesce(r.editing_state -> 'source' ->> 'version', r.drawn_version)",
+        )
+        + "FROM presentation.v2_component_revision r "
+        + "WHERE jsonb_typeof(r.editing_state -> 'source' -> 'dataset') = 'string'",
+        "SELECT (SELECT count(source_dataset) FROM presentation.v2_component) + (SELECT count(*) "
+        "FROM presentation.v2_component_revision WHERE jsonb_path_exists(editing_state, "
+        "'$.source.dataset ? (@.type() == \"string\")')) AS n",
+        columns=(
+            "v2_component.source_dataset",
+            "v2_component.source_version",
+            "v2_component.drawn_on",
+            "v2_component_revision.editing_state",
+            "v2_component_revision.drawn_version",
+        ),
+    ),
 )
 
 _KEY = "the key of a version_record row, which is read"
 _COPY = "it repeats facts of the version its row is keyed by"
 _OWN = "a name, state, stamp or digest of the service's own"
-_V2 = "it states identity version 2 datasets and versions"
+_PROOF = "a proof that a recipe computes an identity version 2 dataset"
+_DATASET = "the id of a spec_registry row, which is read"
+_VERSION = "it names a version without its dataset. The v2_version row that states both is read"
+_OPERATOR = "who withdrew or checked a version, and why"
 _LOAD = "an identity load wrote it"
 _PIN = "admin migrate-pins and the cited-frame backfill write it from pins and citations"
 _COMPONENT = "it names components, shares or people, whose own rows are read"
@@ -406,12 +442,17 @@ UNREAD = _declared(
     ("datasets.artifact_reference", "principal artifact_digest reference_kind", _OWN),
     ("datasets.caller_allowance", "kind", _OWN),
     ("datasets.caller_allowance", "caller_key", _CALLER),
-    ("datasets.component_hold", "component_id drawn", _V2),
-    ("datasets.component_live_subscription", "component_id dataset_id drawn_on checked_on", _V2),
+    ("datasets.component_hold", "component_id", _COMPONENT),
+    ("datasets.component_hold", "drawn", _VERSION),
+    ("datasets.component_live_subscription", "component_id dataset_id", _COMPONENT),
+    ("datasets.component_live_subscription", "drawn_on checked_on", _VERSION),
+    ("datasets.component_settlement", "intent_key state", _OWN),
+    ("datasets.component_settlement", "component_id live_dataset_id", _COMPONENT),
+    ("datasets.component_settlement", "counts", _CALLER),
     (
         "datasets.component_settlement",
-        "intent_key component_id state versions kept_versions cited_versions counts withdrawn_version live_dataset_id live_drawn_on live_checked_on",
-        _V2,
+        "versions kept_versions cited_versions withdrawn_version live_drawn_on live_checked_on",
+        _VERSION,
     ),
     ("datasets.copy_claim", "claim_key generation state spends artifact_digest", _OWN),
     ("datasets.daily_count", "class", _OWN),
@@ -443,9 +484,12 @@ UNREAD = _declared(
         "policy_key overlapping_reporters summed_reporters warnings reporting_organisation_count_of",
         _COPY,
     ),
-    ("datasets.head_source", "dataset_id source revision known_by", _V2),
+    ("datasets.head_source", "dataset_id", _DATASET),
+    ("datasets.head_source", "source revision known_by", _OWN),
     ("datasets.held_id", "old_id reason taxonomy_digest", _LOAD),
-    ("datasets.hold", "version_id holder_kind holder_id charge", _V2),
+    ("datasets.hold", "version_id", _VERSION),
+    ("datasets.hold", "holder_kind holder_id", _COMPONENT),
+    ("datasets.hold", "charge", _CALLER),
     ("datasets.id_map", "old_id new_id kind support", _LOAD),
     ("datasets.identity_quarantine", "id_kind trace_id", _OWN),
     (
@@ -476,8 +520,9 @@ UNREAD = _declared(
         "id coverage_stamp state refusal_code execution_coverage_stamp origin_catalogue_build_id refusal family resume_state kind fingerprint priority problem waiting_on",
         _OWN,
     ),
-    ("datasets.operation", "dataset result_version", _V2),
-    ("datasets.ops_proof", "normal_form_hash release out_digest input_versions dataset_id", _V2),
+    ("datasets.operation", "dataset", _DATASET),
+    ("datasets.operation", "result_version", _VERSION),
+    ("datasets.ops_proof", "normal_form_hash release out_digest input_versions dataset_id", _PROOF),
     ("datasets.pinned_version_map", "old_dataset old_version dataset_id new_version support", _PIN),
     ("datasets.rendering_name", "enrichment_stamp", _OWN),
     (
@@ -488,11 +533,13 @@ UNREAD = _declared(
     ("datasets.spec_registry", "identity_digest trace_id", _OWN),
     ("datasets.subject_head", "subject_id content_version", _KEY),
     ("datasets.subject_head", "signal dependencies family", _COPY),
-    ("datasets.v2_dataset", "dataset_id identity_version latest_version", _V2),
+    ("datasets.v2_dataset", "dataset_id", _DATASET),
+    ("datasets.v2_dataset", "identity_version", _OWN),
+    ("datasets.v2_dataset", "latest_version", _VERSION),
     (
         "datasets.v2_version",
-        "id dataset_id release facts files window_end resolved_periods inputs manifest",
-        _V2,
+        "release facts files window_end resolved_periods manifest",
+        _COPY,
     ),
     ("datasets.version_artifact", "rendering_key media_type", _OWN),
     ("datasets.version_artifact", "move_facts", _COPY),
@@ -510,7 +557,8 @@ UNREAD = _declared(
     ),
     ("datasets.version_revocation", "subject_id content_version", _KEY),
     ("datasets.version_revocation", "reason trace_id", _OWN),
-    ("datasets.version_source", "version_id source revision known_by", _V2),
+    ("datasets.version_source", "version_id", _VERSION),
+    ("datasets.version_source", "source revision known_by", _OWN),
     ("datasets.version_stat_vars", "subject_id content_version", _KEY),
     ("datasets.version_stat_vars", "stat_vars", _COPY),
     ("datasets.version_sum_refusal", "subject_id content_version", _KEY),
@@ -519,9 +567,12 @@ UNREAD = _declared(
         "options_sha256 rendered_under method_status axis precondition",
         _OWN,
     ),
-    ("datasets.version_write", "version_id tier object_name inputs", _V2),
-    ("datasets.withdrawal", "version_id withdrawn_by reason replaced_by", _V2),
-    ("datasets.withdrawal_purge", "version_id verified_by", _V2),
+    ("datasets.version_write", "version_id object_name inputs", _VERSION),
+    ("datasets.version_write", "tier", _OWN),
+    ("datasets.withdrawal", "version_id replaced_by", _VERSION),
+    ("datasets.withdrawal", "withdrawn_by reason", _OPERATOR),
+    ("datasets.withdrawal_purge", "version_id", _VERSION),
+    ("datasets.withdrawal_purge", "verified_by", _OPERATOR),
     ("presentation.component", "component_id composition_id", _COMPONENT),
     ("presentation.component", "write_token_sha256 create_request_sha256", _TOKEN),
     ("presentation.component_mapping_cursor", "resume_after", _COMPONENT),
@@ -551,11 +602,11 @@ UNREAD = _declared(
     ("presentation.share_slot", "share_id component_id", _COMPONENT),
     ("presentation.share_slot_check", "share_id component_id freshness", _COMPONENT),
     ("presentation.v2_component", "id kind owner_kind owner address_key", _COMPONENT),
-    ("presentation.v2_component", "source_dataset source_version drawn_on fallback history", _V2),
+    ("presentation.v2_component", "fallback history", _VERSION),
     ("presentation.v2_component_map", "old_id comp_id kind authority legacy_owner", _COMPONENT),
     ("presentation.v2_component_revision", "component_id intent_key", _COMPONENT),
-    ("presentation.v2_component_revision", "editing_state drawn_version", _V2),
-    ("presentation.v2_component_version", "version_id comp_id role", _V2),
+    ("presentation.v2_component_version", "version_id", _VERSION),
+    ("presentation.v2_component_version", "comp_id role", _COMPONENT),
     ("presentation.v2_page_item", "page_id item_id", _COMPONENT),
 )
 """Why no reference is taken from each of these columns. The reason excuses none of them from the
@@ -625,7 +676,7 @@ class _Collected:
     `<id>@<version>`."""
     identity_v2: set[str] = field(default_factory=set)
     v2_versions: dict[str, str] = field(default_factory=dict)
-    """The dataset of each version of an identity version 2 dataset. Neither needs an import."""
+    """The dataset of each version of an identity version 2 dataset (`_V2_VERSIONS_SQL`)."""
     rendered: int = 0
     schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
@@ -683,14 +734,8 @@ class _Collected:
         self.read_at[store] = (started, datetime.now(UTC))
 
     def unnamed_versions(self, found: _Found) -> list[str]:
-        """The versions of `found` that no line names, but for one of an identity version 2
-        dataset that stands alone or after its own dataset."""
-        return sorted(
-            entry
-            for entry in found.versions - self.named
-            if (dataset := self.v2_versions.get(entry.rpartition("@")[2])) is None
-            or entry.rpartition("@")[0] not in {"", dataset}
-        )
+        """The versions of `found` that no line names."""
+        return sorted(found.versions - self.named)
 
     def trailer(self) -> Trailer:
         accounted = self.named | self.identity_v2
@@ -805,6 +850,13 @@ _IDENTITY_V2_SQL = (
     "THEN convert_from(payload, 'UTF8')::jsonb END AS body FROM datasets.memo) m "
     "WHERE m.body ->> 'identity_version' = '2'"
 )
+
+_V2_VERSIONS_SQL = (
+    "SELECT v.id, v.dataset_id FROM datasets.v2_version v JOIN datasets.v2_dataset d "
+    "ON d.dataset_id = v.dataset_id WHERE d.identity_version = '2'"
+)
+"""The versions of identity version 2 datasets. `datasets.v2_version` holds those of version 1
+datasets too, and one whose dataset has no row counts as version 1."""
 
 
 @contextmanager
@@ -979,7 +1031,7 @@ def collect_databases(
     with collected.timed("datasets"), _snapshot(datasets) as tx:
         for row in _stream(tx, _IDENTITY_V2_SQL, rows=FETCH_ROWS):
             collected.note_v2(cast(str, row["id"]))
-        for row in _stream(tx, "SELECT id, dataset_id FROM datasets.v2_version", rows=FETCH_ROWS):
+        for row in _stream(tx, _V2_VERSIONS_SQL, rows=FETCH_ROWS):
             collected.v2_versions[cast(str, row["id"])] = cast(str, row["dataset_id"])
         _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
         _collect_rendered(tx, collected)

@@ -492,7 +492,23 @@ The run withdraws the version and every version derived from it in one transacti
 
 ### Identity map
 
-The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts. Download the parts to a private workspace, join them offline, and rehearse the result:
+The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts.
+
+Read the release label first, from the apis revision the collector runs. The other two collectors take it as `--release`, and the assembler refuses a part that names another:
+
+```sh
+RELEASE=$(gzip -dc src/dfo_apis/stores/specs/taxonomy/cutover.json.gz | jq -r .release)
+```
+
+Then write the three parts, each in its own service's image and environment. `OUT` is a new local file or a new `gs://` object:
+
+```sh
+datasets-maintenance admin collect-identity-references --ai-bucket "$AI_BUCKET" --out "$OUT"
+python -m harness.identity_references_export --release "$RELEASE" --out "$OUT"
+node dist/collect-identity-references.cjs --release "$RELEASE" --out "$OUT"
+```
+
+The second runs in dfo-ai, whose `deploy/README.md` describes it under "Identity reference export". The third runs in dfo-website, whose `docs/development.md` describes it under "Identity reference collector". Download the parts to a private workspace, join them offline, and rehearse the result:
 
 ```sh
 uv run python -m scripts.identity_assemble apis.jsonl ai.jsonl website.jsonl --out snapshot.json
@@ -521,7 +537,9 @@ Some findings do not stop the assembler. It lists them in the summary under `rep
 
 The map proves the dataset of an old id and not the version stored beside it, which can be a grouped or cut frame. The summary lists the pairs whose options no store states under `options_unknown`. Whatever rewrites stored pairs must not treat those as plain.
 
-Two more findings stop the assembler until their count is accepted. `--accept-options-unknown COUNT` passes the references whose rendering options no store states. The rehearsal gives each the outcome `options_unknown`, which neither holds nor publishes it and leaves the other references to its id alone. `--accept-other-ids SOURCE=COUNT` passes the rows of one source that name no `spec_`, `ops_` or `col_` id. The part holds no such value, so read the rows in the store first. No store holds a row hash, so the rehearsal holds every groupby (`placement_error`) and every merge of ids that are not verified as index placements (`merge_unverified`), and its report counts both under `held`.
+The assembler also stops when no version 1 reference is left, as in an environment whose every dataset is at identity version 2. Nothing needs an import there, so it writes no snapshot and no flag passes it.
+
+Two more findings stop the assembler until their count is accepted. `--accept-options-unknown COUNT` passes the references whose rendering options no store states. The refusal lists each pair with the count of its references in each source. A pair is there because no version record, rendering name or mint record of apis has it. First check that the apis part read this environment's databases and `ai` bucket, since a wrong bucket loses every mint record. Then look the pair up in the sources named: a pair apis can still open points to a record the collector missed, so extend the collector. Accept the count when apis has no record of the pairs left. The rehearsal gives each the outcome `options_unknown`, which neither holds nor publishes it and leaves the other references to its id alone. `--accept-other-ids SOURCE=COUNT` passes the rows of one source that name no `spec_`, `ops_` or `col_` id. The part holds no such value, so read the rows in the store first. No store holds a row hash, so the rehearsal holds every groupby (`placement_error`) and every merge of ids that are not verified as index placements (`merge_unverified`), and its report counts both under `held`.
 
 `admin prove-ops --bucket BUCKET --snapshot OBJECT --snapshot-sha256 HEX --map` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It checks rows again on every run, writes one `datasets.ops_proof` row per normal form the first time that form is proven, and writes each proven `ops_` id's redirect in the same run, building nothing. It writes a redirect only for an id the rehearsal would map: an `ops_` reference made with an option other than a rendering leaves its id unmapped, and the report names it `held`. When an earlier run's redirect of such an id stands, the run leaves it, names it `held_mapped` and lists its target under `held_mapped`, and exits 1 so an operator decides. The `redirects` member of its report names what each write did: `loaded`, `already_present`, `held`, or `recipes_changed`, `unproven`, `conflicting` or `held_mapped`, which exit 1. A bare `ops_` id the run leaves unproven gets no redirect, and the run exits 1 while any is left. The `datasets_ops_proved` line gives `found`, `completed` and `left`. Without `--map` the run writes no redirect, and `--dry-run` counts the recipes and writes nothing.
 

@@ -24,7 +24,8 @@ absent ones left out:
 
 - `key`: 32 random hex digits (`secrets.token_hex(16)`), so nothing joins it to a row. A key
   derived from a row, an account, a conversation or a share is not allowed.
-- `source`: one of the service's names in `SOURCES`.
+- `source`: one of the service's names in `SOURCES`. `v2_version` and `v2_component` are the tables
+  `/v2` writes, which hold a dataset of either identity version.
 - `spec_id`: a `spec_` or `ops_` id in the grammar of `VERSION_ID_PATTERN`.
 - `content_version`: the version named beside it, in the grammar of `CONTENT_VERSION_PATTERN`. It
   is the frame version when the row has both a frame version and a dataset version.
@@ -167,6 +168,7 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "spec_definition",
             "definition_row",
             "version_records",
+            "v2_version",
             "rendering_name",
             "spec_alias",
             "frame_recipe",
@@ -176,6 +178,7 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "frame_spec_id",
             "component_revision",
             "presentation_share.payload",
+            "v2_component",
             "mint_records",
             "anchors",
         ),

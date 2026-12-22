@@ -365,6 +365,23 @@ def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path
     assert (counts["unnamed_frames"], counts["definitions_withheld"]) == (2, 1)
 
 
+def test_an_environment_with_no_version_1_reference_is_refused_in_words(tmp_path, capsys):
+    release = runtime_rules().baseline.release
+    assert release is not None
+    texts = {
+        "apis": part("apis", line(1, "v2_version", _V2), release=release, v2=(_V2,)),
+        "ai": part("ai", line(2, "turn_specs", _V2), release=release),
+        "website": part("website", release=release),
+    }
+    for name, text in texts.items():
+        (tmp_path / name).write_text(text)
+
+    out = tmp_path / "snapshot.json"
+    assert main([*(str(tmp_path / name) for name in texts), "--out", str(out)]) == 1
+    assert "no version 1 reference is left. 2 references" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_the_usage_log_is_reported_and_does_not_stop_the_run():
     usage = {
         "references": 9,
@@ -445,6 +462,12 @@ def test_the_summary_lists_the_ids_no_reference_names_bare():
             id="raw-version",
         ),
         pytest.param(
+            (line(9, "v2_version", _OLD, content_version=_CARD, options={}),),
+            (),
+            {},
+            id="version-v2-built",
+        ),
+        pytest.param(
             (line(9, "version_records", _OLD, content_version=_CARD),),
             (),
             None,
@@ -495,13 +518,18 @@ def test_a_card_pair_takes_the_options_apis_knows_or_is_held_as_unknown(known, r
     # A `version_records` row of an unknown version is a reference too.
     count = 0 if options is not None else 1 + len(known)
     if count:
-        with pytest.raises(PartRefused, match="unknown options"):
+        with pytest.raises(PartRefused, match=r"unknown options.*'turn_frame_lineage': 1"):
             joined(*parts)
     document, summary = joined(*parts, accept_options_unknown=count)
     reference = next(ref for ref in document["references"] if ref["key"] == card.key)
     assert reference["options_unknown"] is (options is None)
     assert reference["options"] == (options or {})
-    pair = {"spec_id": _OLD, "content_version": _CARD, "references": count}
+    pair = {
+        "spec_id": _OLD,
+        "content_version": _CARD,
+        "references": count,
+        "sources": {"turn_frame_lineage": 1} | dict.fromkeys((row.source for row in known), 1),
+    }
     assert summary["options_unknown"]["pairs"] == ([pair] if count else [])
     outcomes = pilot(Snapshot.model_validate(document))["references"]
     if options is None:

@@ -61,7 +61,10 @@ The run refuses, writes nothing and exits 1 when:
   checksums of migration files. `--accept-ungranted STORE.COLUMN` passes one, named as the refusal names it,
 - a row names something that is no `spec_`, `ops_` or `col_` id. A part holds no such value, since
   it can be any text, so `--accept-other-ids SOURCE=COUNT` passes the count of one source,
-- a reference is `options_unknown`. `--accept-options-unknown COUNT` passes exactly that many.
+- a reference is `options_unknown`. The refusal names each pair with its sources.
+  `--accept-options-unknown COUNT` passes exactly that many,
+- no version 1 reference is left, so there is nothing to import. An environment whose every
+  dataset is at identity version 2 ends here.
 """
 
 from __future__ import annotations
@@ -98,7 +101,7 @@ _VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _MINTING = ("groupby", "without_party_totals")
 """The options that make another dataset version."""
 _DEFINITION_SOURCES = ("spec_definition", "definition_row")
-_RENDERING_SOURCES = ("rendering_name", "version_records", "mint_records")
+_RENDERING_SOURCES = ("rendering_name", "version_records", "v2_version", "mint_records")
 """The sources that say what a pair is rendered as, in the order they are asked. A later one is
 asked when the earlier ones do not name the pair or do not know its options. The computed names of
 files (`Part.rendered`) come after the versions."""
@@ -186,17 +189,33 @@ def assemble(
     references = [_reference(line, definitions, renderings) for line in kept]
     counted = Counter(line.source for line in kept)
     unknown = [line for line, ref in zip(kept, references, strict=True) if ref["options_unknown"]]
+    by_pair: dict[tuple[str, str | None], Counter[str]] = {}
+    for line in unknown:
+        by_pair.setdefault((line.spec_id, line.content_version), Counter())[line.source] += 1
     unknown_pairs = [
-        {"spec_id": spec_id, "content_version": version, "references": count}
-        for (spec_id, version), count in sorted(
-            Counter((line.spec_id, line.content_version) for line in unknown).items(),
-            key=lambda item: (item[0][0], item[0][1] or ""),
+        {
+            "spec_id": spec_id,
+            "content_version": version,
+            "references": sources.total(),
+            "sources": dict(sorted(sources.items())),
+        }
+        for (spec_id, version), sources in sorted(
+            by_pair.items(), key=lambda item: (item[0][0], item[0][1] or "")
         )
     ]
     if len(unknown) != accept_options_unknown:
         raise PartRefused(
             f"{len(unknown)} references have unknown options and {accept_options_unknown} are "
-            f"accepted: {unknown_pairs}"
+            f"accepted: {unknown_pairs}. No version record, rendering name or mint record of apis "
+            "states these pairs' options. Check that the apis part read this environment's "
+            "databases and ai bucket, and look a pair up in the sources named. "
+            f"--accept-options-unknown {len(unknown)} leaves these references out of the map"
+        )
+    if not references:
+        raise PartRefused(
+            f"no version 1 reference is left. {len(lines)} references were read, and the id of "
+            "each is recorded at identity version 2, so nothing needs an import and no snapshot is "
+            "written"
         )
     document = {
         "release": release,

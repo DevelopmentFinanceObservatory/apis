@@ -131,12 +131,13 @@ def test_no_statement_names_a_personal_column_and_each_database_is_read_in_one_s
     for store in (datasets, presentation):
         assert "REPEATABLE READ, READ ONLY" in store.statements[0]
         assert "statement_timeout" in store.statements[1]
-        # `id` is a share's address, and here a version's.
-        versions = "SELECT id, dataset_id FROM datasets.v2_version"
-        for sql in (sql for sql in store.statements[2:] if not sql.endswith(versions)):
+        for sql in store.statements[2:]:
             # A selected column is a bare word: string literals hold JSON keys, and an alias
             # follows AS. A search returns the ids it matches and no other text.
             bare = re.sub(_SEARCHED, "", sql)
+            if "FROM datasets.v2_version v" in sql:
+                # `id` is a share's address, and here a version's.
+                bare = bare.replace("v.id", "")
             words = set(re.findall(r"\w+", re.sub(r"'[^']*'|\bAS \w+", "", bare)))
             assert not words & _PERSONAL, sql
             assert "*" not in re.sub(r"'[^']*'|\(\*\)|2 \* count", "", bare), sql
