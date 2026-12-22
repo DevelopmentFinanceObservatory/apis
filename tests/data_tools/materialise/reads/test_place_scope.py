@@ -64,6 +64,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 
 _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"
@@ -259,6 +260,16 @@ _ADMITTED = [("A", _KEN), ("A", "Earth"), ("D", _UGA), ("D", _KEN), ("W", "Earth
 
 def _countries_of_d() -> DefaultPlaceScope:
     return DefaultPlaceScope(places=(_KEN, _UGA), every_place=False)
+
+
+def _fell_back_events(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    """The fields of each `FELL_BACK_EVENT` line."""
+    return [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event")
+        == place_scope.FELL_BACK_EVENT
+    ]
 
 
 def _fallback_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[object, object]]:
@@ -721,8 +732,8 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
 
     assert presence.scope("D") == _countries_of_d()
     assert presence.unsettled == {"D"}
-    (record,) = [r for r in caplog.records if r.name == place_scope.__name__]
-    assert (record.levelname, record.args[1]) == ("WARNING", ["D"])
+    (event,) = _fell_back_events(caplog)
+    assert (event["limit"], event["stat_vars"], event["stat_var_ids"]) == ("node_check", 1, ["D"])
 
     # The list stays memoised, so the next request checks its places again and reads no
     # availability.
@@ -1249,6 +1260,43 @@ def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
     # The first request's countries, then the settled list's node check, then nothing.
     read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
     assert graph.kinds() == ["countries", "presence", "nodes"]
+
+
+def test_a_request_logs_one_missed_wait_with_the_reads_in_progress(monkeypatch, caplog):
+    """An earlier request left one read running. The next misses its wait for seven more, logs
+    how many and five of them, and counts the leftover as the one read no call waits for. Its
+    second missed wait logs nothing, and a later request whose reads have ended logs nothing."""
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
+    release = threading.Event()
+    wanted = [f"S{n}" for n in range(7)]
+    svs = ["LEFT", *wanted, "LATE"]
+    availability = _Availability(
+        data=[(sv, _KEN) for sv in svs], blocked=dict.fromkeys(svs, release)
+    )
+    graph = _Graph(admitted=[(sv, _KEN) for sv in svs])
+
+    def read(*stat_vars: str) -> DefaultPresence:
+        return read_default_presence(
+            graph=graph, availability=availability, stat_vars=stat_vars, consulted=stat_vars
+        )
+
+    read("LEFT")
+    caplog.clear()
+    with place_scope.waiting_once():
+        assert read(*wanted).unsettled == set(wanted)
+        assert read("LATE").unsettled == {"LATE"}
+
+    (event,) = _fell_back_events(caplog)
+    assert (event["limit"], event["stat_vars"], event["stat_var_ids"]) == ("wait", 7, wanted[:5])
+    assert (event["reads_running"], event["reads_queued"], event["reads_unwaited"]) == (8, 0, 1)
+
+    release.set()
+    _drain()
+    caplog.clear()
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", SETTLE_DEADLINE_SECONDS)
+    with place_scope.waiting_once():
+        assert not read(*svs).unsettled
+    assert _fell_back_events(caplog) == []
 
 
 def test_a_cut_read_that_ends_in_a_gateway_status_memoises_nothing(monkeypatch):

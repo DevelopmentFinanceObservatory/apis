@@ -1149,7 +1149,8 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
     """The part's coverage. A part with `download` facts counts its rows and series from
     them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
     A part with none states no count of series, and counts the coverage's
-    `observation_count` as its rows, exact when the coverage is."""
+    `observation_count` as its rows, exact when the coverage is. Where the place check did not
+    settle (`_unsettled`) the dataset has more rows than the reading, so its rows are unknown."""
     cov = res.get("coverage") or {}
     download = res.get("download")
     head = res.get("headline") or {}
@@ -1208,6 +1209,8 @@ def _counts(res: Mapping[str, Any]) -> dict[str, Any]:
             "rows": rows,
             "rows_exact": rows is not None and bool(download.get("rows_exact")),
         }
+    if _unsettled(res):
+        return {"rows": None, "rows_exact": False}
     cov = res.get("coverage") or {}
     rows = cov.get("observation_count")
     return {

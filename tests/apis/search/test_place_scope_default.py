@@ -30,6 +30,7 @@ from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.words.dates import DateRequest
+from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
@@ -1434,6 +1435,123 @@ def test_an_answer_on_a_countries_fallback_says_so_to_the_engine_alone(
     else:
         assert result.no_data_reason == "no_observations"
         assert result.search_unfinished is unsettled
+
+
+class _FailedPlaceCheckGraph(FakeGraph):
+    """Fails the default scope's check of listed places while `failing`."""
+
+    failing = True
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        if self.failing and _is_place_check(dcids):
+            raise errors.GraphReadError("the graph is down", upstream_status=503)
+        return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+
+
+def _stated(result: RegionResult) -> tuple[bool, int | None, bool, str]:
+    """Whether the answer's scope is unsettled, its download's rows and whether they are
+    exact, and the words of its place scope."""
+    resolved = result.specs[0].resolved
+    assert resolved.scope is not None and resolved.download is not None
+    (words,) = (a.text for a in assumptions_for(result.specs[0]) if a.kind == "place_scope")
+    return (
+        resolved.scope.unsettled,
+        resolved.download.rows,
+        resolved.download.rows_exact,
+        words,
+    )
+
+
+_WHOLE = (False, 2, True, "every place")
+_FELL_BACK = (True, None, False, "every country with data")
+
+
+@pytest.mark.parametrize(
+    ("cause", "stated"),
+    [
+        ("wait", _FELL_BACK),
+        ("node_check", _FELL_BACK),
+        # A list past the cap is countries for every request, the mint's too.
+        ("too_large", (False, 1, True, "every country with data")),
+    ],
+)
+def test_only_a_scope_that_did_not_settle_leaves_the_rows_unknown(
+    monkeypatch, cause: str, stated: tuple[bool, int | None, bool, str]
+) -> None:
+    """The variable has a row at a country and one at a city. A request whose place read
+    outran its wait or failed its check covers the country and states no rows, and the next
+    request covers both places and counts them."""
+    cls = {"wait": _SlowPresenceGraph, "node_check": _FailedPlaceCheckGraph}.get(cause, FakeGraph)
+    graph = make_graph(
+        obs={f"{SV}|{p}": _one_point("2020") for p in ("country/A1", _CITY)}, cls=cls
+    )
+    with monkeypatch.context() as patch:
+        if cause == "wait":
+            patch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
+        if cause == "too_large":
+            patch.setattr(default_presence, "MAX_EVERY_PLACE", 1)
+        try:
+            first = run(graph=graph, sdmx=scope_sdmx(graph))
+        finally:
+            if isinstance(graph, _SlowPresenceGraph):
+                graph.scope_availability.release.set()
+    assert _stated(first) == stated
+    # A degraded answer is kept in no cache.
+    assert first.degraded is stated[0]
+
+    if isinstance(graph, _FailedPlaceCheckGraph):
+        graph.failing = False
+    assert _stated(run(graph=graph, sdmx=scope_sdmx(graph))) == (
+        stated if cause == "too_large" else _WHOLE
+    )
+
+
+class _OneFailedAvailability(ScopeAvailability):
+    """Times out each availability read of `_U_OVER65`."""
+
+    def availability_values(self, *, variables, **kwargs) -> list[str]:
+        if _U_OVER65 in variables:
+            raise TimeoutError("the read ran past its bound")
+        return super().availability_values(variables=variables, **kwargs)
+
+
+def test_one_members_fallback_leaves_the_whole_part_at_countries_with_unknown_rows() -> None:
+    """One member is listed at a country and a city. The other's read failed, so the part
+    covers no more than countries for it, and says so of the whole."""
+    obs = {
+        f"{_U_FEMALE}|country/A1": _one_point("2020"),
+        f"{_U_FEMALE}|{_CITY}": _one_point("2020"),
+        f"{_U_OVER65}|country/A2": _one_point("2021"),
+    }
+    graph = FakeGraph(
+        nodes={
+            _U_FEMALE: _member_node("Test place scope population, female", "gender", "Female"),
+            _U_OVER65: _member_node(
+                "Test place scope population, 65 and over", "age", "Years65Onwards"
+            ),
+        },
+        detect={DETECT_QUERY: {"svs": [_U_FEMALE, _U_OVER65], "cosine_scores": [0.9, 0.89]}},
+        resolve={},
+        obs=obs,
+        children=EARTH_CHILDREN,
+    )
+    sdmx = FakeSdmxClient(
+        observations={},
+        availability={},
+        scope_availability=_OneFailedAvailability(data=graph.scope_availability.pairs),
+    )
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
+
+    result = run(
+        graph=graph,
+        sdmx=sdmx,
+        materialise_graph=with_member_arcs(materialise_graph, graph),
+        materialise_sdmx=materialise_sdmx,
+    )
+
+    assert _stated(result) == _FELL_BACK
+    scope = result.specs[0].resolved.scope
+    assert scope is not None and _CITY in [member.ref for member in scope.members]
 
 
 @pytest.mark.parametrize(

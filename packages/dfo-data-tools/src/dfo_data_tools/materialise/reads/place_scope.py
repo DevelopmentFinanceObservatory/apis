@@ -140,6 +140,7 @@ from dfo_data_tools.datacommons.sdmx.slots import (
 from dfo_data_tools.platform.generation.stamp import GenerationStamp, ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,13 @@ least recently used first out."""
 SUBJECT_ROLE: Final = "observationAbout"
 _NODE_PROBE: Final = ("typeOf",)
 """The arc the place check reads. Every place node carries one."""
+FELL_BACK_EVENT: Final = "place_scope_fell_back"
+"""The log event of statistical variables that take their countries for one request. Its `limit`
+is `wait` for reads that outran the request's window (`log_missed_wait`) and `node_check` for
+a check of the listed places that failed or outran its own (`_check_fallback`)."""
+LOGGED_STAT_VARS: Final = 5
+"""The most statistical variables a `FELL_BACK_EVENT` line names."""
+
 SERVER_ERROR: Final = 500
 GATEWAY_STATUSES: Final = frozenset({502, 503, 504})
 """Server statuses a later read can answer differently, so their fallback is not memoised."""
@@ -479,8 +487,17 @@ ends. A flight no call waits on has no entry. Guarded by `_lock`."""
 _claims: weakref.WeakKeyDictionary[Future[Outcome], GetClaim] = weakref.WeakKeyDictionary()
 """The claim of each flight a call has waited on or whose read has started (`_claim_of`),
 dropped with the flight."""
-request_waits: contextvars.ContextVar[weakref.WeakSet[Future[Outcome]] | None] = (
-    contextvars.ContextVar("place_scope_request_waits", default=None)
+
+
+class RequestWaits(weakref.WeakSet[Future[Outcome]]):
+    """The reads one request has waited its window for. `logged` is whether a missed wait of
+    the request has its log line (`log_missed_wait`)."""
+
+    logged: bool = False
+
+
+request_waits: contextvars.ContextVar[RequestWaits | None] = contextvars.ContextVar(
+    "place_scope_request_waits", default=None
 )
 """The reads the current request has waited its window for (`waiting_once`). Guarded by
 `_lock`."""
@@ -648,14 +665,14 @@ def waiting_once() -> Generator[None]:
     if request_waits.get() is not None:
         yield
         return
-    token = request_waits.set(weakref.WeakSet())
+    token = request_waits.set(RequestWaits())
     try:
         yield
     finally:
         request_waits.reset(token)
 
 
-def waited_out(key: MemoKey | None, waited: weakref.WeakSet[Future[Outcome]] | None) -> bool:
+def waited_out(key: MemoKey | None, waited: RequestWaits | None) -> bool:
     """Whether the read of `key` still runs and the request has waited its window for it. The
     caller has `lock`."""
     return (
@@ -663,6 +680,34 @@ def waited_out(key: MemoKey | None, waited: weakref.WeakSet[Future[Outcome]] | N
         and waited is not None
         and (flight := flights.get(key)) is not None
         and flight in waited
+    )
+
+
+def log_missed_wait(missed: Sequence[str], request: RequestWaits | None) -> None:
+    """Log that a call's window ended before the reads of the `missed` statistical variables
+    did, so each takes its countries for this request: how many there are, up to
+    `LOGGED_STAT_VARS` of their ids, and the availability reads of the process at that moment.
+    `reads_running` have a settle thread, `reads_queued` wait for one, and `reads_unwaited` are
+    those of both that no call waits for. The caller still counts as waiting for its own.
+    `request` has one line at most. The caller does not have `lock`."""
+    with lock:
+        if request is not None:
+            if request.logged:
+                return
+            request.logged = True
+        running = len(on_pool)
+        queued = sum(1 for flight in flights.values() if flight not in on_pool)
+        unwaited = unwaited_backlog() + sum(1 for flight in on_pool if flight not in waiters)
+    log_event(
+        logger,
+        logging.WARNING,
+        FELL_BACK_EVENT,
+        limit="wait",
+        stat_vars=len(missed),
+        stat_var_ids=list(missed[:LOGGED_STAT_VARS]),
+        reads_running=running,
+        reads_queued=queued,
+        reads_unwaited=unwaited,
     )
 
 
@@ -1013,11 +1058,15 @@ def _settle_places(
 def _check_fallback(listed: Mapping[str, Sequence[str]], *, places: int, cause: Exception) -> None:
     """Log that the node check of `places` places ended in `cause`, so every `StatVar` of
     `listed` takes its countries for this request."""
-    logger.warning(
-        "The node check of %d places failed, so %r fall back to their countries (transient): %s",
-        places,
-        list(listed),
-        cause,
+    log_event(
+        logger,
+        logging.WARNING,
+        FELL_BACK_EVENT,
+        limit="node_check",
+        stat_vars=len(listed),
+        stat_var_ids=list(listed)[:LOGGED_STAT_VARS],
+        places=places,
+        cause=str(cause),
     )
 
 

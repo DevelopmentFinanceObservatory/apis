@@ -548,6 +548,25 @@ def test_a_definite_part_whose_place_check_did_not_settle_is_partial() -> None:
     assert "unsettled" not in json.dumps(partial)
 
 
+def test_a_part_with_no_download_facts_counts_no_rows_where_its_place_check_did_not_settle() -> (
+    None
+):
+    _, response = _definite_wire()
+    part = response.parts[0]
+    assert isinstance(part, DefinitePart)
+    resolved = part.spec.resolved.model_copy(update={"download": None})
+    counted = part.spec.model_copy(update={"resolved": resolved})
+    whole, partial = (
+        project(
+            response.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]}),
+            context=CONTEXT,
+        )["parts"][0]["coverage"]
+        for spec in (counted, _fell_back(counted))
+    )
+    assert whole["rows_exact"] is True and whole["rows"] > 0
+    assert partial["rows_exact"] is False and "rows" not in partial
+
+
 @pytest.mark.parametrize(("cap", "partial"), [(1, False), (2, True)])
 def test_a_candidates_part_is_partial_when_a_reading_it_shows_did_not_settle(
     monkeypatch: pytest.MonkeyPatch, cap: int, partial: bool
