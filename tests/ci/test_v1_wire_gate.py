@@ -904,6 +904,24 @@ def test_a_connection_refused_while_the_deployed_app_builds_fails_the_dump(
     probe.REFUSED.clear()
 
 
+def test_a_connection_refused_while_an_openapi_document_builds_fails_the_dump(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import FastAPI
+
+    from scripts import v1_wire_gate_probe as probe
+
+    def refused(_app: FastAPI) -> dict:
+        probe.REFUSED.append("203.0.113.9")
+        return {}
+
+    monkeypatch.setattr(FastAPI, "openapi", refused)
+    dumped = static_dump(tmp_path, monkeypatch, lambda: None)
+    assert "203.0.113.9" in dumped["leg_errors"]["openapi"]
+    assert "static-and-probes" not in dumped["leg_errors"]
+    probe.REFUSED.clear()
+
+
 def test_the_dump_answers_every_leg_before_it_builds_an_openapi_document(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
