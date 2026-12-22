@@ -17,6 +17,9 @@ SEARCH_BINDER=jev
 TYPESAFE_API_KEY=v1-wire-gate-placeholder-not-a-key
 # A placeholder principal the Datasets pin row sends as x-dfo-principal.
 DATASETS_PIN_FIRST_PARTY_PRINCIPAL=v1-wire-gate-pin-placeholder
+# The Datasets leg starts the worker app, which refuses a Linux host with no container
+# memory limit, as a CI runner is, or one with too little memory for its largest render.
+DATASETS_ALLOW_LEDGER_PAST_MEMORY=1
 # Off, so a facet read sends every variable its caller asks for. With the cache on, a read
 # leaves out the pairs that parallel reads have stored by then, which varies between runs.
 SEARCH_OBS_CACHE_SIZE=0

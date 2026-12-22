@@ -389,6 +389,78 @@
    "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required and maps frame_unavailable to the component read; every Presentation response that carries the version shows the new one."
   },
   {
+   "pointer": "/replay/presentation/component/5/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/component/6/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/component-data-miss/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/component-intent-invalid/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/component-render-miss/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-import-refused/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/8/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/9/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/10/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/13/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-of-a-card/16/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
+   "pointer": "/replay/presentation/share-sample-refused/0/body/capability_version",
+   "base": "pres_946fbe691d6a35aa",
+   "head": "pres_dc8b19fe76ee9a5a",
+   "why": "The Presentation capability_version moves because the registry gains share_not_convertible and version_required; every Presentation response that carries the version shows the new one."
+  },
+  {
    "pointer": "/replay/search/json-schema/0/headers/etag",
    "base": "\"686da019e505086c\"",
    "head": "\"ce08e6b05fe591c0\"",

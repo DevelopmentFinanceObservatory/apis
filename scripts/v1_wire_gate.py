@@ -60,6 +60,8 @@ V2_BEHAVIOUR = frozenset(
 # Test support both trees import to seed the release and the catalogue. The base tree
 # builds the release; the catalogue file must be the same bytes in both trees.
 SHARED_FIXTURES = ("tests/data_tools/indexes/origin_catalogue/fake_catalogue.py",)
+# The sample origin catalogue the Catalogue leg binds, each tree its own.
+SAMPLE_CATALOGUE = Path("tests/fixtures/origin_catalogue")
 SYSTEM_PATH = "/usr/bin:/bin"
 PASSED = "V1_WIRE_GATE_"
 
@@ -97,6 +99,19 @@ def keyed_routes(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return keyed
 
 
+COMPONENT_ID = re.compile(r"cmp_[0-9A-HJKMNP-TV-Z]{26}")
+
+
+def with_created_id_named(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`answers` with the random component id the row's first answer created replaced by
+    `cmp_created` wherever the row names it. An answer naming another card then differs."""
+    body = answers[0].get("body") if answers else None
+    created = body.get("component_id") if isinstance(body, dict) else None
+    if not isinstance(created, str) or not COMPONENT_ID.fullmatch(created):
+        return answers
+    return json.loads(json.dumps(answers).replace(created, "cmp_created"))
+
+
 def comparable(dump: Mapping[str, Any]) -> dict[str, Any]:
     """The parts of a probe dump the gate compares, with lists of named items keyed by name."""
     static = {}
@@ -113,7 +128,8 @@ def comparable(dump: Mapping[str, Any]) -> dict[str, Any]:
         "static": static,
         "probe": {row["id"]: row["answers"] for row in dump["probe"]},
         "replay": {
-            leg: {row["id"]: row["answers"] for row in rows} for leg, rows in dump["replay"].items()
+            leg: {row["id"]: with_created_id_named(row["answers"]) for row in rows}
+            for leg, rows in dump["replay"].items()
         },
         "reads": dump.get("reads", {}),
     }
@@ -423,8 +439,9 @@ def ratchet_failures(base_tree: Path, target_list: Path | None = None) -> list[s
 
 def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
     """What in the gate's own inputs the head changes against the base tree: its code and
-    tests, environment file, every mask, allowance and `uncovered.json` entry added,
-    removed or changed (`allowances_of`), corpus rows removed or changed, and recordings. The head supplies all of them, so a reviewer must see each."""
+    tests, environment file, sample catalogue, every mask, allowance and `uncovered.json`
+    entry added, removed or changed (`allowances_of`), corpus rows removed or changed, and
+    recordings. The head supplies all but the base's own sample, so a reviewer must see each."""
     base_data, head_data = base_tree / "scripts" / "v1_wire_gate_data", DATA
     if not base_data.exists():
         return ["the base tree has no v1 wire gate: every gate input is new in the head"]
@@ -449,6 +466,17 @@ def input_changes(base_tree: Path, head_tree: Path) -> list[str]:
         lines.append(f"gate tests changed: {tests}")
     if changed(head_data.relative_to(head_tree) / "env"):
         lines.append("environment file changed")
+    samples = {
+        path.relative_to(tree)
+        for tree in (base_tree, head_tree)
+        for path in (tree / SAMPLE_CATALOGUE).rglob("*")
+        if path.is_file()
+    }
+    lines += [
+        f"sample catalogue changed: {path}"
+        for path in sorted(samples)
+        if not (head_tree / path).exists() or changed(path)
+    ]
 
     before, after = allowances_of(base_data), allowances_of(head_data)
     lines += [
@@ -726,7 +754,7 @@ def record(base_tree: Path, leg: str, credentials: Path) -> int:
             directory.mkdir()
         run_probe(base_tree, env, home, "seed", str(release))
         run_probe(base_tree, env, home, "record", str(release), str(DATA), str(legs), leg)
-    print(f"recorded {leg} into {DATA / 'recordings' / (leg + '.json.gz')}")
+    print(f"recorded {leg} under {DATA / 'recordings'}")
     return 0
 
 
