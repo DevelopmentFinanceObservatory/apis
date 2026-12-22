@@ -249,7 +249,7 @@ def givers_not_marked_text(fact: DepartureFact) -> str:
 
 def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
     """`givers_not_marked_text`, and what the figures cover. An answer that names no place
-    states its places in its assumptions ("Assumed: every country."), so here it says nothing
+    states its places in its assumptions ("Assumed: every country with data." or "every place"), so here it says nothing
     of them, and an asker who named donors is offered a group to name."""
     text = givers_not_marked_text(fact)
     if fact.places != "none":

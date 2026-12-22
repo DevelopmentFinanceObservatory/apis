@@ -176,6 +176,7 @@ The 30 seconds cover new answers only. Neither API lets a cache keep an answer, 
 | File of a working version | 1 minute in a browser, 5 minutes at the edge |
 | Current data of a dataset | 1 minute in a browser and at the edge |
 | List of a dataset's versions | 5 minutes |
+| `/v2` page of a dataset's options, with years and rows | 1 minute at the edge |
 
 With `DFO_TAKEDOWN_COMPONENTS` on, the takedown run purges the edge copies of a version by its `cv_` tag. A copy in a reader's browser stays until its time is up.
 

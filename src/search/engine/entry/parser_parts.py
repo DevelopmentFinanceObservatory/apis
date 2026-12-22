@@ -33,7 +33,7 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
-from dfo_apis.search.reading.words.role_sets import giving_role
+from dfo_apis.search.reading.words.role_sets import GivingRole, giving_role
 from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -80,12 +80,12 @@ async def read_parser_parts(
     return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
 
 
-def _with_open_sides(part: ParsedPart, *, alone: bool) -> ParsedPart:
+def _with_open_sides(part: ParsedPart, *, givers_named: bool) -> ParsedPart:
     """`part` without the entities that name a set in place of a place: every place
-    (`_asks_every_place`) or an axis the part opens (`_asks_open_axis`). `alone` is whether
-    the query has one part. Each one on a flow side that asks for its members opens that side
-    as `open_roles` does; the rest leave the scope to the sides the part already opens, or to
-    every place.
+    (`_asks_every_place`) or an axis the part opens (`_asks_open_axis`). `givers_named` is
+    whether the part's answer can say which givers were asked for. Each one on a flow side that
+    asks for its members opens that side as `open_roles` does; the rest leave the scope to the
+    sides the part already opens, or to every place.
 
     Beside a named place a set leaves only where it has a side, its own or the one its word
     names, that no named place is on, and every named place has a side. Otherwise dropping it would
@@ -95,7 +95,8 @@ def _with_open_sides(part: ParsedPart, *, alone: bool) -> ParsedPart:
     sets = [
         entity
         for entity in entities
-        if _asks_every_place(entity, part) or _asks_open_axis(entity, part, alone=alone)
+        if _asks_every_place(entity, part)
+        or _asks_open_axis(entity, part, givers_named=givers_named)
     ]
     set_ids = {id(entity) for entity in sets}
     named = {
@@ -129,18 +130,18 @@ def _set_axis(entity: ParsedEntity) -> RoleAxis | None:
     )
 
 
-def _asks_open_axis(entity: ParsedEntity, part: ParsedPart, *, alone: bool) -> bool:
+def _asks_open_axis(entity: ParsedEntity, part: ParsedPart, *, givers_named: bool) -> bool:
     """Whether `entity` is the contract's word for a side (`parser_contract.MEMBER_AXES`) that
     the part asks for member by member, as the parser writes "destination" for the recipients
     of "exports of every recipient". A word on the other side, or for a side the part does not
-    open, is not. Neither is "origin" where the query has several parts: the word for its
-    givers is read on a lone part only (`_with_role_word`), so without it the answer would not
-    say that the data does not mark givers. "place" names a class of places
+    open, is not. Neither is "origin" in a query of several parts that gives no one word for its
+    givers (`_shared_giving_role`), since the answer could not say that the data does not mark
+    them. "place" names a class of places
     (`whole_sets.whole_set`), which `_asks_every_place` reads."""
     if entity.dcid is not None or entity.excluded or entity.text not in MEMBER_AXES:
         return False
     axis = role_axis_for_text(entity.text)
-    if axis is None or (axis == "origin" and not alone):
+    if axis is None or (axis == "origin" and not givers_named):
         return False
     if entity.role_text is None:
         return axis in map(role_axis_for_text, part.open_roles or ())
@@ -251,8 +252,8 @@ class ParserQueryReading:
     raw-text door reads them about its extraction. `parts` are the parts, each one the query
     compares with another marked `separate` (`source_spans.read_sources`), so "health ODA
     versus education ODA" answers as two compared parts. Each part's sets of places are read as
-    open sides (`_with_open_sides`). A lone part whose giving side the
-    parser opened states it by the query's word for it (`_with_role_word`). `unclaimed` are the stretches of
+    open sides (`_with_open_sides`). A part whose giving side the parser opened states it by
+    the query's word for it (`_with_role_word`). `unclaimed` are the stretches of
     the query with a word no part's field claims, less the comparison connectives that
     marked a part (`source_spans.unclaimed_stretches`)."""
 
@@ -265,6 +266,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     (`ParserQueryReading`). A part posted `separate` stays so."""
     reading = read_sources(query, [part.variable_text for part in parts])
     alone = len(parts) == 1
+    role = giving_role(query) if alone else _shared_giving_role(query)
     read = [
         part.model_copy(update={"separate": True}) if marked and not part.separate else part
         for part, marked in zip(parts, reading.separate, strict=True)
@@ -272,18 +274,30 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
     unclaimed = unclaimed_stretches(
         query, claimed=_claimed(parts), read_connectives=reading.read_connectives
     )
-    read = [_with_open_sides(part, alone=alone) for part in read]
-    if alone:
-        read = [_with_role_word(read[0], query=query)]
+    read = [_with_open_sides(part, givers_named=alone or role is not None) for part in read]
+    if role is not None:
+        read = [_with_role_word(part, role=role) for part in read]
     return ParserQueryReading(parts=read, unclaimed=unclaimed)
 
 
-def _with_role_word(part: ParsedPart, *, query: str) -> ParsedPart:
-    """`part`, the only one of `query`, with the giving side it opens stated by the role word
-    the query asks for it by (`role_sets.giving_role`): "donor" for "GDP by donor", which the
-    parser posts as "origin". Both words open the same axis, so the part reads the same data,
-    and its restatement keeps what the question asked for."""
-    if part.open_roles is None or (role := giving_role(query)) is None:
+def _shared_giving_role(query: str) -> GivingRole | None:
+    """The role word every part of `query` that opens its giving side asks for it by: "donor" in
+    "GDP and aid of every donor". None where the query has another noun for that side
+    ("refugees by country of origin and GDP by donor"), which may be the part's own."""
+    nouns = {
+        token.text.casefold().removesuffix("s")
+        for token in word_tokens(query)
+        if class_noun_axis(token.text) == "origin"
+    }
+    return giving_role(query) if len(nouns) <= 1 else None
+
+
+def _with_role_word(part: ParsedPart, *, role: GivingRole) -> ParsedPart:
+    """`part` with the giving side it opens stated by `role`, the word its query asks for it by
+    (`role_sets.giving_role`): "donor" for "GDP by donor", which the parser posts as "origin".
+    Both words open the same axis, so the part reads the same data, and its restatement keeps
+    what the question asked for."""
+    if part.open_roles is None:
         return part
     stated = [role if role_axis_for_text(word) == "origin" else word for word in part.open_roles]
     return part.model_copy(update={"open_roles": stated})

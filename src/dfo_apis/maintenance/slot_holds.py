@@ -8,8 +8,8 @@ was taken down, became a snapshot or dropped the card gets the `hold` rows its s
 Each pass job a settle inserts is dispatched as it is inserted.
 
 While `DFO_V2_LIVE_SLOT_PASS` is on, it then reads each dataset a version of which has a live
-`hold` row of kind `share` (`share_holds.held_datasets`) whose head is stale by the shared rule
-(`staleness.dataset_stale_reason`, with no serving release). It visits them oldest head
+`hold` row of kind `share` (`share_holds.held_datasets`) a build is due for by the shared rule
+(`staleness.dataset_build_reason`, with no serving release). It visits them oldest head
 observation first (`head_read_at`, a dataset with none first, then by id), and for each creates
 or joins a `latest` build at `background` priority and dispatches it at once, so a worker can
 run it while the rest are inserted. A slot read runs no check while the pass keeps it, so this

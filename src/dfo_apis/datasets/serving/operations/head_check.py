@@ -47,6 +47,10 @@ until a retry creates the task.
 A check that failed for good (a deterministic refusal, `over_ceiling` for one) stays `failed`
 until retention deletes it, so the read sends the call to the work executor, which judges the
 head in the request and answers the refusal.
+A read past the window restarts a check that ended, or was abandoned, no sooner than a recheck
+window after its last start (`reset_spacing`), so one that keeps failing is queued once a window
+and its reads answer `stale` until then. A rebuild queued for a dataset with no servable head
+keeps no such spacing, since nothing else answers its caller.
 A full backlog or a store error logs and answers `stale`, a full pool logs, and a failed task
 create logs on the pool thread. None of them fails the read.
 
@@ -89,7 +93,8 @@ logger = logging.getLogger(__name__)
 # What `x-dfo-freshness` states about a served head. `current`: confirmed inside the recheck
 # window. `pending`: past it, and its check is running, or pending with its task created or its
 # submission younger than `ENQUEUE_RECOVERY_SECONDS`. `stale`: past it, and no check could be
-# recorded or its task is still not created that long after submission.
+# recorded, its task is still not created that long after submission, or its last run failed and the
+# next is not due.
 type HeadFreshness = Literal["current", "pending", "stale"]
 
 # What a read learns of its head's check: the freshness it states, or `failed` for a check that
@@ -131,6 +136,7 @@ def submit_head_check(
     task_client: TaskClient,
     backlog_max: int,
     task_creates: TaskCreates,
+    reset_spacing: timedelta,
 ) -> HeadCheckState:
     """Record or join the head check of `subject_id`, hand its task create to `task_creates`
     when this read wrote the row or claimed the retry of a lost create, and return what the
@@ -144,6 +150,7 @@ def submit_head_check(
             task_client=task_client,
             backlog_max=backlog_max,
             task_creates=task_creates,
+            reset_spacing=reset_spacing,
         )
     except OperationBacklogFull as exc:
         logger.warning(
@@ -170,6 +177,7 @@ def request_head_check(
     task_client: TaskClient,
     backlog_max: int,
     task_creates: TaskCreates,
+    reset_spacing: timedelta,
 ) -> tuple[HeadCheckState, Operation]:
     """The state a read past the recheck window states for `subject_id`'s head and the check's row
     as the read last saw it, judged on the store's clock when it read the row. The row is recorded
@@ -190,6 +198,7 @@ def request_head_check(
             coverage_stamp=coverage_stamp,
             operation_store=operation_store,
             backlog_max=backlog_max,
+            reset_spacing=reset_spacing,
         )
     if not due:
         return head_check_state(operation, operation.read_at), operation
@@ -264,11 +273,13 @@ def _record(
     coverage_stamp: str,
     operation_store: OperationStore,
     backlog_max: int,
+    reset_spacing: timedelta | None = None,
 ) -> tuple[Operation, bool]:
     """The head check row of `subject_id`, recorded or joined, and whether this read is due to
     create its task: this read inserted or reset the row, by the store's word
     (`create_or_join`), or found it `pending` with no recorded dispatch and claimed the retry of
-    its lost create. A claim the store cannot answer is logged and leaves the row as read, so
+    its lost create. With `reset_spacing` a row that ended restarts no sooner than that after its
+    last start (`create_or_join`). A claim the store cannot answer is logged and leaves the row as read, so
     the read answers from it."""
     operation, wrote = operation_store.create_or_join(
         request_identity=head_check_identity(subject_id),
@@ -277,6 +288,7 @@ def _record(
         origin_catalogue_build_id=catalogue_build_id(),
         estimate=_ZERO_ESTIMATE,
         headroom=backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+        reset_spacing=reset_spacing,
     )
     if wrote:
         return operation, True
@@ -300,8 +312,9 @@ def _record(
 
 
 def head_check_state(operation: Operation, now: datetime) -> HeadCheckState:
-    """What a read at `now` states of a head check row: `failed` for a failed check. `stale`
-    for one pending with no task created whose submission is more than
+    """What a read at `now` states of a head check row: `failed` for a check that failed
+    for good. `stale` for one whose failure may pass and whose next start is not due, and for one
+    pending with no task created whose submission is more than
     `ENQUEUE_RECOVERY_SECONDS` old, the instant its first retry becomes claimable; `pending`
     for one running, done since the head was read, pending with its task created, or pending
     with a submission younger than that, whose create may still be running. `now` is the
@@ -309,7 +322,7 @@ def head_check_state(operation: Operation, now: datetime) -> HeadCheckState:
     that read the row (`Operation.read_at`), so no process clock, early read or lock wait
     moves the boundary."""
     if operation.state == "failed":
-        return "failed"
+        return "stale" if operation.retryable else "failed"
     if (
         operation.state == "pending"
         and operation.dispatched_at is None

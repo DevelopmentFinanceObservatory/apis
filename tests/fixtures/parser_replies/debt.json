@@ -1,0 +1,86 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "external debt and exports of every recipient",
+  "user_message": "external debt and exports of every recipient",
+  "parts": [
+   {
+    "variable_text": "external debt",
+    "entities": [
+     {
+      "text": "destination",
+      "members": false
+     }
+    ],
+    "open_roles": [
+     "destination"
+    ]
+   },
+   {
+    "variable_text": "exports",
+    "entities": [
+     {
+      "text": "place",
+      "members": true
+     }
+    ]
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "external debt",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "destination"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "destination",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   },
+   {
+    "measure": "exports",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [
+     {
+      "text": "place",
+      "role": null,
+      "excluded": false
+     }
+    ],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "none"
+ },
+ "route": "fast",
+ "model": "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0",
+ "ms": {
+  "total": 138.8914859853685,
+  "generate": 138.02530599059537
+ }
+}

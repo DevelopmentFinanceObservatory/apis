@@ -88,7 +88,11 @@ class Dataset:
     source revisions `head_source` stores (`get_head`). It differs from `head_read_at` when a
     writer moved the head without recording them. `head_activation` is the activation of the
     release pointer that observation's build read under, and `head_activation_read_at` the
-    `head_read_at` of the observation that recorded it (`observed_activation`)."""
+    `head_read_at` of the observation that recorded it (`observed_activation`).
+    `head_scope_unsettled_read_at` is the `head_read_at` of an observation whose build took the
+    countries with data for the full list of places (`scope_unsettled`), and `head_kept_at` when
+    a build last left the head in place because it failed or fell short, or when a request last
+    queued a repair of it (`keep_head`)."""
 
     dataset_id: str
     identity_version: str
@@ -102,6 +106,16 @@ class Dataset:
     head_sources_read_at: datetime | None = None
     head_activation: int | None = None
     head_activation_read_at: datetime | None = None
+    head_scope_unsettled_read_at: datetime | None = None
+    head_kept_at: datetime | None = None
+
+    @property
+    def scope_unsettled(self) -> bool:
+        """Whether the build that established the head took the countries with data because a
+        read of the full list of places timed out or failed, so its rows can lack places."""
+        return (
+            self.head_read_at is not None and self.head_scope_unsettled_read_at == self.head_read_at
+        )
 
     @property
     def observed_activation(self) -> int | None:
@@ -163,11 +177,14 @@ class Observation(NamedTuple):
     (`order`): the activation of the release pointer the build read under
     (`dfo_data_tools.release.serving.service.Release.activation`), then when it began reading
     its sources. `release_read_at`, when that release read the graph, is recorded and orders
-    nothing. An observation with no activation orders before every one with one."""
+    nothing. An observation with no activation orders before every one with one.
+    `scope_unsettled` says whether the build took the countries with data because a read of the
+    full list of places timed out or failed. It is recorded and orders nothing."""
 
     activation: int | None
     read_at: datetime
     release_read_at: datetime
+    scope_unsettled: bool = False
 
     @property
     def order(self) -> tuple[int, datetime]:
@@ -250,7 +267,7 @@ class IdMapping:
 _DATASET_COLUMNS = (
     "dataset_id, identity_version, latest_version, head_release_read_at, head_read_at, "
     "checked_at, last_used_at, stale_at, created_at, head_sources_read_at, head_activation, "
-    "head_activation_read_at"
+    "head_activation_read_at, head_scope_unsettled_read_at, head_kept_at"
 )
 # The columns one build writes. An insert writes them, and the refresh of an expired version
 # rewrites all of them, so a row is always one build's output.
@@ -347,7 +364,8 @@ def observe_head(
     moved = tx.fetch_one(
         "UPDATE datasets.v2_dataset SET latest_version = %s, head_release_read_at = %s, "
         "head_read_at = %s, head_sources_read_at = %s, checked_at = %s, head_activation = %s, "
-        "head_activation_read_at = %s WHERE dataset_id = %s RETURNING dataset_id",
+        "head_activation_read_at = %s, head_scope_unsettled_read_at = %s, head_kept_at = NULL "
+        "WHERE dataset_id = %s RETURNING dataset_id",
         (
             version_id,
             observation.release_read_at,
@@ -356,6 +374,7 @@ def observe_head(
             observation.read_at,
             observation.activation,
             recorded_at,
+            observation.read_at if observation.scope_unsettled else None,
             dataset_id,
         ),
     )
@@ -404,6 +423,24 @@ def get_head(tx: Transaction, dataset_id: str) -> Head | None:
     return Head(dataset=dataset, sources=tuple(VersionSource(**source) for source in recorded))
 
 
+def lock_dataset(tx: Transaction, dataset_id: str) -> None:
+    """Lock the dataset row `FOR NO KEY UPDATE` until the transaction ends, as `observe_head`
+    does, so the head read next stays the head."""
+    tx.fetch_one(
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s FOR NO KEY UPDATE",
+        (dataset_id,),
+    )
+
+
+def keep_head(tx: Transaction, *, dataset_id: str) -> None:
+    """Record that the dataset's head stays in place from now, since a build ended without
+    moving it or its repair was queued (`Dataset.head_kept_at`). A caller that writes the
+    version rows too holds the dataset row (`lock_dataset`)."""
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET head_kept_at = now() WHERE dataset_id = %s", (dataset_id,)
+    )
+
+
 def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
     """Clear the dataset's stale mark when it was set at or before `read_at`, the moment a
     build of its latest version began reading. A mark set after that read stays. Return
@@ -417,11 +454,11 @@ def clear_stale(tx: Transaction, *, dataset_id: str, read_at: datetime) -> bool:
 
 
 def mark_stale(tx: Transaction, dataset_id: str) -> bool:
-    """Mark the dataset stale now, keeping an earlier mark. Return whether the dataset
-    exists."""
+    """Mark the dataset stale now, keeping an earlier mark, and end a hold of its head
+    (`Dataset.head_kept_at`). Return whether the dataset exists."""
     row = tx.fetch_one(
-        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
-        "WHERE dataset_id = %s RETURNING dataset_id",
+        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
+        "head_kept_at = NULL WHERE dataset_id = %s RETURNING dataset_id",
         (dataset_id,),
     )
     return row is not None
@@ -807,7 +844,7 @@ def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
 
 
 def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
-    """Mark stale now, keeping an earlier mark, every dataset whose `latest_version` is one of
+    """Mark stale now, keeping an earlier mark and ending a hold of its head, every dataset whose `latest_version` is one of
     `version_ids`, its row locked in `dataset_id` order first, the order route 5's input locks
     and the daily delete take dataset rows, and return their ids, sorted."""
     if not version_ids:
@@ -820,8 +857,8 @@ def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list
     dataset_ids = [cast(str, row["dataset_id"]) for row in rows]
     if dataset_ids:
         tx.execute(
-            "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
-            "WHERE dataset_id = ANY(%s)",
+            "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()), "
+            "head_kept_at = NULL WHERE dataset_id = ANY(%s)",
             (dataset_ids,),
         )
     return dataset_ids

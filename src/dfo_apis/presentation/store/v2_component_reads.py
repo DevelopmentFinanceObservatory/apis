@@ -281,7 +281,8 @@ def revision_page_items(
         return items
     saved = page.editing_state.get("legacy_saved_items")
     if isinstance(saved, list):
-        return [ReadPageItem.model_validate(item) for item in saved]
+        recorded = [ReadPageItem.model_validate(item) for item in saved]
+        return _still_shared(tx, old_id, recorded) if page.current else recorded
 
     # Earlier mappers recorded only the moving slot id. Recover its saved pair
     # from the append-only v1 slots and the canonical card's immutable revision.
@@ -311,7 +312,26 @@ def revision_page_items(
             recovered.append(ReadPageItem.model_validate(row))
         else:
             recovered.append(item.model_copy(update={"available": False}))
-    return recovered
+    return _still_shared(tx, old_id, recovered) if page.current else recovered
+
+
+def _still_shared(tx: Transaction, share_id: str, items: list[ReadPageItem]) -> list[ReadPageItem]:
+    """`items` with each card that the share no longer shows made unavailable. The mapper can
+    refuse the share's newest revision, and the page then stands at an earlier one."""
+    rows = tx.fetch_all(
+        """
+        SELECT m.comp_id FROM presentation.share_slot s
+        JOIN presentation.v2_component_map m ON m.old_id = s.component_id AND m.kind = 'component'
+        WHERE s.share_id = %s AND s.revision = (
+            SELECT max(revision) FROM presentation.share_revision WHERE share_id = %s)
+        """,
+        (share_id, share_id),
+    )
+    shared = {cast(str, row["comp_id"]) for row in rows}
+    return [
+        item if item.item_id in shared else item.model_copy(update={"available": False})
+        for item in items
+    ]
 
 
 def historical_page_drawings(

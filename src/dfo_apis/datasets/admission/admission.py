@@ -66,6 +66,8 @@ from collections.abc import Callable, Collection, Generator, Hashable, Mapping, 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
 
 from dfo_apis.datasets.admission.background_admission import admission_headroom
 from dfo_apis.datasets.admission.ledger import (
@@ -424,6 +426,24 @@ class _Flight:
 _leading: ContextVar[_Flight | None] = ContextVar("datasets_leading_rebuild", default=None)
 
 
+@dataclass(frozen=True)
+class _Kept:
+    """What a piece of work answered and when that answer lapses (`RebuildFlights.kept`)."""
+
+    value: Any
+    until: datetime
+
+
+# The answers `RebuildFlights.kept` holds per process, lapsed ones included. Past it the one
+# stored longest ago is dropped, and its work then runs again when asked.
+KEPT_ANSWERS_MAX = 1_000
+
+
+class RebuildRunning(Exception):
+    """A rebuild of the subject runs, and the caller has an answer without it
+    (`RebuildFlights.turn` with `joins` false)."""
+
+
 class RebuildFlights:
     """Lets the callers that need one rebuild of a subject, or one render of a stored
     version's rendering, share it, within this process.
@@ -442,6 +462,7 @@ class RebuildFlights:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: dict[Hashable, _Flight] = {}
+        self._kept: dict[Hashable, _Kept] = {}
         self._ended = 0
 
     @property
@@ -461,6 +482,48 @@ class RebuildFlights:
                 self._running[key] = flight
             return running
 
+    def kept[T](
+        self,
+        key: Hashable,
+        work: Callable[[], T],
+        *,
+        now: Callable[[], datetime],
+        lasts: timedelta,
+        deadline: float | None,
+        wait_seconds: float,
+    ) -> T:
+        """What `work` answered for `key`, served in this process until `lasts` after it ended.
+
+        Callers that find no answer kept share one run in a turn (`turn`, whose refusals of a
+        waiter this raises). Work that raises keeps nothing, and each waiter then runs its own.
+        A lapsed answer stays readable (`last_kept`) until the next one for `key` replaces it or
+        `KEPT_ANSWERS_MAX` later ones push it out."""
+        if (kept := self._answer_kept(key, now=now())) is not None:
+            return kept.value
+        with self.turn(key, deadline=deadline, wait_seconds=wait_seconds):
+            if (kept := self._answer_kept(key, now=now())) is not None:
+                return kept.value
+            value = work()
+            with self._lock:
+                # Stored again at the end, so the first entry is the one stored longest ago.
+                self._kept.pop(key, None)
+                self._kept[key] = _Kept(value=value, until=now() + lasts)
+                if len(self._kept) > KEPT_ANSWERS_MAX:
+                    del self._kept[next(iter(self._kept))]
+            return value
+
+    def last_kept[T](self, key: Hashable, default: T) -> T:
+        """The last answer kept for `key` (`kept`), lapsed or not, `default` when none is held."""
+        with self._lock:
+            kept = self._kept.get(key)
+        return default if kept is None else kept.value
+
+    def _answer_kept(self, key: Hashable, *, now: datetime) -> _Kept | None:
+        """The answer kept for `key` that has not lapsed at `now`."""
+        with self._lock:
+            kept = self._kept.get(key)
+        return kept if kept is not None and now < kept.until else None
+
     @contextmanager
     def turn(
         self,
@@ -468,6 +531,7 @@ class RebuildFlights:
         *,
         deadline: float | None,
         wait_seconds: float,
+        joins: bool = True,
     ) -> Generator[bool]:
         """Enter once no rebuild or render of `key` the caller could share is running,
         yielding whether the caller waited for one. The text below says rebuild, and applies to
@@ -491,6 +555,9 @@ class RebuildFlights:
         answer raises the same `MintBackpressure`, so a waiting caller drops a replaced release
         within one such slice while the rebuild it waits on still runs.
 
+        With `joins` false a caller arriving while a rebuild of the subject runs raises
+        `RebuildRunning` at once, and one that finds none running leads it.
+
         A background mint (`admission_headroom` above zero) waits for no rebuild: one arriving
         while a rebuild of the subject runs raises `MintBackgroundDeclined` at once, since that
         rebuild already warms the subject.
@@ -506,6 +573,8 @@ class RebuildFlights:
         flight = _Flight()
         running = self._claim(key, flight)
         waited = running is not None
+        if running is not None and not joins:
+            raise RebuildRunning()
         if running is not None and admission_headroom():
             raise MintBackgroundDeclined()
         if running is not None:

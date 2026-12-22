@@ -184,10 +184,12 @@ CODE_SYNONYMS_WITHIN_VOCABULARY: Mapping[str, frozenset[str]] = {
 # Only the closest-match test reads them (`search.engine.closest_match`): "aid" answered with
 # DAC1's or DAC2a's bound ODA code identifies the measure asked. As a code synonym "aid" would bind
 # ODA for any phrase with the word, and as a declared default's `when_named` it would drive
-# the binding of those aid types. CRS ODA does not need any entry: its default's `when_named` is "aid".
+# the binding of those aid types. CRS ODA needs no entry for "aid": its default's `when_named` has it.
+# "Foreign aid" is an ordinary name for ODA, and "foreign" is in no other name of these codes.
 CODE_ALSO_CALLED: Mapping[str, tuple[str, ...]] = {
-    DAC1_TOTAL_ODA: ("aid",),
-    "DAC2aAidType206": ("aid",),
+    "CRSTypeOfFlow10": ("foreign aid",),
+    DAC1_TOTAL_ODA: ("aid", "foreign aid"),
+    "DAC2aAidType206": ("aid", "foreign aid"),
 }
 
 

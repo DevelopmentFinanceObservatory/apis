@@ -28,7 +28,9 @@ synchronous call would answer (`job_problem` of `classify_definition_exception`,
 definition the build core cannot read (`DefinitionNotBuildable`) with its `422`, a
 derived build whose data a step refuses (`AnalysisRefused`) with that refusal's `422`
 (`step_refused_problem`), and an unclassified failure, or a step the engine calls invalid
-(`op_spec_invalid`), with `internal_error`. An attempt that lost its job stops at its next
+(`op_spec_invalid`), with `internal_error`. A build that fails while it repairs a head whose
+own build could not read the full list of places completes with that head's version in place of
+failing (`publication.keep_after_failure`). An attempt that lost its job stops at its next
 chunk and writes nothing more. An inline attempt whose request stopped waiting for it
 (`InlineStop`) stops at its next chunk too, and hands its job to the worker in place of
 failing it. Past that point an error hands the job off too, unless its problem is one a
@@ -67,7 +69,7 @@ rebuilt from its recorded window when it has expired; a withdrawn one fails the 
 (`InputUnreadable`). A rebuild that returns another `cv_` fails the job with
 `410 version_expired` for that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
-dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
+dataset's latest version while no build of it is due (`staleness.dataset_build_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot, under the derived job's `InlineStop`: an input build stopped with the
@@ -168,8 +170,9 @@ from dfo_apis.datasets.serving.builds.publication import (
     Superseded,
     blocked_build_problem,
     job_withdrawal_problem,
+    keep_after_failure,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_build_reason
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
@@ -191,7 +194,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
@@ -595,6 +598,8 @@ def _run_build(
                 _log_ledger_refused(job, exc)
             elif _defer_for_swap(job, job_store=job_store, services=services):
                 return
+        if _kept_after(job, services=services, exc=exc):
+            return
         _fail(job, job_store=job_store, exc=exc)
         return
     if isinstance(outcome, Superseded):
@@ -612,6 +617,16 @@ def _run_build(
             outcome.version_id,
             outcome.problem["code"],
         )
+    elif outcome.kept:
+        logger.warning(
+            "Datasets job %r: attempt %d could not read the full list of places; the head %s, "
+            "which has it, stays (%s old, stale: %s)",
+            job.id,
+            job.attempt_count,
+            outcome.version_id,
+            outcome.head_age,
+            outcome.stale,
+        )
     else:
         logger.info(
             "Datasets job %r: attempt %d published %s",
@@ -620,6 +635,34 @@ def _run_build(
             outcome.version_id,
         )
         _dispatch_left(outcome, services=services)
+
+
+def _kept_after(job: Job, *, services: BuildServices, exc: Exception) -> bool:
+    """Whether the job completed with the dataset's stored version after its build raised
+    `exc`, as one that repairs a head's place scope does (`publication.keep_after_failure`). A
+    failure to record that is logged, and the job then fails with `exc`'s problem."""
+    release = bound_release_or_none()
+    try:
+        kept = keep_after_failure(
+            services.store,
+            job=job,
+            serving=None if release is None else ServingRelease.of(release),
+        )
+    except Exception:
+        logger.exception("Datasets job %r: keeping the head after a failed build raised", job.id)
+        return False
+    if kept is None:
+        return False
+    logger.warning(
+        "Datasets job %r: attempt %d failed; the head %s stays (%s old, stale: %s)",
+        job.id,
+        job.attempt_count,
+        kept.version_id,
+        kept.head_age,
+        kept.stale,
+        exc_info=exc,
+    )
+    return True
 
 
 def _lost_files(
@@ -1013,7 +1056,7 @@ def input_versions(
 
 def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Version | None:
     """The latest version of `dataset_id` while a build that follows the dataset reads it as it
-    stands: unexpired, not withdrawn, and with a fresh head. `None` when that build asks for a
+    stands: unexpired, not withdrawn, and with no build of it due. `None` when that build asks for a
     new one."""
     serving = ServingRelease.of(current_release())
     with store.transaction() as tx:
@@ -1026,7 +1069,7 @@ def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Versio
             latest is not None
             and (latest.expires_at is None or latest.expires_at > now)
             and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
+            and dataset_build_reason(tx, head, serving=serving, now=now) is None
         )
     return latest if fresh else None
 

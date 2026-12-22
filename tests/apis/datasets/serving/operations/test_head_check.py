@@ -95,6 +95,8 @@ class _UnavailableOperationStore(NullOperationStore):
         origin_catalogue_build_id: str,
         estimate: Estimate,
         headroom: int = 0,
+        reset_done: bool = True,
+        reset_spacing: timedelta | None = None,
     ) -> tuple[Operation, bool]:
         raise DatasetsStoreUnavailable("creating operation failed: connection refused")
 
@@ -110,6 +112,8 @@ class _BrokenOperationStore(NullOperationStore):
         origin_catalogue_build_id: str,
         estimate: Estimate,
         headroom: int = 0,
+        reset_done: bool = True,
+        reset_spacing: timedelta | None = None,
     ) -> tuple[Operation, bool]:
         raise TypeError("create_or_join() got an unexpected keyword argument")
 
@@ -149,6 +153,7 @@ def _check(
     backlog_max: int = _BACKLOG_MAX,
     task_creates: TaskCreates | None = None,
     joined: bool = True,
+    reset_spacing: timedelta = timedelta(0),
 ) -> HeadCheckState:
     """`submit_head_check` as a door that joins its creates calls it, or with no such door
     when not `joined`."""
@@ -160,6 +165,7 @@ def _check(
             task_client=task_client,
             backlog_max=backlog_max,
             task_creates=task_creates if task_creates is not None else InlineTaskCreates(),
+            reset_spacing=reset_spacing,
         )
 
 
@@ -318,6 +324,38 @@ def test_a_check_that_failed_for_good_answers_failed() -> None:
     assert len(task_client.enqueued) == 1
 
 
+def test_a_check_that_keeps_failing_is_queued_once_a_window_and_answers_stale_between() -> None:
+    window = timedelta(minutes=15)
+    clock = _Clock()
+    operation_store = _store(clock=clock)
+    task_client = FakeTaskClient()
+
+    states = []
+    for minute in range(31):
+        clock.t = _START + timedelta(minutes=minute)
+        states.append(_check(operation_store, task_client, reset_spacing=window))
+        operation = operation_store.get(_check_id())
+        assert operation is not None
+        if operation.state != "pending":
+            continue
+        claimed = operation_store.claim(
+            operation.id,
+            submission_count=operation.submission_count,
+            lease_seconds=60,
+            final_delivery=True,
+        )
+        assert claimed is not None
+        operation_store.fail(
+            operation.id,
+            attempt=claimed.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+
+    assert states == ["pending", *["stale"] * 14] * 2 + ["pending"]
+    assert [submission for _, submission in task_client.enqueued] == [0, 1, 2]
+
+
 def test_a_programming_error_in_the_check_fails_the_read() -> None:
     """Only the store's and the queue's own errors answer `stale`; anything else surfaces."""
     with pytest.raises(TypeError):
@@ -394,6 +432,7 @@ def _read(
         task_client=task_client,
         backlog_max=_BACKLOG_MAX,
         task_creates=creates,
+        reset_spacing=timedelta(0),
     )
 
 

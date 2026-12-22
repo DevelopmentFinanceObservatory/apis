@@ -42,6 +42,7 @@ from dfo_data_tools.materialise.reads.place_scope import (
     join_wait,
     lanes,
     lock,
+    log_missed_wait,
     logger,
     memo,
     memoise,
@@ -259,6 +260,11 @@ def _read_default_presence(
             deadline=deadline,
             probes=() if settle else frozenset(waiting).difference(deciding),
         )
+        # A read this call leaves may be dropped, which ends its flight, so the missed ones
+        # are the flights still open here.
+        missed = [sv for sv, flight in waiting.items() if not flight.done()]
+        if missed and not settle:
+            log_missed_wait(missed, waited_before)
     finally:
         _leave({keys[sv]: flight for sv, flight in waiting.items()})
     if waited_before is not None:

@@ -54,6 +54,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.region.result import RegionResult
+from search.engine.region.scope import build_scope
 from search.engine.region.unshown_reads import leaving_unshown_out
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
@@ -731,6 +732,34 @@ def test_a_merged_answer_states_the_union_of_its_members_runs_under_their_opt_in
     window = merged.spec.definition.identity.requested_window
     assert (window.kind, window.include) == ("range", include)
     assert merged.spec.resolved.coverage.held_back == held
+
+
+def _with_scope(region: RegionResult, *, unsettled: bool) -> RegionResult:
+    scope = build_scope("observationAbout", ["country/KEN"], {}, {}, unsettled=unsettled)
+    spec = region.spec
+    resolved = spec.resolved.model_copy(update={"scope": scope})
+    return dataclasses.replace(region, specs=(spec.model_copy(update={"resolved": resolved}),))
+
+
+@pytest.mark.parametrize("unsettled", [(True, False), (False, True), (False, False)])
+def test_a_merged_answer_is_unsettled_when_a_members_place_check_is(
+    unsettled: tuple[bool, bool],
+) -> None:
+    """Members over the same places merge whether or not each settled them."""
+    regions = [
+        _with_scope(
+            _windowed_region(place, include=None, held=[], earliest_index=i), unsettled=fell_back
+        )
+        for i, (place, fell_back) in enumerate(
+            zip(("country/KEN", "country/UGA"), unsettled, strict=True)
+        )
+    ]
+
+    (merged,), residual = collapse_same_shape(regions)
+
+    assert residual == []
+    scope = merged.spec.resolved.scope
+    assert scope is not None and scope.unsettled is any(unsettled)
 
 
 def test_a_merged_answer_with_no_merged_plan_names_the_variables_its_members_serve() -> None:

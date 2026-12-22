@@ -391,13 +391,13 @@
   {
    "pointer": "/replay/search/json-schema/0/headers/etag",
    "base": "\"686da019e505086c\"",
-   "head": "\"c7a8e9a623b1b6de\"",
+   "head": "\"ce08e6b05fe591c0\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
    "pointer": "/replay/search/json-schema/1/headers/etag",
    "base": "\"686da019e505086c\"",
-   "head": "\"c7a8e9a623b1b6de\"",
+   "head": "\"ce08e6b05fe591c0\"",
    "why": "The ETag is the hash of the schema document's gzip bytes, and the document's descriptions differ, as the other entries under `/replay/search/json-schema` state. The value is the one the CI runner's zlib gives."
   },
   {
@@ -779,6 +779,12 @@
    "why": "The description covers an answer whose series does not mark which places have the role asked for: it shows the places the series covers. The code and its type are the same."
   },
   {
+   "pointer": "/static/deployed/openapi/components/schemas/Assumption/properties/text/description",
+   "base": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country', 'every place' or 'the world as a whole' for the place scope, as its members are typed",
+   "head": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country with data', 'every place' or 'the world as a whole' for the place scope, as its members are",
+   "why": "The description names the place scope's new wording, 'every country with data', which an answer gives when each place it covers is a country. `text` keeps its type."
+  },
+  {
    "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares/post/description",
    "base": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share.",
    "head": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share. A payload that shows withdrawn data refuses frame_unavailable with cause revoked, and stores, pins and spends nothing. Its issues point at each stored card at fault, with the card's id as member, and at /payload when something outside those cards is at fault.",
@@ -1021,6 +1027,18 @@
    "base": "cap_a6ad8cf67663bd15",
    "head": "cap_374d1998a403b7bc",
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/0/headers/cache-control",
+   "base": "<absent>",
+   "head": "no-store",
+   "why": "A list of options leaves out the figures of withdrawn data, as an answer does. A cache would keep figures past a takedown, so every list that is checked says `no-store`."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/headers/cache-control",
+   "base": "<absent>",
+   "head": "no-store",
+   "why": "A list of options leaves out the figures of withdrawn data, as an answer does. A cache would keep figures past a takedown, so every list that is checked says `no-store`."
   },
   {
    "pointer": "/replay/search/resolve-empty-body/0/body/capability_version",
@@ -1383,6 +1401,48 @@
     "type": "object"
    },
    "why": "A hidden member of `Departure` has this type. No dump carries the member, and no schema refers to the type."
+  },
+  {
+   "pointer": "/replay/search/json-schema/0/body/request/$defs/Assumption/properties/text/description",
+   "base": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country', 'every place' or 'the world as a whole' for the place scope, as its members are typed",
+   "head": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country with data', 'every place' or 'the world as a whole' for the place scope, as its members are",
+   "why": "The description names the place scope's new wording, 'every country with data', which an answer gives when each place it covers is a country. `text` keeps its type."
+  },
+  {
+   "pointer": "/replay/search/json-schema/0/body/response/$defs/Assumption/properties/text/description",
+   "base": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country', 'every place' or 'the world as a whole' for the place scope, as its members are typed",
+   "head": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country with data', 'every place' or 'the world as a whole' for the place scope, as its members are",
+   "why": "The description names the place scope's new wording, 'every country with data', which an answer gives when each place it covers is a country. `text` keeps its type."
+  },
+  {
+   "pointer": "/replay/search/json-schema/0/body/response/$defs/DownloadFacts/properties/rows/description",
+   "base": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold",
+   "head": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold, or an answer that covers the countries with data because the check of its other places did not finish",
+   "why": "An answer over the countries alone states no row count, since the download can hold more places. The description says so."
+  },
+  {
+   "pointer": "/replay/search/json-schema/1/body/request/$defs/Assumption/properties/text/description",
+   "base": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country', 'every place' or 'the world as a whole' for the place scope, as its members are typed",
+   "head": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country with data', 'every place' or 'the world as a whole' for the place scope, as its members are",
+   "why": "The description names the place scope's new wording, 'every country with data', which an answer gives when each place it covers is a country. `text` keeps its type."
+  },
+  {
+   "pointer": "/replay/search/json-schema/1/body/response/$defs/Assumption/properties/text/description",
+   "base": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country', 'every place' or 'the world as a whole' for the place scope, as its members are typed",
+   "head": "the words the sentence's assumptions clause states for this fill: the typed words in quotes and the entity's label for a corrected name ('\"Germny\" read as Germany'), the bound code's full label for a declared default ('official development assistance' for CRSTypeOfFlow10, whose short name is 'ODA'), 'every' and the role's noun in the answer's flow family for an open role ('every provider', 'every creditor'), and 'every country with data', 'every place' or 'the world as a whole' for the place scope, as its members are",
+   "why": "The description names the place scope's new wording, 'every country with data', which an answer gives when each place it covers is a country. `text` keeps its type."
+  },
+  {
+   "pointer": "/replay/search/json-schema/1/body/response/$defs/DownloadFacts/properties/rows/description",
+   "base": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold",
+   "head": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold, or an answer that covers the countries with data because the check of its other places did not finish",
+   "why": "An answer over the countries alone states no row count, since the download can hold more places. The description says so."
+  },
+  {
+   "pointer": "/static/deployed/openapi/components/schemas/DownloadFacts/properties/rows/description",
+   "base": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold",
+   "head": "the rows the definition's series serve: one per series and date, totals included. A long-layout CSV or XLSX keeps the rows where a role the Datasets options document lists in long_layout_totals holds a total out of its main table, so that table can hold fewer. Null when it could understate: a served member the coverage artifact does not hold, or an answer that covers the countries with data because the check of its other places did not finish",
+   "why": "An answer over the countries alone states no row count, since the download can hold more places. The description says so."
   }
  ],
  "pending": []

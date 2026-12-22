@@ -345,13 +345,13 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     envelope.Timing: _row("total by_step", none="total by_step"),
     envelope.Warning: _row("code severity message spec_id params", own="params"),
     response.DefinitePart: _row(
-        f"{_PART} asked sources excluded_sources",
+        f"{_PART} asked sources excluded_sources search_unfinished",
         # The Spec holds a definite part's sentence.
         emptied={"rendered_sentence": None, "sentence_plan": None},
         rebuilt={"spec": GIVEN, **_WORDED},
     ),
     response.CandidatesPart: _row(
-        f"{_PART} reading_assumptions reading_entries",
+        f"{_PART} reading_assumptions reading_entries search_unfinished",
         rebuilt={"candidates": GIVEN, **_WORDED, **_SENTENCE},
     ),
     response.NoDataPart: _row(
@@ -570,7 +570,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         own="rows series window",
     ),
     resolved_facts.DownloadLicence: _row("label"),
-    resolved_facts.ResolvedScope: _row("axis members"),
+    resolved_facts.ResolvedScope: _row("axis members unsettled"),
     resolved_facts.ResolvedFacet: _row(
         "basis ref label currency source data_commons documentation account selection refs prices"
         " stated_prices request_basis"

@@ -58,6 +58,18 @@ needs the missing answer then has no edit (`edit_checks.CheckScope.unanswered`).
 A role's options are listed whole, their coverage, membership and order fixed by the reads
 behind the listing (`RoleListing`). Only the page's items are checked and given their edits
 (`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
+
+A figure of a dataset whose current stored version is withdrawn, or whose block stands, is left
+out after every cache, as an answer leaves it out (`search.engine.withheld_figures.withhold_options`).
+An option of an entity role or a slot whose edit gives such a dataset has its name and its edit,
+and no `coverage` or `rows`. The years of a currency are those the listed dataset converts, so
+they stay while the dataset its edit gives is withdrawn, as an answer keeps them.
+While the listed dataset is withdrawn itself, no option has any, `currency` and `base_year` list
+none, and `warnings` has `observations_withdrawn`. The route still answers `200`, as route 6 does
+for that dataset. When the withdrawals cannot be read, the page is the same with
+`withdrawal_check_failed`, and is `partial` and `no-store`. The `ETag` is of the body sent, so a
+withdrawal that changes the page changes it.
+
 The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
 service_unavailable`, as it does when a read its options depend on fails (`EngineInfraError`).
@@ -71,7 +83,8 @@ import json
 import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -81,7 +94,9 @@ from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.spec.spec import ResolvedSpec
+from dfo_apis.search.models.spec.spec_id import minted_form
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import (
     ENGINE_INFRA_ERROR_EVENT,
@@ -101,7 +116,7 @@ from dfo_apis.v2.answer.described import (
     described_identity,
     described_part,
 )
-from dfo_apis.v2.answer.projection import unit_in_force
+from dfo_apis.v2.answer.projection import dataset_warnings, unit_in_force
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.codes import DERIVE_STEP, DERIVE_STEP_CODES
 from dfo_apis.v2.contract import code_rules
@@ -115,6 +130,7 @@ from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
+from search.engine.withheld_figures import OptionAxis, WithheldOptions, withhold_options
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
@@ -179,17 +195,28 @@ def options_router(
         token = None if page_token is None else _page_token(page_token, role, currency)
         try:
             async with bound_search_deps(search) as deps, _within_deadline():
+                # A facet option states no figure.
+                datasets = None if role in FACET_ROLES else deps.withdrawn_datasets
+                if datasets is not None:
+                    datasets.begin()
                 listing = await _role_listing(
                     dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
                 )
                 # The read answers 308 for an id that is not canonical, so the token is
                 # compared with the canonical id here.
                 offset = 0 if token is None else _offset(token, dataset_id)
-                shown = listing.options[offset : offset + page_size]
+                withdrawn = frozenset() if datasets is None else await datasets.current()
+                listing, held = await blocking(
+                    _withheld,
+                    listing,
+                    slice(offset, offset + page_size),
+                    withdrawn=withdrawn,
+                    dataset_id=dataset_id,
+                )
                 items, clear, unchecked = await blocking(
                     _decorated,
                     listing,
-                    shown,
+                    held.options,
                     checks=checks(),
                     subject=f"route 7's {role} options of {dataset_id}",
                     tier=admitted.caller.tier,
@@ -210,12 +237,15 @@ def options_router(
             raise ProblemError(
                 "service_unavailable", detail="The options could not be read."
             ) from exc
-        partial = listing.cut or unchecked
+        partial = listing.cut or unchecked or (withdrawn is None and bool(held.warnings))
         kind = item_kind(role)
         page: dict[str, Any] = {
             "items": [{"kind": kind, **item} for item in items],
             "partial": partial,
         } | clear
+        if held.warnings:
+            stated = [w.model_dump(mode="json", exclude_none=True) for w in held.warnings]
+            page["warnings"] = dataset_warnings(stated, dataset_id)
         headers: dict[str, str] = {}
         if offset + page_size < len(listing.options):
             token = encode_page_token(
@@ -255,12 +285,52 @@ class RoleListing:
     option in page order, their membership and order fixed by the reads behind them.
     `cut` says whether one of those reads was cut. `decorate` turns a run of `options` into
     their `OptionItem`s, with the edits it offers, and `clear` gives the page's `clear`
-    member. Both offer edits, so they run inside `edit_checks.checking` (`_decorated`)."""
+    member. Both offer edits, so they run inside `edit_checks.checking` (`_decorated`).
+
+    `axis` is what a pick of one of `options` binds on the identity `edited` gives
+    (`_edited_identity`), and None where the options are not picks that state figures. `own_years` says whether the options are
+    read from the years the dataset itself serves, as the currencies it converts to are."""
 
     options: Sequence[Any]
     cut: bool
     decorate: Callable[[Sequence[Any]], list[dict[str, Any]]]
     clear: Callable[[], dict[str, Any]] = _no_clear
+    axis: OptionAxis | None = None
+    edited: Callable[[], BaseIdentity] | None = None
+    own_years: bool = False
+
+
+def _edited_identity(base: Mapping[str, Any] | None, identity: BaseIdentity) -> BaseIdentity:
+    """The identity an edit of the dataset whose own is `identity` applies to: at identity
+    version 2 its public definition `base`, in the engine's form, as route 5 edits it. The import
+    of a version 1 definition keeps the totals on an open side, which a question read afresh
+    leaves out. With no `base`, and at identity version 1, where route 5 is not served, the
+    search door takes the pick, so it is the identity an answer to `identity` states."""
+    if base is None or runtime.mint_version() != 2:
+        return minted_form(identity)
+    return BaseIdentity.model_validate(runtime.registry_projection(dict(base), "2"))
+
+
+def _withheld(
+    listing: RoleListing, page: slice, *, withdrawn: frozenset[str] | None, dataset_id: str
+) -> tuple[RoleListing, WithheldOptions]:
+    """`listing` and the options of its `page`, without the figures of a dataset of `withdrawn`,
+    or of any when it is None (`withhold_options`)."""
+    shown = listing.options[page]
+    if not shown or listing.edited is None or not (listing.axis or listing.own_years):
+        return listing, WithheldOptions(list(shown))
+    held = withhold_options(
+        shown if listing.axis else (),
+        listing.axis,
+        edited=listing.edited,
+        withdrawn=withdrawn,
+        dataset_id=dataset_id,
+    )
+    if listing.axis:
+        return listing, held
+    if held.own:
+        return replace(listing, options=()), held
+    return listing, replace(held, options=list(shown))
 
 
 def _decorated(
@@ -321,9 +391,7 @@ async def _role_listing(
     listing = role_listing(
         described.part, role, base_id=dataset_id, base=described.definition, currency=currency
     )
-    return RoleListing(
-        options=listing.options, cut=described.cut or listing.cut, decorate=listing.decorate
-    )
+    return replace(listing, cut=described.cut or listing.cut)
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
@@ -452,6 +520,8 @@ async def entity_listing(
         cut=computed.transient or computed.degraded,
         decorate=decorate,
         clear=clear,
+        axis=("side", ENGINE_ROLES[role]),
+        edited=partial(_edited_identity, base, described.identity),
     )
 
 
@@ -518,7 +588,9 @@ def role_listing(
     whole. The part's describe says whether its reads were cut.
 
     A constraint-slot item counted with rows has the edit that binds the slot to its code
-    (`_slot_edit`), and one left uncounted has none, since it may have no data. A facet item
+    (`_slot_edit`), also when the page leaves those rows out, and one left uncounted has none,
+    since it may have no data. The rows are left out where the part's place check did not
+    settle (`ResolvedScope.unsettled`), since they count the countries alone. A facet item
     has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year`
     item of `currency` have the edits that state their unit (`currency_items`,
     `base_year_items`).
@@ -529,6 +601,11 @@ def role_listing(
             part does not convert to `currency`.
     """
     resolved = part.spec.resolved if isinstance(part, DefinitePart) else None
+    edited = (
+        partial(_edited_identity, base, part.spec.definition.identity)
+        if isinstance(part, DefinitePart)
+        else None
+    )
     if role in CONVERSION_ROLES:
         conversion = None if resolved is None else resolved.unit_conversion
         in_force = _unit_in_force(resolved, base)
@@ -539,6 +616,8 @@ def role_listing(
                 decorate=lambda shown: currency_items(
                     conversion, base_id=base_id, base=base, in_force=in_force, shown=shown
                 ),
+                edited=edited,
+                own_years=True,
             )
         assert currency is not None  # the route refuses base_year without one
         years = base_years(conversion, currency)
@@ -548,6 +627,8 @@ def role_listing(
             decorate=lambda shown: base_year_items(
                 conversion, currency, base_id=base_id, base=base, in_force=in_force, years=shown
             ),
+            edited=edited,
+            own_years=True,
         )
     if role in FACET_ROLES:
         axis = FACET_ROLES[role]
@@ -567,20 +648,24 @@ def role_listing(
             parameter="axis",
         )
     assert resolved is not None  # a part with slots is definite
+    settled = resolved.scope is None or not resolved.scope.unsettled
     options = [
         o
         for menu in resolved.slot_options
         if menu.key.property is not None and menu.key.property.ref == role
         for o in menu.options
     ]
+    counted = {o.value.ref.ref for o in _named(options) if o.value.ref and o.served_rows}
     return RoleListing(
         options=_named(options),
         cut=False,
         decorate=lambda shown: [
-            _item(o, with_counts=True)
-            | (_slot_edit(base_id, base, role, o) if o.served_rows else {})
+            _item(o, with_counts=settled)
+            | (_slot_edit(base_id, base, role, o) if o.value.ref.ref in counted else {})
             for o in shown
         ],
+        axis=("slot", role),
+        edited=edited,
     )
 
 
@@ -797,8 +882,8 @@ def _item(option: SlotOption, *, with_counts: bool) -> dict[str, Any]:
             item["rows"] = option.served_rows
         if option.served_rows_exact is not None:
             item["rows_exact"] = option.served_rows_exact
-        if option.parent is not None:
-            item["parent"] = option.parent
+    if option.parent is not None:
+        item["parent"] = option.parent
     return item
 
 

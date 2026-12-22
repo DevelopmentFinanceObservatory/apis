@@ -476,7 +476,29 @@ class _PartBase(StrictModel):
         return departures_in_precedence_order(value)
 
 
-class DefinitePart(_PartBase):
+class _AnsweredPart(_PartBase):
+    """Fields of a part that answers with data."""
+
+    search_unfinished: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a search that might have replaced this answer, whose binder doubted it, "
+            "did not finish and may when the question is asked again. Only the engine sets it, "
+            "and a dump carries it only under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.search_unfinished and info.context and info.context.get(ROW_IDENTITY):
+            data["search_unfinished"] = True
+        return data
+
+
+class DefinitePart(_AnsweredPart):
     """One unambiguous answer was resolved for this part."""
 
     status: Literal["definite"] = Field(description="one answer was resolved")
@@ -541,7 +563,7 @@ class DefinitePart(_PartBase):
     )
 
 
-class CandidatesPart(_PartBase):
+class CandidatesPart(_AnsweredPart):
     """This part's variable was genuinely ambiguous; two or more distinct specs compete."""
 
     status: Literal["candidates"] = Field(

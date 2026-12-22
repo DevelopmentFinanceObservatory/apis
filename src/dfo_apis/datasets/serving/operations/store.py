@@ -80,9 +80,9 @@ lease, `final_delivery`, `refusal_code`, `refusal`, `retryable` and `dispatched_
 task gets a new name. Identity, options, admission coverage, and catalogue build keep their
 admitted values. The attempt token continues, so a superseded attempt's late writes stay
 fenced. Deterministic failures stay unchanged. A reset stamps `reset_at`. A caller that
-passes `create_or_join` a `reset_spacing` (a move facts sweep) joins a resettable row while its
-last reset, or its creation when it has none, is younger than that, decided in the reset
-statement, so callers in every process keep the spacing between them.
+passes `create_or_join` a `reset_spacing` (a move facts sweep, a place scope repair) joins a
+resettable row while its last reset, or its creation when it has none, is younger than that,
+decided in the reset statement, so callers in every process keep the spacing between them.
 
 A new row or a reset takes `pg_advisory_xact_lock`, re-reads the id under the lock, and counts
 live rows other than the row being inserted or reset. These are `pending` or `running` rows
