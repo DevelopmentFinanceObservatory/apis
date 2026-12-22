@@ -1,0 +1,684 @@
+{
+ "origin": {
+  "kind": "recorded",
+  "case": "nd-06",
+  "recorded_on": "2026-12-22",
+  "notes": "Public Search evaluation case. The engine answered it offline from the model and graph replies recorded in tests/fixtures. The part refuses qualifier_not_bound on a reading it elected, so no_data has elected_count and flagged_match. The refusal has no observation values. Diagnostic timings and the unbuilt skills index warning are omitted, and the trace ID is replaced with a fixed label."
+ },
+ "v1": {
+  "schema_version": 1,
+  "query_echo": {
+   "entry_path": "raw_text",
+   "raw_query": "female urban literacy rate",
+   "normalized_query": "female urban literacy rate",
+   "extract_skipped": false
+  },
+  "diagnostics": {
+   "engine_build": "unknown",
+   "trace_id": "consumer-surface-recording",
+   "warnings": [],
+   "llm_usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cached_tokens": 0
+   },
+   "timed_out": false
+  },
+  "route": null,
+  "kind": "resolution",
+  "parts": [
+   {
+    "variable_text": "female urban literacy rate",
+    "warnings": [
+     {
+      "code": "retrieval_score_weak",
+      "severity": "info",
+      "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+      "spec_id": null
+     },
+     {
+      "code": "membership_unverified",
+      "severity": "warn",
+      "message": "the full set of series behind this answer could not be confirmed, so it uses the series the search found; a dataset made from it may hold different series.",
+      "spec_id": null
+     },
+     {
+      "code": "place_scope_defaulted",
+      "severity": "warn",
+      "message": "no place was named; the answer covers every place with data, at every level.",
+      "spec_id": null
+     },
+     {
+      "code": "skills_not_matchable",
+      "severity": "warn",
+      "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+      "spec_id": null
+     }
+    ],
+    "rendered_sentence": "\"female\" and \"urban\" are not a distinction this data records. Try the question without them.",
+    "sentence_plan": [
+     {
+      "kind": "text",
+      "text": "\"female\" and \"urban\" are not a distinction this data records. Try the question without them.",
+      "axis": null,
+      "segment": "heading",
+      "property_dcid": null,
+      "role": null,
+      "entity_choice": null,
+      "binding_ref": null,
+      "entity_refs": [],
+      "states": [],
+      "distinguishes": null,
+      "part_index": null
+     }
+    ],
+    "restatement": {
+     "variable_text": "female urban literacy rate",
+     "entities": null,
+     "time_text": null,
+     "unit_text": null,
+     "sources": [],
+     "source_text": null,
+     "provenance": null,
+     "operations": [],
+     "open_roles": null
+    },
+    "entity_refs": [],
+    "operations": [],
+    "departures": [],
+    "assumptions": [],
+    "entry": {
+     "entry_kind": "placeholder",
+     "variable_text": "female urban literacy rate",
+     "status": "no_data",
+     "reason": "qualifier_not_bound",
+     "code": null,
+     "operations": [],
+     "warnings": [
+      {
+       "code": "retrieval_score_weak",
+       "severity": "info",
+       "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+       "spec_id": null
+      },
+      {
+       "code": "membership_unverified",
+       "severity": "warn",
+       "message": "the full set of series behind this answer could not be confirmed, so it uses the series the search found; a dataset made from it may hold different series.",
+       "spec_id": null
+      },
+      {
+       "code": "place_scope_defaulted",
+       "severity": "warn",
+       "message": "no place was named; the answer covers every place with data, at every level.",
+       "spec_id": null
+      },
+      {
+       "code": "skills_not_matchable",
+       "severity": "warn",
+       "message": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against.",
+       "spec_id": null
+      }
+     ],
+     "restatement": {
+      "variable_text": "female urban literacy rate",
+      "entities": null,
+      "time_text": null,
+      "unit_text": null,
+      "sources": [],
+      "source_text": null,
+      "provenance": null,
+      "operations": [],
+      "open_roles": null
+     }
+    },
+    "status": "no_data",
+    "no_data": {
+     "reason": "qualifier_not_bound",
+     "cause": null,
+     "category": "absent",
+     "message": "\"female\" and \"urban\" are not a distinction this data records. Try the question without them.",
+     "nearest_real": null,
+     "gate": null,
+     "flagged_match": {
+      "spec_id": "spec_614bd62ec00cae6bef1a64273371ed43",
+      "definition": {
+       "schema_version": 1,
+       "spec_id": "spec_614bd62ec00cae6bef1a64273371ed43",
+       "identity": {
+        "identity_version": "spec1",
+        "shape": {
+         "kind": "statvar_schema",
+         "population_type": "Person",
+         "measured_property": "count",
+         "stat_type": "measuredValue",
+         "measurement_qualifier": null,
+         "measurement_denominator": {
+          "ref": "Count_Person_10OrMoreYears"
+         }
+        },
+        "slots": [
+         {
+          "property": "age",
+          "binding": {
+           "state": "value",
+           "ref": "Years10Onwards"
+          }
+         },
+         {
+          "property": "literacyStatus",
+          "binding": {
+           "state": "value",
+           "ref": "Literate"
+          }
+         }
+        ],
+        "entities": {},
+        "requested_window": {
+         "kind": "all"
+        },
+        "facets": null,
+        "open_roles": null
+       }
+      },
+      "resolved": {
+       "shape": {
+        "shape_id": "person_count_measuredvalue_per_count_person_10ormoreyears",
+        "label": "Population: Years 10 Onwards, Literate (As fraction of Count Person 10 Or More Years)",
+        "population_type": {
+         "ref": "Person",
+         "label": "Person"
+        },
+        "measured_property": {
+         "ref": "count",
+         "label": "count"
+        },
+        "stat_type": {
+         "ref": "measuredValue",
+         "label": "measuredValue"
+        },
+        "measurement_qualifier": null,
+        "measurement_denominator": {
+         "ref": "Count_Person_10OrMoreYears",
+         "label": "Population: Years 10 Onwards"
+        },
+        "measurement_denominator_unresolved": false,
+        "slot_keys": [
+         {
+          "axis": "how",
+          "property": {
+           "ref": "age",
+           "label": "age"
+          },
+          "label": "age"
+         },
+         {
+          "axis": "how",
+          "property": {
+           "ref": "literacyStatus",
+           "label": "literacyStatus"
+          },
+          "label": "literacy status"
+         },
+         {
+          "axis": "where",
+          "property": null,
+          "label": "place"
+         },
+         {
+          "axis": "when",
+          "property": null,
+          "label": "time window"
+         },
+         {
+          "axis": "source",
+          "property": null,
+          "label": "data source"
+         }
+        ],
+        "member_count": 1,
+        "member_digest": null,
+        "refine_supported": false,
+        "data_commons": [
+         {
+          "id": "base",
+          "label": "Data Commons by Google"
+         }
+        ],
+        "upstream": null
+       },
+       "slots": [
+        {
+         "key": {
+          "axis": "how",
+          "property": {
+           "ref": "age",
+           "label": "age"
+          },
+          "label": "age"
+         },
+         "binding": {
+          "kind": "value",
+          "value": {
+           "ref": {
+            "ref": "Years10Onwards",
+            "label": "Years10Onwards"
+           },
+           "value_kind": "enum_value",
+           "time_window": null,
+           "literal": null
+          }
+         },
+         "expansion": null,
+         "summable": false
+        },
+        {
+         "key": {
+          "axis": "how",
+          "property": {
+           "ref": "literacyStatus",
+           "label": "literacyStatus"
+          },
+          "label": "literacy status"
+         },
+         "binding": {
+          "kind": "value",
+          "value": {
+           "ref": {
+            "ref": "Literate",
+            "label": "Literate"
+           },
+           "value_kind": "enum_value",
+           "time_window": null,
+           "literal": null
+          }
+         },
+         "expansion": null,
+         "summable": false
+        },
+        {
+         "key": {
+          "axis": "where",
+          "property": null,
+          "label": "place"
+         },
+         "binding": {
+          "kind": "unbound"
+         },
+         "expansion": null,
+         "summable": false
+        },
+        {
+         "key": {
+          "axis": "when",
+          "property": null,
+          "label": "time window"
+         },
+         "binding": {
+          "kind": "unbound"
+         },
+         "expansion": null,
+         "summable": false
+        },
+        {
+         "key": {
+          "axis": "source",
+          "property": null,
+          "label": "data source"
+         },
+         "binding": {
+          "kind": "unbound"
+         },
+         "expansion": null,
+         "summable": false
+        }
+       ],
+       "inapplicable_slots": [],
+       "unresolved_slots": [],
+       "stat_vars": {
+        "member_count": 0,
+        "member_count_exact": false,
+        "served_count": null,
+        "data_date_range": null
+       },
+       "entities": [],
+       "entity_groups": null,
+       "coverage": {
+        "kind": "bare",
+        "has_data": false,
+        "window": null
+       },
+       "headline": null,
+       "download": null,
+       "coverage_stamp": null,
+       "scope": {
+        "axis": "observationAbout",
+        "members": []
+       },
+       "facets": {},
+       "observations": null,
+       "slot_options": [
+        {
+         "key": {
+          "axis": "how",
+          "property": {
+           "ref": "literacyStatus",
+           "label": "literacyStatus"
+          },
+          "label": "literacy status"
+         },
+         "options": [
+          {
+           "value": {
+            "ref": {
+             "ref": "Literate",
+             "label": "Literate"
+            },
+            "value_kind": "enum_value",
+            "time_window": null,
+            "literal": null
+           },
+           "coverage": null,
+           "relation": null,
+           "parent": null,
+           "member_count": null,
+           "served_rows": null,
+           "served_rows_exact": null,
+           "party_kind": null
+          }
+         ],
+         "truncated": true,
+         "source": "observed"
+        }
+       ],
+       "entity_options": [],
+       "facet_options": [],
+       "rendered_sentence": "Population: years 10 onwards, literate (as fraction of count person 10 or more years).",
+       "sentence_plan": [
+        {
+         "kind": "slot",
+         "text": "",
+         "axis": "how",
+         "segment": "heading",
+         "property_dcid": "age",
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": "how:age",
+         "entity_refs": [],
+         "states": [],
+         "distinguishes": null,
+         "part_index": null
+        },
+        {
+         "kind": "slot",
+         "text": "Population: years 10 onwards, literate (as fraction of count person 10 or more years)",
+         "axis": "what",
+         "segment": "heading",
+         "property_dcid": null,
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": null,
+         "entity_refs": [],
+         "states": [
+          "how:age",
+          "how:literacyStatus"
+         ],
+         "distinguishes": null,
+         "part_index": null
+        },
+        {
+         "kind": "slot",
+         "text": "",
+         "axis": "how",
+         "segment": "heading",
+         "property_dcid": "literacyStatus",
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": "how:literacyStatus",
+         "entity_refs": [],
+         "states": [],
+         "distinguishes": null,
+         "part_index": null
+        },
+        {
+         "kind": "slot",
+         "text": "",
+         "axis": "where",
+         "segment": "heading",
+         "property_dcid": null,
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": "where:",
+         "entity_refs": [],
+         "states": [],
+         "distinguishes": null,
+         "part_index": null
+        },
+        {
+         "kind": "slot",
+         "text": "",
+         "axis": "when",
+         "segment": "heading",
+         "property_dcid": null,
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": "when:",
+         "entity_refs": [],
+         "states": [],
+         "distinguishes": null,
+         "part_index": null
+        },
+        {
+         "kind": "text",
+         "text": ".",
+         "axis": null,
+         "segment": "heading",
+         "property_dcid": null,
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": null,
+         "entity_refs": [],
+         "states": [],
+         "distinguishes": null,
+         "part_index": null
+        },
+        {
+         "kind": "slot",
+         "text": "",
+         "axis": "source",
+         "segment": "byline",
+         "property_dcid": null,
+         "role": null,
+         "entity_choice": null,
+         "binding_ref": "source:",
+         "entity_refs": [],
+         "states": [],
+         "distinguishes": null,
+         "part_index": null
+        }
+       ],
+       "trace": {
+        "resolved_entities": [],
+        "resolved_sources": [],
+        "slot_filters": [
+         {
+          "key": {
+           "axis": "how",
+           "property": {
+            "ref": "age",
+            "label": "age"
+           },
+           "label": "age"
+          },
+          "binding_kind": "value",
+          "refs": [
+           {
+            "ref": "Years10Onwards",
+            "label": "Years10Onwards"
+           }
+          ],
+          "provenance": "binder"
+         },
+         {
+          "key": {
+           "axis": "how",
+           "property": {
+            "ref": "literacyStatus",
+            "label": "literacyStatus"
+           },
+           "label": "literacy status"
+          },
+          "binding_kind": "value",
+          "refs": [
+           {
+            "ref": "Literate",
+            "label": "Literate"
+           }
+          ],
+          "provenance": "binder"
+         },
+         {
+          "key": {
+           "axis": "where",
+           "property": null,
+           "label": "place"
+          },
+          "binding_kind": "unbound",
+          "refs": [],
+          "provenance": "binder"
+         },
+         {
+          "key": {
+           "axis": "when",
+           "property": null,
+           "label": "time window"
+          },
+          "binding_kind": "unbound",
+          "refs": [],
+          "provenance": "binder"
+         },
+         {
+          "key": {
+           "axis": "source",
+           "property": null,
+           "label": "data source"
+          },
+          "binding_kind": "unbound",
+          "refs": [],
+          "provenance": "binder"
+         }
+        ],
+        "query_qualifiers": [
+         {
+          "text": "female",
+          "named": [],
+          "slot": null,
+          "disposition": "no_vocabulary",
+          "start": 0,
+          "end": 6,
+          "evidence": null,
+          "operation": null,
+          "selected": [],
+          "held_by": []
+         },
+         {
+          "text": "urban",
+          "named": [],
+          "slot": null,
+          "disposition": "no_vocabulary",
+          "start": 7,
+          "end": 12,
+          "evidence": null,
+          "operation": null,
+          "selected": [],
+          "held_by": []
+         }
+        ],
+        "requested_window": null,
+        "capability_version": "cap_a6ad8cf67663bd15",
+        "default_reading": {
+         "applied": true,
+         "removed_stat_vars": []
+        },
+        "stated_form": null,
+        "conversion": null
+       },
+       "confidence": null,
+       "basis": null,
+       "available_at_place": null,
+       "equivalent_readings": null,
+       "skills": null,
+       "alternative_measures": null,
+       "measure_label": null,
+       "measure_label_axes": [],
+       "measure_axis_values": [],
+       "concept_label": null,
+       "published_tables": null,
+       "related_group": null,
+       "related_measures": null,
+       "open_axis_facts": null,
+       "role_axis_facts": null,
+       "unit_conversion": null,
+       "scope_choices": null
+      }
+     },
+     "alternate_match": null,
+     "elected_count": 1,
+     "entity_terms": [],
+     "ambiguous_entities": [],
+     "source_terms": [],
+     "ambiguous_sources": [],
+     "unit_alternatives": null,
+     "unbound_qualifiers": [
+      {
+       "text": "female",
+       "named": [],
+       "slot": null,
+       "disposition": "no_vocabulary",
+       "start": 0,
+       "end": 6,
+       "evidence": null,
+       "operation": null,
+       "selected": [],
+       "held_by": []
+      },
+      {
+       "text": "urban",
+       "named": [],
+       "slot": null,
+       "disposition": "no_vocabulary",
+       "start": 7,
+       "end": 12,
+       "evidence": null,
+       "operation": null,
+       "selected": [],
+       "held_by": []
+      }
+     ],
+     "denominator": null,
+     "options": []
+    }
+   }
+  ],
+  "rendered_sentence": "\"female\" and \"urban\" are not a distinction this data records. Try the question without them.",
+  "sentence_plan": [
+   {
+    "kind": "text",
+    "text": "\"female\" and \"urban\" are not a distinction this data records. Try the question without them.",
+    "axis": null,
+    "segment": "heading",
+    "property_dcid": null,
+    "role": null,
+    "entity_choice": null,
+    "binding_ref": null,
+    "entity_refs": [],
+    "states": [],
+    "distinguishes": null,
+    "part_index": 0
+   }
+  ],
+  "skills": {},
+  "status": "no_data"
+ },
+ "reasks": []
+}

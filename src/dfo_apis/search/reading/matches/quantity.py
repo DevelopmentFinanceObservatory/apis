@@ -373,6 +373,39 @@ _FORM_WORDING_RES = (
 )
 
 
+# The ratio wording `without_ratio` leaves out: a per-head phrase, and a share of a base that
+# closes the text ("as a share of GNI", "as % of GDP").
+_PER_HEAD_PHRASE_RE = re.compile(
+    r"\bper[\s-]+(?:" + "|".join(_PER_HEAD_NOUNS) + r")\b|/\s*capita\b", re.IGNORECASE
+)
+_CLOSING_SHARE_RE = re.compile(
+    r"\bas\s+(?:(?:an?|the)\s+)?(?:%|(?:shares?|percent(?:ages?)?|proportions?)\b)\s+of\s+"
+    r"(?P<base>.*)$",
+    re.IGNORECASE,
+)
+
+
+_FURTHER_CONDITION_RE = re.compile(r"\b(?:for|to|from|in|by|on)\b", re.IGNORECASE)
+
+
+def names_ratio(text: str) -> bool:
+    """Whether `text` names a normalised form (`query_normalisation`)."""
+    return bool(query_normalisation(text, strong=True))
+
+
+def without_ratio(text: str) -> str | None:
+    """The measure `text` names without the ratio it asks for: "ODA" for "ODA per capita" and
+    for "ODA as a share of GNI". `None` when the words left still name a form or name no
+    measure, as with "share of GNI", and when a further condition follows what a share is of
+    ("ODA as a share of GNI for health"), which the measure would lose."""
+    share = _CLOSING_SHARE_RE.search(text)
+    if share is not None and _FURTHER_CONDITION_RE.search(share["base"]):
+        return None
+    left = _CLOSING_SHARE_RE.sub(" ", _PER_HEAD_PHRASE_RE.sub(" ", text))
+    left = " ".join(re.sub(r"\(\s*\)", " ", left).split()).strip(" ,-")
+    return None if left == text or names_ratio(left) or names_only_form(left) else left
+
+
 def names_only_form(text: str) -> bool:
     """Whether `text` has no word beyond the wording `query_normalisation` reads as a
     form and function words (`FUNCTION_WORDS`): "ratio", "a share of", "per capita" and

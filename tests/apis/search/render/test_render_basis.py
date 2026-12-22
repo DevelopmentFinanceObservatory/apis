@@ -314,6 +314,12 @@ def test_a_ratio_token_states_the_unit_only_when_it_names_it(unit, states):
             id="share-of-the-recipients-own-total",
         ),
         pytest.param(
+            _ref("Count_Person", "Person count"),
+            {**_unit("USDollar", "US dollar"), **_provenance("provenance/OECDDAC2A")},
+            "Debt service per head of the recipient's population. US dollars.",
+            id="per-head-of-the-recipients-own-population",
+        ),
+        pytest.param(
             _GNI,
             {
                 **_unit("Percent", "Percent"),

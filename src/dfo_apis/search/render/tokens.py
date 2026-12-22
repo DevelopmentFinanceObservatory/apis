@@ -145,7 +145,7 @@ def _layout(heading: Heading, *, period: bool) -> tuple[list[SentenceToken], lis
     if heading.lead is not None:
         mark("lead", heading.lead)
         tokens.append(_role_token(heading.lead))
-        tokens.append(text_token(_possessive_suffix(heading.lead.text)))
+        tokens.append(text_token(possessive_suffix(heading.lead.text)))
     for value in heading.modifiers:
         mark("modifier")
         _append_body_token(tokens, _how_token(value))
@@ -286,7 +286,7 @@ def _how_token(value: HowValue) -> SentenceToken:
     return SentenceToken(kind="slot", text=value.text, axis="how", property_dcid=value.property)
 
 
-def _possessive_suffix(name: str) -> str:
+def possessive_suffix(name: str) -> str:
     """Return the possessive ending for ``name``: "'" after a final s, else "'s"."""
     return "'" if name.endswith("s") else "'s"
 
