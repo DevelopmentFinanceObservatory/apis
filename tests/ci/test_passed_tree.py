@@ -487,34 +487,39 @@ def test_the_record_names_the_success_of_every_suite_job():
 
 
 @pytest.mark.parametrize(
-    ("passed", "shards", "extras", "packages", "code"),
+    ("passed", "shards", "extras", "live", "packages", "code"),
     [
-        ("true", "skipped", "skipped", "skipped", 0),
-        ("false", "success", "success", "success", 0),
-        ("false", "success", "success", "failure", 1),
-        ("false", "success", "success", "skipped", 1),
-        ("true", "skipped", "skipped", "failure", 1),
-        ("false", "failure", "success", "success", 1),
-        ("false", "cancelled", "success", "success", 1),
-        ("", "skipped", "success", "success", 1),
-        ("", "success", "success", "success", 0),
-        ("true", "failure", "skipped", "skipped", 1),
-        ("false", "success", "failure", "success", 1),
-        ("false", "success", "cancelled", "success", 1),
-        ("false", "success", "skipped", "success", 1),
-        ("", "success", "skipped", "success", 1),
-        ("true", "skipped", "failure", "skipped", 1),
-        ("true", "skipped", "success", "skipped", 1),
+        ("true", "skipped", "skipped", "skipped", "skipped", 0),
+        ("false", "success", "success", "success", "success", 0),
+        ("false", "success", "success", "success", "failure", 1),
+        ("false", "success", "success", "success", "skipped", 1),
+        ("true", "skipped", "skipped", "skipped", "failure", 1),
+        ("false", "failure", "success", "success", "success", 1),
+        ("false", "cancelled", "success", "success", "success", 1),
+        ("", "skipped", "success", "success", "success", 1),
+        ("", "success", "success", "success", "success", 0),
+        ("true", "failure", "skipped", "skipped", "skipped", 1),
+        ("false", "success", "failure", "success", "success", 1),
+        ("false", "success", "cancelled", "success", "success", 1),
+        ("false", "success", "skipped", "success", "success", 1),
+        ("", "success", "skipped", "success", "success", 1),
+        ("true", "skipped", "failure", "skipped", "skipped", 1),
+        ("true", "skipped", "success", "skipped", "skipped", 1),
+        ("false", "success", "success", "failure", "success", 1),
+        ("false", "success", "success", "cancelled", "success", 1),
+        ("", "success", "success", "skipped", "success", 1),
+        ("true", "skipped", "skipped", "failure", "skipped", 1),
     ],
 )
 def test_the_test_check_passes_on_passing_jobs_or_a_record(
-    passed: str, shards: str, extras: str, packages: str, code: int
+    passed: str, shards: str, extras: str, live: str, packages: str, code: int
 ):
     step = _JOBS["test"]["steps"][0]
     assert step["env"] == {
         "PASSED": "${{ needs.passed-tree.outputs.passed }}",
         "SHARDS": "${{ needs.test-shard.result }}",
         "EXTRAS": "${{ needs.test-extras.result }}",
+        "LIVE": "${{ needs.live-stores.result }}",
         "PACKAGES": "${{ needs.package-install.result }}",
     }
 
@@ -525,6 +530,7 @@ def test_the_test_check_passes_on_passing_jobs_or_a_record(
             "PASSED": passed,
             "SHARDS": shards,
             "EXTRAS": extras,
+            "LIVE": live,
             "PACKAGES": packages,
         },
         capture_output=True,

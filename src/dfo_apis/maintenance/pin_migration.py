@@ -135,6 +135,7 @@ from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
 from dfo_apis.maintenance.run_outcome import RunOutcome, shortfall_codes
+from dfo_apis.maintenance.served_release import bind_served_release
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.presentation.frames.pins import (
     PRESENTATION_PIN_REFERENCE_KIND,
@@ -1026,12 +1027,14 @@ def register_working(
 
 def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | None = None) -> int:
     """Run `migrate_pins` over the runtime store, the pinned bucket and Presentation's
-    components, once, when Presentation switches to v2 ids. Writes one
+    components, once, when Presentation switches to v2 ids. The whole run reads the one graph
+    release the process serves when it starts (`served_release.bind_served_release`). Writes one
     `datasets_pin_unmigrated` `WARNING` line per skipped pin with its outcome and evidence, the
     accepted and refused lines of its `RunOutcome` (`RunOutcome.emit_shortfalls`), then one
     `datasets_pins_migrated` line with the counts, `dry_run` and the outcome's fields. Exits 1
     for unreadable settings, identity version 2 off, an `accept_shortfalls` code outside
-    `run_outcome.ACCEPTABLE_SHORTFALLS`, or a migration that raised, with one
+    `run_outcome.ACCEPTABLE_SHORTFALLS`, no graph release to open
+    (`served_release.RELEASE_UNAVAILABLE`), or a migration that raised, with one
     `datasets_maintenance_failed` line, and, after the summary line, for any failure
     (`FAILED`), any skip outside `OUT_OF_SCOPE` that `accept_shortfalls` does not name, or a
     refusal (`NO_PINS`, `ID_MAP_EMPTY`, `run_outcome.NOTHING_PROVEN`). Exits 0 only when every
@@ -1049,6 +1052,8 @@ def migrate_pins_command(*, dry_run: bool, accept_shortfalls: Sequence[str] | No
         emit("datasets_maintenance_failed", severity="ERROR", task="migrate-pins", error=str(exc))
         return 1
     with ExitStack() as stores:
+        if not bind_served_release(stores, task="migrate-pins"):
+            return 1
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         presentation = LivePresentationStore(

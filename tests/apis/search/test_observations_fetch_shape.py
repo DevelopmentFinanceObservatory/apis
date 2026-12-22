@@ -15,6 +15,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -392,9 +393,9 @@ def test_build_observations_same_date_across_facets_never_double_reports():
     assert observations.total_obs == 3
 
 
-def test_build_observations_fails_open_on_graph_error():
-    """A Search-native graph error (the label-lookup batch) fails open even
-    once every pair's own materialise fetch already succeeded."""
+def test_a_lost_label_read_keeps_the_figures_under_their_dcids():
+    """Every pair's own fetch succeeded, so a graph that then answers no label costs the
+    names alone: the figures stand, and the lost read is noted, so no cache stores them."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [
@@ -408,24 +409,25 @@ def test_build_observations_fails_open_on_graph_error():
             ],
         }
     )
-    observations, warn = build_observations_planned(
-        ["Count_Person"],
-        {"observationAbout": ["country/IND"]},
-        graph=FakeGraph(raise_on_call=True),
-        materialise_graph=materialise_graph,
-        materialise_sdmx=materialise_sdmx,
-        coverage=empty_coverage_snapshot(),
-    )
-    assert observations.series == []
-    assert observations.omitted is not None
-    assert observations.omitted.reason == "observations_probe_failed"
-    assert warn is not None
-    assert warn.code == "observations_probe_failed"
+    with recording_degraded_reads() as lost:
+        observations, warn = build_observations_planned(
+            ["Count_Person"],
+            {"observationAbout": ["country/IND"]},
+            graph=FakeGraph(raise_on_call=True),
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            coverage=empty_coverage_snapshot(),
+        )
+    assert (observations.omitted, warn) == (None, None)
+    (series,) = observations.series
+    assert [(e.ref, e.label) for e in series.entities] == [("country/IND", None)]
+    assert [(p.date, p.value) for p in series.points] == [("2020", 1.0)]
+    assert lost.degraded
 
 
 def test_build_observations_non_infra_error_propagates():
-    """GraphInfraError degrades to the observations_probe_failed warning. Any
-    other exception in the label-lookup logic propagates unchanged."""
+    """A lost label read costs the names alone. Any other exception in the label-lookup
+    logic propagates unchanged."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
             "Count_Person|country/IND": [

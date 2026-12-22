@@ -243,7 +243,9 @@ rerun writes nothing for a pin already migrated. A Presentation component's v1 r
 after the run ends its `hold` row on the kept version too. While a live v1 reference names the
 old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
 reads the two bucket settings, the
-runtime database settings and Presentation's database settings.
+runtime database settings, Presentation's database settings and the served graph release. It
+opens the release once, before the database, and with none to open it exits 1 with one
+`datasets_maintenance_failed` line whose `reason` is `graph_release_unavailable`.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by
@@ -280,7 +282,8 @@ passed no pair, or a refusal of the gate's stands (`inventory_empty`, `id_map_em
 `nothing_proven`). `--accept-shortfall` takes the list the gate and `migrate-pins` take.
 `--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
 for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
-read on that bucket.
+read on that bucket. It opens the served graph release once at its start, and with none to open
+it exits 1 as `admin migrate-pins` does.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after
