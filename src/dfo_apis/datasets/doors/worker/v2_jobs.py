@@ -171,6 +171,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     JobKind,
     JobStore,
     problem_for,
+    rebuild_mode,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
@@ -981,6 +982,26 @@ def input_versions(
     return versions
 
 
+def _fresh_latest(dataset_id: str, *, store: DatasetStore) -> v2_versions.Version | None:
+    """The latest version of `dataset_id` while a build that follows the dataset reads it as it
+    stands: unexpired, not withdrawn, and with a fresh head. `None` when that build asks for a
+    new one."""
+    serving = ServingRelease.of(current_release())
+    with store.transaction() as tx:
+        head = v2_versions.get_head(tx, dataset_id)
+        if head is None or head.dataset.latest_version is None:
+            return None
+        now = v2_versions.database_now(tx)
+        latest = v2_versions.get_version(tx, head.dataset.latest_version)
+        fresh = (
+            latest is not None
+            and (latest.expires_at is None or latest.expires_at > now)
+            and v2_versions.get_withdrawal(tx, latest.version_id) is None
+            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
+        )
+    return latest if fresh else None
+
+
 def _followed_version(
     dataset_id: str,
     *,
@@ -990,25 +1011,8 @@ def _followed_version(
     services: BuildServices,
     stop: InlineStop | None,
 ) -> InputVersion:
-    release = current_release()
-    serving = ServingRelease.of(release)
-    with services.store.transaction() as tx:
-        head = v2_versions.get_head(tx, dataset_id)
-        now = v2_versions.database_now(tx)
-        latest = (
-            None
-            if head is None or head.dataset.latest_version is None
-            else v2_versions.get_version(tx, head.dataset.latest_version)
-        )
-        fresh = (
-            head is not None
-            and latest is not None
-            and (latest.expires_at is None or latest.expires_at > now)
-            and v2_versions.get_withdrawal(tx, latest.version_id) is None
-            and dataset_stale_reason(tx, head, serving=serving, now=now) is None
-        )
-    if fresh:
-        assert latest is not None
+    latest = _fresh_latest(dataset_id, store=services.store)
+    if latest is not None:
         return InputVersion(dataset_id=dataset_id, version_id=latest.version_id)
     built = _input_build(
         dataset_id,
@@ -1160,6 +1164,43 @@ def tree_estimate(
             )
         )
     return _inputs_estimate(_estimated_inputs(derived, recorded), deps=deps, store=store)
+
+
+def input_builds(
+    dataset_id: str,
+    *,
+    deps: DefinitionDeps,
+    store: DatasetStore,
+    recorded: v2_versions.Version | None = None,
+) -> set[tuple[str, str]]:
+    """The dataset and mode of each build that a build of `dataset_id`, or a rebuild of
+    `recorded`, may wait on, through nested derived inputs: the `latest` of a followed input
+    with no fresh version (`_fresh_latest`), and the rebuild of a fixed input that has expired.
+    An input read as it stands adds nothing. Empty for a base dataset."""
+    found: set[tuple[str, str]] = set()
+
+    def walk(dataset_id: str, recorded: v2_versions.Version | None) -> None:
+        derived = _build_definition(dataset_id, deps=deps, store=store)
+        if derived is None:
+            return
+        for value in _estimated_inputs(derived, recorded).values():
+            if isinstance(value, str):
+                if _fresh_latest(value, store=store) is not None:
+                    continue
+                build, row = (value, "latest"), None
+            else:
+                with store.transaction() as tx:
+                    row = v2_versions.get_version(tx, value["version"])
+                    now = v2_versions.database_now(tx)
+                if row is None or row.expires_at is None or row.expires_at > now:
+                    continue
+                build = (row.dataset_id, rebuild_mode(row.version_id))
+            if build not in found:
+                found.add(build)
+                walk(build[0], row)
+
+    walk(dataset_id, recorded)
+    return found
 
 
 def _inputs_estimate(
@@ -1537,6 +1578,7 @@ __all__ = [
     "JobRunner",
     "TreeEstimate",
     "ceiling_problem",
+    "input_builds",
     "job_problem",
     "licence_problem",
     "limit_problem",

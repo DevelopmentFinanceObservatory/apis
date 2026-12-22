@@ -59,8 +59,9 @@
    open-wait room, answers `503 capacity_exhausted`.
 5. The job of the join key (`LiveJobStore.create_or_join`): the dataset, the mode (`latest`, or
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
-   job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
-   that joins a live job is never refused by that cap. A job stores no tier: callers of every
+   job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs besides
+   those the build waits on (`v2_jobs.input_builds`), and one that joins a live job is never
+   refused by that cap. A job stores no tier: callers of every
    tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
@@ -109,7 +110,7 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Literal
@@ -130,6 +131,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     CEILING_ROWS,
     InlineStop,
     TreeEstimate,
+    input_builds,
     job_problem,
     limit_problem,
     not_buildable_problem,
@@ -387,6 +389,7 @@ def _job_for(
     dataset_id: str,
     mode: str,
     cost: TreeEstimate,
+    input_needs: Callable[[], Collection[tuple[str, str]]],
     caller: V2Caller,
     priority: Priority,
     wait_deadline: float | None,
@@ -395,6 +398,7 @@ def _job_for(
     """Create or join the job of the key, start or dispatch a new one, and recover a joined
     one. A build runs inline only for a request that waits until the `time.monotonic`
     `wait_deadline`. `wait_declined` says the request asked for no wait (`Prefer: wait=0`).
+    `input_needs` reads the input builds a worker job may wait on.
     Runs under the request scope, in a worker thread."""
     budget = not cost.uncounted and within_sync_budget(
         cost.estimate,
@@ -425,6 +429,8 @@ def _job_for(
                 runtime, dataset_id=dataset_id, mode=mode, budget=budget, declined=wait_declined
             )
             return joined, None
+        # Only a worker insert meets the caller's queue cap.
+        needs = () if inline else input_needs()
         try:
             job, inserted = runtime.job_store.create_or_join(
                 kind="build",
@@ -435,6 +441,7 @@ def _job_for(
                 inline=inline,
                 priority=priority,
                 caller=caller.key,
+                needs=needs,
             )
         except OperationBacklogFull:
             raise ProblemError(
@@ -591,6 +598,13 @@ def _admitted_job(
             dataset_id=dataset_id,
             mode=mode,
             cost=cost,
+            input_needs=partial(
+                input_builds,
+                dataset_id,
+                deps=runtime.definition_deps(),
+                store=runtime.store,
+                recorded=recorded,
+            ),
             caller=caller,
             priority=priority,
             wait_deadline=wait_deadline,

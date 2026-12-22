@@ -46,15 +46,16 @@ the v1 backlog lock and counts every live row, v1 and v2, and every v2 row, inli
 included, is a live row in the counts v1 takes. An inline insert is not refused on the worker
 backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
-lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them, and a worker request reads its key again once it has the lock, so one that lost the
+lock, less the jobs its own build needs. Only an insert counts against either cap: a request
+that joins a live job is never refused by them, and a worker request reads its key again once it has the lock, so one that lost the
 race to a same-key insert joins that job. The hand-off of an inline job to the worker
 (`hand_off`) meets both caps as a worker insert does, and fails the job at its attempt when it
 is over one. The caller cap is the starting caller's, so a job failed at it reads as that
 caller's `429` to that caller alone, and as a retryable `503` to any caller that joined it
-(`problem_for`). A job handed off to wait on an input's job does not count that job, nor any
-that one waits on in turn (`_queued_jobs`). A queued job makes v1's move facts sweep yield (`foreground_waiting`) only at
-`foreground` priority.
+(`problem_for`). Neither count takes in the live jobs of the build's own inputs (`needs`, or the
+job a hand-off waits on), nor any that those wait on in turn (`_queued_jobs`), since the build
+cannot run without them. A queued job makes v1's move facts sweep yield (`foreground_waiting`)
+only at `foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
 at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
@@ -971,6 +972,7 @@ class JobStore(Protocol):
         priority: JobPriority = "foreground",
         caller: str | None = None,
         options: Mapping[str, object] | None = None,
+        needs: Collection[tuple[str, str]] = (),
     ) -> tuple[Job, bool]: ...
 
     def defer(
@@ -1049,6 +1051,7 @@ class LiveJobStore:
         priority: JobPriority = "foreground",
         caller: str | None = None,
         options: Mapping[str, object] | None = None,
+        needs: Collection[tuple[str, str]] = (),
     ) -> tuple[Job, bool]:
         """Returns the non-terminal job of this key, or inserts a new one, with whether this
         call wrote it for the caller to start or dispatch. An inline job starts `running` at
@@ -1056,7 +1059,9 @@ class LiveJobStore:
         `background` priority raises it to `foreground` (`_raise_to_foreground`) and counts as
         a write. A worker job starts `pending` with no dispatch, and its insert raises
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
-        when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
+        when `caller` already has `CALLER_QUEUED_MAX` queued jobs besides those the build waits
+        on: the live jobs of `needs`, the dataset and mode of each input build it may ask for,
+        and the jobs those wait on. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job. A new row stores
         `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
@@ -1078,7 +1083,10 @@ class LiveJobStore:
                         return self._joined(tx, clock, found, priority=priority)
                     if not inline:
                         self._check_backlog(tx, clock)
-                        if caller is not None and (full := _caller_queue_full(tx, caller)):
+                        needed = _live_job_ids(tx, needs, kind=kind, build_rule=build_rule)
+                        if caller is not None and (
+                            full := _caller_queue_full(tx, caller, needed=needed)
+                        ):
                             return full
                     inserted = self._insert(
                         tx,
@@ -1395,7 +1403,7 @@ class LiveJobStore:
             except OperationBacklogFull:
                 return fail_job(tx, job_id=id, attempt=attempt, problem=BACKLOG_FULL, at=clock)
             if current.caller is not None and _caller_queue_full(
-                tx, current.caller, waiting_on=waiting_on
+                tx, current.caller, needed=() if waiting_on is None else (waiting_on,)
             ):
                 return fail_job(tx, job_id=id, attempt=attempt, problem=CALLER_QUEUE_FULL, at=clock)
             return self._settle(
@@ -1727,18 +1735,37 @@ def _raise_to_foreground(
     )
 
 
-def _queued_jobs(tx: Transaction, caller: str, *, waiting_on: str | None = None) -> int:
-    """How many queued jobs `caller` has, leaving out the job `waiting_on` and every job it
-    waits on, directly or through others."""
+def _live_job_ids(
+    tx: Transaction, needs: Collection[tuple[str, str]], *, kind: JobKind, build_rule: str
+) -> list[str]:
+    """The ids of the live jobs of `needs`, each a dataset and mode."""
+    if not needs:
+        return []
+    keys = [
+        (dataset, job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule))
+        for dataset, mode in needs
+    ]
+    rows = tx.fetch_all(
+        "SELECT id FROM datasets.operation "
+        "JOIN unnest(%s::text[], %s::text[]) AS k(d, f) ON dataset = k.d AND fingerprint = k.f "
+        f"WHERE {_NON_TERMINAL}",
+        ([dataset for dataset, _ in keys], [fingerprint for _, fingerprint in keys]),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def _queued_jobs(tx: Transaction, caller: str, *, needed: Collection[str] = ()) -> int:
+    """How many queued jobs `caller` has, leaving out the jobs `needed` and every job they
+    wait on, directly or through others."""
     row = tx.fetch_one(
         "WITH RECURSIVE needed AS ("
-        "SELECT id, waiting_on FROM datasets.operation WHERE id = %s "
+        "SELECT id, waiting_on FROM datasets.operation WHERE id = ANY(%s) "
         "UNION SELECT o.id, o.waiting_on FROM datasets.operation o "
         "JOIN needed n ON o.id = n.waiting_on) "
         "SELECT count(*) AS n FROM datasets.operation "
         f"WHERE {_V2} AND state = 'pending' AND caller = %s "
         "AND id NOT IN (SELECT id FROM needed)",
-        (waiting_on, caller),
+        (list(needed), caller),
     )
     return cast(int, row["n"]) if row is not None else 0
 
@@ -1759,12 +1786,12 @@ def problem_for(job: Job, caller: str | None) -> Mapping[str, object] | None:
 
 
 def _caller_queue_full(
-    tx: Transaction, caller: str, *, waiting_on: str | None = None
+    tx: Transaction, caller: str, *, needed: Collection[str]
 ) -> CallerQueueFull | None:
     """The refusal of a new worker job for `caller` at the cap, for a job that waits on
-    `waiting_on` when it names one (`_queued_jobs`). Runs under the backlog lock
+    the jobs `needed` (`_queued_jobs`). Runs under the backlog lock
     `_check_backlog` takes, so concurrent inserts for one caller cannot pass the cap together."""
-    queued = _queued_jobs(tx, caller, waiting_on=waiting_on)
+    queued = _queued_jobs(tx, caller, needed=needed)
     if queued >= CALLER_QUEUED_MAX:
         return CallerQueueFull(queued=queued, limit=CALLER_QUEUED_MAX)
     return None

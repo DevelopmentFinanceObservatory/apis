@@ -32,7 +32,11 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
-from dfo_apis.datasets.serving.operations.jobs import CALLER_QUEUED_MAX, JOB_MAX_ATTEMPTS
+from dfo_apis.datasets.serving.operations.jobs import (
+    CALLER_QUEUED_MAX,
+    JOB_MAX_ATTEMPTS,
+    rebuild_mode,
+)
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -1098,12 +1102,12 @@ def test_a_derived_job_frees_its_slot_while_another_callers_input_build_runs(rig
     assert rig.runtime.job_store.get(input_job.id).state == "pending"
 
 
-def _queued(rig, dataset_id: str, caller: str):
+def _queued(rig, dataset_id: str, caller: str, *, mode: str = "latest"):
     """A worker build of `dataset_id` that `caller` queued."""
     job, inserted = rig.runtime.job_store.create_or_join(
         kind="build",
         dataset=dataset_id,
-        mode="latest",
+        mode=mode,
         build_rule=rig.runtime.build_rule,
         estimate=Estimate(rows=1, requests=1),
         inline=False,
@@ -1640,6 +1644,72 @@ def test_a_derived_build_deferred_for_its_input_meets_its_callers_queue_cap(rig)
     assert _sql("SELECT state FROM datasets.operation WHERE dataset = %s", following) == [
         ("failed",)
     ]
+
+
+def _asked_of_the_worker(rig, dataset_id: str):
+    return rig.client.post(
+        f"/v2/datasets/{dataset_id}/versions",
+        content="{}",
+        headers={**_JSON, **_SIGNED_IN, "Prefer": "wait=0"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("tree", "others", "status"),
+    [
+        ("followed", CALLER_QUEUED_MAX - 1, 202),
+        ("followed", CALLER_QUEUED_MAX, 429),
+        ("nested", CALLER_QUEUED_MAX - 1, 202),
+        ("nested", CALLER_QUEUED_MAX, 429),
+        ("expired", CALLER_QUEUED_MAX - 1, 202),
+        ("expired", CALLER_QUEUED_MAX, 429),
+        # The build reads its fresh input as it stands, so the queued job counts too.
+        ("fresh", CALLER_QUEUED_MAX - 1, 429),
+    ],
+)
+def test_a_build_sent_to_the_worker_leaves_its_queued_input_out_of_its_callers_cap(
+    rig, tree, others, status
+):
+    """`others` queued jobs are of datasets the build does not read, and still count."""
+    base, caller = _base(rig), _SIGNED_IN["x-dfo-caller"]
+    mode = "latest"
+    if tree == "expired":
+        assert _build(rig, base).status_code == 201
+        first = _latest(rig, base)
+        derived = _fixed_derive(rig, (base, first))
+        _sql(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+            first,
+        )
+        mode = rebuild_mode(first)
+    else:
+        derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+        if tree == "fresh":
+            assert _build(rig, derived).status_code == 201
+        if tree != "followed":
+            derived = _derived(rig, {"inputs": {"in": derived}, "steps": [_rank("in")]})
+    needed = _queued(rig, base, "user:" + "d" * 32, mode=mode)
+    for n in range(others):
+        _queued(rig, f"spec_{n:032d}", caller)
+    _sql("UPDATE datasets.operation SET caller = %s WHERE id = %s", caller, needed.id)
+
+    answer = _asked_of_the_worker(rig, derived)
+
+    assert answer.status_code == status, answer.text
+    assert rig.runtime.job_store.get(needed.id).status == "queued"
+
+
+def test_derived_builds_that_share_one_queued_input_still_count_against_each_other(rig):
+    base = _base(rig)
+    _queued(rig, base, _SIGNED_IN["x-dfo-caller"])
+    derived = [
+        _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", f"top{n}")]})
+        for n in range(CALLER_QUEUED_MAX + 1)
+    ]
+
+    answers = [_asked_of_the_worker(rig, dataset).status_code for dataset in derived]
+
+    assert answers == [202] * CALLER_QUEUED_MAX + [429]
 
 
 @pytest.mark.parametrize(
