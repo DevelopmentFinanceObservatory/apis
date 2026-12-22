@@ -71,7 +71,8 @@ class PartyTotalsUnsettledError(Exception):
     """A sum would add a group total to parties that may lie inside it, and those parties do
     not add up to it. `role` is the role summed, `total` the total and `total_value` its value
     in the cell `period` names. `overlapping` are the parties it may overlap there and
-    `parties_value` their sum, `None` where the total's members are not declared. Maps to the
+    `parties_value` their sum, `None` for a total on one role beside a total on another.
+    `members_known` says whether those parties are known to lie inside the total. Maps to the
     `place_levels_mixed` refusal."""
 
     def __init__(
@@ -83,6 +84,7 @@ class PartyTotalsUnsettledError(Exception):
         period: str,
         overlapping: Sequence[str],
         parties_value: float | None,
+        members_known: bool,
     ) -> None:
         self.role = role
         self.total = total
@@ -90,6 +92,7 @@ class PartyTotalsUnsettledError(Exception):
         self.period = period
         self.overlapping = tuple(overlapping)
         self.parties_value = parties_value
+        self.members_known = members_known
         super().__init__(
             f"the total {total!r} of {role!r} is summed beside {self.overlapping[:3]!r} in "
             f"{period}, which may lie inside it"
@@ -178,9 +181,8 @@ def _left_out_of(cell: Sequence[_Party], *, role: str, period: str, keyed: bool)
             total_value=total.value,
             period=period,
             overlapping=sorted(party.ref for party in overlapping),
-            parties_value=fsum(party.value for party in overlapping)
-            if held or total.is_whole
-            else None,
+            parties_value=fsum(party.value for party in overlapping),
+            members_known=held or total.is_whole,
         )
     return left_out
 
@@ -247,6 +249,7 @@ def refuse_crossed_totals(table: pa.Table, roles: Sequence[str], *, members: Par
                     period=_period(cell),
                     overlapping=(inside.ref,),
                     parties_value=None,
+                    members_known=False,
                 )
 
 

@@ -35,7 +35,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
-from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds
+from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds, ResolvedRoot
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance import conversation_export, upkeep
 from dfo_apis.maintenance import prove_ops as prove_ops_module
@@ -665,8 +665,21 @@ class _Proved(NamedTuple):
     normal_form_hash: str
 
 
-def _source(rig: Any, store: LiveDatasetStore) -> StoredVersions:
-    return StoredVersions(
+class _VersionOne(StoredVersions):
+    """A version 1 run's reader, whose roots record the party columns their request asked for."""
+
+    def resolve(self, root: Any, **options: Any) -> ResolvedRoot:
+        resolved = super().resolve(root, **options)
+        asked = {**resolved.rendering, "columns": ["party_class", "party_kind", "party_whole"]}
+        return dataclasses.replace(
+            resolved, record={**resolved.record, "options": asked}, rendering=asked
+        )
+
+
+def _source(
+    rig: Any, store: LiveDatasetStore, *, reader: type[StoredVersions] = StoredVersions
+) -> StoredVersions:
+    return reader(
         store=store,
         reads=rig.runtime.build_services.reads,
         enrichment=rig.deps.enrichment,
@@ -1049,8 +1062,8 @@ def test_a_recipe_summing_recipients_is_proven_over_the_kinds_a_build_reads(
     derive = {"identity_version": 2, "inputs": {"in0": base}, "steps": [step]}
     derived_id, _ = prepare_definition(derive, rules=rules)
     source = _source(rig, store)
-    # The version 1 run read the kinds its request asked for.
-    _, ops_id, _ = _record(store, source.reading(derive), derive, head=head, rules=rules)
+    version_one = _source(rig, store, reader=_VersionOne).reading(derive)
+    _, ops_id, _ = _record(store, version_one, derive, head=head, rules=rules)
 
     [outcome] = OpsProver(store=store, source=source, release=release, rules=rules).prove([ops_id])
 

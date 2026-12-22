@@ -235,11 +235,16 @@ def _unsettled_total(fix: Mapping[str, Any], *, word: str) -> str:
             f"In {period}, {total} may include the same amounts as {beside}, so a sum could "
             "count them twice."
         )
-    verb = "is" if count == 1 else "add up to"
+    added = f"{'is' if count == 1 else 'add up to'} {fix['parties_value']:,.10g}"
+    if not fix["members_known"]:
+        return (
+            f"In {period}, {total} is {value:,.10g}, and {beside} {added}. It is not known "
+            f"whether {total} includes {'that amount' if count == 1 else 'those amounts'}, so a "
+            "sum could count them twice."
+        )
     return (
-        f"In {period}, {total} is {value:,.10g}, and {beside} {verb} "
-        f"{fix['parties_value']:,.10g}. A sum of them all would count amounts twice, and a sum "
-        f"without {total} would not match it."
+        f"In {period}, {total} is {value:,.10g}, and {beside} {added}. A sum of them all "
+        f"would count amounts twice, and a sum without {total} would not match it."
     )
 
 

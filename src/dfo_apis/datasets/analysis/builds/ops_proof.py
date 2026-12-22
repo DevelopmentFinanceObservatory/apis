@@ -266,7 +266,8 @@ class _RecipeSource:
         """The frame of `root` with the columns its record asked for.
 
         Raises:
-            RootRenderingUnreadable: Two records read the dataset with different columns.
+            RootRenderingUnreadable: No record reads the dataset, or two read it with different
+                columns.
         """
         asked = {
             frozenset(record["options"].get("columns") or ())
@@ -277,7 +278,9 @@ class _RecipeSource:
             raise RootRenderingUnreadable(
                 spec_id=root.dataset.spec_id,
                 content_version=root.dataset.content_version,
-                reason="the recipe reads this dataset with two sets of columns",
+                reason="the recipe reads this dataset with two sets of columns"
+                if asked
+                else "no root of the recipe reads this dataset",
             )
         return self.source.asked_for(root, next(iter(asked)))
 

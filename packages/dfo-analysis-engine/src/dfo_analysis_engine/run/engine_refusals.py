@@ -364,6 +364,7 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
                 period=exc.period,
                 overlapping=exc.overlapping,
                 parties_value=exc.parties_value,
+                members_known=exc.members_known,
             )
         case ComposedUnitSumError():
             return Refusal.composed_unit_sum_unsupported(
