@@ -93,6 +93,7 @@ class FakeTransaction:
         self._record(sql)
         if sql in {
             "SELECT 1 WHERE to_regclass('presentation.v2_component_map') IS NOT NULL",
+            "SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL",
             "SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL",
         }:
             return []
@@ -615,6 +616,53 @@ class FakeTransaction:
             ]
             # Rows are appended in time order, so the slot's newest entry is its last one.
             return [{name: entries[-1][name] for name in _SERVED_FRAME_SHOWN}] if entries else []
+
+        if sql.startswith("SELECT DISTINCT slot, component_id, component_revision,"):
+            return [
+                {
+                    "slot": row["slot"],
+                    "component_id": row["component_id"],
+                    "component_revision": row["component_revision"],
+                    "dataset": row["frame_spec_id"],
+                    "version": row["frame_content_version"],
+                }
+                for (share, _), rows in s.share_slots.items()
+                for row in rows
+                if share == params[0] and row["component_id"] is not None
+            ]
+
+        if sql.startswith("SELECT card.id, card.revision, r.stored_intent -> 'frame_ref'"):
+            drawn = []
+            for component_id, revision in zip(*params, strict=True):
+                for row in s.component_revisions.get(component_id, []):
+                    frame = row["stored_intent"].get("frame_ref") or {}
+                    if revision in (None, row["revision"]):
+                        drawn.append(
+                            {
+                                "id": component_id,
+                                "revision": revision,
+                                "dataset": frame.get("spec_id"),
+                                "version": frame.get("content_version"),
+                            }
+                        )
+            return drawn
+
+        if sql.startswith(
+            "SELECT slot, frame_spec_id AS dataset, frame_content_version AS version"
+        ):
+            share_id, slots, *_ = params
+            shown = [row for row in s.served_frames if row["share_id"] == share_id]
+            for (share, _), rows in s.share_slots.items():
+                shown += rows if share == share_id else []
+            return [
+                {
+                    "slot": row["slot"],
+                    "dataset": row["frame_spec_id"],
+                    "version": row["frame_content_version"],
+                }
+                for row in shown
+                if row["slot"] in slots
+            ]
 
         if sql.startswith("SELECT f.id = (SELECT n.id FROM presentation.served_frame n"):
             share_id, slot, *shown_params = params[2:]

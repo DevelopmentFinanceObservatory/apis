@@ -1436,8 +1436,9 @@ def _search_result(
     withdrawn: overlaps.WithdrawnRows,
     shares: _SharesReport,
 ) -> str:
-    """What came of both searches, in words. It is "nothing found" only when both ran to their
-    end and named nothing, every withdrawn row was read, and every share names its versions."""
+    """What came of both searches, in words. It says "nothing found" only when both ran to their
+    end and named nothing, every withdrawn row was read, and every share names its versions. The
+    same sentence counts the public versions left out on their record."""
     counts = [
         (same.fields.get("other_versions_found"), "of the same data"),
         (some.fields.get("overlaps"), "with withdrawn rows in them"),
@@ -1462,6 +1463,11 @@ def _search_result(
         said = f"check each version named: {', '.join(found)}"
     else:
         said = "no version is named, which is no answer" if doubts else "nothing found"
+        if left_out := some.fields.get("overlaps_other_variables"):
+            said += (
+                f", and {left_out} public versions whose records name other variables only were "
+                "not compared"
+            )
     return "; ".join([said, *doubts])
 
 

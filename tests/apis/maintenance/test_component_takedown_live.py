@@ -1319,6 +1319,61 @@ def test_an_unmapped_card_gives_nothing_from_a_withdrawn_version(
     }
 
 
+@pytest.mark.parametrize("moved", [False, True], ids=["stored", "moved"])
+def test_a_slot_serves_no_rows_of_an_analysis_of_a_withdrawn_version(
+    presentation, store, copies, monkeypatch, moved
+):
+    """A slot's card is stored on an analysis computed from `_DERIVED`, or on an earlier frame of
+    the same analysis that stands, from which its live slot moved. The frame store here serves
+    every frame, so the refusal is the route's own."""
+    dataset, gone = _LATER_ANALYSIS
+    standing = "ocv_" + "9" * 32
+    with store.transaction() as tx:
+        _hold_v1_version(tx, *_ANALYSIS, roots=[(_DATASET, _OTHER), (_DATASET, _DERIVED)])
+        _hold_v1_version(tx, dataset, gone, roots=[_ANALYSIS])
+        _hold_v1_version(tx, dataset, standing, roots=[(_DATASET, _OTHER)])
+    frames = FakeFrameStore()
+    stored = standing if moved else gone
+    monkeypatch.setattr(map_fixtures, "_DATASET", dataset)
+    card = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=LivePresentationStore(store=presentation, check=refusing_withdrawn(store)),
+        release_registry=BakedReleaseRegistry(),
+        frame_ref=FrameRef(dataset, stored),
+    )
+    monkeypatch.setattr(map_fixtures, "_CARD", card.component_id)
+    map_fixtures._share(
+        presentation, "liveOneA", version=stored, mode="live" if moved else "snapshot"
+    )
+    if moved:
+        frames.put(resolved_frame=exports._frame(FrameRef(dataset, gone)))
+        with presentation.transaction() as tx:
+            tx.execute(
+                "INSERT INTO presentation.share_slot_check (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, freshness, "
+                "checked_at, next_check_at) VALUES ('liveOneA', 1, %s, 1, %s, %s, 'current', "
+                "now(), now() + interval '1 hour')",
+                (card.component_id, dataset, gone),
+            )
+
+    with _shares_client(presentation, store, frames) as client:
+
+        def rows():
+            return client.get("/api/presentation/shares/liveOneA/slots/1/data")
+
+        before = rows()
+        assert before.status_code == 200, before.text
+        assert before.json()["frame"]["content_version"] == gone
+        _takedown(store, copies, presentation)
+        after = rows()
+    if moved:
+        # The slot goes back to the frame its card is stored on.
+        assert (after.status_code, after.json()["frame"]["content_version"]) == (200, standing)
+    else:
+        assert (after.status_code, after.json()["code"]) == (404, "frame_unavailable")
+
+
 _SECOND_CARD = "cmp_second"
 
 
@@ -1441,8 +1496,11 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
             "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
             (write_token_digest(token), live),
         )
-    for share in (live, fixed, turned):
-        _set_payload(presentation, share, _HELD)
+        tx.execute("UPDATE presentation.share SET title = 'Aid rose to 55.3 million'")
+    # `fixed` has no page of its own, so its title alone states the figure.
+    held = {live: _HELD, fixed: None, turned: _HELD}
+    for share, payload in held.items():
+        _set_payload(presentation, share, payload)
     old_id = card.component_id if target == "card" else f"{live}:1"
     component = mapping.mapped_component_id(presentation, old_id)
     assert component is not None
@@ -1496,8 +1554,10 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
                     )
                 else:
                     assert reply.status_code == (200 if headers is None else 304)
-        for share in (live, fixed, turned):
-            assert page(client, share) == (_HELD_UNNAMED if share in reached else _HELD)
+        for share, payload in held.items():
+            shown = client.get(f"/api/presentation/shares/{share}").json()
+            assert (shown["title"] is None) is (share in reached)
+            assert shown["payload"] == (_HELD_UNNAMED if payload and share in reached else payload)
         replaced = client.put(
             f"/api/presentation/shares/{live}",
             json={"cards": [{"component_id": card.component_id, "revision": 1}]},
@@ -1822,6 +1882,98 @@ def _conversation(*widgets, made="cmp_unstored", **members):
         "notes": {widget["id"]: f"note of {widget['id']}" for widget in widgets},
         **members,
     }
+
+
+@pytest.mark.parametrize("by", ["takedown", "operator"])
+def test_a_page_loses_the_words_about_a_card_its_slot_was_given_before(
+    presentation, store, copies, monkeypatch, capsys, by
+):
+    """Two slots were given `_CARD` on `_DERIVED` at first: a change put another card in one and
+    emptied the other. A third was given the other card, on clean data, and served `_DERIVED`
+    later, so its title goes and the words about the card as shared stay."""
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    replaced, emptied, later = "liveOneA", "oldOneAb", "liveTwoA"
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    map_fixtures._share(presentation, replaced, version=_DERIVED, mode="live", kind="conversation")
+    map_fixtures._share(presentation, emptied, version=_DERIVED, kind="conversation")
+    component = None
+    if by == "operator":
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+        component = mapping.mapped_component_id(presentation, map_fixtures._CARD)
+    with pytest.MonkeyPatch.context() as other:
+        other.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._share(presentation, replaced, revision=2, version=_OTHER)
+        map_fixtures._share(presentation, later, version=_OTHER, mode="live", kind="conversation")
+    map_fixtures._share(presentation, emptied, revision=2, card_revision=None)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) "
+            "VALUES (%s, 1, %s, 1, %s, %s)",
+            (later, _SECOND_CARD, _DATASET, _DERIVED),
+        )
+    payload = _conversation({"id": "held", "kind": "chart", "turn": 1, "slot": 0})
+    for share_id in (replaced, emptied, later):
+        _set_payload(presentation, share_id, payload)
+
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+
+        def page(share_id):
+            return client.get(f"/api/presentation/shares/{share_id}").json()["payload"]
+
+        assert all(page(share_id) == payload for share_id in (replaced, emptied, later))
+        if by == "takedown":
+            _, named = _reported(run()[1], "datasets_version_taken_down")
+            assert named == {"text": {replaced, emptied, later}}
+            assert page(later) == payload | {"titles": {}, "notes": {}}
+        else:
+            _, line, named = _withdraw_lines(capsys, component)
+            assert (line["shares_affected"], named) == (
+                2,
+                {("text", "withheld"): {replaced, emptied}},
+            )
+            assert page(later) == payload
+        for share_id in (replaced, emptied):
+            _withheld_words(shown := page(share_id))
+            assert shown["titles"] == shown["notes"] == {}
+
+
+def test_an_operator_who_withdraws_one_slot_leaves_the_same_card_elsewhere(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """The share shows one card in two slots and keeps a stored copy of it."""
+    _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    frames = FakeFrameStore()
+    card = _stored_card(presentation, store, frames, monkeypatch, _OTHER)
+    share_id = "liveOneA"
+    map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="conversation")
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) "
+            "VALUES (%s, 1, 2, %s, 1, %s, %s)",
+            (share_id, card.component_id, _DATASET, _OTHER),
+        )
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    stored = _chat_card(
+        "stored", (_DATASET, _OTHER), ref={"component_id": card.component_id, "revision": 1}
+    )
+    slots = [{"id": f"slot{n}", "kind": "chart", "turn": 1, "slot": n - 1} for n in (1, 2)]
+    _set_payload(presentation, share_id, _conversation(*slots, stored))
+
+    component = mapping.mapped_component_id(presentation, f"{share_id}:1")
+    status, _, named = _withdraw_lines(capsys, component)
+    assert (status, named) == (
+        0,
+        {(each, "withheld"): {share_id} for each in ("slots", "text")},
+    )
+    with _shares_client(presentation, store, frames) as client:
+        path = f"/api/presentation/shares/{share_id}"
+        assert [client.get(f"{path}/slots/{n}").status_code for n in (1, 2)] == [404, 200]
+        page = client.get(path).json()["payload"]
+    _withheld_words(page)
+    assert page["widgets"] == [*slots, stored]
+    assert page["titles"].keys() == page["notes"].keys() == {"slot2", "stored"}
 
 
 def _takedown_lines(monkeypatch, capsys, store, copies, presentation):
@@ -2698,7 +2850,7 @@ def test_a_takedown_counts_the_withdrawn_rows_in_a_sibling_and_in_its_twin(
 
     def result():
         line, *_ = _others(run(dry_run=True)[1], "datasets_takedown_planned")
-        return line["shares_unnamed"], line["other_versions_result"] == "nothing found"
+        return line["shares_unnamed"], line["other_versions_result"]
 
     with store.transaction() as tx:
         tx.execute(
@@ -2712,8 +2864,24 @@ def test_a_takedown_counts_the_withdrawn_rows_in_a_sibling_and_in_its_twin(
                 "VALUES (%s, %s, now())",
                 (dataset, sibling),
             )
-    assert result() == (0, True)
+    assert result() == (0, "nothing found")
+    # A public version left out because its record names another variable is counted there.
+    third_dataset, other_variable = "spec_" + "7" * 32, "cv_" + "8" * 32
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+            "identity_digest) VALUES (%s, 'spec2', %s, '')",
+            (third_dataset, third_dataset.encode()),
+        )
+        v2_versions.insert_dataset(tx, dataset_id=third_dataset, identity_version="spec2")
+    gdp = _frame_file(["KEN"], variable=_GDP)
+    _store_v2_frame(store, copies, third_dataset, other_variable, gdp, variable=_GDP)
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+        _create_share(client, _conversation(_chat_card("c", (third_dataset, other_variable))))
+    unnamed, said = result()
+    assert (unnamed, said.startswith("nothing found, and 1 public version")) == (0, True)
     # A card that names no version may show the rows, and no search can tell.
     with _shares_client(presentation, store, FakeFrameStore()) as client:
         _create_share(client, _conversation(_chat_card("unnamed")))
-    assert result() == (1, False)
+    unnamed, said = result()
+    assert (unnamed, "nothing found" in said) == (1, False)

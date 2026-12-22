@@ -103,6 +103,7 @@ from dfo_apis.presentation.store.v2_components import (
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
     removed_by_operator,
+    slots_removed_by_operator,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -114,6 +115,7 @@ __all__ = [
     "MINT_ATTEMPTS",
     "CardRevision",
     "Freshness",
+    "HeldCard",
     "ImportedShare",
     "LiveShareFrame",
     "LiveShareStore",
@@ -133,12 +135,14 @@ __all__ = [
     "ShareSlot",
     "ShareStore",
     "ShareWriteTokenInUse",
+    "SlotCards",
     "SlotCheck",
     "SlotStanding",
     "card_versions",
     "frame_references",
     "live_share_frames",
     "payload_refusal",
+    "slot_cards",
     "slot_versions",
 ]
 
@@ -236,6 +240,25 @@ class ShareCard:
     component_id: str
     revision: int
     frame: FrameRef | None
+
+
+@dataclass(frozen=True)
+class HeldCard:
+    """A card revision slot `slot` was given at some revision of its share, and the references
+    `recorded` of the frame it recorded then, none when it recorded none."""
+
+    slot: int
+    card: CardRevision
+    recorded: Set[VersionReference] = frozenset()
+
+
+@dataclass(frozen=True)
+class SlotCards:
+    """Every card the slots of a share were ever `held`, with the slots an operator `removed`
+    (`v2_components.slots_removed_by_operator`)."""
+
+    held: Sequence[HeldCard] = ()
+    removed: Set[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -619,10 +642,16 @@ class ShareStore(Protocol):
         """
         ...
 
-    def removed_components(
-        self, component_ids: Set[str], *, share_id: str | None = None
-    ) -> set[str]:
+    def removed_components(self, component_ids: Set[str]) -> set[str]:
         """The `component_ids` an operator withdrew (`v2_components.removed_by_operator`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
+    def slot_cards(self, *, share_id: str) -> SlotCards:
+        """The cards the share's slots were given at every revision (`slot_cards`).
 
         Raises:
             PresentationStoreUnavailable: The store failed.
@@ -897,12 +926,16 @@ class LiveShareStore:
             "reading the versions of a share's cards", lambda tx: card_versions(tx, cards)
         )
 
-    def removed_components(
-        self, component_ids: Set[str], *, share_id: str | None = None
-    ) -> set[str]:
+    def removed_components(self, component_ids: Set[str]) -> set[str]:
         return self._in_transaction(
             "reading which of a share's cards an operator withdrew",
-            lambda tx: removed_by_operator(tx, component_ids, share_id=share_id),
+            lambda tx: removed_by_operator(tx, component_ids),
+        )
+
+    def slot_cards(self, *, share_id: str) -> SlotCards:
+        return self._in_transaction(
+            f"reading the cards the slots of share {share_id!r} were given",
+            lambda tx: slot_cards(tx, share_id=share_id),
         )
 
     def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
@@ -1287,6 +1320,26 @@ def frame_references(dataset: object, version: object) -> set[VersionReference]:
     if not isinstance(dataset, str) or not isinstance(version, str):
         return set()
     return {version, (dataset, version)}
+
+
+def slot_cards(tx: Transaction, *, share_id: str) -> SlotCards:
+    """Every card the slots of the share were given at any revision, and the slots an operator
+    withdrew."""
+    rows = tx.fetch_all(
+        "SELECT DISTINCT slot, component_id, component_revision, frame_spec_id AS dataset, "
+        "frame_content_version AS version FROM presentation.share_slot "
+        "WHERE share_id = %s AND component_id IS NOT NULL",
+        (share_id,),
+    )
+    held = [
+        HeldCard(
+            slot=cast(int, row["slot"]),
+            card=(cast(str, row["component_id"]), cast(int, row["component_revision"])),
+            recorded=frame_references(row["dataset"], row["version"]),
+        )
+        for row in rows
+    ]
+    return SlotCards(held=held, removed=slots_removed_by_operator(tx, share_id))
 
 
 def slot_versions(

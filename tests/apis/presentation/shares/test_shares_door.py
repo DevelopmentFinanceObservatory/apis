@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -195,6 +196,14 @@ class _Door:
         }
 
 
+class _NothingWithdrawn:
+    """A dataset store with no row, so no version it is asked about is withdrawn."""
+
+    @contextmanager
+    def transaction(self, *, deadline: float | None = None):
+        yield SimpleNamespace(fetch_all=lambda *_: [], fetch_one=lambda *_: None)
+
+
 def _client(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
@@ -212,6 +221,7 @@ def _client(
         allowances=allowances,
         caller_settings=caller_settings,
         principals=principals,
+        dataset_store=_NothingWithdrawn(),
     )
     return TestClient(create_app([surface]), raise_server_exceptions=False)
 
@@ -812,7 +822,7 @@ def test_a_create_refuses_a_payload_showing_withdrawn_data_and_points_at_it(
     def drawn(self, cards):
         return {card: {_GONE} for card in cards if card in {("cmp_drew", 2), ("cmp_drew", None)}}
 
-    def removed(self, component_ids, *, share_id=None):
+    def removed(self, component_ids):
         return component_ids & {"cmp_removed"}
 
     monkeypatch.setattr(LiveShareStore, "card_versions", drawn)
@@ -1805,7 +1815,6 @@ def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, 
     """Fake the registry and v2 version reads `search_parts` makes: every answer dataset is
     registered as a spec1 identity, each has the versions in `_DRAWN` and `_NEWER`, and those
     in `latest` have that version as their latest."""
-    from types import SimpleNamespace
 
     from dfo_apis.presentation.shares import search_parts
     from dfo_apis.stores.database import v2_versions

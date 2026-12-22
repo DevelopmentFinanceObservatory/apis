@@ -117,7 +117,8 @@ version already named (`dfo_apis.maintenance.overlaps`). It names each on a
 `datasets_takedown_overlap_draws` lines. `overlaps_unread` names an error that exits 1.
 `other_versions_searched` says what both searches cover, and `other_versions_result` reads
 `nothing found` only when both ran to their end and named nothing, every withdrawn row was read and
-every share names its versions. No command reverses a takedown, as `undo` on the line says.
+every share names its versions. It then also counts the public versions left out because their
+records name other variables. No command reverses a takedown, as `undo` on the line says.
 
 `admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
 that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
