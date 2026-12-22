@@ -417,6 +417,21 @@ def _recorded(case: str) -> Resolution:
     return next(response for name, response in RECORDED if name == case)
 
 
+def test_a_withheld_answer_names_none_of_the_variables_it_serves() -> None:
+    """The read plan names the variables that hold data, which `/v2` lists in a warning."""
+    recorded = next(r for _, r in RECORDED if isinstance(r.parts[0], DefinitePart))
+    response = recorded.model_copy(deep=True)
+    part = cast(DefinitePart, response.parts[0])
+    part.spec.resolved.stat_vars.per_series_members = [GraphRef(ref="sv/served", label="Served")]
+
+    shown = cast(Resolution, withhold(response, None).shown)
+
+    held = cast(DefinitePart, shown.parts[0]).spec.resolved
+    assert held.stat_vars.per_series_members is None
+    assert held.observations is not None
+    assert held.observations.omitted is not None
+
+
 def test_a_part_with_one_withdrawn_candidate_warns_of_that_one() -> None:
     """On `/api` the part warns and names the candidate. On `/v2` the candidate alone warns. The
     other candidate stays as it was."""

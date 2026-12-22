@@ -23,6 +23,7 @@ from dfo_apis.search.models.spec.options import (
     SlotOption,
 )
 from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
     RoleAxisFact,
 )
 from dfo_apis.search.models.terms.entity import (
@@ -45,10 +46,15 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
+from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
+from dfo_apis.search.retrieval.plans.plan_series import PlanSeries
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.region.result import RegionResult
+from search.engine.region.unshown_reads import leaving_unshown_out
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
 from tests.apis.search.support._conjoin_fixtures import region_result
@@ -725,6 +731,45 @@ def test_a_merged_answer_states_the_union_of_its_members_runs_under_their_opt_in
     window = merged.spec.definition.identity.requested_window
     assert (window.kind, window.include) == ("range", include)
     assert merged.spec.resolved.coverage.held_back == held
+
+
+def test_a_merged_answer_with_no_merged_plan_names_the_variables_its_members_serve() -> None:
+    """Its `unit_per_series` warning then names every one, with no preview to read them from."""
+
+    def member(dcid: str, index: int) -> RegionResult:
+        region = _windowed_region(dcid, include=None, held=[], earliest_index=index)
+        (spec,) = region.specs
+        per_series = {"unit": ResolvedFacet(selection="per_series", basis="fallback")}
+        resolved = spec.resolved.model_copy(update={"facets": per_series})
+        facet = Facet(
+            obs_count=1,
+            earliest_date="2021",
+            latest_date="2021",
+            facet_id="f",
+            provenance_id="p",
+        )
+        stat_var = f"sv_{dcid}"
+        series = PlanSeries(
+            stat_var=stat_var,
+            role_tuple=((RECIPIENT_PROP, dcid),),
+            candidates=(facet,),
+            group=(facet,),
+        )
+        plan = PairPlan(
+            members=(stat_var,), years=None, series=(series,), declared=NO_DECLARED_POLICIES
+        )
+        return dataclasses.replace(
+            region,
+            specs=(spec.model_copy(update={"resolved": resolved}),),
+            served_plans=(plan,),
+        )
+
+    with leaving_unshown_out():
+        (merged,), _ = collapse_same_shape([member("country/KEN", 0), member("country/UGA", 1)])
+
+    named = merged.spec.resolved.stat_vars.per_series_members
+    assert named is not None
+    assert [ref.ref for ref in named] == ["sv_country/KEN", "sv_country/UGA"]
 
 
 def _with_years(region: RegionResult, years: YearsWithData | None) -> RegionResult:

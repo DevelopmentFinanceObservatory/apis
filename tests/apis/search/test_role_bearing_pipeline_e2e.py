@@ -33,6 +33,7 @@ from search.engine.region import materialise_step as materialise_step_module
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
+from search.engine.region.unshown_reads import leaving_unshown_out
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,
@@ -833,6 +834,14 @@ def test_a_nearest_real_suggestion_counts_the_points_its_preview_serves(
             assert nr.resolved.coverage.window == TimeWindow(
                 start_year=int(served[0]), end_year=int(served[-1])
             )
+
+
+def test_a_suggestion_of_an_answer_leaving_the_unshown_out_reads_no_preview(monkeypatch):
+    with leaving_unshown_out():
+        result = _relaxed_usa_to_kenya(monkeypatch, None)
+
+    assert result.nearest_real
+    assert all(nr.resolved.observations is None for nr in result.nearest_real)
 
 
 def test_resolved_entities_carry_their_directional_role(monkeypatch):
