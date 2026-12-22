@@ -34,9 +34,14 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.render.parts.no_data import NO_DATA_PHRASES
-from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
+from dfo_apis.search.retrieval.clients.graph import (
+    UN_REFUSED,
+    DetectedSV,
+    Detection,
+    UnRefused,
+)
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.runtime.errors import GraphInfraError
+from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.v2.answer.projection import project, projection_context, refusal_code
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
@@ -48,7 +53,7 @@ from search.engine.events import Event, EventSink, FrameEvent, SentenceEvent, St
 from search.engine.region import phase_intake, pipeline
 from search.engine.region.phase_rank_bind import _dataset_candidates
 from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult, unfinished_un_pass_result
+from search.engine.region.result import RegionResult, unfinished_search_result
 from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPool
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -140,20 +145,20 @@ def leg(*scored: tuple[str, float]) -> dict:
 def _graph(
     *,
     ours: tuple[tuple[str, float], ...] = ((OURS, 0.9),),
-    un: tuple[tuple[str, float], ...] | None = ((_UN, 0.85),),
+    un: tuple[tuple[str, float], ...] | UnRefused | None = ((_UN, 0.85),),
     data: tuple[str, ...] = (_UN,),
     query: str = QUERY,
     cls: type[FakeGraph] = FakeGraph,
     nodes: dict[str, dict] = NODES,
     **kwargs,
 ) -> FakeGraph:
-    """Our resolve returns `ours` and the UN's `un` (`None` fails it), over `nodes`; the
+    """Our resolve returns `ours` and the UN's `un` (`None` or `UN_REFUSED` fails it), over `nodes`; the
     variables in `data` have observations at Kenya."""
     return cls(
         nodes=nodes,
         obs={f"{dcid}|{KEN}": [FACET] for dcid in data},
         detect={query: leg(*ours)},
-        un_detect={query: None if un is None else leg(*un)},
+        un_detect={query: leg(*un) if isinstance(un, tuple) else un},
         resolve={"Kenya": KEN, "Tanzania": _TZA},
         **kwargs,
     )
@@ -792,7 +797,7 @@ class _FailingUnReads(FakeGraph):
 
     def node_arcs_batch(self, dcids):
         if any(dcid.startswith("undata/") for dcid in dcids):
-            raise GraphInfraError("UN deployment unavailable")
+            raise GraphInfraError("UN deployment unavailable", upstream_status=503)
         return super().node_arcs_batch(dcids)
 
 
@@ -935,11 +940,28 @@ def _part_answers(result: RegionResult) -> tuple[NoDataPart, dict]:
     [
         pytest.param(TimeoutError(), "timed_out", True, "error:TimeoutError", id="cut"),
         pytest.param(
-            GraphInfraError("UN deployment unavailable"),
+            GraphInfraError("UN deployment unavailable", upstream_status=503),
             "timed_out",
             True,
             "error:GraphInfraError",
             id="failed",
+        ),
+        pytest.param(
+            GraphInfraError("the front door refused the read", upstream_status=403),
+            "no_observations",
+            False,
+            "error:GraphInfraError",
+            id="refused",
+        ),
+        pytest.param(
+            GraphCapExceededError("too many bytes", cap_kind="bytes", cap=1, observed=2),
+            "no_observations",
+            False,
+            "error:GraphCapExceededError",
+            id="over-the-cap",
+        ),
+        pytest.param(
+            "pool_refused", "no_observations", False, "skipped:un_unavailable", id="pool-refused"
         ),
         pytest.param("pool_lost", "timed_out", True, "skipped:un_unavailable", id="pool-lost"),
         pytest.param(
@@ -967,8 +989,9 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
     cut, failed upstream, lost its pool or had no time left, the part refuses `timed_out`,
     which `/v2` answers with the action `retry`, claims nothing about our reading or another
     dataset, and is degraded, so no cache stores it. A refusal of ours that asks which side
-    Kenya is on keeps its reason and is marked in the same way. A pass that ran and found
-    nothing, one that could not have helped and a defect keep our reason, and no cache stores
+    Kenya is on keeps its reason and is marked in the same way. A failure the same words meet
+    each time, a front-door refusal or a size cap, keeps our reason beside its warning, and the
+    refusal says nothing of other datasets. A pass that ran and found nothing, one that could not have helped and a defect keep our reason, and no cache stores
     the answer beside a defect."""
     entities, deadline = ("Kenya",), None
     if isinstance(un_pass, Exception):
@@ -989,6 +1012,8 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
         graph = _graph(ours=((OURS, 0.68),), un=None)
     elif un_pass in ("pool_lost", "not_applicable"):
         graph = _graph(un=None)
+    elif un_pass == "pool_refused":
+        graph = _graph(un=UN_REFUSED)
     else:
         graph = _graph(data=() if un_pass == "found_nothing" else (_UN,))
     if un_pass == "not_applicable":
@@ -1004,23 +1029,26 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
         result = resolve(graph, llm=llm, entities=entities, deadline=deadline)
     part, projected = _part_answers(result)
     replaced = reason == "timed_out"
+    defect = isinstance(un_pass, RuntimeError)
+    refused = un_pass == "pool_refused" or (
+        isinstance(un_pass, Exception) and not unfinished and not defect
+    )
 
     assert (result.status, result.no_data_reason) == ("no_data", reason)
     assert f"un_pass={outcome}" in _gap_fill_line(caplog)
     assert result.degraded is unfinished
-    assert ("un_system_unavailable" in _codes(result)) is unfinished
+    assert ("un_system_unavailable" in _codes(result)) is (unfinished or refused)
     assert projected["refusal"]["code"] == refusal_code(part.no_data.model_dump(mode="json"))
     assert (projected["refusal"]["action"] == "retry") is replaced
     assert projected.get("partial", False) is unfinished
     if replaced:
         assert part.no_data.flagged_match is None and part.no_data.elected_count is None
         assert part.no_data.message != NO_DATA_PHRASES["timed_out"]
-    if unfinished:
+    if unfinished or refused:
         assert "No other dataset serves this." not in projected["refusal"]["detail"]
     if un_pass == "no_time":
         assert not any(_named(llm, _UN))
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-    defect = isinstance(un_pass, RuntimeError)
     assert bool(errors) is defect
     assert lost.storable is not defect
 
@@ -1046,7 +1074,7 @@ def test_a_refusal_the_reader_can_act_on_stands_after_an_unfinished_un_pass(
     """A refusal that offers a choice, a reading with data or a matched series keeps its reason.
     One with a series that has no data, or with nothing, answers `timed_out`."""
     ours = dataclasses.replace(_gap_result("no_data", reason=reason), **offer)
-    answer = unfinished_un_pass_result(ours)
+    answer = unfinished_search_result(ours)
     assert answer.no_data_reason == (reason if kept else "timed_out")
     assert answer.degraded
 

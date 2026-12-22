@@ -8,6 +8,13 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, SerializationInfo, SerializerFunctionWrapHandler
 from pydantic_core import SchemaSerializer, core_schema
 
+ROW_IDENTITY = "row_identity"
+"""The serialisation context key under which a dump includes the fields the engine sets for
+`/v2` alone: a `PartSource`'s `identity` and a `NoData`'s `search_unfinished`."""
+
+ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
+"""The serialisation context that dumps the fields `ROW_IDENTITY` names."""
+
 type _Serialize = Callable[[Any, SerializerFunctionWrapHandler, SerializationInfo], Any]
 
 

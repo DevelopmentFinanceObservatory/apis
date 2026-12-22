@@ -4,13 +4,17 @@ from typing import Annotated
 
 from pydantic import (
     Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from dfo_apis.search.models.doors.request import ParsedInput
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
-from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, StrictModel
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.identity import IdentityCurrency
 from dfo_apis.search.models.terms.vocab import (
@@ -515,6 +519,23 @@ class NoData(StrictModel):
             "without unit_alternatives"
         ),
     )
+    search_unfinished: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a search that might have answered the part did not finish and may when "
+            "the question is asked again. Only the engine sets it, and a dump carries it only "
+            "under the `ROW_IDENTITY_CONTEXT` serialisation context"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        # Left unannotated for the reason `PartSource._serialize` gives.
+        data = handler(self)
+        if self.search_unfinished and info.context and info.context.get(ROW_IDENTITY):
+            data["search_unfinished"] = True
+        return data
 
     @model_validator(mode="after")
     def _derive_category(self) -> NoData:

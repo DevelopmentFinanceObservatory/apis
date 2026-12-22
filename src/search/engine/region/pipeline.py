@@ -85,6 +85,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInfraError,
     EngineInputError,
     graph_read_cut,
+    may_answer_later,
 )
 from dfo_apis.search.scope.axes.basis import identity_basis_record
 from dfo_apis.search.scope.build import build_part_scope
@@ -180,7 +181,7 @@ from search.engine.region.requirements import (
 from search.engine.region.result import (
     RegionResult,
     every_member_phrases,
-    unfinished_un_pass_result,
+    unfinished_search_result,
     unserved_scope_refusal,
 )
 from search.engine.region.scope_decision import (
@@ -242,7 +243,7 @@ _REQUEST_REFUSALS: Final = (
 
 _UN_PASS_INCOMPLETE: Final = (
     "The search over the UN System Data Commons' variables did not complete; "
-    "candidates come from our Data Commons only."
+    "only our Data Commons was searched in full."
 )
 
 
@@ -564,15 +565,21 @@ async def resolve_variable(
                                 ),
                                 started=default_pass,
                             )
+                        if default_pass.unfinished and result.no_data_reason == "no_observations":
+                            # The later datasets publish the years our series lacks, so its
+                            # last year is no answer to offer in place of theirs.
+                            result = dataclasses.replace(
+                                result, search_unfinished=True, window_gap_fact=None
+                            )
                     finally:
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
                 result = with_un_unavailable_warning(result, un_blocked)
                 # A party reading without data is dropped, so only the last reading of the
-                # part states that the UN pass did not finish. It is stated after the
+                # part states that its search did not finish. It is stated after the
                 # default-after-others pass, which reads our refusal and may answer the part.
-                if party_words_off and result.un_pass_unfinished:
-                    refusal, result = result, unfinished_un_pass_result(result)
+                if party_words_off and result.search_unfinished:
+                    refusal, result = result, unfinished_search_result(result)
                     if result.source_unanswered:
                         await cancel_trailing_tasks([refusal])
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
@@ -999,11 +1006,14 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
 @dataclasses.dataclass(slots=True)
 class _DefaultPassStarted:
     """Whether a reading of the part started the pass `_default_after_others` runs, which
-    runs once per part whatever readings resolve it, and whether the part's party reading
-    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it."""
+    runs once per part whatever readings resolve it, whether the part's party reading
+    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it, and whether the
+    pass did not finish and may answer when the question is asked again
+    (`errors.may_answer_later`)."""
 
     started: bool = False
     party_withdrawn: bool = False
+    unfinished: bool = False
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -1118,8 +1128,7 @@ async def _default_after_others(
     plan's scope (`scoped_state`): its recall and phases, read through the catalogue
     scoped to the scope, with no detection of the door's and no events, the stream's
     describing our pass. It runs on the time the passes before it left, ending
-    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start, which
-    notes a cut read so no cache stores the no data that an eligible source might answer. Its
+    `_UN_PASS_RESERVE_S` before `deadline`, and a pass with none left does not start. Its
     answer stands when it is `definite`, its binder did not rate "none of the shapes" above
     its pick (`BindResult.none_first`), its elected shape names its datasets, and the
     members its bindings elect and those our pass's bindings elect each share known
@@ -1138,23 +1147,27 @@ async def _default_after_others(
 
     The pass records its reads apart. A standing answer hands them all on (`carry`). A
     dropped one hands on its lost and cut reads as cut alone, so no cache stores the part
-    and the part is not degraded by an answer it does not show. A pass that fails upstream
-    (`_UPSTREAM_FAILURES`) leaves `result` standing and the part degraded, so no cache
-    stores it. The pass marks `started` once it starts, whatever its answer, so a later
-    reading of the part runs none. A part whose party reading was withdrawn runs none
-    (`_DefaultPassStarted.party_withdrawn`): the reading without party words would answer
-    for every party of the later dataset, dropping the one the question names, so our
-    pass's no data stands. A party reading the pass withdraws (`PartyReadingWithdrawn`) and a refusal
-    of the whole request (`_REQUEST_REFUSALS`) in the pass leave `result` standing, since
-    `result` answered the question before any such dataset existed, and any other failure,
-    in the plan, the pass or the check of its answer, is a defect, logged, that leaves it
-    standing too. Cancellation propagates. Whichever answer stands includes both passes'
-    step timings and model usage, and the dropped answer's trailing tasks are cancelled
+    and the part is not degraded by an answer it does not show. A pass with no time to
+    start, or that fails upstream (`_UPSTREAM_FAILURES`), leaves `result` standing with a cut or
+    degraded read noted, so no cache stores the part. Where the pass may answer when the
+    question is asked again (`errors.may_answer_later`), it marks `started` unfinished, and
+    `resolve_variable` answers the part as one whose search did not finish. The pass marks
+    `started` once it starts, whatever its answer, so a later reading of the part runs none. A
+    part whose party reading was withdrawn runs none (`_DefaultPassStarted.party_withdrawn`):
+    the reading without party words would answer for every party of the later dataset, dropping
+    the one the question names, so our pass's no data stands. A party reading the pass withdraws
+    (`PartyReadingWithdrawn`) and a refusal of the whole request (`_REQUEST_REFUSALS`) in the
+    pass leave `result` standing, since `result` answered the question before any such dataset
+    existed, and any other failure, in the plan, the pass or the check of its answer, is a
+    defect, logged, that leaves it standing with a cut read noted, so no cache stores it.
+    Cancellation propagates. Whichever answer stands includes both passes' step timings and
+    model usage, and the dropped answer's trailing tasks are cancelled
     (`deadline.cancel_trailing_tasks`)."""
     try:
         plan = _default_after_others_plan(result, first)
-    except Exception:
+    except Exception as exc:
         logger.exception("the default-after-others plan of part %d failed", first.variable_index)
+        note_lost_read("default-after-others pass", exc, cut=True)
         return result
     if isinstance(plan, str):
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
@@ -1168,6 +1181,7 @@ async def _default_after_others(
         note_lost_read(
             "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
         )
+        started.unfinished = True
         return result
     started.started = True
     state = scoped_state(plan.scope, bound)
@@ -1187,6 +1201,7 @@ async def _default_after_others(
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
         if isinstance(exc, _UPSTREAM_FAILURES):
+            started.unfinished = may_answer_later(exc)
             if graph_read_cut(exc):
                 note_lost_read("default-after-others pass", exc, cut=True)
             else:
@@ -1195,6 +1210,7 @@ async def _default_after_others(
             logger.exception(
                 "the default-after-others pass of part %d failed", first.variable_index
             )
+            note_lost_read("default-after-others pass", exc, cut=True)
         carry(DegradedReads(cut=[*reads.reads, *reads.cut]))
         if second is not None:
             await cancel_trailing_tasks([second])
@@ -1385,32 +1401,35 @@ async def _fill_gap(
     A UN leg that failed, or was not in by its wait, and a UN pass that fails upstream
     (`_UPSTREAM_FAILURES`) or has no time to start, leave `result` standing with
     `un_system_unavailable`, only ever on an answer the UN pool could have changed: a
-    `no_data` one or a doubted one. The `no_data` one is marked
-    `RegionResult.un_pass_unfinished`, and unless the default-after-others pass answers the
+    `no_data` one or a doubted one. Where the failure may pass when the question is asked
+    again (`errors.may_answer_later`), the `no_data` one is marked
+    `RegionResult.search_unfinished`, and unless the default-after-others pass answers the
     part, `resolve_variable` answers it `timed_out`, since the pool might have held the
-    answer, or keeps a refusal the reader can act on (`result.unfinished_un_pass_result`). A leg our pass waited for and missed
-    (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every answer
-    includes the warning and no UN pass runs. A pool merged onto our pass's menu is the UN
-    pass's pool when ours ends `no_data`. After a doubted answer the UN pass runs over the
-    merged shapes the menu did not select (`_unseated_un_shapes`), since the binder
-    rated "none" above only the ones it saw. What the leg's reads could not serve
-    (`UnPool.unserved`, `UnPool.lost`) joins the part's records only when the pool reaches
-    a menu, so an answer our pass serves without it includes none of it. An index-sourced shape
-    meeting a default scope (`DefaultScopeIndexSourcedError`) or a conversion-table refusal
-    (`RATE_TABLE_REFUSALS`)
-    in the UN pass propagates, since each refuses the request on every door; a UN answer
-    leaving terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`),
-    and that refusal meets ours by the rules above. Any other
-    failure is a defect, logged, and leaves `result` standing with a cut read noted, so no
-    cache stores it. Cancellation propagates. The UN pass does not send any events: the frame, shape and
-    step events on the stream describe our pass.
+    answer, or keeps a refusal the reader can act on (`result.unfinished_search_result`). A
+    failure the same words meet each time keeps our reason. So does a UN pass that ran to its
+    end over the reads it swallowed, since it elected over the UN shapes. A leg our pass waited
+    for and missed (`ResolveState.un_pool`) is the exception: the menu lacked the pool, so every
+    answer includes the warning and no UN pass runs. A pool merged onto our pass's menu is the
+    UN pass's pool when ours ends `no_data`. After a doubted answer the UN pass runs over the
+    merged shapes the menu did not select (`_unseated_un_shapes`), since the binder rated "none"
+    above only the ones it saw. What the leg's reads could not serve (`UnPool.unserved`,
+    `UnPool.lost`) joins the part's records only when the pool reaches a menu, so an answer our
+    pass serves without it includes none of it. An index-sourced shape meeting a default scope
+    (`DefaultScopeIndexSourcedError`) or a conversion-table refusal (`RATE_TABLE_REFUSALS`) in
+    the UN pass propagates, since each refuses the request on every door; a UN answer leaving
+    terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`), and that
+    refusal meets ours by the rules above. Any other failure is a defect, logged, and leaves
+    `result` standing with a cut read noted, so no cache stores it. Cancellation propagates. The
+    UN pass does not send any events: the frame, shape and step events on the stream describe
+    our pass.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
     skip = _un_pass_skip(result, first)
     if merged is not None and merged.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, merged.missed, fillable=skip is None)
+        unfinished = skip is None and not merged.refused
+        return _with_un_search_warning(result, merged.missed, unfinished=unfinished)
     leg = first.un_leg
     if skip is not None or leg is None:
         # A part that ended before derivation started no UN leg.
@@ -1419,7 +1438,7 @@ async def _fill_gap(
     pool = merged if merged is not None else await un_pool_shapes(leg, bound=bound)
     if pool.missed is not None:
         _log_gap_fill(first, result, un_pass="skipped:un_unavailable")
-        return _with_un_search_warning(result, pool.missed)
+        return _with_un_search_warning(result, pool.missed, unfinished=not pool.refused)
     doubted = _doubted(result, first)
     shapes = _unseated_un_shapes(first) if merged is not None and doubted else pool.shapes
     elected = first.shape_draft
@@ -1435,7 +1454,7 @@ async def _fill_gap(
         return result
     if bound is not None and time.monotonic() >= bound:
         _log_gap_fill(first, result, un_pass="skipped:deadline")
-        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
+        return _with_un_search_warning(result, _UN_PASS_INCOMPLETE, unfinished=True)
 
     # The leg's reads bear on the answer only now the UN pass runs over its shapes, unless
     # our pass's menu already included them.
@@ -1459,7 +1478,9 @@ async def _fill_gap(
         if isinstance(exc, _REQUEST_REFUSALS):
             raise
         if isinstance(exc, _UPSTREAM_FAILURES):
-            return _with_un_search_warning(result, _UN_PASS_INCOMPLETE)
+            return _with_un_search_warning(
+                result, _UN_PASS_INCOMPLETE, unfinished=may_answer_later(exc)
+            )
         logger.exception("the UN pass of part %d failed", first.variable_index)
         note_lost_read("UN pass", exc, cut=True)
         return _unproven_no_measure(result)
@@ -1582,18 +1603,19 @@ def _unseated_un_shapes(first: ResolveState) -> list[ShapeDraft]:
 
 
 def _with_un_search_warning(
-    result: RegionResult, message: str, *, fillable: bool = True
+    result: RegionResult, message: str, *, unfinished: bool
 ) -> RegionResult:
     """`result` with the warning that the UN pass read less than it meant to, and with
-    neither fact that the words name no measure (`_unproven_no_measure`). A `no_data` result
-    the UN pass could have filled (`fillable`, `_un_pass_skip`) is marked
-    `RegionResult.un_pass_unfinished`."""
+    neither fact that the words name no measure (`_unproven_no_measure`). `unfinished` says
+    that the UN pass could have filled a `no_data` result (`_un_pass_skip`) and may do so when
+    the question is asked again (`errors.may_answer_later`), which marks the result
+    `RegionResult.search_unfinished`."""
     warning = Warning(code=UN_SYSTEM_UNAVAILABLE, severity="warn", message=message)
     return _unproven_no_measure(
         dataclasses.replace(
             result,
             warnings=(*result.warnings, warning),
-            un_pass_unfinished=fillable and result.status == "no_data",
+            search_unfinished=unfinished and result.status == "no_data",
         )
     )
 

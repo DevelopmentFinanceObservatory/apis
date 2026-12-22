@@ -635,6 +635,7 @@ def build_no_data_part(
     members_in_words: bool = False,
     role_sets: Sequence[str] = (),
     source_unanswered: bool = False,
+    search_unfinished: bool = False,
 ) -> NoDataPart:
     """Build a no-data part with optional grounded near-matches.
 
@@ -655,7 +656,7 @@ def build_no_data_part(
     the sentence marks as a slot, parallel to ``entity_terms``. ``options`` are the ready
     requests of a refusal that asks for a choice (`conjoin._options`).
     ``source_unanswered`` is whether a ``timed_out`` part rests on a data source that did
-    not answer. ``source_terms`` are the source wordings a ``source_not_resolved`` or
+    not answer, and ``search_unfinished`` sets ``NoData.search_unfinished``. ``source_terms`` are the source wordings a ``source_not_resolved`` or
     ``source_ambiguous`` outcome rests on, or the publisher code a ``source_code_*`` outcome
     rests on, and ``ambiguous_sources`` pairs each ambiguous one with its candidates. For
     ``source_ambiguous`` and ``source_code_ambiguous`` ``ambiguous_candidates`` has the
@@ -841,6 +842,7 @@ def build_no_data_part(
             unit_alternatives=unit_alternatives,
             denominator=denominator,
             options=options or [],
+            search_unfinished=search_unfinished,
         ),
         rendered_sentence=rendered,
         sentence_plan=plan,

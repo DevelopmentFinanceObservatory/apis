@@ -1115,6 +1115,7 @@ def _status_part(
         members_in_words=region.members_in_words,
         role_sets=_typed_role_sets(region),
         source_unanswered=region.source_unanswered,
+        search_unfinished=region.search_unfinished,
     )
 
 

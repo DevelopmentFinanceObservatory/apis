@@ -263,11 +263,12 @@ class RegionResult:
     # shape elected and then refused, and every result built outside those exits leave it
     # unset.
     no_measure_matched: bool = False
-    # Whether the part has no data and the UN pass that could have answered it did not
-    # finish: its pool was lost or late, the pass failed upstream or was cut, or no time was
-    # left to start it (`pipeline._with_un_search_warning`). `pipeline.resolve_variable`
-    # answers such a part through `unfinished_un_pass_result`.
-    un_pass_unfinished: bool = False
+    # Whether the part has no data and a later pass that could have answered it did not
+    # finish, the UN pass (`pipeline._fill_gap`) or the one over the later datasets
+    # (`pipeline._default_after_others`): it ran out of time, or lost its pool or a read to a
+    # failure that may pass (`errors.may_answer_later`). `pipeline.resolve_variable`
+    # answers such a part through `unfinished_search_result`.
+    search_unfinished: bool = False
     # Whether a `timed_out` refusal rests on a data source that did not answer
     # (`source_unanswered_result`), which its sentence says. False on a part the request's
     # own time limit cut short.
@@ -607,7 +608,7 @@ class RegionResult:
     # named group dropped, the dates the unit gate could not read, the withheld-registry
     # re-read, a decision that consulted an unsettled default scope
     # (`place.ConsultedPresence`), an alternate's presence read, or a UN pass that did not
-    # finish on a part without data (`unfinished_un_pass_result`). Also set on the `no_data` placeholder of a leg whose error the
+    # finish on a part without data (`unfinished_search_result`). Also set on the `no_data` placeholder of a leg whose error the
     # fan-out swallowed, which reads as a real miss. Every door reports such a leg as degraded
     # (`DoneEvent.degraded_leg`), so neither cache layer stores the response, and the part
     # memo stores no such region.
@@ -738,11 +739,10 @@ def offers_next_step(region: RegionResult) -> bool:
     )
 
 
-def unfinished_un_pass_result(region: RegionResult) -> RegionResult:
-    """The answer of a part whose `no_data` answer `region` the UN pass might have filled and
-    did not finish (`RegionResult.un_pass_unfinished`). A refusal the reader can act on
-    (`offers_next_step`) stands with its reason and the `un_system_unavailable` warning,
-    marked `degraded`, and any other answers `source_unanswered_result`."""
+def unfinished_search_result(region: RegionResult) -> RegionResult:
+    """The answer of a part whose `no_data` answer `region` an unfinished pass might have
+    filled (`RegionResult.search_unfinished`). A refusal the reader can act on
+    (`offers_next_step`) stands with its reason and warnings, marked `degraded`, and any other answers `source_unanswered_result`."""
     if offers_next_step(region):
         return dataclasses.replace(region, degraded=True)
     return source_unanswered_result(region)
@@ -750,7 +750,7 @@ def unfinished_un_pass_result(region: RegionResult) -> RegionResult:
 
 def source_unanswered_result(region: RegionResult) -> RegionResult:
     """The `timed_out` answer that replaces `region`, a `no_data` answer that a data source
-    which did not answer might have filled (`RegionResult.un_pass_unfinished`).
+    which did not answer might have filled (`RegionResult.search_unfinished`).
 
     It includes none of `region`'s refusal: its reason, its match without data and the
     warnings about that match would tell the reader to change a question that the same words

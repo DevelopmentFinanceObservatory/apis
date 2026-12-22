@@ -64,7 +64,7 @@ from dfo_apis.search.retrieval.units.departures import (
     spec_departure_facts,
 )
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
-from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, GraphInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import (
     SourceReference,
@@ -1356,23 +1356,28 @@ def test_an_answer_whose_measure_values_are_unknown_leaves_the_crs_no_data(
     "listing",
 )
 @pytest.mark.parametrize(
-    ("failure", "degraded"),
+    ("failure", "reason", "noted"),
     [
-        (EngineInfraError("graph read failed"), True),
-        (TimeoutError(), True),
-        (DefaultScopeIndexSourcedError("index-sourced shape under a default scope"), False),
-        (RuntimeError("defect"), False),
+        (GraphInfraError("graph down", upstream_status=503), "timed_out", "reads"),
+        (TimeoutError(), "timed_out", "reads"),
+        (GraphInfraError("refused", upstream_status=403), "no_observations", "reads"),
+        (
+            DefaultScopeIndexSourcedError("index-sourced shape under a default scope"),
+            "no_observations",
+            None,
+        ),
+        (RuntimeError("defect"), "no_observations", "cut"),
     ],
-    ids=["upstream", "timeout", "request-refusal", "defect"],
+    ids=["upstream", "timeout", "front-door-refusal", "request-refusal", "defect"],
 )
-def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
-    monkeypatch: pytest.MonkeyPatch, failure: Exception, degraded: bool
+def test_a_second_pass_that_fails_leaves_no_answer_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, reason: str, noted: str | None
 ):
-    """A second pass that fails upstream, refuses the whole request or fails on a defect
-    leaves the CRS's no-data answer to "disbursements to Kenya in 2026" standing, and the
-    request answers. An upstream failure marks the part degraded."""
+    """A second pass that fails leaves "disbursements to Kenya in 2026" without data, and the
+    request answers. A failure that may pass says that the search did not finish, and any
+    other leaves the CRS's reason. A failed read and a defect keep the part from every
+    cache."""
     run_phases = pipeline_module._run_phases
-    lost: list[str] = []
 
     async def failing(state: ResolveState):
         if state.scope is not None and state.scope.named:
@@ -1380,17 +1385,20 @@ def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
         return await run_phases(state)
 
     monkeypatch.setattr(pipeline_module, "_run_phases", failing)
-    monkeypatch.setattr(pipeline_module, "note_degraded_read", lost.append)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    response = resolve(
-        "disbursements to Kenya in 2026",
-        llm,
-        iati_graph("disbursements", CRS_DISBURSEMENTS, IATI_DISBURSEMENTS),
-    )
+    with recording_degraded_reads(detached=True) as lost:
+        response = resolve(
+            "disbursements to Kenya in 2026",
+            llm,
+            iati_graph("disbursements", CRS_DISBURSEMENTS, IATI_DISBURSEMENTS),
+        )
 
-    _no_defaulted(response)
-    assert lost == (["default-after-others pass"] if degraded else [])
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart) and part.no_data.reason == reason
+    assert "dataset_defaulted" not in [departure.code for departure in part.departures]
+    for kind in ("reads", "cut"):
+        assert getattr(lost, kind) == (["default-after-others pass"] if kind == noted else [])
 
 
 def _kenya_2026(**kwargs):
@@ -2496,11 +2504,11 @@ def _kenya_2026_cached(cache: ResponseCache):
     "_extender_release",
     "listing",
 )
-def test_a_late_pass_the_deadline_prevents_leaves_the_no_data_uncached(
+def test_a_late_pass_the_deadline_prevents_says_the_search_did_not_finish(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """With less time left than the late pass needs, "disbursements to Kenya in 2026" keeps the
-    CRS's no data and notes a cut read, so no cache stores it; a request with the full budget
+    """With less time left than the late pass needs, "disbursements to Kenya in 2026" says that
+    its search did not finish and notes a cut read, so no cache stores it; a request with the full budget
     then answers from IATI."""
     cache = ResponseCache()
     monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
@@ -2508,7 +2516,8 @@ def test_a_late_pass_the_deadline_prevents_leaves_the_no_data_uncached(
         short.setattr(pipeline_module, "_UN_PASS_RESERVE_S", 1e9)
         with recording_degraded_reads(detached=True) as reads:
             response = _kenya_2026_cached(cache)
-    _no_observations(response)
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart) and part.no_data.reason == "timed_out"
     assert reads.cut == ["default-after-others pass"]
     assert cache.stats().entries == 0
 
