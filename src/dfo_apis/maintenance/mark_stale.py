@@ -25,13 +25,19 @@ another `cv_`, which makes the follower stale. A dry run also counts every curre
 with no rows, whatever the selection and `--before` (`EmptyHeads`). An empty version can be
 right, so the count alone proves no fault.
 
+A head whose latest version is withdrawn is left out and counted (`Plan.withdrawn`): a rebuild
+to other rows would publish a version of a dataset a takedown stopped. The mark does not decide
+alone whether such a head is built. A derived one that follows a marked dataset is stale with it
+(`staleness.StaleReason.INPUT`), and `Plan.withdrawn_stale` counts those.
+
 Everything but the marks is read in read-only transactions, a page each, under
-`READ_STATEMENT_TIMEOUT` and `READ_LOCK_TIMEOUT` (`_reading`). They take no row lock, and no
+`READ_STATEMENT_TIMEOUT` and `LOCK_TIMEOUT` (`_reading`). They take no row lock, and no
 transaction stays open between pages, so a request never waits for a dry run.
 
-Heads are marked in id order, `BATCH` to a transaction, and each batch checks the two instants
-again under its row locks. A run cut short keeps the batches it committed. The same command
-then marks the rest.
+Heads are marked in id order, `BATCH` to a transaction, and each batch checks the instants
+and the withdrawals again under its row locks. A row another transaction has locked is passed
+over, and the run then exits 1. A run cut short keeps the batches it committed. In both cases
+the same command then marks the rest.
 """
 
 from __future__ import annotations
@@ -40,10 +46,11 @@ import json
 from collections.abc import Collection, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import batched
 from typing import Any, NamedTuple
 
+from dfo_apis.datasets.doors.worker.v2_jobs import ANONYMOUS_ROWS
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, DatasetsConfigError
 from dfo_apis.datasets.serving.builds.share_holds import live_shares, live_slot_pass_enabled
 from dfo_apis.stores.database import component_live, v2_versions
@@ -52,6 +59,7 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Trans
 from dfo_apis.stores.specs.definition import SHAPE_FIELDS
 from dfo_apis.stores.specs.inputs import resolved_datasets
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 BATCH = 500
 """How many heads one transaction reads or marks."""
@@ -59,12 +67,19 @@ BATCH = 500
 READ_STATEMENT_TIMEOUT = "10s"
 """How long one statement of a read may run before the server ends it and the run fails."""
 
-READ_LOCK_TIMEOUT = "1s"
-"""How long a read waits for a table a migration has locked before the run fails."""
+LOCK_TIMEOUT = timedelta(seconds=1)
+"""How long a read or a batch waits for a table a migration has locked before the run fails."""
+
+_TIMED_OUT = {"55P03": "waited too long for a lock", "57014": "ran past its time limit"}
+"""The SQLSTATEs of a statement ended by `LOCK_TIMEOUT` or `READ_STATEMENT_TIMEOUT`."""
 
 
 class MarkRefused(ValueError):
     """The run cannot start as asked, and wrote nothing."""
+
+
+class HeadsLocked(RuntimeError):
+    """The run marked every head but those whose rows other transactions had locked."""
 
 
 @dataclass(frozen=True)
@@ -116,7 +131,8 @@ def _growth_rate_base(head: v2_versions.BuiltHead, definition: Mapping[str, Any]
 
 
 class EmptyHeads(NamedTuple):
-    """How many current heads are stored with no rows."""
+    """How many current heads are stored with no rows. A withdrawn head is counted in
+    `withdrawn` alone."""
 
     total: int
     growth_operation: int
@@ -124,7 +140,9 @@ class EmptyHeads(NamedTuple):
     growth_rate_base: int
     """Those of them that are base datasets of `growthRate` variables (`_growth_rate_base`)."""
     unknown: int
-    """The heads whose version records no row count, left out of the other three."""
+    """The heads whose version records no row count, left out of every other count."""
+    withdrawn: int
+    """The heads with no rows whose version is withdrawn, left out of `total`."""
 
 
 @dataclass(frozen=True)
@@ -138,6 +156,17 @@ class Plan:
     dataset that does."""
     dataset_ids: list[str]
     """The heads to mark, in id order."""
+    withdrawn: int
+    """The heads left out because their latest version is withdrawn."""
+    withdrawn_stale: int
+    """The withdrawn heads that follow a head to mark, which makes them stale without a mark."""
+    without_source: int
+    """The heads built before `--before`, not withdrawn, whose build recorded no source, which
+    `--source` cannot select."""
+    over_anonymous_rows: int
+    """The heads to mark that are stored with more than `ANONYMOUS_ROWS` rows, or follow a
+    dataset that is. Route 8 refuses an anonymous build by its own estimate, so this is a
+    guide."""
     live_shares: int
     """The live shares that hold a version of a dataset the marks make stale."""
     live_components: int
@@ -151,6 +180,10 @@ class Plan:
             "heads": len(self.dataset_ids),
             "selected": self.selected,
             "derived": self.derived,
+            "withdrawn": self.withdrawn,
+            "withdrawn_stale": self.withdrawn_stale,
+            "without_source": self.without_source,
+            "over_anonymous_rows": self.over_anonymous_rows,
             "live_shares": self.live_shares,
             "live_components": self.live_components,
             "live_rebuilds": self.live_rebuilds,
@@ -162,11 +195,8 @@ def _reading(store: DatasetStore) -> Generator[Transaction]:
     """A transaction that can only read, with a limit on each statement and lock wait."""
     with store.transaction() as tx:
         tx.execute("SET TRANSACTION READ ONLY")
-        tx.execute(
-            "SELECT set_config('statement_timeout', %s, true), "
-            "set_config('lock_timeout', %s, true)",
-            (READ_STATEMENT_TIMEOUT, READ_LOCK_TIMEOUT),
-        )
+        tx.execute("SELECT set_config('statement_timeout', %s, true)", (READ_STATEMENT_TIMEOUT,))
+        v2_versions.limit_lock_waits(tx, LOCK_TIMEOUT)
         yield tx
 
 
@@ -180,7 +210,9 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
     due: set[str] = set()
     follows: dict[str, set[str]] = {}
     empty: set[str] = set()
-    growth_operation = growth_rate_base = unknown = 0
+    withdrawn: set[str] = set()
+    large: set[str] = set()
+    without_source = growth_operation = growth_rate_base = unknown = 0
     with _reading(store) as tx:
         if before > v2_versions.database_now(tx):
             raise MarkRefused("--before is in the future: it would mark heads the fix built")
@@ -197,11 +229,18 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
                 matched.add(head.dataset_id)
             if v2_versions.due_for_mark(head, before=before):
                 due.add(head.dataset_id)
-            if head.empty:
+                without_source += not head.sources and not head.withdrawn
+            if head.rows == 0:
                 empty.add(head.dataset_id)
+            if head.withdrawn:
+                withdrawn.add(head.dataset_id)
+            elif head.rows is None:
+                unknown += 1
+            elif head.rows == 0:
                 growth_operation += _GROWTH_OPERATION.matches((), definition)
                 growth_rate_base += _growth_rate_base(head, definition)
-            unknown += head.empty is None
+            elif head.rows > ANONYMOUS_ROWS:
+                large.add(head.dataset_id)
             for value in definition.get("inputs", {}).values():
                 if isinstance(value, str):
                     follows.setdefault(value, set()).add(head.dataset_id)
@@ -213,6 +252,8 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         to_mark = _with_followers(matched, followers) & due
         if selection.empty:
             to_mark &= empty
+        left_out = to_mark & withdrawn
+        to_mark -= withdrawn
         stale = _with_followers(to_mark, followers)
         shares = live_shares(tx, stale)
         components = component_live.subscribed(tx, stale)
@@ -225,14 +266,19 @@ def plan(store: DatasetStore, *, selection: Selection, before: datetime) -> Plan
         selected=len(to_mark & matched),
         derived=len(to_mark - matched),
         dataset_ids=sorted(to_mark),
+        withdrawn=len(left_out),
+        withdrawn_stale=len(stale & withdrawn),
+        without_source=without_source,
+        over_anonymous_rows=len(to_mark & _with_followers(large, followers)),
         live_shares=len(set().union(*shares.values())),
         live_components=sum(components.values()),
         live_rebuilds=len(live),
         empty=EmptyHeads(
-            total=len(empty),
+            total=len(empty - withdrawn),
             growth_operation=growth_operation,
             growth_rate_base=growth_rate_base,
             unknown=unknown,
+            withdrawn=len(empty & withdrawn),
         ),
     )
 
@@ -262,6 +308,7 @@ def run_mark_stale(
 
     Raises:
         MarkRefused: `before` is in the future, or more heads are to be marked than `apply`.
+        HeadsLocked: Other transactions had some of the rows locked. The rest are marked.
     """
     planned = plan(store, selection=selection, before=before)
     line = {
@@ -278,11 +325,19 @@ def run_mark_stale(
             f"{len(planned.dataset_ids)} heads are to be marked, more than --apply {apply}: "
             "run without --apply and check the new count"
         )
-    marked = 0
+    marked = locked = 0
     for batch in batched(planned.dataset_ids, BATCH):
         with store.transaction() as tx:
-            marked += v2_versions.mark_heads_stale(tx, batch, before=before)
-    emit("datasets_marked_stale", **line, marked=marked)
+            v2_versions.limit_lock_waits(tx, LOCK_TIMEOUT)
+            marks = v2_versions.mark_heads_stale(tx, batch, before=before)
+        marked += marks.marked
+        locked += marks.locked
+    emit("datasets_marked_stale", **line, marked=marked, locked=locked)
+    if locked:
+        raise HeadsLocked(
+            f"{locked} heads were locked by other transactions and are not marked: run the same "
+            "command again"
+        )
     return marked
 
 
@@ -300,7 +355,9 @@ def mark_stale_command(
     """Mark the selected heads, or without `apply` write what that would do. Writes one
     `datasets_marked_stale` line, or a `datasets_stale_marks_planned` and a
     `datasets_empty_heads_counted` line without `apply`, and exits 0. A refused run
-    writes one `datasets_maintenance_failed` line and no mark, and exits 1."""
+    writes one `datasets_maintenance_failed` line and no mark, and exits 1. A run that passed
+    over locked heads, or that a time limit ended, writes that line too and exits 1, and the
+    same command then marks what is left."""
 
     def refuse(reason: object) -> int:
         emit("datasets_maintenance_failed", severity="ERROR", task="mark-stale", error=str(reason))
@@ -335,8 +392,12 @@ def mark_stale_command(
             apply=apply,
             backlog_max=backlog_max,
         )
-    except MarkRefused as exc:
+    except (MarkRefused, HeadsLocked) as exc:
         return refuse(exc)
+    except Exception as exc:
+        if (ended := _TIMED_OUT.get(extract_sqlstate(exc) or "")) is None:
+            raise
+        return refuse(f"a statement {ended}: run the same command again")
     finally:
         close_shared_pool()
     return 0

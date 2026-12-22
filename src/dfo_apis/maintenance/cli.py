@@ -93,13 +93,19 @@ field. A head must meet every kind of option given. `--empty` leaves only the he
 no rows. Without `--apply` it only reads, in short read-only transactions with a statement time
 limit, and writes a
 `datasets_stale_marks_planned` line: `heads` to mark, of which `selected` match and `derived`
-follow, the `live_shares` and `live_components` whose datasets become stale, the `live_rebuilds`
+follow, `withdrawn`, the heads left out because their latest version is withdrawn,
+`withdrawn_stale`, the withdrawn heads that become stale with a dataset they follow,
+`without_source`, the heads `--source` cannot select because their build recorded none,
+`over_anonymous_rows`, the heads to mark over the anonymous row cap by their stored rows or
+those of a dataset they follow, the `live_shares` and `live_components` whose datasets become stale, the `live_rebuilds`
 the daily passes queue for them, and `backlog_max`, the count of live jobs at which a pass stops
 queueing. A `datasets_empty_heads_counted` line then counts every current head stored with no
 rows, whatever the options: the `total`, of which `growth_operation` have a growth step and
-`growth_rate_base` are base datasets of `growthRate` variables, and the `unknown` heads that
-record no row count. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
-line as `datasets_marked_stale` with `marked`. It refuses, with exit 1, one
+`growth_rate_base` are base datasets of `growthRate` variables, the `unknown` heads that
+record no row count, and the `withdrawn` ones, which no other count includes. Both lines hold counts and no ids. `--apply` takes that `heads` count, marks in batches and writes the same
+line as `datasets_marked_stale` with `marked` and `locked`, the heads passed over because
+another transaction had their rows. It exits 1 when `locked` is above 0 or a statement ran past
+its time limit, and the same command then marks the rest. It refuses, with exit 1, one
 `datasets_maintenance_failed` line and no mark, when more heads than `COUNT` are to be marked,
 `INSTANT` is in the future or no option selects heads. A run cut short keeps its committed
 batches and the same command marks the rest. It reads the runtime database settings,

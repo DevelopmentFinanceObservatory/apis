@@ -429,15 +429,17 @@ def mark_stale(tx: Transaction, dataset_id: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class BuiltHead:
     """A dataset with a latest version, the sources its head's build read, its stored
-    definition's canonical bytes, whether the version has no rows, `None` when its facts
-    record no count, and whether its trace resolved a `growthRate` statistical variable."""
+    definition's canonical bytes, how many rows the version has, `None` when its facts record
+    no number, whether the version is withdrawn, and whether its trace resolved a `growthRate`
+    statistical variable."""
 
     dataset_id: str
     head_read_at: datetime | None
     stale_at: datetime | None
     sources: tuple[str, ...]
     identity_bytes: bytes
-    empty: bool | None
+    rows: int | None
+    withdrawn: bool
     traced_growth_rate: bool
 
 
@@ -446,7 +448,8 @@ def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
     rows = tx.fetch_all(
         "SELECT d.dataset_id, d.head_read_at, d.stale_at, r.identity_bytes, "
         "CASE jsonb_typeof(v.facts #> '{coverage,rows}') WHEN 'number' "
-        "THEN (v.facts #> '{coverage,rows}') = '0'::jsonb END AS empty, "
+        "THEN (v.facts #>> '{coverage,rows}')::numeric::bigint END AS rows, "
+        f"{withdrawn_condition('d.latest_version')} AS withdrawn, "
         "coalesce(v.manifest @? '$.trace.resolved_stat_vars[*] ? (@.stat_type == \"growthRate\")', "
         "false) AS traced_growth_rate, "
         "ARRAY(SELECT s.source FROM datasets.head_source s "
@@ -463,7 +466,8 @@ def built_heads(tx: Transaction, *, after: str, limit: int) -> list[BuiltHead]:
             stale_at=cast("datetime | None", row["stale_at"]),
             sources=tuple(cast("list[str]", row["sources"])),
             identity_bytes=cast(bytes, row["identity_bytes"]),
-            empty=cast("bool | None", row["empty"]),
+            rows=cast("int | None", row["rows"]),
+            withdrawn=cast(bool, row["withdrawn"]),
             traced_growth_rate=cast(bool, row["traced_growth_rate"]),
         )
         for row in rows
@@ -480,23 +484,42 @@ def due_for_mark(head: BuiltHead, *, before: datetime) -> bool:
     )
 
 
-def mark_heads_stale(tx: Transaction, dataset_ids: Sequence[str], *, before: datetime) -> int:
+class Marks(NamedTuple):
+    """What `mark_heads_stale` did: how many heads it marked, and how many it left because
+    another transaction had their rows locked."""
+
+    marked: int
+    locked: int
+
+
+def mark_heads_stale(tx: Transaction, dataset_ids: Sequence[str], *, before: datetime) -> Marks:
     """Mark stale now, in place of any mark older than `before`, each of `dataset_ids` whose
-    head's build began before `before` (`due_for_mark`), its row locked in id order first as
-    `mark_stale_where_latest` locks them. Return how many it marked. Replacing the older mark
-    keeps a build that began between the two from clearing it (`clear_stale`)."""
+    head's build began before `before` (`due_for_mark`) and whose latest version is not
+    withdrawn. A row another transaction has locked is passed over and counted, so no request
+    for another dataset of the batch waits on it. Replacing the older mark keeps a build that
+    began between the two from clearing it (`clear_stale`).
+
+    The update reads withdrawals again after the rows are locked. A takedown that commits its
+    withdrawal later waits for the row and marks the dataset stale itself."""
+    due = (
+        "dataset_id = ANY(%s) AND head_read_at < %s AND (stale_at IS NULL OR stale_at < %s) "
+        f"AND NOT {withdrawn_condition('latest_version')}"
+    )
     rows = tx.fetch_all(
-        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = ANY(%s) "
-        "AND head_read_at < %s AND (stale_at IS NULL OR stale_at < %s) "
-        "ORDER BY dataset_id FOR NO KEY UPDATE",
+        f"SELECT dataset_id FROM datasets.v2_dataset WHERE {due} "
+        "ORDER BY dataset_id FOR NO KEY UPDATE SKIP LOCKED",
         (sorted(dataset_ids), before, before),
     )
-    if rows:
-        tx.execute(
-            "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = ANY(%s)",
-            ([row["dataset_id"] for row in rows],),
-        )
-    return len(rows)
+    held = [cast(str, row["dataset_id"]) for row in rows]
+    left = tx.fetch_all(
+        f"SELECT dataset_id FROM datasets.v2_dataset WHERE {due} AND dataset_id <> ALL(%s)",
+        (sorted(dataset_ids), before, before, held),
+    )
+    marked = tx.fetch_all(
+        f"UPDATE datasets.v2_dataset SET stale_at = now() WHERE {due} RETURNING dataset_id",
+        (held, before, before),
+    )
+    return Marks(marked=len(marked), locked=len(left))
 
 
 def insert_version(tx: Transaction, version: Version) -> bool:

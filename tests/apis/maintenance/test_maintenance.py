@@ -2162,8 +2162,31 @@ def test_a_growth_rate_base_is_named_by_its_definition_or_its_trace(
         stale_at=None,
         sources=(),
         identity_bytes=b"{}",
-        empty=True,
+        rows=0,
+        withdrawn=False,
         traced_growth_rate=traced,
     )
 
     assert _growth_rate_base(head, definition) is counted
+
+
+@pytest.mark.parametrize("state", ["55P03", "57014"], ids=["lock", "statement"])
+def test_mark_stale_ends_a_timed_out_run_with_one_line_and_exit_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str
+):
+    from dfo_apis.maintenance import mark_stale
+
+    def timed_out(*args: object, **kwargs: object) -> int:
+        raise RuntimeError({"C": state})
+
+    monkeypatch.setenv("DFO_PUBLIC_SITE_URL", "https://site.invalid")
+    monkeypatch.setattr(mark_stale, "shared_pool", lambda: None)
+    monkeypatch.setattr(mark_stale, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(mark_stale, "LiveDatasetStore", lambda **kwargs: None)
+    monkeypatch.setattr(mark_stale, "run_mark_stale", timed_out)
+
+    code = maintenance.main(["admin", "mark-stale", "--before", "2026-12-22T10:00:00Z", "--all"])
+
+    [line] = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    assert code == 1
+    assert (line["event"], line["task"]) == ("datasets_maintenance_failed", "mark-stale")

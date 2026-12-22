@@ -1274,7 +1274,7 @@ def _with_budget(rig, rows: int) -> None:
     rig.client = TestClient(app, follow_redirects=False)
 
 
-def _stored_rows(version_id: str, rows: int | None) -> None:
+def _stored_rows(version_id: str, rows: object) -> None:
     """Record `rows` as the version's stored row count, or none."""
     if rows is None:
         _sql(
@@ -1959,15 +1959,99 @@ def test_a_dry_run_counts_empty_heads_without_writing_or_locking_and_empty_marks
     _mark_stale(rig, before, sources=["another-source"])
     out = capsys.readouterr().out
     planned, counted = [json.loads(text) for text in out.splitlines()]
+    unknown = []
+    for odd in ("'\"0\"'", "'null'"):
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{coverage,rows}', "
+            f"{odd}) WHERE id = %s",
+            _latest(rig, uncounted),
+        )
+        planned_odd = mark_stale.plan(rig.store, selection=Selection(), before=before)
+        unknown.append(planned_odd.empty.unknown)
     marked = _mark_stale(rig, before, apply=1, operations=["growth"], empty=True)
     rest = _mark_stale(rig, before, apply=2, empty=True)
 
     assert planned["heads"] == 0
     assert counted["event"] == "datasets_empty_heads_counted"
-    counts = ("total", "growth_operation", "growth_rate_base", "unknown")
-    assert [counted[name] for name in counts] == [3, 1, 1, 1]
+    counts = ("total", "growth_operation", "growth_rate_base", "unknown", "withdrawn")
+    assert [counted[name] for name in counts] == [3, 1, 1, 1, 0]
+    assert unknown == [1, 1]
     assert "spec_" not in out
     assert set(settings) == {("on", "10s", "1s")}
     assert (marked, rest) == (1, 2)
     assert None not in (_stale_at(growth), _stale_at(ranked), _stale_at(base))
     assert _stale_at(uncounted) is None
+
+
+def test_a_mark_leaves_a_taken_down_head_withdrawn_and_counts_it(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    growth, empty = _faulty_growth(rig, monkeypatch, base)
+    _take_down(rig, empty)
+    # The mark of the takedown, cleared as a rebuild to the withdrawn rows clears it.
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", growth)
+    before = _clock()
+
+    own = mark_stale.plan(rig.store, selection=Selection(operations=("growth",)), before=before)
+    wide = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    marked = _mark_stale(rig, before, apply=0, operations=["growth"], empty=True)
+    answered = _build(rig, growth)
+
+    assert (own.dataset_ids, own.withdrawn, own.withdrawn_stale) == ([], 1, 0)
+    # The mark on the base makes the withdrawn head that follows it stale.
+    assert (wide.dataset_ids, wide.withdrawn, wide.withdrawn_stale) == ([base], 1, 1)
+    assert (wide.empty.total, wide.empty.growth_operation, wide.empty.withdrawn) == (0, 0, 1)
+    assert (marked, _stale_at(growth)) == (0, None)
+    assert (answered.status_code, answered.json()["code"]) == (410, "version_withdrawn")
+
+
+def test_a_head_withdrawn_or_locked_after_the_plan_is_not_marked(
+    rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    base = _base(rig)
+    ranked, withdrawn = (
+        _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid", name)]})
+        for name in ("top", "other")
+    )
+    for dataset in (ranked, withdrawn):
+        assert _build(rig, dataset).status_code in (200, 201)
+    before = _clock()
+    planned = mark_stale.plan(rig.store, selection=Selection(), before=before)
+    monkeypatch.setattr(mark_stale, "plan", lambda *args, **kwargs: planned)
+    _take_down(rig, _latest(rig, withdrawn))
+    _sql("UPDATE datasets.v2_dataset SET stale_at = NULL WHERE dataset_id = %s", withdrawn)
+    capsys.readouterr()
+
+    held = connect_live()
+    try:
+        held.cursor().execute(
+            "SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s FOR UPDATE", (ranked,)
+        )
+        with pytest.raises(mark_stale.HeadsLocked):
+            _mark_stale(rig, before, apply=3)
+        while_held = (_stale_at(base) is not None, _stale_at(ranked))
+    finally:
+        held.close()
+    line = json.loads(capsys.readouterr().out)
+    again = _mark_stale(rig, before, apply=3)
+
+    assert len(planned.dataset_ids) == 3
+    assert (line["marked"], line["locked"]) == (1, 1)
+    assert while_held == (True, None)
+    assert again == 1
+    assert _stale_at(ranked) is not None
+    assert _stale_at(withdrawn) is None
+
+
+def test_the_plan_counts_heads_without_a_source_and_those_over_the_anonymous_rows(rig):
+    base = _base(rig)
+    ranked = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    assert _build(rig, ranked).status_code == 201
+    _stored_rows(_latest(rig, base), 100_001)
+    _sql("DELETE FROM datasets.head_source WHERE dataset_id = %s", base)
+
+    planned = mark_stale.plan(rig.store, selection=Selection(), before=_clock())
+
+    assert len(planned.dataset_ids) == 2
+    assert (planned.without_source, planned.over_anonymous_rows) == (1, 2)
