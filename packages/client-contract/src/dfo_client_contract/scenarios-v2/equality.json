@@ -752,6 +752,28 @@
     "part": null
    }
   ],
+  "elected-reading-refused.v1.json": [
+   {
+    "entry": "elected_count_in_detail",
+    "name": "NoData.message",
+    "part": 0
+   },
+   {
+    "entry": "tokens_per_part",
+    "name": "SentenceToken.text",
+    "part": null
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.code",
+    "part": 0
+   },
+   {
+    "entry": "undeclared_warnings_left_out",
+    "name": "Warning.message",
+    "part": 0
+   }
+  ],
   "ent-congo-ambiguous.v1.json": [
    {
     "entry": "name_readings_as_candidates",
@@ -1633,6 +1655,24 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
+     }
+    }
+   }
+  ],
+  "elected-reading-refused.v1.json": [
+   {
+    "digest": {
+     "v1_only": {
+      "warning:skills_not_matchable": "undeclared_warnings_on_surfaces"
+     },
+     "v2_only": {
+      "departure:measure_not_recognised": "gap_departures"
+     }
+    },
+    "why_panel": {
+     "v1_only": {},
+     "v2_only": {
+      "departure:measure_not_recognised": "gap_departures"
      }
     }
    }

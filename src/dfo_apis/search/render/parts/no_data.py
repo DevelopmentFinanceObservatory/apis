@@ -91,11 +91,12 @@ class OtherPartyRatio:
 
 @dataclass(frozen=True, slots=True)
 class UnfilteredRatio:
-    """What is held for a ratio asked over a filter no such ratio carries: `per` is the kind
-    of total it divides by, `dimensions` the plain names of the slots the filter reads on
+    """What is held for a ratio asked over a filter no such ratio carries: `measures` names
+    what the ratios measure ("ODA"), `per` is the kind of total they divide by, `dimensions` the plain names of the slots the filter reads on
     ("sector") where the ratios have no code for it, `phrases` the question's words for it, and `total_held` whether the measure undivided has figures under the filter,
     at the places and in the years asked."""
 
+    measures: tuple[str, ...]
     per: str
     dimensions: tuple[str, ...]
     phrases: tuple[str, ...]
@@ -865,11 +866,14 @@ def other_party_sentence(
 
 
 def unfiltered_sentence(ratio: UnfilteredRatio, *, parties: str, measure: str | None) -> str:
-    """What is held in place of a ratio asked over a filter no such ratio carries: 'No figure
-    per person is held by sector. Total "health ODA" from Sweden is held.' `parties` is the
-    question's places with their directions, and the total goes unsaid where `measure` is
-    `None` or it is not held."""
-    figure = "figure per person" if ratio.per == "person" else "figure per unit of land area"
+    """What is held in place of a ratio asked over a filter no such ratio carries: 'No "ODA"
+    figure per person is held by sector. Total "health ODA" from Sweden is held.' The ratios'
+    own measure is named, since figures per person of another measure may be held by sector.
+    `parties` is the question's places with their directions, and the total goes unsaid where
+    `measure` is `None` or it is not held."""
+    named = " or ".join(f'"{name}"' for name in ratio.measures)
+    per = "per person" if ratio.per == "person" else "per unit of land area"
+    figure = f"{named} figure {per}" if named else f"figure {per} of this measure"
     if ratio.dimensions:
         said = f"No {figure} is held by {join_labels(list(ratio.dimensions))}."
     else:
@@ -902,15 +906,18 @@ def _denominator_plan(
     flagged_match: Spec,
     nearest_real: list[NearestRealSpec] | None,
     denominator: NoDataDenominator | None,
+    *,
+    elected: bool,
 ) -> list[SentenceToken]:
     """A denominator_not_available refusal's plan: the phrase, the denominators compared
-    (`denominator_sentence`), the flagged match described as `closest series`, and the
-    first nearest_real level as data that exists. ``phrase`` stays the first token, which
-    the envelope reframes."""
+    (`denominator_sentence`), the flagged match described as `closest series` where it is an
+    ``elected`` reading, and the first nearest_real level as data that exists. A flagged match
+    that was not elected is the binder's nearest guess, not checked for data, so the plan does
+    not describe it. ``phrase`` stays the first token, which the envelope reframes."""
     plan = [_text(phrase)]
     if denominator is not None and (said := denominator_sentence(denominator)):
         plan.append(_text(said))
-    if lead := _near_match_lead_plan(_near_match_heading(flagged_match)):
+    if elected and (lead := _near_match_lead_plan(_near_match_heading(flagged_match))):
         plan.extend([_text(" The closest series is "), *lead])
     if nearest_real and (
         level := _near_match_lead_plan(
@@ -1121,8 +1128,8 @@ def no_data_sentence_plan(
     - ``role_incompatible`` or ``qualifier_not_bound`` with a flagged match
       returns the bare refusal to avoid contradicting it with the match.
     - ``denominator_not_available`` with a flagged match names the denominator asked and
-      found (``denominator``), describes the flagged match as `closest series` and the
-      first ``nearest_real`` entry, its level reading, as data that exists
+      found (``denominator``), describes the flagged match as `closest series` where
+      ``elected_stat_vars`` says a reading was elected, and the first ``nearest_real`` entry, its level reading, as data that exists
       (`_denominator_plan`).
     - Another flagged match whose statistical variables equal the elected set is a checked
       reading and takes the same claim form, unless the reason quotes the
@@ -1267,6 +1274,7 @@ def _no_data_verdict_plan(
             flagged_match,
             nearest_real,
             denominator,
+            elected=elected_stat_vars is not None,
         )
     elif flagged_match is not None:
         phrase = no_data_phrase(

@@ -1,0 +1,80 @@
+{
+ "as_of": "2026-12-14",
+ "parts": [
+  {
+   "dataset": {
+    "href": "/v2/datasets/spec_614bd62ec00cae6bef1a64273371ed43",
+    "id": "spec_614bd62ec00cae6bef1a64273371ed43"
+   },
+   "departures": [
+    {
+     "asked": "female",
+     "code": "measure_not_recognised"
+    },
+    {
+     "asked": "urban",
+     "code": "measure_not_recognised"
+    }
+   ],
+   "index": 0,
+   "members": {
+    "count": 0,
+    "exact": false
+   },
+   "names": [
+    {
+     "kind": "measure",
+     "label": "Population: years 10 onwards, literate (as fraction of count person 10 or more years)",
+     "node": "count",
+     "origin": "asked"
+    }
+   ],
+   "question": "female urban literacy rate",
+   "refusal": {
+    "action": "fix",
+    "code": "qualifier_not_bound",
+    "detail": "DFO elected 1 reading. \"female\" and \"urban\" are not a distinction this data records. Try the question without them. No other dataset serves this.",
+    "params": {
+     "elected_count": 1
+    }
+   },
+   "sentence": "Population: years 10 onwards, literate (as fraction of count person 10 or more years).",
+   "status": "no_data",
+   "tokens": [
+    {
+     "kind": "measure",
+     "node": "count",
+     "origin": "asked",
+     "segment": "heading",
+     "text": "Population: years 10 onwards, literate (as fraction of count person 10 or more years)"
+    },
+    {
+     "kind": "text",
+     "segment": "heading",
+     "text": "."
+    }
+   ],
+   "warnings": [
+    {
+     "code": "retrieval_score_weak",
+     "detail": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+     "severity": "info"
+    },
+    {
+     "code": "membership_unverified",
+     "detail": "the full set of series behind this answer could not be confirmed, so it uses the series the search found; a dataset made from it may hold different series.",
+     "severity": "warn"
+    },
+    {
+     "code": "place_scope_defaulted",
+     "detail": "no place was named; the answer covers every place with data, at every level.",
+     "severity": "warn"
+    }
+   ]
+  }
+ ],
+ "question": "female urban literacy rate",
+ "release": "5d3c1f0e9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+ "sentence": "\"female\" and \"urban\" are not a distinction this data records. Try the question without them.",
+ "status": "no_data"
+}

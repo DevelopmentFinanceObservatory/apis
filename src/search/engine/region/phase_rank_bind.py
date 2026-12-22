@@ -2015,7 +2015,8 @@ def _unfiltered_ratio(state: ResolveState, quantity: ShapeDraft) -> UnfilteredRa
     kind of total it asks for carries: CRS reads "health" in "health ODA per capita", and
     DAC2a, the one dataset holding ODA per person, does not. A family carries a phrase when a
     row of it publishes the phrase's code: DAC2a names humanitarian aid and holds no ratio of
-    it. `None` where some family of such
+    it. The ratios are named by the codes they publish, in the question's words where it reads
+    one and by the code's label otherwise. `None` where some family of such
     ratios reads every phrase the undivided readings read, and where the index holds none."""
     kind = next((k for form, k in _BASE_KINDS if form in state.quantity_requirement.named), None)
     if kind is None:
@@ -2039,6 +2040,7 @@ def _unfiltered_ratio(state: ResolveState, quantity: ShapeDraft) -> UnfilteredRa
     vocabularies = {family.properties: family.datasets for family in ratios}
     readings = read_by_vocabulary(asked, index, vocabularies=vocabularies, datasets=vocabularies)
     named: set[str] = set()
+    measures: dict[str, str] = {}
     read_by_ratios: list[frozenset[str]] = []
     for family in ratios:
         matches = [m for text in readings for m in text.by_vocabulary[family.properties].matches]
@@ -2048,6 +2050,12 @@ def _unfiltered_ratio(state: ResolveState, quantity: ShapeDraft) -> UnfilteredRa
             for pair in IndexMemberFacts(row=row).read_constraints().items()
         }
         named |= {match.phrase for match in matches}
+        words = {(m.code_system, m.code_dcid): m.matched_text for m in matches}
+        measures |= {
+            code: words.get((prop, code), row.label)
+            for prop, code in sorted(published)
+            if prop in index.declarations and (row := index.code_by_dcid(code)) is not None
+        }
         read_by_ratios.append(
             frozenset(m.phrase for m in matches if (m.code_system, m.code_dcid) in published)
         )
@@ -2064,6 +2072,7 @@ def _unfiltered_ratio(state: ResolveState, quantity: ShapeDraft) -> UnfilteredRa
         return None
     declared = index.declarations
     return UnfilteredRatio(
+        measures=tuple(dict.fromkeys(measures.values())),
         per=kind,
         dimensions=tuple(
             dict.fromkeys(

@@ -88,7 +88,14 @@ def health_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 def _client(monkeypatch, series, rows, llm) -> TestClient:
     patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(series, _FLOW))
-    texts = ("ODA per capita", "ODA", "aid per person", "health aid per person", "health aid")
+    texts = (
+        "ODA per capita",
+        "ODA",
+        "aid per person",
+        "health aid per person",
+        "health aid",
+        "health ODA per person",
+    )
     graph = FakeGraph(
         nodes={
             _SWE: {"label": "Sweden", "type": "Country"},
@@ -202,21 +209,46 @@ def test_a_party_on_both_sides_is_offered_as_the_recipient_too(client, monkeypat
         assert _served(client, received)[:2] == ("Count_Person", {"destination": [_KOR]})
 
 
-def test_a_filter_no_ratio_carries_offers_the_total_that_does(health_client) -> None:
+@pytest.mark.parametrize(
+    ("measure", "ratio", "total_held"),
+    [("health aid", "official development assistance", True), ("health ODA", "ODA", False)],
+)
+def test_a_filter_no_ratio_carries_offers_the_total_that_does(
+    health_client, measure, ratio, total_held
+) -> None:
     """DAC2a, the one dataset with ODA per person, has no sector, so the health question is
-    offered health aid, and no nearest series is named."""
+    offered the health total, and no nearest series is named. The sentence names the measure
+    DAC2a states per person, in the question's word where it has one. The fixture's health
+    flow is no ODA, so "health ODA" has no total to offer."""
     part = _answer(
-        health_client, _ask("health aid per person", {"text": "Sweden", "role": "provider"})
+        health_client, _ask(f"{measure} per person", {"text": "Sweden", "role": "provider"})
     )
     assert part["refusal"]["code"] == "denominator_not_available"
     assert "dataset" not in part
-    assert part["sentence"].endswith(
-        'No figure per person is held by sector. Total "health aid" from Sweden is held.'
-    )
+    said = f'No "{ratio}" figure per person is held by sector.'
+    if not total_held:
+        assert part["sentence"].endswith(said)
+        assert "alternatives" not in part["refusal"]
+        return
+    assert part["sentence"].endswith(f'{said} Total "{measure}" from Sweden is held.')
     (total,) = part["refusal"]["alternatives"]
-    assert total["label"] == "Total health aid from Sweden"
-    assert total["ask"]["parts"][0]["text"] == "health aid"
+    assert total["label"] == f"Total {measure} from Sweden"
+    assert total["ask"]["parts"][0]["text"] == measure
     assert "quantity" not in total["ask"]["parts"][0]
+
+
+def test_a_declined_ratio_describes_no_series(monkeypatch) -> None:
+    """The binder declines Kenya's ODA per person and names it as nearest. The part elected
+    nothing, so its sentence describes no series and its dataset is absent."""
+    series = (_PER_CAPITA, _TOTAL)
+    rows = [(sv, f"f_{sv}", _SWE, _KEN, _YEARS) for sv in series]
+    client = _client(monkeypatch, series, rows, _NearestLLM())
+    asked = _ask("ODA per capita", {"text": "Kenya", "role": "recipient"})
+    engine = _part(client, asked)["no_data"]
+    assert (engine.get("elected_count"), bool(engine.get("flagged_match"))) == (None, True)
+    part = _answer(client, asked)
+    assert "dataset" not in part
+    assert part["sentence"] == 'No series for "ODA per capita" is in the form it asks for.'
 
 
 def test_a_refusal_of_an_elected_reading_keeps_its_dataset(client, monkeypatch) -> None:
