@@ -617,9 +617,10 @@ class FakeTransaction:
             # Rows are appended in time order, so the slot's newest entry is its last one.
             return [{name: entries[-1][name] for name in _SERVED_FRAME_SHOWN}] if entries else []
 
-        if sql.startswith("SELECT DISTINCT slot, component_id, component_revision,"):
+        if sql.startswith("SELECT DISTINCT share_id, slot, component_id, component_revision,"):
             return [
                 {
+                    "share_id": share,
                     "slot": row["slot"],
                     "component_id": row["component_id"],
                     "component_revision": row["component_revision"],
@@ -636,7 +637,7 @@ class FakeTransaction:
                 }
                 for (share, _), rows in s.share_slots.items()
                 for row in rows
-                if share == params[0] and row["component_id"] is not None
+                if share in params[0] and row["component_id"] is not None
             ]
 
         if sql.startswith("SELECT card.id, card.revision, r.stored_intent -> 'frame_ref'"):
@@ -655,21 +656,19 @@ class FakeTransaction:
                         )
             return drawn
 
-        if sql.startswith(
-            "SELECT slot, frame_spec_id AS dataset, frame_content_version AS version"
-        ):
-            share_id, slots, *_ = params
-            shown = [row for row in s.served_frames if row["share_id"] == share_id]
-            for (share, _), rows in s.share_slots.items():
-                shown += rows if share == share_id else []
+        if sql.startswith("WITH place AS (SELECT * FROM unnest("):
+            places = set(zip(*params, strict=True))
+            shown = [(row["share_id"], row) for row in s.served_frames]
+            shown += [(share, row) for (share, _), rows in s.share_slots.items() for row in rows]
             return [
                 {
+                    "share_id": share,
                     "slot": row["slot"],
                     "dataset": row["frame_spec_id"],
                     "version": row["frame_content_version"],
                 }
-                for row in shown
-                if row["slot"] in slots
+                for share, row in shown
+                if (share, row["slot"]) in places
             ]
 
         if sql.startswith("SELECT f.id = (SELECT n.id FROM presentation.served_frame n"):

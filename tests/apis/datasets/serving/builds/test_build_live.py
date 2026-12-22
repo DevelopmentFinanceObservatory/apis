@@ -1142,10 +1142,10 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     ]
 
 
-# The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV, for the plain fixture
-# and both party-totals definitions, with each role's v1 default enrichment columns. Moving the
-# build's frame work under its reservation and slicing the CSV's enrichment leave every byte as
-# it was.
+# The SHA-256 of each build's facts without its release's id, as canonical JSON, and of its CSV,
+# for the plain fixture and both party-totals definitions, with each role's v1 default enrichment
+# columns. Moving the build's frame work under its reservation and slicing the CSV's enrichment
+# leave every byte as it was.
 _FACTS_AND_CSV_SHA256 = {
     "plain": (
         "a571ca78e5591306540e2f9bbdccc16ceb757e7082fc649e8d84e2cd8fe22fb7",

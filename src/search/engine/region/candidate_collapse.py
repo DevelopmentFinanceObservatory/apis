@@ -142,6 +142,7 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.un_system import member_labels
+from search.engine.region.unshown_reads import leaves_unshown_out, shows_preview
 from search.engine.region.value_labels import draft_value_labels, named_values
 
 
@@ -763,7 +764,7 @@ async def _assemble_definite(
     elif state.stream_observations:
         _obs_relaunch = _reader.relaunch(member_labels((_survivor_spec,)))
         _obs_task = _obs_relaunch(_survivor_spec.spec_id)
-    elif state.include_observations:
+    elif state.include_observations and shows_preview(_preview, _survivor_spec):
         _survivor_spec = _attach_observations(
             _survivor_spec, await asyncio.to_thread(_reader.observations), state.warnings
         )
@@ -993,7 +994,12 @@ async def _assemble_candidate_set(
             *(_attach_candidate_slot_options(state, grounded, s) for s in unique_specs)
         )
     )
-    _candidate_specs = await _attach_candidate_facet_options(state, grounded, unique_specs)
+    # Nothing of a set of candidates reads the provenance menu a definite answer's sources do.
+    _candidate_specs = (
+        unique_specs
+        if leaves_unshown_out()
+        else await _attach_candidate_facet_options(state, grounded, unique_specs)
+    )
     for spec in _candidate_specs:
         note_denominator_unverified(
             state, grounded[spec.spec_id].candidate.shape, spec_id=spec.spec_id

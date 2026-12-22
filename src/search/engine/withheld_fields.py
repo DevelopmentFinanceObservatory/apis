@@ -548,9 +548,15 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     ),
     statvar.ResolvedStatVars: _row(
         # `served_count` follows from the definition. `member_count` counts the members with
-        # data, and the wire requires it: a floor of 0 states none.
+        # data, and the wire requires it: a floor of 0 states none. `per_series_members` names
+        # the series that hold data.
         "served_count sums_components splices_components",
-        emptied={"member_count": 0, "member_count_exact": False, "data_date_range": None},
+        emptied={
+            "member_count": 0,
+            "member_count_exact": False,
+            "data_date_range": None,
+            "per_series_members": None,
+        },
         rebuilt={"source_codes": _own_codes},
         own="data_date_range member_count served_count",
     ),

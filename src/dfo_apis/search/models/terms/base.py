@@ -17,10 +17,10 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import SchemaSerializer, core_schema
 
 ROW_IDENTITY = "row_identity"
-"""The serialisation context key under which a dump includes the fields only the engine reads: a
-`PartSource`'s `identity` and `spec_id`, a `NoData`'s `search_unfinished` and
-`source_unsearched`, an answered part's `search_unfinished`, an `UndatedText`'s `undated` and a
-`Departure`'s `total`."""
+"""The serialisation context key under which a dump includes the fields only the engine and
+`/v2` read: a `PartSource`'s `identity` and `spec_id`, a `ResolvedStatVars`'s
+`per_series_members`, a `NoData`'s `search_unfinished` and `source_unsearched`, an answered
+part's `search_unfinished`, an `UndatedText`'s `undated` and a `Departure`'s `total`."""
 
 ROW_IDENTITY_CONTEXT = {ROW_IDENTITY: True}
 """The serialisation context that dumps the fields `ROW_IDENTITY` names."""

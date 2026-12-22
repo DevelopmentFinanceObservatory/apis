@@ -146,9 +146,9 @@ from search.engine.core import (
 )
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
-from search.engine.region.bound_options import counting_bound_options
 from search.engine.region.observations.party_totals import leaving_party_totals_out
 from search.engine.region.unread_base import warning_unread_bases
+from search.engine.region.unshown_reads import leaving_unshown_out
 
 logger = logging.getLogger(__name__)
 
@@ -450,8 +450,8 @@ async def _engine_answer(
     caught it, since every model call runs under a reservation. Every definition the answer
     mints with an open party role leaves party totals out (`stores.specs.v2.
     PARTY_TOTALS_DEFAULT`), so the run previews without them
-    (`party_totals.leaving_party_totals_out`). The run counts the other values of a bound
-    slot (`bound_options.counting_bound_options`). On a parts body, a part's posted base
+    (`party_totals.leaving_party_totals_out`). The run leaves out the previews and menus no
+    part shows (`unshown_reads.leaving_unshown_out`). On a parts body, a part's posted base
     that no base is read from warns that it was not applied (`_unread_base_switch`).
     """
     options = request.response_options
@@ -468,7 +468,7 @@ async def _engine_answer(
     with (
         spending(spend),
         leaving_party_totals_out(),
-        counting_bound_options(),
+        leaving_unshown_out(),
         _unread_base_switch(request),
     ):
         async with _within(budget):
