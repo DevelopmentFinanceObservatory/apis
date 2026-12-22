@@ -20,8 +20,9 @@ _SCOPE_STATED = (
     "The part's sentence and scope tokens state the places, entities and years it covers."
 )
 _PREVIEW = (
-    "It describes the observation preview the engine reads. A part's preview is one reading, "
-    "and its dataset's rows come from its version."
+    "It describes the observations the engine reads ahead of a build. A part's preview is the "
+    "latest reading of its one series and is absent without one, and the dataset's rows come "
+    "from its version."
 )
 _INTERNAL = "It reports a read or a setting inside the engine and says nothing about the data."
 

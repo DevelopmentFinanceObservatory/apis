@@ -1142,18 +1142,28 @@ def _counts(
 
 
 def _preview(res: Mapping[str, Any]) -> dict | None:
-    """The latest reading of the first `series` entry in the embedded observations."""
-    for series in (res.get("observations") or {}).get("series") or []:
-        points = series.get("points") or []
-        if not points:
-            continue
-        last = points[-1]
-        unit = (res.get("facets") or {}).get("unit") or {}
-        label = res.get("measure_label") or (series.get("stat_var") or {}).get("label")
-        return _compact(
-            {"label": label, "period": str(last.get("date")), "unit": unit.get("label")}
-        ) | {"value": last.get("value")}
-    return None
+    """The latest reading of the part's one series, or None where the part serves several,
+    where their number is unknown, or where the embedded observations hold some of them.
+
+    The number is the download facts' `series`, which counts each variable and entity pair.
+    `stat_vars.served_count`, which `_counts` reads for a part with no download facts, counts
+    variables alone, so one variable for two places is 1 there. The embedded list is no
+    count: `order` marks one that shows fewer series than the part serves."""
+    observations = res.get("observations") or {}
+    embedded = observations.get("series") or []
+    served = (res.get("download") or {}).get("series")
+    if served != 1 or len(embedded) != 1 or observations.get("order"):
+        return None
+    (series,) = embedded
+    points = series.get("points") or []
+    if not points:
+        return None
+    last = points[-1]
+    unit = (res.get("facets") or {}).get("unit") or {}
+    label = res.get("measure_label") or (series.get("stat_var") or {}).get("label")
+    return _compact(
+        {"label": label, "period": str(last.get("date")), "unit": unit.get("label")}
+    ) | {"value": last.get("value")}
 
 
 def _open_axes(res: Mapping[str, Any]) -> list[dict]:

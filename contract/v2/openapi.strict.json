@@ -6807,7 +6807,7 @@
    },
    "Coverage": {
     "type": "object",
-    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period states the latest period.",
+    "description": "from and to are calendar years. For a series of months or quarters they are the years of its first and last period, and preview.period, on a part that has a preview, states the latest period.",
     "properties": {
      "kind": {
       "type": "string",
@@ -6925,7 +6925,7 @@
    },
    "PartPreview": {
     "type": "object",
-    "description": "The latest reading of a definite part, one object. It is read from the observations after the answer.",
+    "description": "The latest reading of the one series a definite part serves. It is absent when the part serves more than one series, or when their number is not known.",
     "required": [
      "period",
      "value"

@@ -856,23 +856,70 @@ def test_an_answer_serves_only_the_warning_codes_the_contract_declares(caplog) -
     assert schema_errors(answer) == []
 
 
-def test_the_preview_is_the_latest_embedded_reading() -> None:
-    _, response = _definite_wire()
-    observations = {
-        "series": [
-            {
-                "stat_var": {"ref": "sv", "label": "GDP"},
-                "entities": [],
-                "points": [{"date": "2021", "value": 1.5}, {"date": "2022", "value": 2.5}],
-                "total_obs": 2,
-            }
-        ],
+def _embedded(stat_var: str = "sv", **roles: str) -> dict[str, Any]:
+    """An embedded series of `stat_var` for the entity each role names."""
+    return {
+        "stat_var": {"ref": stat_var, "label": stat_var},
+        "entities": [{"role": role, "ref": ref, "label": ref} for role, ref in roles.items()],
+        "points": [{"date": "2021", "value": 1.5}, {"date": "2022", "value": 2.5}],
         "total_obs": 2,
-        "truncated": False,
     }
-    (part,) = project(_with_resolved(response, observations=observations), context=CONTEXT)["parts"]
-    assert part["preview"]["period"] == "2022"
-    assert part["preview"]["value"] == 2.5
+
+
+_ONE_SERIES = [_embedded(observationAbout="country/POL")]
+_TWO_PLACES = [*_ONE_SERIES, _embedded(observationAbout="country/GHA")]
+_TWO_PROVIDERS = [
+    _embedded(origin=provider, destination="country/SEN")
+    for provider in ("country/FRA", "country/DEU")
+]
+_TWO_VARIABLES = [_embedded(sv, observationAbout="country/POL") for sv in ("sv_a", "sv_b")]
+
+
+@pytest.mark.parametrize(
+    ("series", "served", "order", "shown"),
+    [
+        (_ONE_SERIES, 1, None, True),
+        (_TWO_PLACES, 2, None, False),
+        (_TWO_PROVIDERS, 2, None, False),
+        (_TWO_VARIABLES, 2, None, False),
+        (_ONE_SERIES, 2, None, False),
+        (_TWO_PLACES, 1, None, False),
+        (_ONE_SERIES, 1, "ranked", False),
+        (_ONE_SERIES, None, None, False),
+        (_ONE_SERIES, "no download", None, False),
+    ],
+    ids=[
+        "one-series",
+        "two-places",
+        "two-providers",
+        "two-variables",
+        "one-embedded-of-two",
+        "two-embedded-of-one",
+        "embedded-list-cut",
+        "count-unknown",
+        "no-download-facts",
+    ],
+)
+def test_a_part_previews_the_latest_reading_of_its_one_series(
+    series: list[dict[str, Any]], served: int | str | None, order: str | None, shown: bool
+) -> None:
+    """`stat_vars.served_count` is 1 throughout, as it is for one variable at two places, so a
+    preview read from it would name one place's value as the part's."""
+    _, response = _definite_wire()
+    observations = {"series": series, "total_obs": 2 * len(series), "truncated": True}
+    counted = {"rows": 4, "rows_exact": True, "series": served}
+    stat_vars = response.parts[0].spec.resolved.stat_vars.model_dump(mode="json", exclude_none=True)
+    resolved = _with_resolved(
+        response,
+        observations=observations | ({"order": order} if order else {}),
+        download=None if served == "no download" else counted,
+        stat_vars=stat_vars | {"served_count": 1},
+    )
+    answer = project(resolved, context=CONTEXT)
+    (part,) = answer["parts"]
+    preview = part.get("preview")
+    assert (preview and (preview["period"], preview["value"])) == (("2022", 2.5) if shown else None)
+    assert schema_errors(answer) == []
 
 
 def _scenario(name: str) -> list[ResolveResponse]:

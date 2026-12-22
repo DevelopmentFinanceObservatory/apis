@@ -2287,6 +2287,21 @@
       "lifecycle": "active"
     },
     {
+      "code": "entity_label_ambiguous",
+      "classification": "refusal",
+      "definition": "A step or a chart names a member by a label that two or more members of the frame's column share, so the server does not choose one. The refusal's fix carries column and values, the members' values in the frame. The caller passes the one it means and retries.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "entity_label_unresolved",
       "classification": "warning",
       "definition": "A resolved entity's dcid was graph-confirmed but no display label could be found for it, so the entity is presented with a dcid-echo label rather than being dropped.",
@@ -2431,6 +2446,21 @@
             "POST /v2/search/resolve"
           ],
           "channel": "answer_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "entity_value_unmatched",
+      "classification": "refusal",
+      "definition": "A step names a member that is neither a value of the frame's column nor the label of one, or names it by label in a column of too many values to match labels in. The refusal's fix carries column and value, the value as sent. The caller lists the column's values, passes one as the frame holds it and retries.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -2928,6 +2958,21 @@
           ],
           "channel": "problem_details",
           "http_status": 422
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "facts_unavailable",
+      "classification": "refusal",
+      "definition": "A step names a calculation by a macro, and the facts that state which call it makes over the frame cannot be read, so nothing was calculated. The refusal's fix carries verb, the operation to call directly. The caller calls that operation with its own arguments.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
@@ -5189,6 +5234,21 @@
           "channel": "problem_details",
           "http_status": 422
         },
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "op_unknown",
+      "classification": "refusal",
+      "definition": "A call names an operation the server does not run, either to describe it, where the refusal's fix carries ops, the operations it runs, or in a step of a plan, where the code marks that step's problem inside a steps_invalid refusal. The caller names an operation the server runs and retries.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
         {
           "endpoint": "mcp.tools",
           "channel": "mcp_refusal"
@@ -9762,6 +9822,36 @@
             "dataset_resubmit"
           ],
           "channel": "diagnostics_warning"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "step_has_no_frame",
+      "classification": "refusal",
+      "definition": "A step of a plan reads the frame of an earlier step that returned none, so the step did not run. The refusal's fix carries step, the earlier step's id. The caller corrects the plan so that the step reads a frame, and retries.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
+      "code": "steps_invalid",
+      "classification": "refusal",
+      "definition": "A plan of steps is malformed, so no step of it ran. The refusal's fix carries problems, one for each fault found, with its step, field and code, and accepted, the keys a plan takes. The caller corrects every problem and sends the plan again.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
         }
       ],
       "lifecycle": "active"
