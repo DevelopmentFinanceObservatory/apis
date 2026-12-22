@@ -603,7 +603,7 @@ def test_a_standing_block_refuses_an_image_that_reads_none(store, lifted):
         connect=connect_live, other=_head_without(migrate.MIGRATIONS_DIR, *_from("1027"))
     )
 
-    expected = [] if lifted else [("dataset_blocks_present", "1027_v2_dataset_block.sql", 1)]
+    expected = [] if lifted else [("dataset_blocks_present", "1029_v2_dataset_block.sql", 1)]
     assert [(r.code, r.subject, r.count) for r in refusals] == expected
 
 

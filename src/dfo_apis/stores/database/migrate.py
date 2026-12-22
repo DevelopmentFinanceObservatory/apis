@@ -303,16 +303,16 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1025_v2_version_rows_digest.sql"): RollbackApproval(
         "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766"
     ),
+    # One more read grant to the reference gate's role. The prior image reads and writes as before.
+    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
+        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
+    ),
     # A new table the prior image never names, and an index on `spec_alias`, whose rows it reads
     # and writes as before. The prior image runs beside both and enforces no block: it
     # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
     # versions taken down stay withdrawn.
-    (_BOOKKEEPING_TABLE, "1027_v2_dataset_block.sql"): RollbackApproval(
+    (_BOOKKEEPING_TABLE, "1029_v2_dataset_block.sql"): RollbackApproval(
         "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
-    ),
-    # One more read grant to the reference gate's role. The prior image reads and writes as before.
-    (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
-        "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
@@ -526,7 +526,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
         # again under another version. A lifted block refuses nothing.
         StateCheck(
             "dataset_blocks_present",
-            "1027_v2_dataset_block.sql",
+            "1029_v2_dataset_block.sql",
             "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
         ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
