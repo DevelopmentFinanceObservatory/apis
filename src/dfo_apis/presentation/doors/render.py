@@ -60,6 +60,7 @@ would answer `correct_and_retry`. A refusal of the render request itself, its bo
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 from fastapi import APIRouter, Body, Query
@@ -101,7 +102,12 @@ from dfo_apis.presentation.wire.reply import serialize_read_reply
 from dfo_apis.presentation.wire.routes import RENDER_DATA_PATH, RENDER_ENDPOINT, RENDER_PATH
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused, replaying_stored_intent
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, SnapshotReader
-from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
+from dfo_data_tools.assembler.core.ports import (
+    CompositionMembership,
+    FrameRef,
+    RevisionRecord,
+    RevisionStore,
+)
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import ComponentHoldsNoFrame, render_component
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
@@ -296,6 +302,20 @@ def _accept_target(*, record: RevisionRecord, target: FrameRef, deps: Components
         )
 
 
+@dataclass(frozen=True)
+class _LoadedRevision:
+    """The one revision a render request loaded, read again by the drawing without the store."""
+
+    record: RevisionRecord
+    store: RevisionStore
+
+    def read_revision(self, *, component_id: str, revision: int) -> RevisionRecord:
+        return self.record
+
+    def composition_of(self, *, component_id: str) -> CompositionMembership | None:
+        return self.store.composition_of(component_id=component_id)
+
+
 def build_render_router(
     *,
     deps: ComponentsDeps,
@@ -335,7 +355,9 @@ def build_render_router(
                     revision=revision,
                     target_frame=target,
                     frame_store=deps.frame_store,
-                    revision_store=deps.revision_store,
+                    revision_store=cast(
+                        RevisionStore, _LoadedRevision(record, deps.revision_store)
+                    ),
                     release_registry=deps.release_registry,
                     vocabulary_source=deps.vocabulary_source,
                 )
@@ -376,14 +398,16 @@ def build_render_router(
         target = _target_frame(spec_id=spec_id, content_version=content_version)
 
         def job() -> Response:
-            accepted_revision(component_id=component_id, revision=revision, target=target)
+            record = accepted_revision(component_id=component_id, revision=revision, target=target)
             with replaying_stored_intent():
                 exported = export_component_data(
                     component_id=component_id,
                     revision=revision,
                     format=format_,
                     bundle=bundle,
-                    revision_store=deps.revision_store,
+                    revision_store=cast(
+                        RevisionStore, _LoadedRevision(record, deps.revision_store)
+                    ),
                     frame_store=deps.frame_store,
                     site_url=deps.site.public_site_url,
                     target_frame=target,

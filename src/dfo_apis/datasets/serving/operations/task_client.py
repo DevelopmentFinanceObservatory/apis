@@ -44,6 +44,7 @@ from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings
 
 from dfo_apis.datasets.runtime.config import DatasetsConfigError
+from dfo_data_tools.platform.runtime.config import env_validation_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,9 @@ class TaskClientSettings(BaseSettings):
         try:
             return cls()
         except ValidationError as exc:
-            raise DatasetsConfigError(str(exc)) from exc
+            raise DatasetsConfigError(
+                env_validation_error_message(exc, env_prefix="", settings=cls)
+            ) from None
 
 
 class TaskLookupDenied(Exception):

@@ -29,6 +29,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     pass_cursor,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import (
     saved_card_rows,
     served_rows,
@@ -45,7 +46,7 @@ from dfo_apis.presentation.components.write import Edit, EditConflict, write_com
 from dfo_apis.presentation.config import PresentationSettings
 from dfo_apis.presentation.reads.live import LiveFrames, build_live_frame_store
 from dfo_apis.presentation.store.provider import close_shared_pool, shared_pool
-from dfo_apis.presentation.store.revisions import MappedRevisionStore
+from dfo_apis.presentation.store.revisions import MappedRevisionStore, SeesWithdrawn
 from dfo_apis.presentation.store.v2_components import Row, SubjectInactive, owner_of
 from dfo_apis.stores.artifacts.named import NamedCopies, NamedReads
 from dfo_apis.stores.artifacts.store import Tier
@@ -76,6 +77,7 @@ from dfo_data_tools.datacommons.graph.transport import NODE_PATH, FrontDoorRefus
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import key_digest
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
@@ -371,7 +373,7 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
     labels = deps.labels if deps.labels is not None else _label_reads(deps)
     labels.require_graph()
     state = cast(dict[str, object], row["editing_state"])
-    if "legacy_component_id" in state:
+    if draws_saved_card(state):
         if deps.legacy_draw is None:
             raise SelectionRejected(
                 "version_incompatible", "The saved chart renderer is unavailable."
@@ -387,8 +389,8 @@ def _check_draw(row: Row, target: v2_versions.Version, deps: PassDeps) -> int | 
         projected = served_rows(lookup, labels.code_index, rows, deadline=labels.deadline)
     except LabelsUnreadable as exc:
         logger.warning(
-            "component_pass component=%s target=%s label_fault=%s",
-            row.get("id"),
+            "component_pass component_digest=%s target=%s label_fault=%s",
+            key_digest("component", str(row.get("id"))),
             target.version_id,
             exc,
         )
@@ -508,8 +510,8 @@ def switch_component(
             if reason is None or exc.version_id == target:
                 raise
             logger.info(
-                "component_pass component=%s target=%s outcome=expired version=%s",
-                component_id,
+                "component_pass component_digest=%s target=%s outcome=expired version=%s",
+                key_digest("component", component_id),
                 target,
                 exc.version_id,
             )
@@ -520,8 +522,8 @@ def switch_component(
             if near_bound is not None:
                 near_bound.append((component_id, size))
             logger.warning(
-                "component_pass component=%s target=%s near_bound bytes=%d bound=%d",
-                component_id,
+                "component_pass component_digest=%s target=%s near_bound bytes=%d bound=%d",
+                key_digest("component", component_id),
                 target,
                 size,
                 ROW_ENVELOPE_BYTES,
@@ -644,8 +646,8 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                         exc.cause,
                     )
                 logger.warning(
-                    "component_pass component=%s target=%s outcome=held reason=%s%s",
-                    member.component_id,
+                    "component_pass component_digest=%s target=%s outcome=held reason=%s%s",
+                    key_digest("component", member.component_id),
                     target,
                     exc.reason,
                     ""
@@ -658,8 +660,8 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
             except Exception as exc:
                 outcomes["failed"] += 1
                 logger.error(
-                    "component_pass component=%s target=%s outcome=failed error=%s",
-                    member.component_id,
+                    "component_pass component_digest=%s target=%s outcome=failed error=%s",
+                    key_digest("component", member.component_id),
                     target,
                     type(exc).__name__,
                 )
@@ -669,8 +671,8 @@ def run_component_pass(*, job: Job, deps: PassDeps) -> bool:
                 outcomes[outcome] += 1
                 if outcome != "expired":
                     logger.info(
-                        "component_pass component=%s target=%s outcome=%s",
-                        member.component_id,
+                        "component_pass component_digest=%s target=%s outcome=%s",
+                        key_digest("component", member.component_id),
                         target,
                         outcome,
                     )
@@ -783,7 +785,7 @@ class LiveComponentPass:
             shown = component_shown_rows(
                 component_id=cast(str, state["legacy_component_id"]),
                 revision=cast(int, state["legacy_revision"]),
-                revision_store=MappedRevisionStore(store=store),
+                revision_store=MappedRevisionStore(store=store, check=SeesWithdrawn.MAPPED),
                 frame_store=frames,
                 target_frame=FrameRef(spec_id=target.dataset_id, content_version=target.version_id),
                 release_registry=BakedReleaseRegistry(),

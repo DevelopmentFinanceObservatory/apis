@@ -24,6 +24,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.telemetry.job_output import JobRefusal
 
 ACCEPTABLE_SHORTFALLS = frozenset({"dataset_unmapped", "derived_frame", "derived_rendering"})
 """The reasons `--accept-shortfall` takes on every command: a dataset with no `spec_v1`
@@ -43,7 +44,7 @@ def shortfall_codes(codes: Iterable[str]) -> frozenset[str]:
     """
     accepted = frozenset(codes)
     if unknown := accepted - ACCEPTABLE_SHORTFALLS:
-        raise ValueError(f"--accept-shortfall cannot accept {', '.join(sorted(unknown))}")
+        raise JobRefusal(f"--accept-shortfall cannot accept {', '.join(sorted(unknown))}")
     return accepted
 
 

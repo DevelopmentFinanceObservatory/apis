@@ -4,16 +4,28 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence, Set
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence, Set
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from time import monotonic
 from typing import Literal, cast
 from uuid import uuid4
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds import component_retention, keeping
+from dfo_apis.presentation.components.mapped_card import (
+    CARD_KINDS,
+    INTENT_FIELDS,
+    CardCheck,
+    DeferralCode,
+    MappingDeferred,
+    StatedDifference,
+    mapped_intent,
+)
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import (
     Edit,
@@ -24,28 +36,25 @@ from dfo_apis.presentation.components.write import (
     write_component,
 )
 from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.revisions import read_revision_under
 from dfo_apis.presentation.store.v2_components import Owner, Row
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.job_output import failure_text, key_digest
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 logger = logging.getLogger(__name__)
 _MAP_BATCH = 500
 # The scheduled Cloud Run Job stops after one hour. Reclaim a cursor whose runner died.
 _MAP_LEASE = timedelta(hours=1)
-_CARD_KINDS = {
-    "line_chart": "line",
-    "bar_chart": "bar",
-    "stat_card": "key_number",
-    "table": "table",
-    "note_narration": "note",
-    "source_card": "source",
-}
-
+_SCHEDULED_SECONDS = 120.0
+"""How long one scheduled scan starts new ids for. A card is drawn before it maps, and the ids that
+stay on v1 are drawn again on every scan, so the scan stops here and the next one goes on."""
 # Connection failures, exhausted resources and a server shutting down or starting up. A
 # cancelled statement (57014) can come from one id's rows, so it defers that id alone.
 _OUTAGE_SQLSTATES = ("08", "53", "57P")
@@ -65,17 +74,75 @@ def mapping_enabled() -> bool:
     return _MappingSettings().v2_mount_components
 
 
+type Undrawn = Literal["no_figures", "frame_gone"]
+"""Why a mapped card has no rows or no intent on `/v2`: a note or source card draws none
+(`no_figures`), and a card with a frame that expired or was withdrawn has no rows there and gets
+no intent, since its drawing on that frame cannot be compared (`frame_gone`). The website keeps
+a link that shows one on its v1 page."""
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """What one run did with an old id, or would do in a dry run. `kind` is the `/v2` kind of a
+    card and of the card a one-card share shows, or `canvas`. `mode` is `live` or `snapshot`
+    for a share and `card` for a card, which has no link of its own. `result` is `mapped`,
+    `repaired` for an id mapped earlier that got the intent it lacked, `unchanged` for one that
+    still cannot get it, and `deferred`. `code` says why the id stays on v1: a `DeferralCode`
+    when `result` is `deferred`, and an `Undrawn` for a mapped id with an item that `/v2` draws
+    without rows or an intent. `stated` names what `/v2` states otherwise about the data of the
+    drawings the id shows. `slot` and `card_id` are a share's first slot that shows a card, and
+    that card. `old_id` and `card_id` open a page, so a log states them only through `named`."""
+
+    old_id: str
+    kind: str
+    mode: str
+    result: Literal["mapped", "repaired", "unchanged", "deferred"]
+    code: DeferralCode | Undrawn | None = None
+    detail: str = ""
+    stated: tuple[StatedDifference, ...] = ()
+    slot: int | None = None
+    card_id: str | None = None
+
+    def named(self) -> dict[str, object]:
+        """The id as a log line gives it. A share's short digest can fit several shares, and the
+        digest of the card in its `slot` tells them apart."""
+        card = self.mode == "card"
+        named: dict[str, object] = {
+            "digest": key_digest("component" if card else "share", self.old_id),
+            "kind": self.kind,
+            "mode": self.mode,
+        }
+        if self.slot is not None and self.card_id is not None:
+            named |= {"slot": self.slot, "card_digest": key_digest("component", self.card_id)}
+        return named
+
+
+def outcome_counts(outcomes: Iterable[Outcome]) -> list[dict[str, object]]:
+    """The outcomes counted by result, code, kind and mode, in that order."""
+    counts = Counter((o.result, o.code or "", o.kind, o.mode) for o in outcomes)
+    return [
+        {"result": result, "code": code or None, "kind": kind, "mode": mode, "count": count}
+        for (result, code, kind, mode), count in sorted(counts.items())
+    ]
+
+
+def stated_counts(outcomes: Iterable[Outcome]) -> list[dict[str, object]]:
+    """The outcomes with a `StatedDifference`, counted by difference, kind and mode."""
+    counts = Counter((name, o.kind, o.mode) for o in outcomes for name in o.stated)
+    return [
+        {"difference": name, "kind": kind, "mode": mode, "count": count}
+        for (name, kind, mode), count in sorted(counts.items())
+    ]
+
+
 @dataclass(frozen=True, slots=True)
 class Mapped:
-    """How many old ids advanced and which need another pass."""
+    """How many old ids advanced and which need another pass, with each id's `Outcome`."""
 
     mapped: int
     deferred: int
     next_after: str | None
-
-
-class MappingDeferred(Exception):
-    """The old result cannot be mapped yet and stays on its legacy reader."""
+    outcomes: tuple[Outcome, ...] = field(default=(), compare=False)
 
 
 def mapped_component_id(presentation: DatasetStore, old_id: str) -> str | None:
@@ -153,15 +220,80 @@ def _answers(store: DatasetStore) -> bool:
         return False
 
 
+_DEFERRED = (
+    MappingDeferred,
+    EditConflict,
+    IntentAbandoned,
+    v2_components.LegacyOutOfDate,
+    v2_components.SubjectInactive,
+    component_retention.ComponentWithdrawn,
+    component_retention.ReservationCancelled,
+    keeping.KeepUnfinished,
+    keeping.VersionExpired,
+    keeping.VersionUnknown,
+    keeping.VersionWithdrawn,
+)
+"""The refusals that defer one old id."""
+
+
+def _deferral_code(exc: Exception) -> DeferralCode:
+    if isinstance(exc, MappingDeferred):
+        return exc.code
+    if isinstance(exc, keeping.KeepUnfinished):
+        return "keep_unfinished"
+    if isinstance(exc, keeping.VersionExpired | keeping.VersionUnknown | keeping.VersionWithdrawn):
+        return "version_unavailable"
+    return "changed_during_map"
+
+
+_WITHOUT_INTENT = f"""
+    r.editing_state->>'legacy_frame_spec_id' IS NOT NULL
+    AND r.editing_state->>'legacy_component_id' IS NOT NULL
+    AND r.editing_state->>'kind' IN ({", ".join(f"'{kind}'" for kind in INTENT_FIELDS)})
+    AND r.editing_state->'select'->'intent' IS NULL
+"""
+"""Whether revision `r` is a mapped card that draws rows and has no intent. A `/v2` edit of the
+selection or the source drops the legacy fields, so its revision never matches."""
+
+_REVISIONS_OF = """
+    SELECT r.component_id, r.revision, true AS own
+    FROM presentation.v2_component_map old
+    JOIN presentation.v2_component_revision r ON r.component_id = old.comp_id
+    WHERE (old.kind = 'component' AND old.old_id = %s)
+       OR (old.kind = 'slot' AND old.old_id IN (
+           SELECT share_id || ':' || slot FROM presentation.share_slot WHERE share_id = %s))
+    UNION ALL
+    SELECT i.item_id, i.item_revision, false
+    FROM presentation.v2_component_map old
+    JOIN presentation.v2_component page ON page.id = old.comp_id
+    JOIN presentation.v2_page_item i
+      ON i.page_id = page.id AND i.page_revision = page.current_revision
+    WHERE old.kind = 'share' AND old.old_id = %s AND i.item_revision IS NOT NULL
+"""
+"""The stored revisions behind an old id, given three times: its own, which are the card's or
+its live slots', and the card revisions a saved page pins, which belong to those cards."""
+
+
 def map_components(
     *,
     presentation: DatasetStore,
     datasets: DatasetStore,
     copies: NamedCopies,
+    check: CardCheck,
     limit: int = _MAP_BATCH,
     after: str = "",
+    dry_run: bool = False,
+    stop_at: float | None = None,
 ) -> Mapped:
     """Map at most one batch of changed v1 ids and return its continuation.
+
+    A card that draws rows maps with its v1 intent as `select.intent`, once `check` finds on
+    every frame it is shown on that `/v2` draws it as v1 does. A difference on one defers it. A
+    card with a frame that is gone maps without an intent, and v1's reader still draws it. A
+    card mapped earlier without an intent gets one in its stored revisions, under the same
+    check. With `dry_run` the same ids go through the same reads and
+    checks, and nothing is written. The batch ends early once `time.monotonic()` passes
+    `stop_at`.
 
     Each revision commits through the recoverable writer. A missing equivalent
     frame leaves the old id on its v1 reader. A withdrawn or expired frame is recorded
@@ -180,40 +312,59 @@ def map_components(
             return Mapped(0, 0, None)
         candidates = _candidates(tx, after=after, limit=limit + 1)
 
-    mapper = _Mapper(presentation, datasets, copies)
-    mapped = deferred = 0
+    mapper = _Mapper(presentation, datasets, copies, check, dry_run=dry_run)
+    outcomes: list[Outcome] = []
+    old_id = after
     for row in candidates[:limit]:
         old_id = cast(str, row["old_id"])
+        outcome = partial(
+            Outcome,
+            old_id,
+            CARD_KINDS.get(cast(str, row["shape"]), cast(str, row["shape"])),
+            cast(str | None, row["mode"]) or "card",
+            slot=cast(int | None, row["slot"]),
+            card_id=cast(str | None, row["slot_card_id"]),
+        )
+        holder = "component" if row["kind"] == "component" else "share"
+        digest = key_digest(holder, old_id)
         try:
-            if row["kind"] == "component":
-                mapper.card(old_id)
-            else:
-                mapper.share(old_id)
-        except (
-            MappingDeferred,
-            EditConflict,
-            IntentAbandoned,
-            v2_components.LegacyOutOfDate,
-            v2_components.SubjectInactive,
-            component_retention.ComponentWithdrawn,
-            component_retention.ReservationCancelled,
-            keeping.KeepUnfinished,
-            keeping.VersionExpired,
-            keeping.VersionUnknown,
-            keeping.VersionWithdrawn,
-        ) as exc:
-            deferred += 1
-            logger.info("component_mapping_deferred id=%s reason=%s", old_id, str(exc))
+            if row["changed"]:
+                if row["kind"] == "component":
+                    mapper.card(old_id)
+                else:
+                    mapper.share(old_id)
+            repaired = mapper.repair(old_id)
+            undrawn, stated = mapper.shown(old_id, cast(LegacyKind, row["kind"]))
+        except _DEFERRED as exc:
+            code = _deferral_code(exc)
+            detail = str(exc) if isinstance(exc, MappingDeferred) else failure_text(exc)
+            logger.info(
+                "component_mapping_deferred kind=%s digest=%s code=%s reason=%s",
+                holder,
+                digest,
+                code,
+                detail,
+            )
+            outcomes.append(outcome(result="deferred", code=code, detail=detail))
         except Exception as exc:
             if _store_outage(exc) and not (_answers(presentation) and _answers(datasets)):
                 # The cursor stays before this batch, so the next run starts it again.
                 raise
-            deferred += 1
-            logger.exception("component_mapping_failed id=%s", old_id)
+            logger.exception("component_mapping_failed kind=%s digest=%s", holder, digest)
+            outcomes.append(outcome(result="deferred", code="failed", detail=failure_text(exc)))
         else:
-            mapped += 1
-    next_after = cast(str, candidates[limit - 1]["old_id"]) if len(candidates) > limit else None
-    return Mapped(mapped, deferred, next_after)
+            result = "mapped" if row["changed"] else repaired
+            # An unchanged id is listed while its link stays on v1.
+            if result in {"mapped", "repaired"} or (result == "unchanged" and undrawn):
+                outcomes.append(outcome(result=result, code=undrawn, stated=stated))
+        if stop_at is not None and monotonic() >= stop_at:
+            break
+    more = bool(candidates) and old_id != candidates[-1]["old_id"]
+    next_after = old_id if more else None
+    results = Counter(outcome.result for outcome in outcomes)
+    return Mapped(
+        results["mapped"] + results["repaired"], results["deferred"], next_after, tuple(outcomes)
+    )
 
 
 def map_scheduled_components(
@@ -221,6 +372,7 @@ def map_scheduled_components(
     presentation: DatasetStore,
     datasets: DatasetStore,
     copies: NamedCopies,
+    check: CardCheck,
 ) -> Mapped:
     """Claim the periodic cursor and scan the next batch without blocking an overlapping run."""
     lease = uuid4()
@@ -246,7 +398,12 @@ def map_scheduled_components(
     after = cast(str, row["resume_after"])
     try:
         result = map_components(
-            presentation=presentation, datasets=datasets, copies=copies, after=after
+            presentation=presentation,
+            datasets=datasets,
+            copies=copies,
+            check=check,
+            after=after,
+            stop_at=monotonic() + _SCHEDULED_SECONDS,
         )
         after = result.next_after or ""
         return result
@@ -261,39 +418,78 @@ def map_scheduled_components(
 
 
 def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
+    """The old ids after `after` whose v1 row changed since it was mapped (`changed`), and those
+    that show a mapped revision without an intent, as `_REVISIONS_OF` finds them. `shape` is the card's v1
+    type, the type of the card a one-card share shows, or `canvas`. `slot` and `slot_card_id` are
+    the first slot of a share that shows a card, and the card."""
     return tx.fetch_all(
-        """
+        f"""
         WITH share_head AS (
             SELECT share_id, max(revision) AS revision FROM presentation.share_revision GROUP BY share_id
         ), source AS (
             SELECT h.component_id AS old_id, 'component' AS kind, h.revision, NULL::text AS owner,
-                   NULL::timestamptz AS deleted_at, NULL::text AS mode
+                   NULL::timestamptz AS deleted_at, NULL::text AS mode,
+                   h.component_id AS card_id, h.revision AS card_revision
             FROM (SELECT component_id, max(revision) AS revision FROM presentation.component_revision
                   GROUP BY component_id) h
             UNION ALL
-            SELECT s.id, 'share', h.revision, s.owner, s.deleted_at, s.mode
+            SELECT s.id, 'share', h.revision, s.owner, s.deleted_at, s.mode,
+                   sl.component_id, sl.component_revision
             FROM presentation.share s JOIN share_head h ON h.share_id = s.id
+            LEFT JOIN presentation.share_slot sl
+              ON s.kind = 'card' AND sl.share_id = s.id AND sl.revision = h.revision AND sl.slot = 1
             WHERE s.kind IN ('card', 'canvas')
+        ), live_slot AS (
+            SELECT split_part(slot.old_id, ':', 1) AS share_id
+            FROM presentation.v2_component_map slot
+            JOIN presentation.v2_component c ON c.id = slot.comp_id
+            WHERE slot.kind = 'slot' AND slot.authority = 'v1' AND c.withdrawn_at IS NULL
+        ), lacking AS MATERIALIZED (
+            SELECT r.component_id, r.revision FROM presentation.v2_component_revision r
+            JOIN presentation.v2_component c ON c.id = r.component_id AND c.withdrawn_at IS NULL
+            WHERE {_WITHOUT_INTENT}
+        ), incomplete AS (
+            SELECT CASE m.kind WHEN 'slot' THEN split_part(m.old_id, ':', 1) ELSE m.old_id END
+                AS old_id
+            FROM lacking l JOIN presentation.v2_component_map m ON m.comp_id = l.component_id
+            WHERE m.kind IN ('component', 'slot')
+            UNION ALL
+            SELECT m.old_id FROM lacking l
+            JOIN presentation.v2_page_item i
+              ON i.item_id = l.component_id AND i.item_revision = l.revision
+            JOIN presentation.v2_component page
+              ON page.id = i.page_id AND page.current_revision = i.page_revision
+            JOIN presentation.v2_component_map m ON m.comp_id = page.id AND m.kind = 'share'
+        ), candidate AS (
+            SELECT s.*, (m.old_id IS NULL OR (m.authority = 'v1' AND (
+                m.legacy_revision < s.revision OR m.legacy_owner IS DISTINCT FROM s.owner
+                OR m.legacy_deleted_at IS DISTINCT FROM s.deleted_at
+                OR ((s.deleted_at IS NOT NULL OR s.mode = 'snapshot')
+                    AND s.old_id IN (SELECT share_id FROM live_slot))
+            ))) AS changed
+            FROM source s LEFT JOIN presentation.v2_component_map m ON m.old_id = s.old_id
+            WHERE s.old_id > %s
+              -- A withdrawn card takes no later revision.
+              AND NOT (s.kind = 'component' AND EXISTS (
+                  SELECT 1 FROM presentation.v2_component c
+                  WHERE c.id = m.comp_id AND c.withdrawn_at IS NOT NULL
+              ))
+        ), picked AS (
+            SELECT s.old_id, s.kind, s.mode, s.changed, s.revision,
+                COALESCE(card.stored_intent->>'type', 'canvas') AS shape
+            FROM candidate s LEFT JOIN presentation.component_revision card
+              ON card.component_id = s.card_id AND card.revision = s.card_revision
+            WHERE s.changed OR s.old_id IN (SELECT old_id FROM incomplete)
+            ORDER BY s.old_id LIMIT %s
         )
-        SELECT s.old_id, s.kind
-        FROM source s LEFT JOIN presentation.v2_component_map m ON m.old_id = s.old_id
-        WHERE s.old_id > %s
-          -- A withdrawn card takes no later revision.
-          AND NOT (s.kind = 'component' AND EXISTS (
-              SELECT 1 FROM presentation.v2_component c
-              WHERE c.id = m.comp_id AND c.withdrawn_at IS NOT NULL
-          ))
-          AND (m.old_id IS NULL OR (m.authority = 'v1' AND (
-            m.legacy_revision < s.revision OR m.legacy_owner IS DISTINCT FROM s.owner
-            OR m.legacy_deleted_at IS DISTINCT FROM s.deleted_at
-            OR ((s.deleted_at IS NOT NULL OR s.mode = 'snapshot') AND EXISTS (
-                SELECT 1 FROM presentation.v2_component_map slot
-                JOIN presentation.v2_component c ON c.id = slot.comp_id
-                WHERE slot.kind = 'slot' AND slot.authority = 'v1'
-                  AND starts_with(slot.old_id, s.old_id || ':') AND c.withdrawn_at IS NULL
-            ))
-        )))
-        ORDER BY s.old_id LIMIT %s
+        SELECT p.old_id, p.kind, p.mode, p.changed, p.shape,
+               shown.slot, shown.component_id AS slot_card_id
+        FROM picked p LEFT JOIN LATERAL (
+            SELECT slot, component_id FROM presentation.share_slot
+            WHERE share_id = p.old_id AND revision = p.revision AND component_id IS NOT NULL
+            ORDER BY slot LIMIT 1
+        ) shown ON p.kind = 'share'
+        ORDER BY p.old_id
         """,
         (after, limit),
     )
@@ -343,16 +539,29 @@ class _Source:
 
 @dataclass(frozen=True, slots=True)
 class _Mapper:
+    """Maps one old id at a time. A dry run takes the same path, and `commit` records the row it
+    would write in `planned`, which `source` reads back."""
+
     presentation: DatasetStore
     datasets: DatasetStore
     copies: NamedCopies
+    check: CardCheck
+    dry_run: bool = False
+    planned: dict[str, Row] = field(default_factory=dict)
+    # Each drawing compared in this run: what the two state differently, or the code and detail
+    # that defer it. The exception itself would keep the decoded frame in memory.
+    checked: dict[tuple[str, int, str], frozenset[StatedDifference] | tuple[DeferralCode, str]] = (
+        field(default_factory=dict)
+    )
+    # The stored revisions, by component and revision, that keep v1's reader after `repair`.
+    without_intent: set[tuple[str, int]] = field(default_factory=set)
 
     def source(self, old_id: str, *, kind: LegacyKind) -> _Source:
         with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
             stamp = v2_components.legacy_stamp(tx, old_id, kind=kind)
-            current = _current(tx, old_id)
+            current = self.planned.get(old_id) or _current(tx, old_id)
         if stamp is None:
-            raise MappingDeferred("the source has no recorded revision")
+            raise MappingDeferred("record_missing", "the source has no recorded revision")
         return _Source(old_id, kind, *stamp, current)
 
     def card(self, old_id: str, *, through: int | None = None) -> tuple[str, int]:
@@ -369,16 +578,21 @@ class _Mapper:
             self.card_revision(source, old_id, revision)
             updated = self.source(old_id, kind="component")
             if updated == source:
-                raise MappingDeferred("the component projection did not advance")
+                raise MappingDeferred(
+                    "changed_during_map", "the component projection did not advance"
+                )
             source = updated
         assert source.current is not None and source.mapped_id is not None
         if source.mapped_revision < target and source.current["withdrawn_at"] is None:
-            raise MappingDeferred("the mapped component cannot record the requested revision")
+            raise MappingDeferred(
+                "changed_during_map", "the mapped component cannot record the requested revision"
+            )
         return source.mapped_id, min(target, source.mapped_revision)
 
     def share(self, old_id: str) -> str:
-        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            v2_components.record_legacy_snapshot_slots(tx, old_id)
+        if not self.dry_run:
+            with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+                v2_components.record_legacy_snapshot_slots(tx, old_id)
         source = self.source(old_id, kind="share")
         while not source.includes(source.head):
             revision = min(source.head, source.mapped_revision + 1)
@@ -418,9 +632,9 @@ class _Mapper:
             )
             updated = self.source(old_id, kind="share")
             if updated == source:
-                raise MappingDeferred("the share projection did not advance")
+                raise MappingDeferred("changed_during_map", "the share projection did not advance")
             source = updated
-        if source.deleted_at is not None:
+        if source.deleted_at is not None and not self.dry_run:
             self.withdraw_share_slots(source.old_id)
         assert source.mapped_id is not None
         return source.mapped_id
@@ -448,31 +662,46 @@ class _Mapper:
         items = []
         saved_items = []
         versions = set()
+        # Every drawing is checked before the first live slot is stored, so a page that stays on
+        # v1 leaves none behind.
         for slot in slots:
             card_id = cast(str | None, slot["component_id"])
-            old_slot = f"{source.old_id}:{slot['slot']}"
             if card_id is None:
-                if live:
-                    self.withdraw_empty_slot(old_slot, revision=source.head)
                 continue
             card_revision = cast(int, slot["component_revision"])
             saved = _frame(slot)
             item_id, item_revision = self.card(card_id, through=card_revision)
-            fixed = PageItem(
-                id=item_id,
-                revision=item_revision,
-                frame_spec_id=saved[0] if saved else None,
-                frame_content_version=saved[1] if saved else None,
-            )
-            saved_items.append(fixed)
-            if live:
-                items.append(
-                    PageItem(id=self.slot(old_slot, source.head, card_id, card_revision, slot))
+            saved_items.append(
+                PageItem(
+                    id=item_id,
+                    revision=item_revision,
+                    frame_spec_id=saved[0] if saved else None,
+                    frame_content_version=saved[1] if saved else None,
                 )
-            else:
-                items.append(fixed)
-            if saved and source.deleted_at is None:
-                versions.add(self.resolve(saved).version_id)
+            )
+            if source.deleted_at is not None:
+                continue
+            record, kind = self.saved_card(card_id, card_revision)
+            if saved:
+                version = self.resolve(saved)
+                versions.add(version.version_id)
+                self.selection(record, kind, [(saved, version)])
+            if live and (served := _frame(slot, prefix="served_") or saved):
+                target = self.slot_source(_slot_id(source, slot), source.head, served)
+                if not target.includes(source.head):
+                    self.selection(record, kind, [(served, self.resolve(served))])
+        if not live:
+            return tuple(saved_items), tuple(saved_items), versions
+        for slot in slots:
+            old_slot = _slot_id(source, slot)
+            if (card_id := cast(str | None, slot["component_id"])) is None:
+                if not self.dry_run:
+                    self.withdraw_empty_slot(old_slot, revision=source.head)
+                continue
+            card_revision = cast(int, slot["component_revision"])
+            items.append(
+                PageItem(id=self.slot(old_slot, source.head, card_id, card_revision, slot))
+            )
         return tuple(items), tuple(saved_items), versions
 
     def retained_page_versions(self, source: _Source) -> set[str]:
@@ -502,9 +731,9 @@ class _Mapper:
                 )
             }
 
-    def slot(self, old_slot: str, revision: int, card_id: str, card_revision: int, row: Row) -> str:
+    def slot_source(self, old_slot: str, revision: int, frame: Frame | None) -> _Source:
+        """The slot, without its current component when `revision` replaces a withdrawn one."""
         source = self.source(old_slot, kind="slot")
-        frame = _frame(row, prefix="served_") or _frame(row)
         if (
             source.current is not None
             and source.current["authority"] == "v1"
@@ -512,12 +741,17 @@ class _Mapper:
             and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
             and (frame is None or self.available({self.resolve(frame).version_id}))
         ):
-            source = _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
+            return _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
+        return source
+
+    def slot(self, old_slot: str, revision: int, card_id: str, card_revision: int, row: Row) -> str:
+        frame = _frame(row, prefix="served_") or _frame(row)
+        source = self.slot_source(old_slot, revision, frame)
         if not source.includes(revision):
             self.card_revision(source, card_id, card_revision, frame=frame, revision=revision)
             source = self.source(old_slot, kind="slot")
         if source.mapped_id is None:
-            raise MappingDeferred("the live slot has no current component")
+            raise MappingDeferred("changed_during_map", "the live slot has no current component")
         return source.mapped_id
 
     def available(self, versions: Set[str]) -> set[str]:
@@ -558,10 +792,247 @@ class _Mapper:
                 (old_id, revision),
             )
         if row is None:
-            raise MappingDeferred("the saved share revision is missing")
+            raise MappingDeferred("record_missing", "the saved share revision is missing")
         if sum(slot["component_id"] is not None for slot in slots) > 24:
-            raise MappingDeferred("the saved share exceeds the v2 item limit")
+            raise MappingDeferred("too_many_items", "the saved share exceeds the v2 item limit")
         return row, slots
+
+    def saved_card(self, card_id: str, revision: int) -> tuple[RevisionRecord, str]:
+        """The v1 revision and its `/v2` kind."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            record = read_revision_under(tx, component_id=card_id, revision=revision)
+        if record is None:
+            raise MappingDeferred("record_missing", "the saved component revision is missing")
+        kind = CARD_KINDS.get(cast(str, record.stored_intent.get("type")))
+        if kind is None:
+            raise MappingDeferred(
+                "kind_unsupported", "the legacy card kind has no v2 representation"
+            )
+        return record, kind
+
+    def saved_frames(self, card_id: str, revision: int) -> list[Frame]:
+        """The frames that shares show the card revision on, in every share revision. A page's
+        earlier revisions can still be read."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            rows = tx.fetch_all(
+                "SELECT DISTINCT sl.frame_spec_id, sl.frame_content_version "
+                "FROM presentation.share_slot sl JOIN presentation.share s ON s.id = sl.share_id "
+                "WHERE sl.component_id = %s AND sl.component_revision = %s "
+                "AND sl.frame_spec_id IS NOT NULL AND s.deleted_at IS NULL "
+                "ORDER BY sl.frame_spec_id, sl.frame_content_version",
+                (card_id, revision),
+            )
+        return [frame for row in rows if (frame := _frame(row))]
+
+    def drawn_on(self, frames: Iterable[Frame]) -> list[tuple[Frame, v2_versions.Version]]:
+        """Each frame with its version. Two names of one version count once, under the first."""
+        found: dict[str, tuple[Frame, v2_versions.Version]] = {}
+        for frame in dict.fromkeys(frames):
+            version = self.resolve(frame)
+            found.setdefault(version.version_id, (frame, version))
+        return list(found.values())
+
+    def selection(
+        self,
+        record: RevisionRecord,
+        kind: str,
+        drawn_on: Sequence[tuple[Frame, v2_versions.Version]],
+    ) -> dict[str, object] | None:
+        """The card's intent, once `/v2` draws it as v1 does on every one of its frames, or
+        `None` for a kind that draws no rows and for a card with a frame that can no longer be
+        kept, whose drawing there cannot be compared.
+
+        Raises:
+            MappingDeferred: `/v2` draws the card differently on a frame.
+        """
+        if kind not in INTENT_FIELDS:
+            return None
+        intent = mapped_intent(kind, record.stored_intent)
+        versions = {version.version_id for _, version in drawn_on}
+        if self.available(versions) != versions:
+            return None
+        for frame, version in drawn_on:
+            # A card and the shares that show it repeat the same drawing.
+            key = (record.component_id, record.revision, version.version_id)
+            if key not in self.checked:
+                try:
+                    self.checked[key] = self.check(
+                        record, kind=kind, intent=intent, frame=FrameRef(*frame), version=version
+                    )
+                except MappingDeferred as exc:
+                    self.checked[key] = exc.code, str(exc)
+            found = self.checked[key]
+            if isinstance(found, tuple):
+                raise MappingDeferred(*found)
+        return intent
+
+    def repair(self, old_id: str) -> Literal["repaired", "unchanged"] | None:
+        """Record the intent of each mapped revision of `old_id`, and of its live slots, that has
+        none: `repaired` when one got its intent, `unchanged` when each still has a frame that is
+        gone, and `None` when none lacked it. The cards a saved page pins are checked here and
+        repaired under their own ids, so the page is deferred with its card.
+
+        The check covers every frame the revision is drawn on: its own, those that shares and
+        saved pages show it on, the one a live refresh moved it to, and the one a read of the
+        fixed revision draws."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            rows = tx.fetch_all(
+                f"""
+                SELECT c.id, c.state_seq, r.revision, r.editing_state, mine.own, ARRAY(
+                    SELECT DISTINCT ARRAY[i.frame_spec_id, i.frame_content_version]
+                    FROM presentation.v2_page_item i
+                    WHERE i.item_id = c.id AND i.item_revision = r.revision
+                      AND i.frame_spec_id IS NOT NULL
+                ) AS pinned, EXISTS (
+                    SELECT 1 FROM presentation.v2_component_map m
+                    WHERE m.comp_id = c.id AND m.kind = 'component'
+                ) AS card,
+                CASE WHEN r.revision = c.current_revision THEN c.drawn_on END AS drawn_on,
+                r.drawn_version, r.editing_state->'source'->>'dataset' AS dataset
+                FROM ({_REVISIONS_OF}) mine
+                JOIN presentation.v2_component c ON c.id = mine.component_id AND c.withdrawn_at IS NULL
+                JOIN presentation.v2_component_revision r
+                  ON r.component_id = mine.component_id AND r.revision = mine.revision
+                WHERE {_WITHOUT_INTENT}
+                ORDER BY c.id, r.revision
+                """,
+                (old_id, old_id, old_id),
+            )
+        filled: dict[tuple[str, int], dict[int, Mapping[str, object]]] = {}
+        for row in rows:
+            state = cast(Mapping[str, object], row["editing_state"])
+            card_id = cast(str, state["legacy_component_id"])
+            card_revision = cast(int, state["legacy_revision"])
+            record, kind = self.saved_card(card_id, card_revision)
+            frames = [
+                cast(Frame, (state["legacy_frame_spec_id"], state["legacy_frame_content_version"])),
+                *(cast(Frame, tuple(pair)) for pair in cast(list[list[str]], row["pinned"])),
+                *(self.saved_frames(card_id, card_revision) if row["card"] else ()),
+                *(
+                    cast(Frame, (row["dataset"], row[drawn]))
+                    for drawn in ("drawn_on", "drawn_version")
+                    if row["dataset"] and row[drawn]
+                ),
+            ]
+            intent = self.selection(record, kind, self.drawn_on(frames))
+            component_id, revision = cast(str, row["id"]), cast(int, row["revision"])
+            if intent is None:
+                self.without_intent.add((component_id, revision))
+            elif row["own"]:
+                component = component_id, cast(int, row["state_seq"])
+                filled.setdefault(component, {})[revision] = intent
+        if not self.dry_run:
+            for (component_id, state_seq), intents in filled.items():
+                self.fill_intents(component_id, state_seq, intents)
+        if filled:
+            return "repaired"
+        return "unchanged" if rows else None
+
+    def fill_intents(
+        self, component_id: str, state_seq: int, intents: Mapping[int, Mapping[str, object]]
+    ) -> None:
+        """Add the intents to the stored revisions they are keyed by, and advance the component's
+        state, so an edit begun from the earlier state is refused and a read's `ETag` changes.
+
+        Raises:
+            MappingDeferred: the component left `state_seq`, the state whose drawings were
+                compared, through a refresh, an edit or a withdrawal.
+        """
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            current = tx.fetch_one(
+                "SELECT state_seq, withdrawn_at FROM presentation.v2_component "
+                "WHERE id = %s FOR UPDATE",
+                (component_id,),
+            )
+            if current != {"state_seq": state_seq, "withdrawn_at": None}:
+                raise MappingDeferred(
+                    "changed_during_map", "the component changed while its drawing was compared"
+                )
+            for revision, intent in intents.items():
+                tx.fetch_one(
+                    "SELECT presentation.fill_component_intent(%s, %s, %s::jsonb) AS filled",
+                    (component_id, revision, json.dumps(intent)),
+                )
+            tx.execute(
+                "UPDATE presentation.v2_component "
+                "SET state_seq = state_seq + 1, updated_at = now() WHERE id = %s",
+                (component_id,),
+            )
+
+    def shown(
+        self, old_id: str, kind: LegacyKind
+    ) -> tuple[Undrawn | None, tuple[StatedDifference, ...]]:
+        """Why a card that the mapped id shows now has no rows or no intent on `/v2`, and what
+        `/v2` states differently in the drawings it shows. Earlier revisions do not count."""
+        source = self.source(old_id, kind=kind)
+        items: list[tuple[str, LegacyKind, str, int, Frame | None]] = []
+        if kind == "component":
+            items.append((old_id, "component", old_id, source.head, None))
+        elif source.deleted_at is None:
+            row, slots = self.read_share_revision(old_id, source.head)
+            live = row["mode"] == "live"
+            for slot in slots:
+                if (card_id := cast(str | None, slot["component_id"])) is None:
+                    continue
+                frame = (_frame(slot, prefix="served_") if live else None) or _frame(slot)
+                alias = _slot_id(source, slot) if live else card_id
+                revision = cast(int, slot["component_revision"])
+                items.append((alias, "slot" if live else "component", card_id, revision, frame))
+        undrawn: set[Undrawn] = set()
+        stated: set[StatedDifference] = set()
+        for alias, alias_kind, card_id, revision, frame in items:
+            record, card_kind = self.saved_card(card_id, revision)
+            if card_kind not in INTENT_FIELDS:
+                undrawn.add("no_figures")
+                continue
+            frame = frame or _own_frame(record)
+            if frame is None or self.withdrawn(alias, alias_kind):
+                undrawn.add("frame_gone")
+                continue
+            stored = self.stored_drawing(alias, alias_kind, card_id, revision)
+            version_id = self.resolve(frame).version_id
+            versions = {version_id}
+            if stored is None and alias_kind == "component":
+                # A dry run has no stored revision, whose intent needs every frame of the card.
+                frames = self.drawn_on(self.card_frames(record))
+                versions.update(version.version_id for _, version in frames)
+            elif stored is not None and alias_kind == "slot" and stored["drawn_on"]:
+                version_id = cast(str, stored["drawn_on"])
+                versions = {version_id}
+            kept = stored is not None and (stored["id"], stored["revision"]) in self.without_intent
+            if kept or self.available(versions) != versions:
+                undrawn.add("frame_gone")
+            found = self.checked.get((card_id, revision, version_id))
+            if isinstance(found, frozenset):
+                stated |= found
+        return min(undrawn, default=None), tuple(sorted(stated))
+
+    def withdrawn(self, old_id: str, kind: LegacyKind) -> bool:
+        current = self.source(old_id, kind=kind).current
+        return current is not None and current["withdrawn_at"] is not None
+
+    def stored_drawing(
+        self, old_id: str, kind: LegacyKind, card_id: str, revision: int
+    ) -> Row | None:
+        """The stored revision of the mapped id that shows the card revision, with the version
+        the component draws now."""
+        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
+            return tx.fetch_one(
+                "SELECT c.id, r.revision, c.drawn_on FROM presentation.v2_component_map m "
+                "JOIN presentation.v2_component c ON c.id = m.comp_id "
+                "JOIN presentation.v2_component_revision r ON r.component_id = c.id "
+                "WHERE m.old_id = %s AND m.kind = %s "
+                "AND r.editing_state->>'legacy_component_id' = %s "
+                "AND r.editing_state->>'legacy_revision' = %s "
+                "ORDER BY r.revision DESC LIMIT 1",
+                (old_id, kind, card_id, str(revision)),
+            )
+
+    def card_frames(self, record: RevisionRecord) -> list[Frame]:
+        """The card revision's own frame, then those that shares show it on."""
+        own = _own_frame(record)
+        saved = self.saved_frames(record.component_id, record.revision)
+        return [own, *saved] if own else saved
 
     def card_revision(
         self,
@@ -572,37 +1043,30 @@ class _Mapper:
         frame: Frame | None = None,
         revision: int | None = None,
     ) -> None:
-        with self.presentation.transaction(deadline=bounded_deadline(None)) as tx:
-            row = tx.fetch_one(
-                "SELECT stored_intent, resolved_payload, created_at FROM presentation.component_revision "
-                "WHERE component_id = %s AND revision = %s",
-                (card_id, card_revision),
-            )
-        if row is None:
-            raise MappingDeferred("the saved component revision is missing")
-
-        stored = cast(Mapping[str, object], row["stored_intent"])
-        kind = _CARD_KINDS.get(cast(str, stored.get("type")))
-        if kind is None:
-            raise MappingDeferred("the legacy card kind has no v2 representation")
-        recorded_frame = cast(Mapping[str, str] | None, stored.get("frame_ref"))
-        if frame is None and recorded_frame:
-            frame = recorded_frame["spec_id"], recorded_frame["content_version"]
+        record, kind = self.saved_card(card_id, card_revision)
+        stored = record.stored_intent
+        frame = frame or _own_frame(record)
         resolved = self.resolve(frame) if frame else None
         unavailable = resolved is not None and not self.available({resolved.version_id})
         live = source.kind == "slot"
+        intent = None
+        if frame:
+            frames = [frame] if live else self.card_frames(record)
+            intent = self.selection(record, kind, self.drawn_on(frames))
         state: dict[str, object] = {
             "kind": kind,
             "published": source.deleted_at is None,
             "legacy_component_id": card_id,
             "legacy_revision": card_revision,
-            "legacy_payload": row["resolved_payload"],
+            "legacy_payload": record.resolved_payload,
         }
         if frame:
             state["legacy_frame_spec_id"], state["legacy_frame_content_version"] = frame
         for key in ("title", "text"):
             if isinstance(stored.get(key), str):
                 state[key] = stored[key]
+        if intent is not None:
+            state["select"] = {"intent": intent}
         if resolved:
             state["source"] = (
                 {"dataset": resolved.dataset_id}
@@ -617,7 +1081,7 @@ class _Mapper:
                 source,
                 state=state,
                 revision=revision or card_revision,
-                created_at=cast(datetime, row["created_at"]),
+                created_at=cast(datetime, record.created_at),
                 source_dataset=resolved.dataset_id if resolved else None,
                 source_version=resolved.version_id if resolved and not live else None,
                 drawn=resolved.version_id if resolved else None,
@@ -674,7 +1138,9 @@ class _Mapper:
             mapping = pinned_map.get_pinned_mapping(tx, spec_id, version_id)
             if mapping is not None and (target := v2_versions.get_version(tx, mapping.new_version)):
                 return target
-        raise MappingDeferred(f"no equivalent v2 frame for {spec_id}/{version_id}")
+        raise MappingDeferred(
+            "frame_unmapped", f"no equivalent v2 frame for {spec_id}/{version_id}"
+        )
 
     def commit(
         self,
@@ -706,6 +1172,9 @@ class _Mapper:
             history=history,
         )
         base_seq = cast(int, source.current["state_seq"]) if source.current else 0
+        if self.dry_run:
+            self.planned[source.old_id] = self.planned_row(source, legacy, drawn=drawn)
+            return
         edit = Edit(
             actor_key="system:legacy-map",
             dedup_key=json.dumps(
@@ -735,6 +1204,30 @@ class _Mapper:
         write_component(
             presentation=self.presentation, datasets=self.datasets, copies=self.copies, edit=edit
         )
+
+    def planned_row(self, source: _Source, legacy: LegacyProjection, *, drawn: str | None) -> Row:
+        """The map row (`_current`) that `write_component` would leave for this projection."""
+        with self.datasets.transaction(deadline=bounded_deadline(None)) as tx:
+            withdrawn = drawn is not None and v2_versions.get_withdrawal(tx, drawn) is not None
+        gone = legacy.withdraws or (legacy.unavailable and withdrawn)
+        return {
+            **(source.current or {"id": f"planned:{source.old_id}", "authority": "v1"}),
+            "legacy_revision": legacy.revision,
+            "legacy_owner": legacy.legacy_owner,
+            "legacy_deleted_at": legacy.deleted_at,
+            "withdrawn_at": datetime.now(UTC) if gone else None,
+            "withdrawal_cause": None,
+            "state_seq": 0,
+        }
+
+
+def _slot_id(share: _Source, slot: Row) -> str:
+    return f"{share.old_id}:{slot['slot']}"
+
+
+def _own_frame(record: RevisionRecord) -> Frame | None:
+    frame = cast(Mapping[str, str] | None, record.stored_intent.get("frame_ref"))
+    return (frame["spec_id"], frame["content_version"]) if frame else None
 
 
 def _frame(row: Row, *, prefix: str = "") -> Frame | None:

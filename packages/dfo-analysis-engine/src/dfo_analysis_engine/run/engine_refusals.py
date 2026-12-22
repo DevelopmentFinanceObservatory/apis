@@ -12,6 +12,10 @@ from dfo_analysis_engine.kernel.common import (
     UnitNotPresentError,
     UnknownEntityColumnError,
 )
+from dfo_analysis_engine.kernel.party_totals import (
+    PartyTotalsUnsettledError,
+    TotalCountedAsPartyError,
+)
 from dfo_analysis_engine.paired_verbs.paired import (
     PairedNoKeyMatchedError,
     PairedUnknownColumnError,
@@ -182,6 +186,8 @@ _VERBS: Mapping[str, _Vocabulary] = {
             FacetHeterogeneousError,
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
+            PartyTotalsUnsettledError,
+            TotalCountedAsPartyError,
         )
     ),
     "growth": _Vocabulary(
@@ -211,6 +217,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             RankAmbiguousEntityError,
             NonFiniteAggregateResultError,
             PlaceLevelsMixedError,
+            PartyTotalsUnsettledError,
         ),
         entity="rank_by",
     ),
@@ -245,6 +252,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
+            PartyTotalsUnsettledError,
             ComposedUnitSumError,
             UntypedCodeGroupError,
             UntypedCodeMatchError,
@@ -266,6 +274,7 @@ _VERBS: Mapping[str, _Vocabulary] = {
             UnknownEntityColumnError,
             FacetHeterogeneousError,
             PlaceLevelsMixedError,
+            PartyTotalsUnsettledError,
             UntypedCodeGroupError,
             UntypedCodeMatchError,
         ),
@@ -351,6 +360,18 @@ def _refusal(verb: str, vocabulary: _Vocabulary, exc: Exception) -> Refusal:
                 member_count=exc.member_count,
                 members=list(exc.members),
             )
+        case PartyTotalsUnsettledError():
+            return Refusal.party_totals_unsettled(
+                role=exc.role,
+                total=exc.total,
+                total_value=exc.total_value,
+                period=exc.period,
+                overlapping=exc.overlapping,
+                parties_value=exc.parties_value,
+                members_known=exc.members_known,
+            )
+        case TotalCountedAsPartyError():
+            return Refusal.total_counted_as_party(role=exc.role, total=exc.total, other=exc.other)
         case ComposedUnitSumError():
             return Refusal.composed_unit_sum_unsupported(
                 verb=verb,

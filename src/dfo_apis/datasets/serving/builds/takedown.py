@@ -53,7 +53,9 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    `purged`, with a `withdrawal_purge` row, once a second pass finds every registered and
    listed name a tombstone in both buckets. That stays true once true, so no clock is read.
    A listing or a tombstone write that fails is listed in `failed`, and a second run writes
-   what is left. Writing over an object in the pinned bucket leaves its old generation in
+   what is left. A run killed before this part leaves the versions withdrawn and their files
+   in place: `recover` names them and overwrites nothing, and a rerun writes the tombstones.
+   Writing over an object in the pinned bucket leaves its old generation in
    soft delete; `Takedown.soft_deleted` names those, which the operator removes.
 
 Purge needs both buckets: `take_down` and `reconcile_withdrawn` refuse a bucket map without
@@ -73,7 +75,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -170,9 +172,12 @@ def take_down(
     reason: str,
     withdrawn_by: str,
     replaced_by: str | None = None,
+    before_files: Callable[[Sequence[str]], None] | None = None,
 ) -> Takedown:
     """Withdraw `version_id` and every version derived from it, and tombstone their objects in
-    `buckets`, as the module docstring describes.
+    `buckets`, as the module docstring describes. `before_files` gets the closure once its
+    withdrawal is committed and before any file is overwritten, the last time a run can read
+    those files. An error it raises is logged, and the files are overwritten all the same.
 
     Raises:
         ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id,
@@ -198,6 +203,12 @@ def take_down(
         if extract_sqlstate(exc) == _LOCK_NOT_AVAILABLE:
             raise TakedownLockTimeout(version_id, waits[-1]) from exc
         raise
+    if before_files is not None:
+        try:
+            before_files(reached)
+        except Exception as exc:
+            # A driver's message can quote a row, so the line has the error's type alone.
+            logger.error("reading the files of %s failed: %s", version_id, type(exc).__name__)
     reconciled = reconcile_withdrawn(
         store, buckets, tombstone=True, verified_by="admin takedown", versions=reached
     )

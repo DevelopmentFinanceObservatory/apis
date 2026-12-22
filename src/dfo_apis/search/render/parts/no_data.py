@@ -164,6 +164,15 @@ NO_DATA_PHRASES: dict[str, str] = {
 GENERIC_NO_DATA = "No data is available for this query."
 
 
+def _source_unanswered_phrase(variable_term: str | None) -> str:
+    """The `timed_out` phrase of a part whose search a data source left incomplete."""
+    search = f'the search for "{variable_term}"' if variable_term else "the search"
+    return (
+        f"A data source did not answer in time, so {search} is incomplete. "
+        "Ask the same question again."
+    )
+
+
 # Variable-term templates for the five supported reasons. no_data_phrase
 # formats {t}. Other reasons use their term-free phrase.
 _VARIABLE_TERM_PHRASES: dict[str, str] = {
@@ -315,6 +324,7 @@ def no_data_phrase(
     scope: ScopeSources | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    source_unanswered: bool = False,
 ) -> str:
     """Map a reason to its phrase, using query terms where supported.
 
@@ -341,6 +351,9 @@ def no_data_phrase(
     ``members_in_words`` is whether the asker typed the question, which words the next step
     of an entity_not_resolved whole set (`_not_resolved_phrase`).
 
+    ``source_unanswered`` is whether a timed_out part rests on a data source that did not
+    answer, which the phrase says in place of the request's time limit.
+
     ``source_terms`` are quoted and joined for source_not_resolved and
     source_ambiguous, where ``ambiguous_candidates`` has the labels of the
     sources the wording matches. The source-code reasons are worded from
@@ -366,6 +379,8 @@ def no_data_phrase(
     """
     if variable_term is not None:
         variable_term = variable_term.strip() or None
+    if reason == "timed_out" and source_unanswered:
+        return _source_unanswered_phrase(variable_term)
     if reason in ("source_not_resolved", "source_ambiguous"):
         return _source_phrase(reason, source_terms, ambiguous_candidates)
     if reason in _SOURCE_CODE_REASONS:
@@ -755,6 +770,7 @@ def no_data_message(
     held: str | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    source_unanswered: bool = False,
     role_sets: Sequence[str] = (),
 ) -> str:
     """The bare no-data sentence: `no_data_phrase` with every term given, plus the guidance
@@ -780,6 +796,7 @@ def no_data_message(
         scope=scope,
         source_code_refusal=source_code_refusal,
         members_in_words=members_in_words,
+        source_unanswered=source_unanswered,
     )
     text = _bare_no_data_text(phrase, reason)
     if denominator is not None:
@@ -1136,6 +1153,7 @@ def no_data_sentence_plan(
     departures: Sequence[Departure] = (),
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    source_unanswered: bool = False,
     role_sets: Sequence[str] = (),
 ) -> list[SentenceToken]:
     """Build a no-data plan: a verdict, a near-match's sentence when one is available,
@@ -1224,6 +1242,7 @@ def no_data_sentence_plan(
             denominator=denominator,
             source_code_refusal=source_code_refusal,
             members_in_words=members_in_words,
+            source_unanswered=source_unanswered,
         )
     for closing in (
         held,
@@ -1259,6 +1278,7 @@ def _no_data_verdict_plan(
     denominator: NoDataDenominator | None,
     source_code_refusal: SourceCodeRefusal | None,
     members_in_words: bool,
+    source_unanswered: bool,
 ) -> list[SentenceToken]:
     """The no-data plan before its departures and its scope sentence
     (`no_data_sentence_plan`)."""
@@ -1364,6 +1384,7 @@ def _no_data_verdict_plan(
                 scope=scope,
                 source_code_refusal=source_code_refusal,
                 members_in_words=members_in_words,
+                source_unanswered=source_unanswered,
             ),
             reason,
         )

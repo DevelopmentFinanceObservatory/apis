@@ -31,13 +31,14 @@ from dfo_spec_kit.identity import IdentityError
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
-    ROW_IDENTITY_CONTEXT,
     ResolveResponse,
 )
 from dfo_apis.search.models.parts.warning_codes import (
     EXCHANGE_RATE_CURRENCY_UNSETTLED,
     EXCHANGE_RATE_DIRECTION,
+    UN_SYSTEM_UNAVAILABLE,
 )
+from dfo_apis.search.models.terms.base import ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
@@ -288,6 +289,25 @@ def _resolution(
 # ---------------------------------------------------------------- part
 
 
+def _unfinished(p: Mapping[str, Any]) -> bool:
+    """Whether the no_data part `p` rests on a search that did not finish and may when the
+    question is asked again: its reason is `timed_out`, the engine says so of a refusal the
+    reader can act on (`NoData.search_unfinished`), or a UN read of named variables failed
+    (`un_system_unavailable`). The part is `partial`."""
+    nd = p.get("no_data") or {}
+    return p["status"] == "no_data" and (
+        nd.get("reason") == "timed_out"
+        or bool(nd.get("search_unfinished"))
+        or any((w.get("params") or {}).get("variables") for w in _un_unavailable(p))
+    )
+
+
+def _un_unavailable(p: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The `un_system_unavailable` warnings of the part `p`. One without params says that the
+    UN System Data Commons' variables were not searched."""
+    return [w for w in p.get("warnings") or [] if w.get("code") == UN_SYSTEM_UNAVAILABLE]
+
+
 @dataclass(frozen=True, slots=True)
 class _PartBase:
     """The reading a part states and the dataset its edits apply to: the part's `status`,
@@ -334,8 +354,9 @@ def _part(
 ) -> dict[str, Any]:
     status, flagged, spec = part.status, part.flagged, part.spec
     base_id, document, base = part.dataset_id, part.document, part.base
-    partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
+    unfinished = _unfinished(p)
+    partial = partial or bool(readings and readings.partial) or unfinished
     res = spec.get("resolved") or {}
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
@@ -397,7 +418,12 @@ def _part(
         _put(out, "preview", _preview(res))
     alternatives, truncated = _alternatives(index, p, res, base_id, base, document)
     if status == "no_data":
-        out["refusal"] = _no_data_refusal(nd, alternatives, base)
+        unsearched = (
+            unfinished
+            or bool(nd.get("source_unsearched"))
+            or any(not w.get("params") for w in _un_unavailable(p))
+        )
+        out["refusal"] = _no_data_refusal(nd, alternatives, base, unsearched=unsearched)
     elif status == "unsupported":
         u = p.get("unsupported") or {}
         out["refusal"] = _compact(
@@ -1940,7 +1966,11 @@ def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _no_data_refusal(
-    nd: Mapping[str, Any], part_alternatives: list[dict], base: Mapping[str, Any] | None
+    nd: Mapping[str, Any],
+    part_alternatives: list[dict],
+    base: Mapping[str, Any] | None,
+    *,
+    unsearched: bool,
 ) -> dict[str, Any]:
     """A no_data refusal: its alternatives are the edits and new questions that change the
     reading, its detail and `params.elected_count` state the readings DFO elected, and its
@@ -1952,7 +1982,10 @@ def _no_data_refusal(
     elected reading's public definition, and leaves the rest. It is offered where route 5
     stores it (`_unit_choice`). A choice no route 4 body states is named in the detail
     (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
-    does a ratio refused for the party it divides by, whose alternatives ask what is held."""
+    does a ratio refused for the party it divides by, whose alternatives ask what is held,
+    and a part whose search left a data source out (`unsearched`), whether it did not finish
+    (`_unfinished`), failed (`NoData.source_unsearched`) or the UN System Data Commons refused
+    it."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
@@ -1977,7 +2010,9 @@ def _no_data_refusal(
         sentences.append(message)
     if left_out:
         sentences.append(_left_out(left_out))
-    elif not serving and not (alternatives and nd["reason"] == "denominator_not_available"):
+    elif not (
+        serving or unsearched or (alternatives and nd["reason"] == "denominator_not_available")
+    ):
         sentences.append("No other dataset serves this.")
     code = refusal_code(nd)
     refusal: dict[str, Any] = {

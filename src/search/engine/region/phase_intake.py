@@ -30,7 +30,7 @@ from dfo_apis.search.runtime.degraded_reads import (
     note_words_read,
     recording_degraded_reads,
 )
-from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError
+from dfo_apis.search.runtime.errors import EngineInfraError, RoleSignatureError, may_answer_later
 from dfo_apis.search.scope.axes.basis import entry_measure
 from dfo_apis.search.scope.axes.provider_options import CONTRIBUTIONS
 from dfo_apis.search.scope.axes.region import oecd_region_reading
@@ -110,15 +110,14 @@ _UPSTREAM_FAILURES: Final = (
 
 _UN_LATE: Final = (
     "The search over the UN System Data Commons' variables and their reads did not finish "
-    "in time; candidates come from our Data Commons only."
+    "in time; only our Data Commons was searched."
 )
 _UN_RESOLVE_FAILED: Final = (
     "The UN System Data Commons did not answer the variable search; "
-    "candidates come from our Data Commons only."
+    "only our Data Commons was searched."
 )
 _UN_READS_FAILED: Final = (
-    "The UN System Data Commons' variables could not be read; "
-    "candidates come from our Data Commons only."
+    "The UN System Data Commons' variables could not be read; only our Data Commons was searched."
 )
 
 
@@ -910,16 +909,18 @@ async def _un_shapes(state: ResolveState, rcl: Recall) -> UnPool:
     """The shapes the UN System Data Commons' candidates derive, each stamped with its
     pool, and why the part has no UN pool to fill a gap with, `None` when it need not. A UN
     A pool exists only when derivation finds a consistent role signature. Otherwise, no pool
-    is returned and no reason is needed. A failed resolve or upstream read adds none and gives its reason. The
+    is returned and no reason is needed. A failed resolve or upstream read adds none and gives its
+    reason, and whether the same words meet it again (`UnPool.refused`). The
     derivation's reads note what they could not serve under the leg's records, which
     the pool includes (`UnPool`)."""
     await rcl.settle_un()
     if rcl.un_unavailable:
-        return UnPool(shapes=[], missed=_UN_RESOLVE_FAILED)
+        return UnPool(shapes=[], missed=_UN_RESOLVE_FAILED, refused=rcl.un_refused)
     candidates = rcl.un_candidates
     if not candidates:
         return UnPool(shapes=[])
     started = time.monotonic()
+    refused = False
     with (
         recording_un_blocked_places() as un_blocked,
         recording_degraded_reads(detached=True) as lost,
@@ -931,7 +932,7 @@ async def _un_shapes(state: ResolveState, rcl: Recall) -> UnPool:
             shapes, missed = [], None
         except _UPSTREAM_FAILURES as exc:
             logger.warning("UN System Data Commons shape derivation failed: %s", exc)
-            shapes, missed = [], _UN_READS_FAILED
+            shapes, missed, refused = [], _UN_READS_FAILED, not may_answer_later(exc)
         else:
             shapes, missed = [replace(shape, pool="un_system") for shape in shapes], None
         finally:
@@ -940,7 +941,13 @@ async def _un_shapes(state: ResolveState, rcl: Recall) -> UnPool:
                 round((time.monotonic() - started) * 1000),
                 len(candidates),
             )
-    return UnPool(shapes=shapes, missed=missed, unserved=un_blocked.snapshot(), lost=lost)
+    return UnPool(
+        shapes=shapes,
+        missed=missed,
+        refused=refused,
+        unserved=un_blocked.snapshot(),
+        lost=lost,
+    )
 
 
 async def un_pool_shapes(leg: UnLeg, *, bound: float | None) -> UnPool:
