@@ -24,7 +24,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.retrieval.graph_reads.ground import ref_from_label
-from dfo_apis.search.runtime.degraded_reads import note_degraded_read
+from dfo_apis.search.runtime.degraded_reads import note_lost_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -68,13 +68,11 @@ def provenance_labels(
 ) -> dict[str, str]:
     """The name of each provenance of `dcids` (`dfo_data_tools.materialise.reads.provenance_doc.provenance_names`),
     its graph read bounded by `deadline`. A failed read keeps the catalogue's names and notes
-    the lost read (`degraded_reads.note_degraded_read`), so no cache stores the answer. An id
+    the lost read (`degraded_reads.note_lost_read`), so no cache stores the answer. An id
     nothing names is absent."""
-    names, read_ok = provenance_names(
-        graph, dcids, catalogue=current_catalogue(), deadline=deadline
-    )
-    if not read_ok:
-        note_degraded_read("provenance names")
+    names, lost = provenance_names(graph, dcids, catalogue=current_catalogue(), deadline=deadline)
+    if lost is not None:
+        note_lost_read("provenance names", lost)
     return names
 
 
