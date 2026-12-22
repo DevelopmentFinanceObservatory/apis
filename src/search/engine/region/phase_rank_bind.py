@@ -286,6 +286,7 @@ from search.engine.region.availability import (
     series_at_places,
 )
 from search.engine.region.coverage_series import holds_series
+from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.decisions import PartyReadingWithdrawn
 from search.engine.region.flow_governance import governs
 from search.engine.region.grounding import _shape_with_taxonomy
@@ -1237,6 +1238,7 @@ _COPIED_FIELDS = frozenset(
         "bound_facet_axes",
         "unit_request_basis",
         "unit_elected_selections",
+        "currency_reading",
         "recall_only_place_dcids",
         "place_sets",
         "party_sets",
@@ -5781,7 +5783,13 @@ def _query_records(state: ResolveState) -> list[ResolvedQualifier]:
     slot_nouns = [
         index.declarations[prop].plain_name for prop in declared if prop in index.declarations
     ]
+    currencies = state.currency_reading
+    if currencies is not None and keys_by_currency_pair(state.shape_draft):
+        resolved.extend(currencies.records())
     for phrase in state.bind_result.unplaced:
+        # The currency slots answer a currency's name, whatever the binder lists.
+        if currencies is not None and currencies.states(phrase):
+            continue
         if _names_carried_per_head_rate(phrase, state.shape_draft, state.denominator_kinds):
             continue
         # A phrase as long as the noun that names it is the noun, singular or plural.

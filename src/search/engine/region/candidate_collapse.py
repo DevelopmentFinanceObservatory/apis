@@ -90,6 +90,7 @@ from search.engine.region.candidates import (
     _Candidate,
 )
 from search.engine.region.composite_answer import CompositeRelaunch
+from search.engine.region.currency_pair import keys_by_currency_pair
 from search.engine.region.materialise_step import lone_breakdown_absent
 from search.engine.region.observations.dispatch import (
     PreviewRead,
@@ -393,6 +394,9 @@ def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spe
     unless its fact names its single member."""
     survivor = grounded[spec.spec_id].candidate
     if spec.spec_id != grounded.elected_spec_id and survivor.basis != "breakdown":
+        return
+    if keys_by_currency_pair(survivor.shape) and state.breakdown_rivals:
+        # Its rivals are other currencies the question names, and it leaves no slot open.
         return
     if state.breakdown_rivals:
         state.breakdown = Narrow(

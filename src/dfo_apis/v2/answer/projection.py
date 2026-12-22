@@ -34,6 +34,10 @@ from dfo_apis.search.models.doors.response import (
     ROW_IDENTITY_CONTEXT,
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.warning_codes import (
+    EXCHANGE_RATE_CURRENCY_UNSETTLED,
+    EXCHANGE_RATE_DIRECTION,
+)
 from dfo_apis.search.models.terms.grammar import SentenceToken
 from dfo_apis.search.models.terms.vocab import SCOPE_AXES
 from dfo_apis.search.render.parts.envelope import part_sentence_plan
@@ -1254,7 +1258,21 @@ def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> No
         ]
         _put(candidate, "warnings", warnings + _loose_match(res))
         readings.append(Reading(candidate=candidate, marks=_marks(res)))
-    _put_candidates(out, readings, alone=alone, total=None)
+    _put_candidates(out, readings, alone=alone, total=_currencies_fitting(p))
+
+
+def _currencies_fitting(p: Mapping[str, Any]) -> int | None:
+    """How many currencies the question of an exchange rate fits, where the engine's cap left
+    some out of the part's candidates. Its warnings list every one. None on any other part."""
+    if not p["candidates"]["truncated"]:
+        return None
+    stated = [
+        len(params.get("currencies") or params.get("to_currencies") or [])
+        for w in p.get("warnings") or []
+        if w.get("code") in (EXCHANGE_RATE_CURRENCY_UNSETTLED, EXCHANGE_RATE_DIRECTION)
+        and (params := w.get("params"))
+    ]
+    return max(stated, default=None)
 
 
 def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> None:
@@ -1284,12 +1302,12 @@ def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool
 def _put_candidates(
     out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
 ) -> None:
-    """The part's candidates, distinct and capped, and `candidates_total`, which is `total`
-    when given, else the number of distinct candidates."""
+    """The part's candidates, distinct and capped, and `candidates_total`, the larger of
+    `total` and the number of distinct candidates."""
     distinct = distinct_sentences(readings)
     cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
     out["candidates"] = distinct[:cap]
-    out["candidates_total"] = len(distinct) if total is None else total
+    out["candidates_total"] = max(len(distinct), total or 0)
 
 
 def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:

@@ -50,6 +50,7 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
@@ -1774,6 +1775,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         ),
                         state,
                     )
+                    result = _stating_currencies(result, state)
                     answered = _stating_idle_exclusions(
                         _with_scope_choices(_stating_unpublished_wholes(result, state)), state
                     )
@@ -1790,6 +1792,16 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         _cancel_queued_reads(state)
         enter_phase("end_related_reads", pool=state.pool)
         await _end_related_reads(state)
+
+
+def _stating_currencies(result: RegionResult, state: ResolveState) -> RegionResult:
+    """`result` with what an exchange rate states of the currencies its question names: the
+    direction the source publishes it in, a word that fits several of them, and a reading no
+    model made (`CurrencyReading.warnings`)."""
+    if state.currency_reading is None or result.status in ("no_data", "unsupported"):
+        return result
+    warnings = state.currency_reading.warnings(state.bindings)
+    return dataclasses.replace(result, warnings=(*result.warnings, *warnings))
 
 
 def _stated_direction(state: ResolveState) -> StatedDirection | None:
@@ -1832,7 +1844,7 @@ def _admitted_phrases(
     (`met_measure_phrases`), and a phrase of `every_member`, which asks for every member of
     a flow role the answer represents (`every_member_phrases`)."""
     if state.shape_draft is None:
-        return _refused_pinned_phrases(state, result)
+        return _refused_pinned_phrases(state, result) | _currency_phrases(state)
     return (
         _admitted_qualifier_phrases(state.admitted_qualifiers)
         | state.satisfied_measure_phrases
@@ -1842,6 +1854,18 @@ def _admitted_phrases(
         | unbinding_phrases(state.requirements)
         | state.slot_default_phrases
         | frozenset(every_member)
+        | _currency_phrases(state)
+    )
+
+
+def _currency_phrases(state: ResolveState) -> frozenset[str]:
+    """The dropped phrases that only name the currencies of an exchange rate, which its
+    currency slots answer (`ResolveState.currency_reading`) or its refusal names."""
+    reading = state.currency_reading
+    if reading is None:
+        return frozenset()
+    return frozenset(
+        normalize(phrase) for phrase in state.dropped_qualifier_phrases if reading.states(phrase)
     )
 
 
@@ -1946,7 +1970,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 )
 
 # The phases that run before `_phase_prune_and_rank`, and call no binder. A terminal one of
-# them returns is decided by reads alone (`RegionResult.binder_awaited`).
+# them returns is decided before any reading is offered (`RegionResult.binder_awaited`).
 _BINDER_FREE_PHASES = frozenset(
     {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )

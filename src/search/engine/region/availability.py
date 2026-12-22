@@ -85,6 +85,19 @@ def _shape_group_key(shape: ShapeDraft) -> _ShapeGroupKey:
     )
 
 
+def reading_key(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> tuple[object, ...]:
+    """What tells one alternate's reading from another's: its shape's group
+    (`_shape_group_key`) and the values its constraint slots bind, which differ
+    between the copies of one shape offered per currency. Its place slots are left out, since
+    reading an alternate settles them."""
+    bound = sorted(
+        (b.property_dcid, tuple(b.value_dcids))
+        for b in bindings
+        if b.property_dcid is not None and b.value_dcids
+    )
+    return (*_shape_group_key(shape), *bound)
+
+
 def asked_places(place_sets: Mapping[str, PlaceSet]) -> list[str]:
     """Every place the part names: each set's node, then its members, without repeats."""
     places: list[str] = []
