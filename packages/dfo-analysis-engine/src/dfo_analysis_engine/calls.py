@@ -73,6 +73,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, Literal, assert_never, cast, overload
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
@@ -82,6 +83,7 @@ from dfo_frame_grammar.grammar import (
     STAT_VAR_COLUMN,
     TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
+    VALUE_COLUMN,
     ComposedUnit,
     StatVarPart,
     UnitCell,
@@ -89,6 +91,15 @@ from dfo_frame_grammar.grammar import (
 )
 from pydantic import ValidationError
 
+from dfo_analysis_engine.amounts import (
+    NOT_KNOWN,
+    Feed,
+    amount_columns,
+    fed,
+    names_its_amounts,
+    shared_by_cells,
+    shared_by_sum_of,
+)
 from dfo_analysis_engine.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.call_steps import call_step
 from dfo_analysis_engine.engine.aggregate import (
@@ -123,6 +134,7 @@ from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
 from dfo_analysis_engine.engine.join import run_join
+from dfo_analysis_engine.engine.memberships import Amounts, CountedTwice, Memberships
 from dfo_analysis_engine.engine.move_facts import (
     MoveFacts,
     PeriodFacts,
@@ -325,7 +337,9 @@ class Input:
     its roots state. A derived input's `frame` has its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
-    (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each."""
+    (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each.
+    `amounts` is what each value adds up (`amounts`), `None` where each row is one amount or
+    no caller asks."""
 
     frame: Frame
     content_version: str
@@ -334,6 +348,7 @@ class Input:
     marker: DerivedMarker | None = None
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
+    amounts: Amounts | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -350,6 +365,7 @@ def admit(
     marker: DerivedMarker | None = None,
     components: Sequence[CompositeComponent] = (),
     carried: CarriedFacts = _UNKNOWN,
+    amounts: Amounts | None = None,
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
@@ -376,6 +392,7 @@ def admit(
         marker=marker,
         components=tuple(components),
         carried=carried,
+        amounts=amounts,
     )
 
 
@@ -841,7 +858,10 @@ def _merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
 
 @dataclass(frozen=True, kw_only=True)
 class _Outcome:
-    """What one verb's engine gave, and what the call adds to it."""
+    """What one verb's engine gave, and what the call adds to it. `feeds` are the rows whose
+    amounts the result's values count (`amounts.fed`), and `names_rows` says that a row may name
+    its one amount itself, as a verb that keeps the variable's rows gives. `counted_twice` is what
+    a value the verb adds up counts twice."""
 
     result: Any
     input_content_versions: list[str]
@@ -853,6 +873,9 @@ class _Outcome:
     sides: Mapping[str, str] | None = None
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets)
+    feeds: tuple[Feed, ...] = ()
+    names_rows: bool = False
+    counted_twice: CountedTwice | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -896,7 +919,9 @@ class VerbCall:
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
     matched row of the other side behind each, and, for a result with no reporter column, every
-    input row's."""
+    input row's. `amounts` is what each row of the result adds up, where `call_verb` was asked, and
+    `counted_twice` two places or parties a value adds up although both include the same amounts,
+    or may (`amounts`)."""
 
     ref: FrameRef
     frame: Frame
@@ -919,6 +944,8 @@ class VerbCall:
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     reporter_cells: pa.Array | None = field(default=None, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    amounts: Amounts | None = field(default=None, repr=False)
+    counted_twice: CountedTwice | None = None
 
     def summary(self) -> dict[str, Any]:
         """The call's summary in its normal envelope (see the module docstring), built when
@@ -948,6 +975,7 @@ class VerbCall:
             marker=self.marker,
             components=self.components,
             carried=self.carried,
+            amounts=self.amounts,
         )
 
 
@@ -960,6 +988,8 @@ def call_verb(
     with_move_facts: bool = True,
     overlapping_reporters: frozenset[str] = frozenset(),
     total_members: TotalMembers | None = None,
+    memberships: Memberships | None = None,
+    with_amounts: bool = False,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
@@ -968,6 +998,9 @@ def call_verb(
     whose accounts overlap, which `VerbCall.reporters_summed` counts.
     `total_members` gives each party total's members, which a rank's step counts where it
     leaves totals out of a role it ranks (`call_steps.call_step`).
+    `memberships` says which places and parties overlap, by which a sum or a mean states what it
+    counts twice (`VerbCall.counted_twice`). `None` checks nothing. `with_amounts` states what each
+    value of the result adds up, for a later step that adds it (`amounts`).
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -978,13 +1011,21 @@ def call_verb(
     match op_spec:
         case AggregateOpSpec():
             outcome = _aggregate(
-                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+                op_spec,
+                first,
+                coverage_floor=coverage_floor,
+                overlapping=overlapping_reporters,
+                memberships=memberships,
             )
         case GrowthOpSpec():
             outcome = _growth(op_spec, first, overlapping=overlapping_reporters)
         case RankOpSpec():
             outcome = _rank(
-                op_spec, first, coverage_floor=coverage_floor, overlapping=overlapping_reporters
+                op_spec,
+                first,
+                coverage_floor=coverage_floor,
+                overlapping=overlapping_reporters,
+                memberships=memberships,
             )
         case FilterOpSpec():
             outcome = _filter(op_spec, first)
@@ -994,6 +1035,7 @@ def call_verb(
                 first,
                 inputs.get("right_frame_ref", first),
                 overlapping=overlapping_reporters,
+                memberships=memberships,
             )
         case ShareOfOpSpec():
             outcome = _share_of(
@@ -1001,6 +1043,7 @@ def call_verb(
                 first,
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
+                memberships=memberships,
             )
         case QuotientOfOpSpec():
             outcome = _quotient_of(
@@ -1008,6 +1051,7 @@ def call_verb(
                 first,
                 inputs.get("denominator_frame_ref", first),
                 overlapping=overlapping_reporters,
+                memberships=memberships,
             )
         case JoinOpSpec():
             outcome = _join(op_spec, first, inputs["right_frame_ref"], max_rows=max_frame_rows)
@@ -1023,6 +1067,8 @@ def call_verb(
         facts_floor=coverage_floor if with_move_facts else None,
         overlapping=overlapping_reporters,
         total_members=total_members,
+        memberships=memberships,
+        with_amounts=with_amounts,
     )
 
 
@@ -1082,6 +1128,8 @@ def _finished(
     facts_floor: float | None,
     overlapping: frozenset[str] = frozenset(),
     total_members: TotalMembers | None = None,
+    memberships: Memberships | None = None,
+    with_amounts: bool = False,
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
@@ -1158,7 +1206,48 @@ def _finished(
             inputs=inputs,
             total_members=total_members,
         ),
+        amounts=_amounts(outcome, inputs, memberships=memberships)
+        if memberships is not None and with_amounts
+        else None,
+        counted_twice=outcome.counted_twice,
     )
+
+
+def _amounts(
+    outcome: _Outcome, inputs: Sequence[Input], *, memberships: Memberships
+) -> Amounts | None:
+    """What each row of the call's result adds up, `None` where the row still names it, and not
+    known, logged, where it cannot be read: it warns of a result and never refuses one, so no
+    error of it leaves here."""
+    try:
+        frame = with_reporter_cells(outcome.result.frame, outcome.result.reporter_cells)
+        if outcome.names_rows and names_its_amounts(
+            frame, [(read.frame, read.amounts) for read in inputs]
+        ):
+            return None
+        return fed(frame.table, outcome.feeds)
+    except Exception:
+        logger.warning("What a result adds up could not be read", exc_info=True)
+        memberships.failed()
+        return NOT_KNOWN
+
+
+def _checked(
+    check: Callable[[], CountedTwice | None], *, memberships: Memberships
+) -> CountedTwice | None:
+    """What `check` finds a value counts twice, with its refs named, or a finding that names
+    nothing, logged, where the check fails: it warns of a result and never refuses one, so no
+    error of it leaves here."""
+    try:
+        found = check()
+        if found is None:
+            return None
+        named = {ref: memberships.name(ref) for ref in (*found.refs, found.member) if ref}
+        return dataclasses.replace(found, names=named)
+    except Exception:
+        logger.warning("What a sum counts twice could not be checked", exc_info=True)
+        memberships.failed()
+        return CountedTwice()
 
 
 # The verbs whose result is a ratio of its inputs' values, so a sum of it over entities is
@@ -1667,7 +1756,13 @@ def _rank_code(
     op_spec = build_op_spec({"verb": "rank", **arguments, "frame_ref": _SHAPE_FRAME_REF})
     assert isinstance(op_spec, RankOpSpec)
     try:
-        _rank(op_spec, frame, coverage_floor=coverage_floor, overlapping=frozenset())
+        _rank(
+            op_spec,
+            frame,
+            coverage_floor=coverage_floor,
+            overlapping=frozenset(),
+            memberships=None,
+        )
     except AnalysisRefused as refused:
         return refused.code
     return None
@@ -1916,7 +2011,12 @@ def checked_call(
 
 
 def _aggregate(
-    op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+    op_spec: AggregateOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float,
+    overlapping: frozenset[str],
+    memberships: Memberships | None,
 ) -> _Outcome:
     call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
     result = _run(
@@ -1932,8 +2032,31 @@ def _aggregate(
     )
     call.check_coverage()
     collapses = result.period_label is not None and len(result.collapsed_periods) > 1
+    counted_twice = None
+    if memberships is not None and op_spec.aggregation in ADDING:
+        counted_twice = _checked(
+            lambda: shared_by_cells(
+                call.checked.table,
+                frame=frame.frame,
+                amounts=frame.amounts,
+                keys=call.group_by,
+                memberships=memberships,
+            ),
+            memberships=memberships,
+        )
     return _Outcome(
         result=result,
+        feeds=(
+            _feed(
+                frame,
+                call.checked.table,
+                on=call.group_by,
+                in_part=op_spec.aggregation != "sum",
+            ),
+        ),
+        # A row over several periods names none of them.
+        names_rows=not collapses,
+        counted_twice=counted_twice,
         input_content_versions=[frame.content_version],
         marker=_merged_marker([frame.marker]),
         own_interval=_interval(
@@ -1946,6 +2069,39 @@ def _aggregate(
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
     )
+
+
+# The aggregations that count an amount once for each row that has it. A largest or smallest value
+# counts one row.
+ADDING = frozenset({"sum", "mean"})
+
+
+def _feed(
+    frame: Input,
+    rows: pa.Table,
+    *,
+    on: Collection[str] | Mapping[str, str],
+    in_part: bool = False,
+    taken: bool = False,
+) -> Feed:
+    """The `rows` of `frame` a call reads, by the columns its result has of them, and how its
+    values count them (`Feed`)."""
+    return Feed(
+        frame=frame.frame,
+        amounts=frame.amounts,
+        rows=rows,
+        on=dict(on) if isinstance(on, Mapping) else {column: column for column in on},
+        in_part=in_part,
+        taken=taken,
+    )
+
+
+def _bound_rows(frame: Input, entity: Mapping[str, str]) -> pa.Table:
+    """The rows of `frame` one side of a call reads, those of its `entity` binding."""
+    rows = frame.frame.table
+    for column, value in entity.items():
+        rows = rows.filter(pc.equal(rows.column(column), pa.scalar(value, type=pa.string())))
+    return rows
 
 
 def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> _Outcome:
@@ -1967,8 +2123,19 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
         ),
         [frame],
     )
+    ends = pa.array([op_spec.window_start, op_spec.window_end], type=pa.string())
+    periods = frame.frame.table.column(TIME_PERIOD_COLUMN)
     return _Outcome(
         result=result,
+        feeds=(
+            _feed(
+                frame,
+                frame.frame.table.filter(pc.is_in(periods, value_set=ends)),
+                on=entity_by,
+                in_part=True,
+            ),
+        ),
+        names_rows=True,
         input_content_versions=[frame.content_version],
         marker=_merged_marker(
             [frame.marker], dimensionless=op_spec.change == "relative", inherited_stat_var=True
@@ -1980,7 +2147,12 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
 
 
 def _rank(
-    op_spec: RankOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
+    op_spec: RankOpSpec,
+    frame: Input,
+    *,
+    coverage_floor: float,
+    overlapping: frozenset[str],
+    memberships: Memberships | None,
 ) -> _Outcome:
     call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
     result = _run(
@@ -2000,8 +2172,36 @@ def _rank(
     call.check_coverage()
     window = result.periods_in_window
     collapses = not result.per_period and len(window) > 1
+    by = (*call.checked.partition_by, *call.checked.rank_by)
+    if result.per_period:
+        by = (*by, TIME_PERIOD_COLUMN)
+    counted_twice = None
+    if memberships is not None and op_spec.aggregation in ADDING:
+        counted_twice = _checked(
+            lambda: shared_by_cells(
+                call.window.table,
+                frame=frame.frame,
+                amounts=frame.amounts,
+                keys=by,
+                memberships=memberships,
+                # A rank checks the level of the places it ranks, and not of those it adds.
+                levels_checked=False,
+            ),
+            memberships=memberships,
+        )
     return _Outcome(
         result=result,
+        feeds=(
+            _feed(
+                frame,
+                call.window.table,
+                on=by,
+                in_part=op_spec.aggregation not in (None, "sum"),
+            ),
+        ),
+        # A row over several periods names none of them.
+        names_rows=not collapses,
+        counted_twice=counted_twice,
         input_content_versions=[frame.content_version],
         marker=_merged_marker([frame.marker], ordinal=result.ordinal),
         own_interval=_interval(start=min(window), end=max(window), observed=window)
@@ -2032,9 +2232,14 @@ def _filter(op_spec: FilterOpSpec, frame: Input) -> _Outcome:
     )
     return _Outcome(
         result=result,
+        feeds=(_feed(frame, frame.frame.table, on=amount_columns(frame.frame)),),
+        names_rows=True,
         input_content_versions=[frame.content_version],
         marker=_merged_marker([frame.marker]),
     )
+
+
+_PERIOD = {TIME_PERIOD_COLUMN: TIME_PERIOD_COLUMN}
 
 
 def _slice_pair(
@@ -2043,6 +2248,7 @@ def _slice_pair(
     right: Input,
     *,
     overlapping: frozenset[str],
+    memberships: Memberships | None,
 ) -> _Outcome:
     """`compare` or `sum_of`, one observation group a side or, with `on`, paired member by
     member (`engine.paired`). `data` is compare's right side and sum_of's left."""
@@ -2071,8 +2277,30 @@ def _slice_pair(
             str(op_spec.verb), lambda: engine(left.frame, right.frame, **arguments), [left, right]
         )
         dropped = (0, 0)
+    feeds: tuple[Feed, ...] = ()
+    counted_twice = None
+    if memberships is not None:
+        on = _binding(op_spec.on)
+        # A `compare` gives its right side less its left.
+        left_feed = _feed(
+            left,
+            _bound_rows(left, op_spec.left_entity),
+            on={**{key: key for key in on}, **_PERIOD},
+            taken=compare,
+        )
+        right_feed = _feed(right, _bound_rows(right, op_spec.right_entity), on={**on, **_PERIOD})
+        feeds = (left_feed, right_feed)
+        if not compare:
+            counted_twice = _checked(
+                lambda: shared_by_sum_of(
+                    result.frame.table, left_feed, right_feed, memberships=memberships
+                ),
+                memberships=memberships,
+            )
     return _Outcome(
         result=result,
+        feeds=feeds,
+        counted_twice=counted_twice,
         input_content_versions=_input_content_versions(
             left, right, second_set=op_spec.right_frame_ref is not None
         ),
@@ -2109,8 +2337,48 @@ def _refuse_ratio_sides(
             )
 
 
+@dataclass(kw_only=True)
+class _SummedSides:
+    """What the two sides of a share or a quotient sum, checked as `run_share_of` or
+    `run_quotient_of` reads them (`two_sided.SummedRows`). `feeds` has the numerator's rows, whose
+    amounts the result's values count, and `counted_twice` what a side counts twice, one known
+    before one that may be."""
+
+    numerator: Input
+    denominator: Input
+    by: Sequence[str]
+    memberships: Memberships | None
+    feeds: tuple[Feed, ...] = field(default=(), init=False)
+    counted_twice: CountedTwice | None = field(default=None, init=False)
+
+    def __call__(self, side: ExclusionSide, rows: pa.Table, keys: Sequence[str]) -> None:
+        if (memberships := self.memberships) is None:
+            return
+        read = self.numerator if side == "numerator" else self.denominator
+        found = _checked(
+            lambda: shared_by_cells(
+                rows, frame=read.frame, amounts=read.amounts, keys=keys, memberships=memberships
+            ),
+            memberships=memberships,
+        )
+        if self.counted_twice is None or (
+            found is not None and found.doubt < self.counted_twice.doubt
+        ):
+            self.counted_twice = found or self.counted_twice
+        if side == "numerator":
+            kept = [name for name in rows.column_names if name not in (VALUE_COLUMN, UNIT_COLUMN)]
+            self.feeds = (
+                _feed(read, rows.select(kept), on=(*self.by, TIME_PERIOD_COLUMN), in_part=True),
+            )
+
+
 def _share_of(
-    op_spec: ShareOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
+    op_spec: ShareOfOpSpec,
+    numerator: Input,
+    denominator: Input,
+    *,
+    overlapping: frozenset[str],
+    memberships: Memberships | None,
 ) -> _Outcome:
     _require_measured(
         [("the numerator frame_ref", numerator), ("the denominator frame_ref", denominator)]
@@ -2118,6 +2386,9 @@ def _share_of(
     _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
+    summed = _SummedSides(
+        numerator=numerator, denominator=denominator, by=numerator_by, memberships=memberships
+    )
     result = _run(
         "share_of",
         lambda: run_share_of(
@@ -2131,6 +2402,7 @@ def _share_of(
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
             overlapping_reporters=overlapping,
+            summed=summed,
         ),
         [numerator, denominator],
     )
@@ -2148,17 +2420,27 @@ def _share_of(
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        feeds=summed.feeds,
+        counted_twice=summed.counted_twice,
     )
 
 
 def _quotient_of(
-    op_spec: QuotientOfOpSpec, numerator: Input, denominator: Input, *, overlapping: frozenset[str]
+    op_spec: QuotientOfOpSpec,
+    numerator: Input,
+    denominator: Input,
+    *,
+    overlapping: frozenset[str],
+    memberships: Memberships | None,
 ) -> _Outcome:
     for side, frame in (("numerator", numerator), ("denominator", denominator)):
         _require_measured([(f"the {side} frame_ref", frame)])
     _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
+    summed = _SummedSides(
+        numerator=numerator, denominator=denominator, by=numerator_by, memberships=memberships
+    )
     result = _run(
         "quotient_of",
         lambda: run_quotient_of(
@@ -2172,6 +2454,7 @@ def _quotient_of(
             numerator_pinned_unit=op_spec.numerator_unit,
             denominator_pinned_unit=op_spec.denominator_unit,
             overlapping_reporters=overlapping,
+            summed=summed,
         ),
         [numerator, denominator],
     )
@@ -2202,6 +2485,8 @@ def _quotient_of(
         dropped_key_count=result.dropped_key_count,
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
+        feeds=summed.feeds,
+        counted_twice=summed.counted_twice,
     )
 
 
@@ -2220,8 +2505,24 @@ def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> _
         ),
         [left, right],
     )
+    both = {**_PERIOD, STAT_VAR_COLUMN: STAT_VAR_COLUMN}
     return _Outcome(
         result=result,
+        feeds=(
+            _feed(
+                left,
+                left.frame.table,
+                on={**{key: key for key in result.join_keys}, **both},
+                in_part=True,
+            ),
+            _feed(
+                right,
+                right.frame.table,
+                on={**dict(zip(result.join_keys, result.right_key_columns, strict=True)), **both},
+                in_part=True,
+            ),
+        ),
+        names_rows=True,
         input_content_versions=_input_content_versions(left, right, second_set=True),
         marker=_merged_marker([left.marker, right.marker]),
         dropped_key_count=result.left_unmatched_entity_count,

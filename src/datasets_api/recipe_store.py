@@ -41,7 +41,8 @@ keyed by the pair and the run's overlap policy (`RunWarnings.policy_key`). `writ
 `run_warnings` writes the run's row in the transaction that writes or matches the recipe, and
 replaces the warnings, reporters and `recorded_at` of a row the key already has, so a row
 has the text of the latest run under its key: neither key hashes the message or severity
-the warning catalogue gives. The `reporting_organisation_count` of a `reporters_summed` or
+the warning catalogue gives. A run that settles a code (`RunWarnings.settled`) first withdraws it
+from every row of the pair. The `reporting_organisation_count` of a `reporters_summed` or
 `reporters_combined` warning, of which a run raises at most one, has a separate column
 beside the digest of the warnings it was written with. Restore the count on
 read while that digest matches (`_stored_warnings`, `_read_warnings`), so the row's `warnings`
@@ -84,7 +85,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol, cast
@@ -275,7 +276,10 @@ class RunWarnings:
     """The warnings one Analysis run of a frame raised, under the overlap policy it evaluated
     with: `overlapping_reporters`, the reporting organisations the code index declared
     overlapping, and `policy_key`, their key (`analysis.overlap_policy_key`). `warnings` are
-    the run's Datasets warnings as JSON, at least one. `summed_reporters` is the evidence they
+    the run's Datasets warnings as JSON, and a row has at least one. `settled` are the codes the
+    run decides for the frame whatever the policy, so a warning of one that an earlier run stored
+    and this one does not raise is withdrawn, under every policy. `undecided` are the codes the run
+    could not decide, so the row it replaces keeps its warnings of them. `summed_reporters` is the evidence they
     rest on (`analysis.summed_evidence`): the distinct sets of `overlapping_reporters` the
     values of the frame adding two or more of them add together, or none when a root
     version's warning raised them. Past `MAX_SUMMED_REPORTER_BYTES` of JSON the sets
@@ -286,6 +290,8 @@ class RunWarnings:
     overlapping_reporters: frozenset[str]
     summed_reporters: frozenset[frozenset[str]]
     warnings: tuple[Mapping[str, object], ...]
+    settled: frozenset[str] = frozenset()
+    undecided: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -313,7 +319,8 @@ class AnswerRecord:
     facts basis a hit checks the record of its frame's move facts against
     (`datasets_api.analysis.facts_basis`), `None` for a body whose summary states none. A read
     also gives `recipe`, the `normal_form_hash` and `replay_key` of the pair's stored recipe
-    now, `None` when the pair has none; a write leaves it unset."""
+    now, `None` when the pair has none, and `recorded_at`, when the row was written; a write
+    leaves both unset."""
 
     request_key: str
     spec_id: str
@@ -321,6 +328,7 @@ class AnswerRecord:
     body: Mapping[str, object]
     facts_basis: Mapping[str, object] | None = None
     recipe: Mapping[str, str] | None = None
+    recorded_at: datetime | None = None
 
 
 class RecipeRefusal(Refusal):
@@ -1134,8 +1142,9 @@ def _write_recipe(
     sent_hashes: tuple[str, str] | None = None,
     run_warnings: RunWarnings | None = None,
 ) -> RecipeWritten:
-    """`_stored_recipe`, then `run_warnings` written under their key, replacing the row it
-    stores (`_write_run_warnings`)."""
+    """`_stored_recipe`, then the warnings `run_warnings` settles withdrawn
+    (`_withdraw_run_warnings`) and its own written under their key, replacing the row it stores
+    (`_write_run_warnings`)."""
     written = _stored_recipe(
         tx,
         record,
@@ -1144,8 +1153,57 @@ def _write_recipe(
         sent_hashes=sent_hashes,
     )
     if run_warnings is not None:
-        _write_run_warnings(tx, record, run_warnings=run_warnings, recorded_at=recorded_at)
+        if run_warnings.settled:
+            _withdraw_run_warnings(tx, record, codes=run_warnings.settled)
+        if run_warnings.warnings:
+            kept = _undecided_warnings(tx, record, run_warnings=run_warnings)
+            _write_run_warnings(
+                tx,
+                record,
+                run_warnings=replace(run_warnings, warnings=(*run_warnings.warnings, *kept)),
+                recorded_at=recorded_at,
+            )
     return written
+
+
+def _undecided_warnings(
+    tx: Transaction, record: RecipeRecord, *, run_warnings: RunWarnings
+) -> tuple[Mapping[str, object], ...]:
+    """The warnings of the codes `run_warnings` leaves undecided in the row it replaces."""
+    if not run_warnings.undecided:
+        return ()
+    return tuple(
+        warning
+        for row in tx.fetch_all(_LOCK_RUN_WARNINGS, (record.spec_id, record.content_version))
+        if row["policy_key"] == run_warnings.policy_key
+        for warning in _run_warnings(row).warnings
+        if warning["code"] in run_warnings.undecided
+    )
+
+
+def _withdraw_run_warnings(tx: Transaction, record: RecipeRecord, *, codes: frozenset[str]) -> None:
+    """Take the warnings of `codes` out of every warning row of the pair, and delete a row left
+    with none, since a row has one at least. A row that keeps others keeps its age. The rows are
+    locked as they are read, so a warning another run writes meanwhile is not lost."""
+    pair = (record.spec_id, record.content_version)
+    for row in tx.fetch_all(_LOCK_RUN_WARNINGS, pair):
+        held = _run_warnings(row)
+        kept = tuple(warning for warning in held.warnings if warning["code"] not in codes)
+        if len(kept) == len(held.warnings):
+            continue
+        if kept:
+            _write_run_warnings(
+                tx,
+                record,
+                run_warnings=replace(held, warnings=kept),
+                recorded_at=cast(datetime, row["recorded_at"]),
+            )
+        else:
+            tx.execute(
+                "DELETE FROM datasets.frame_run_warning "
+                "WHERE subject_id = %s AND content_version = %s AND policy_key = %s",
+                (*pair, held.policy_key),
+            )
 
 
 def _write_run_warnings(
@@ -1564,7 +1622,7 @@ class LiveRecipeStore:
             "AND recipe.content_version = answer.content_version) AS recipe_{column}"
         )
         row = self._fetch_one(
-            f"SELECT subject_id, content_version, {body}, facts_basis, "
+            f"SELECT subject_id, content_version, {body}, facts_basis, recorded_at, "
             f"{held.format(column='normal_form_hash')}, {held.format(column='replay_key')} "
             "FROM datasets.analysis_answer AS answer WHERE request_key = %s",
             (request_key,),
@@ -1578,6 +1636,7 @@ class LiveRecipeStore:
             content_version=cast(str, row["content_version"]),
             body=cast(Mapping[str, object], row["body"]),
             facts_basis=cast("Mapping[str, object] | None", row.get("facts_basis")),
+            recorded_at=cast(datetime, row["recorded_at"]),
             recipe=None
             if row["recipe_normal_form_hash"] is None
             else {
@@ -1634,15 +1693,21 @@ class LiveRecipeStore:
         return row
 
 
-_READ_RUN_WARNINGS = (
+_PAIR_RUN_WARNINGS = (
     "SELECT policy_key, overlapping_reporters, summed_reporters, warnings, "
-    "reporting_organisation_count, reporting_organisation_count_of "
+    "reporting_organisation_count, reporting_organisation_count_of, recorded_at "
     "FROM datasets.frame_run_warning "
     "WHERE subject_id = %s AND content_version = %s "
-    "ORDER BY recorded_at, policy_key"
 )
+
+_READ_RUN_WARNINGS = f"{_PAIR_RUN_WARNINGS}ORDER BY recorded_at, policy_key"
 """Every run warning row of one pair, oldest `recorded_at` first, then by `policy_key`. The
 table's key leads with the pair, so the read touches the pair's rows alone."""
+
+_LOCK_RUN_WARNINGS = f"{_PAIR_RUN_WARNINGS}ORDER BY policy_key FOR UPDATE"
+"""Every run warning row of one pair, locked until the transaction ends. A write changes a row's
+`recorded_at` and never its `policy_key`, so every run locks the rows in one order and no two wait
+for each other."""
 
 
 def _run_warnings(row: Mapping[str, object]) -> RunWarnings:

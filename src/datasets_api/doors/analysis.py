@@ -134,7 +134,9 @@ the pending body with no operations and `Retry-After` 5 and logs one
 `datasets_analysis_heads_unsettled` line. A key that has a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
-computes. Any other run then waits for a thread of the analysis executor
+computes. One whose check of what its sums count twice failed 15 minutes ago or longer
+(`Answered.recheck`) is computed again, and still answers where that run finds no thread, joins one
+of its key, or fails (`_unless_taken_down`). Any other run then waits for a thread of the analysis executor
 (`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for a slot, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
@@ -760,14 +762,31 @@ class _Keyed:
     datasets whose heads need settling first (`HeadsUnsettled`), and with none a root needs
     a frame read to be keyed (`RenderNeeded`), so the run is prepared on its analysis thread.
     `versions` is the dataset version each newest dataset the key read, by its served id,
-    which every later stage reads in place of its head."""
+    which every later stage reads in place of its head. `unchecked` is a stored answer due a new
+    check (`Answered.recheck`), which answers where the run cannot start or fails."""
 
     body: AnalysisRequest
     source: RootSource | None
     prepared: PreparedAnalysis | None
     answer: dict[str, Any] | None
+    unchecked: dict[str, Any] | None = None
     versions: Mapping[str, str] = field(default_factory=dict)
     unsettled: Mapping[str, str] = field(default_factory=dict)
+
+
+# The refusals of a frame or a dataset that is no longer to be served.
+_TAKEN_DOWN = frozenset({"snapshot_revoked", "identity_quarantined"})
+
+
+def _unless_taken_down(failed: Exception, *, key: str) -> None:
+    """Let a stored answer due a new check stand in for the run of `key` that `failed`, logged, or
+    raise `failed` where a frame was taken down meanwhile, since the answer is then no longer to
+    be served."""
+    if isinstance(failed, Refusal) and failed.code in _TAKEN_DOWN:
+        raise failed
+    logger.warning(
+        "datasets_analysis_overlap_unchecked request_key=%s error=%s", key, type(failed).__name__
+    )
 
 
 def _wants_summary(body: AnalysisRequest) -> bool:
@@ -913,16 +932,21 @@ def _keyed(
         summary=_wants_summary(body),
         on_hit=renew_on_hit(current),
     )
+    stored = (
+        None
+        if answer is None
+        else _ready(
+            answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
+        )
+    )
+    recheck = answer is not None and answer.recheck
     return _Keyed(
         body=body,
         source=source,
         prepared=prepared,
         versions=source.versions,
-        answer=None
-        if answer is None
-        else _ready(
-            answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
-        ),
+        answer=None if recheck else stored,
+        unchecked=stored if recheck else None,
     )
 
 
@@ -936,7 +960,8 @@ def _analysis_job(
     carried: CarriedReads,
 ) -> dict[str, Any]:
     """Compute and store the keyed run, joining a run of its key this process is computing.
-    The answer stored under the key since it was keyed answers in its place. A run keying
+    The answer stored under the key since it was keyed answers in its place, and one due a new
+    check (`Answered.recheck`) where the run fails. A run keying
     could not prepare from records is prepared here, rendering what its roots need, its newest
     roots reading the versions keying read (`_Keyed.versions`), so it reads no head, and
     marking its reads in the request's `carried`, so it marks no read keying marked. A run
@@ -959,21 +984,29 @@ def _analysis_job(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
     with running.claim(prepared.key):
-        answer = stored_answered(
+        stored = stored_answered(
             prepared,
             stores=stores,
             summary=_wants_summary(body),
             on_hit=renew_on_hit(current),
         )
-        if answer is None:
-            answer = answered_prepared(
-                prepared,
-                source=source,
-                stores=stores,
-                bounds=analysis_bounds(current),
-                permit=analysis_permit(current, deps),
-                trace_id=trace_id,
-            )
+        if stored is not None and not stored.recheck:
+            answer = stored
+        else:
+            try:
+                answer = answered_prepared(
+                    prepared,
+                    source=source,
+                    stores=stores,
+                    bounds=analysis_bounds(current),
+                    permit=analysis_permit(current, deps),
+                    trace_id=trace_id,
+                )
+            except Exception as failed:
+                if stored is None:
+                    raise
+                _unless_taken_down(failed, key=prepared.key)
+                answer = stored
     return _ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
 
 
@@ -1497,7 +1530,8 @@ class _AnalysisRoutes:
         newest heads keying names on the work executor in between, then compute any other run
         on the analysis executor. A run that finds a newest root's stored frame unreadable
         (`HeadFrameUnreadable`) settles that head again, the frame named, and runs once more;
-        meeting it again, it refuses `artifact_expired`. The caller has one of its keying
+        meeting it again, it refuses `artifact_expired`. A run made to check a stored answer again
+        (`_Keyed.unchecked`) answers that one where it finds no thread or fails. The caller has one of its keying
         share across keying and settling, and one of its computing share while it waits for or
         has an analysis thread."""
 
@@ -1523,16 +1557,22 @@ class _AnalysisRoutes:
                 )
                 if keyed.answer is not None:
                     return keyed.answer
-                return await self._on_analysis_thread(
-                    self._analysis_job,
-                    current=current,
-                    deps=deps,
-                    timings=timings,
-                    caller=caller,
-                    keyed=keyed,
-                    trace_id=trace_id,
-                    carried=carried,
-                )
+                try:
+                    return await self._on_analysis_thread(
+                        self._analysis_job,
+                        current=current,
+                        deps=deps,
+                        timings=timings,
+                        caller=caller,
+                        keyed=keyed,
+                        trace_id=trace_id,
+                        carried=carried,
+                    )
+                except Exception as failed:
+                    if keyed.unchecked is None or keyed.prepared is None:
+                        raise
+                    _unless_taken_down(failed, key=keyed.prepared.key)
+                    return keyed.unchecked
 
             return await _once_more_if_unreadable(run)
 

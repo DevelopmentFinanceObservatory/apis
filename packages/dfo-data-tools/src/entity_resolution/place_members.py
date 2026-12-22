@@ -1,0 +1,126 @@
+"""The countries inside each region or group of countries a frame can list, for telling whether
+two places share one.
+
+`data/place_members.json` declares them where the graph has no containment arc or the membership
+policy would misplace a territory: UN M49 regions and continents, World Bank groups, UN data
+regions, and former states. Each list names its `sources`, and each source the day it was read. A
+region several agencies publish under has the union of the lists read, so a country any of them
+counts is inside it. `past_members` are the countries that have left a group, which a frame can
+still count in it, for years when they were members. `income_levels` are the levels a World Bank
+income group covers. A country has one level a year, so two such groups with no level in common
+share no country in any year, whatever their lists have in common. Nor do two groups in different
+cells of one of the `partitions`, such as two WHO regions. `parts` names the place that
+includes a part of a country, such as England, or the country a former state merged into.
+`countries` are the ones no continent includes. Any other group takes the membership policy's
+members.
+
+A group that changes has a row in `past_members`, empty where no country has left it or its name
+fixes its members, or is one of `past_members_not_known`, where no source read states every
+country that has left. A group can be in both.
+
+The lists are for this comparison alone. They make no region known to the resolver, the graph's
+members route or Search, which read the policy."""
+
+from __future__ import annotations
+
+import importlib.resources
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cache
+
+from entity_resolution.membership import (
+    COUNTRY_PROJECTIONS,
+    MembershipPolicy,
+)
+
+_MEMBERS_FILE = "place_members.json"
+_COUNTRY_PREFIX = "country/"
+_CONTINENTS = ("africa", "asia", "europe", "northamerica", "oceania", "southamerica")
+
+
+@dataclass(frozen=True, slots=True)
+class PlaceMembers:
+    """`regions` maps a region or a former state to its countries, `parts` a part to the place
+    it is in, `countries` are those a continent lists and those in none, and `income_levels` maps
+    an income group to the levels it covers. `past` maps a region or a group to the countries that
+    have left it, which `regions` leaves out, and `may_lack` are the groups that may have had
+    others. `partitions` are sets of groups in cells, where a country is in one cell a year."""
+
+    regions: Mapping[str, frozenset[str]]
+    parts: Mapping[str, str]
+    countries: frozenset[str]
+    income_levels: Mapping[str, frozenset[str]]
+    past: Mapping[str, frozenset[str]]
+    may_lack: frozenset[str]
+    partitions: tuple[tuple[frozenset[str], ...], ...]
+
+    def apart(self, one: str, other: str) -> bool:
+        """Whether no country is in both groups in any one year, by their income levels or by a
+        partition that has them in two cells."""
+        levels = self.income_levels
+        if one in levels and other in levels and levels[one].isdisjoint(levels[other]):
+            return True
+        return any(
+            any(one in cell for cell in cells)
+            and any(other in cell for cell in cells)
+            and not any({one, other} <= cell for cell in cells)
+            for cells in self.partitions
+        )
+
+
+@cache
+def place_members() -> PlaceMembers:
+    """The packaged `data/place_members.json`, read once."""
+    path = importlib.resources.files("entity_resolution") / "data" / _MEMBERS_FILE
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    regions = {ref: frozenset(row["members"]) for ref, row in raw["regions"].items()}
+    return PlaceMembers(
+        regions=regions,
+        parts={ref: row["in"] for ref, row in raw["parts"].items()},
+        countries=frozenset(raw["countries"]).union(*(regions[ref] for ref in _CONTINENTS)),
+        income_levels={
+            ref: frozenset(row["income_levels"])
+            for ref, row in (*raw["regions"].items(), *raw["past_members"].items())
+            if "income_levels" in row
+        },
+        past={ref: frozenset(row["members"]) for ref, row in raw["past_members"].items()},
+        may_lack=frozenset(raw["past_members_not_known"]),
+        partitions=tuple(
+            tuple(frozenset(cell) for cell in cells) for cells in raw["partitions"].values()
+        ),
+    )
+
+
+def countries_of(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
+    """Every country, territory and former state the policy has in the group or region `ref`
+    (`COUNTRY_PROJECTIONS`), `None` where it has no such group or no member of it."""
+    if ref not in policy:
+        return None
+    answers = (
+        policy.members(ref, projection=projection).members for projection in COUNTRY_PROJECTIONS
+    )
+    return frozenset().union(*(held for held in answers if isinstance(held, tuple))) or None
+
+
+def declared_countries(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
+    """The countries inside the region or group `ref`, without those that have left it
+    (`past_countries`), `None` where no list declares them."""
+    declared = place_members().regions.get(ref)
+    return countries_of(policy, ref) if declared is None else declared
+
+
+def past_countries(policy: MembershipPolicy, ref: str) -> frozenset[str]:
+    """The countries that have left the region or group `ref`, by the declared list and the
+    policy's end dates."""
+    ended = (
+        frozenset(
+            row.member
+            for row in policy.get(ref).rows
+            if row.valid_until is not None and row.member.startswith(_COUNTRY_PREFIX)
+        )
+        if ref in policy
+        else frozenset[str]()
+    )
+    left = ended | place_members().past.get(ref, frozenset())
+    return left - (declared_countries(policy, ref) or frozenset())

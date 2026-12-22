@@ -146,7 +146,8 @@ reporters of the datasets its roots read (`request_policy`, `overlap_policy_key`
 execution identity and the answer format (`ANSWER_FORMAT`). The run (`run_prepared`) stores its 200 body under that
 key (`RecipeStore.write_answer`) once its frame is stored, beside its facts basis
 (`facts_basis`), so a later request with the same key answers the stored body
-(`stored_answer`) while the frame file it names is still served, reading no frame. The roots'
+(`stored_answer`) while the frame file it names is still served, reading no frame. An answer
+whose check of what its sums count twice failed is stored for 15 minutes (`UNCHECKED_FOR`). The roots'
 move facts decide no number and key nothing. A derived frame's move facts are a record stored
 for its frame file under the derived stamp (`derived_facts_stamp`), one for each stamp, so the
 two stamps a graph-index reload serves at once each keep theirs (`datasets.move_facts`),
@@ -186,6 +187,7 @@ import logging
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Protocol, Self, cast, overload
 
@@ -236,6 +238,11 @@ from dataset_store.snapshot import (
 )
 from datasets_api import pricing
 from datasets_api.config import Frame1DecodeSettings
+from datasets_api.counted_twice import (
+    OverlapCheck,
+    OverlapReads,
+    run_memberships,
+)
 from datasets_api.description_record import MAX_SUMMED_NAMED
 from datasets_api.doors.publish import (
     PUBLISH_MAX_ROWS,
@@ -316,8 +323,10 @@ from datasets_api.timings import phase
 from datasets_api.versions import VersionRecordWriter
 from datasets_api.warnings import (
     DATASETS_WARNING_CATALOGUE,
+    PLACES_OR_DONORS_OVERLAP,
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
+    places_or_donors_overlap_message,
     reporters_combined_message,
     reporters_summed_message,
 )
@@ -346,6 +355,7 @@ from dfo_analysis_engine.evaluate import (
     carried_through,
     evaluate,
     latest_period_of,
+    may_add,
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -1648,7 +1658,17 @@ def analysis_warnings(
     organisations side by side, counting them (`framed_reporters`): no step of the tree adds
     two of them, so the numbers stay those of reporters that must not be added together.
     `reporters_summed` already says the frame has several, so the tree raises one of the
-    two."""
+    two.
+
+    After either, `places_or_donors_overlap` when a step adds two places or parties that include
+    the same amounts, or may (`_overlap_warnings`)."""
+    return [*_reporter_warnings(evaluation, roots), *_overlap_warnings(evaluation)]
+
+
+def _reporter_warnings(
+    evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
+) -> list[WarningModel]:
+    """The one of `reporters_summed` and `reporters_combined` the tree raises, or none."""
     if not _tree_sums_reporters(evaluation, roots):
         return _combined_warnings(framed_reporters(evaluation))
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE[REPORTERS_SUMMED]
@@ -1660,6 +1680,38 @@ def analysis_warnings(
             severity=severity,
             message=reporters_summed_message(),
             reporting_organisation_count=count,
+        )
+    ]
+
+
+def _overlap_warnings(evaluation: Evaluation | EvaluationFacts) -> list[WarningModel]:
+    """One `places_or_donors_overlap` warning for what the steps of `evaluation` count twice
+    (`EvaluatedStep.counted_twice`), naming the surest overlap, and the later
+    step's of two as sure. None where no step counts an amount twice."""
+    found = [
+        step.counted_twice
+        for step in sorted(evaluation.steps, key=lambda step: step.node)
+        if step.counted_twice is not None
+    ]
+    if not found:
+        return []
+    first = min(found, key=lambda one: one.doubt)
+
+    def shown(ref: str) -> str:
+        name = first.names.get(ref, ref)
+        return ref if name == ref else f"{name} ({ref})"
+
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE[PLACES_OR_DONORS_OVERLAP]
+    return [
+        WarningModel(
+            code=PLACES_OR_DONORS_OVERLAP,
+            severity=severity,
+            message=places_or_donors_overlap_message(
+                [shown(ref) for ref in first.refs],
+                shared=None if first.member is None else shown(first.member),
+                in_some_years=None if first.in_some_years is None else shown(first.in_some_years),
+                period=first.period,
+            ),
         )
     ]
 
@@ -3385,15 +3437,31 @@ def _log_left_unlinked(stored: StoredFrame, *, answered: FrameRef, artifact_dige
 
 def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
     """The warnings of `computed` under the overlap policy it evaluated with, or `None` when it
-    raised none.
+    raised none and settles none. A run that checked what its sums count twice settles
+    `places_or_donors_overlap` for its frame. Any other run stores no warning of that code, which
+    is of its own answer alone, and leaves the one a checked run stored (`RunWarnings.undecided`).
 
     Raises:
         RunWarningsRefused: The warnings break a bound of a stored warning row
             (`recipe_store.run_warnings_breach`), checked here so the run stores nothing.
     """
     warnings = analysis_warnings(computed.evaluation, computed.roots)
+    overlap = frozenset({PLACES_OR_DONORS_OVERLAP})
+    checked = computed.overlap_check == "made"
+    settled, undecided = (overlap, frozenset()) if checked else (frozenset(), overlap)
+    warnings = [warning for warning in warnings if warning.code not in undecided]
     if not warnings:
-        return None
+        return (
+            RunWarnings(
+                policy_key=overlap_policy_key(computed.overlapping),
+                overlapping_reporters=computed.overlapping,
+                summed_reporters=frozenset(),
+                warnings=(),
+                settled=settled,
+            )
+            if settled
+            else None
+        )
     dumped = tuple(warning.model_dump(mode="json") for warning in warnings)
     if (constraint := run_warnings_breach(dumped)) is not None:
         ref = computed.evaluation.ref
@@ -3412,6 +3480,8 @@ def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
         overlapping_reporters=computed.overlapping,
         summed_reporters=stored_summed_reporters(evidence),
         warnings=dumped,
+        settled=settled,
+        undecided=undecided,
     )
 
 
@@ -3809,7 +3879,9 @@ class Computed:
     """A tree computed and not stored: the engine's evaluation, the roots it read in the
     recipe's order, the `stat_var` values of each root's frame by its index in the tree, the
     output digest of its frame, the overlapping reporters the engine's policy read
-    (`overlapping_reporters`), and the facts basis its stored answer keeps (`facts_basis`)."""
+    (`overlapping_reporters`), the facts basis its stored answer keeps (`facts_basis`), and
+    whether the check of what its sums count twice was made or failed, `None` where the run makes
+    none (`counted_twice.OverlapReads.outcome`)."""
 
     evaluation: Evaluation
     roots: tuple[ResolvedRoot, ...]
@@ -3817,6 +3889,7 @@ class Computed:
     output_digest: str
     overlapping: frozenset[str]
     facts_basis: Mapping[str, Any] | None = None
+    overlap_check: OverlapCheck | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -3824,8 +3897,8 @@ class ComputedFacts:
     """What a run or a verification keeps of a `Computed` once its frame is freed: the facts
     of its evaluation, its roots without their read handles, the `stat_var` values of each
     root's frame by its index in the tree, the output digest of its frame, the overlapping
-    reporters the engine's policy read, and the facts basis its stored answer keeps
-    (`facts_basis`)."""
+    reporters the engine's policy read, the facts basis its stored answer keeps
+    (`facts_basis`), and how the check of what its sums count twice went."""
 
     evaluation: EvaluationFacts
     roots: tuple[ResolvedRoot, ...]
@@ -3833,6 +3906,7 @@ class ComputedFacts:
     output_digest: str
     overlapping: frozenset[str]
     facts_basis: Mapping[str, Any] | None = None
+    overlap_check: OverlapCheck | None = None
 
     @classmethod
     def of(cls, computed: Computed) -> ComputedFacts:
@@ -3843,6 +3917,7 @@ class ComputedFacts:
             output_digest=computed.output_digest,
             overlapping=computed.overlapping,
             facts_basis=computed.facts_basis,
+            overlap_check=computed.overlap_check,
         )
 
     @property
@@ -3877,9 +3952,11 @@ def _evaluated(
     source: RootSource,
     bounds: AnalysisBounds,
     latest: bool,
+    enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """Read the resolved roots and evaluate the working tree over them. The caller has the
-    run's ledger reservation.
+    run's ledger reservation. With `enrichment`, each step that adds values states the places or
+    parties it counts twice (`counted_twice.run_memberships`).
 
     Raises:
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
@@ -3887,7 +3964,13 @@ def _evaluated(
     """
     frames = _read_roots(resolved, source=source, cap=bounds.max_root_rows)
     computed = _evaluated_frames(
-        working, resolved, frames, bounds=bounds, latest=latest, codes=source.code_index
+        working,
+        resolved,
+        frames,
+        bounds=bounds,
+        latest=latest,
+        codes=source.code_index,
+        enrichment=enrichment,
     )
     if source.code_index is None:
         return computed
@@ -3928,17 +4011,26 @@ def _evaluated_frames(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
+    enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`_Engine.matched`). Times under the `evaluate` phase.
+    (`_Engine.matched`). `enrichment` is as `_evaluated` takes it. Times under the `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
             (`PUBLISH_MAX_ROWS`), refused before it is digested.
     """
     with phase("evaluate"):
-        return _evaluated_tree(working, resolved, frames, bounds=bounds, latest=latest, codes=codes)
+        return _evaluated_tree(
+            working,
+            resolved,
+            frames,
+            bounds=bounds,
+            latest=latest,
+            codes=codes,
+            enrichment=enrichment,
+        )
 
 
 def _evaluated_tree(
@@ -3949,6 +4041,7 @@ def _evaluated_tree(
     bounds: AnalysisBounds,
     latest: bool,
     codes: CodeIndex | None,
+    enrichment: EnrichmentLookup | None = None,
 ) -> Computed:
     """`_evaluated_frames` outside its phase."""
     engine = _Engine(frames=frames, resolved=resolved, codes=codes)
@@ -3984,6 +4077,7 @@ def _evaluated_tree(
         assert anchor is not None
         _fill_literals(tree, anchor.period)
     overlapping = overlapping_reporters(codes)
+    reads = None if enrichment is None else OverlapReads(enrichment=enrichment)
     try:
         evaluation = evaluate(
             tree,
@@ -3992,6 +4086,9 @@ def _evaluated_tree(
                 latest=latest,
                 max_frame_rows=bounds.max_join_rows,
                 overlapping_reporters=overlapping,
+                memberships=None
+                if codes is None or reads is None
+                else run_memberships(codes=codes, reads=reads, roots=ordered, frames=inputs),
                 total_members=party_total_members(codes, ordered),
             ),
         )
@@ -4019,6 +4116,7 @@ def _evaluated_tree(
         output_digest=output_digest(evaluation.frame, names),
         facts_basis=facts_basis(evaluation, order),
         overlapping=overlapping,
+        overlap_check=None if codes is None or reads is None else reads.outcome,
     )
 
 
@@ -4272,6 +4370,12 @@ def compute_analysis(
 # is written again under the new stamp.
 ANSWER_FORMAT = "analysis_answer/15"
 
+OVERLAP_CHECK_FORMAT = 1
+"""The format of what an answer states of the amounts its sums count twice
+(`datasets_api.counted_twice`). It is a member of the request key of a tree
+with a step that adds values (`dfo_analysis_engine.evaluate.may_add`) and of no other, so
+raising it computes those answers again and leaves the rest stored."""
+
 
 def _keyed_tree(node: object) -> object:
     """The working tree with each step node as its verb and arguments, the JSON a key hashes."""
@@ -4282,6 +4386,17 @@ def _keyed_tree(node: object) -> object:
     if isinstance(node, list):
         return [_keyed_tree(value) for value in node]
     return node
+
+
+def _may_add(node: Mapping[str, Any]) -> bool:
+    """Whether a step of the working tree `node` may add values (`may_add`)."""
+    if (step := node.get("step")) is not None:
+        adds = may_add(step.verb, step.arguments)
+    elif (op_spec := node.get("op_spec")) is not None:
+        adds = may_add(op_spec["verb"], op_spec["parameters"])
+    else:
+        return False
+    return adds or any(map(_may_add, node["inputs"].values()))
 
 
 def request_key(
@@ -4307,7 +4422,8 @@ def request_key(
     resolved to, so it shares its key with a request naming those versions
     (`prepare_analysis`). A request whose roots pin a file (`ResolvedRoot.pinned`) adds each
     root's pin, so it never shares a key with the request that pins none; a request that
-    pins nothing has no `pins` member."""
+    pins nothing has no `pins` member. Nor has a tree with no step that adds values an
+    `overlap_check` member (`OVERLAP_CHECK_FORMAT`)."""
     preimage = {
         "answer_format": ANSWER_FORMAT,
         "tree": _keyed_tree(working),
@@ -4317,6 +4433,8 @@ def request_key(
         "overlap_policy": overlap_policy_key(overlapping),
         "execution_identity": current_execution_identity().canonical_string(),
     }
+    if _may_add(working):
+        preimage["overlap_check"] = OVERLAP_CHECK_FORMAT
     if any(root.pinned is not None for root in resolved):
         preimage["pins"] = [
             None if root.pinned is None else root.pinned.artifact_digest for root in resolved
@@ -4385,10 +4503,13 @@ class Answered:
     so a response embedding the derived manifest states the same record there
     (`doors.analysis._ready`); `None` for a record this build does not read, and for a summary
     cut to its minimal envelope, which states none, whether or not the body has the summary
-    (`MINIMAL_SUMMARY`)."""
+    (`MINIMAL_SUMMARY`). `recheck` says that a stored answer's check of what its sums count twice
+    failed `UNCHECKED_FOR` ago or longer, so a caller runs the tree again, and serves this answer
+    where that run cannot start or fails."""
 
     body: dict[str, Any]
     record: RecordRead | None
+    recheck: bool = False
 
 
 def stored_answer(
@@ -4398,7 +4519,7 @@ def stored_answer(
     summary: bool = True,
     on_hit: Callable[[str, str, StoredArtifactLocation], None] | None = None,
 ) -> dict[str, Any] | None:
-    """The body of `stored_answered`, else `None`.
+    """The body of `stored_answered`, else `None`. One due a new check is served as it is.
 
     Raises:
         As `stored_answered`.
@@ -4418,8 +4539,9 @@ def stored_answered(
     while its frame file is still served at the digest the body's ref names, its ref names the recipe hashes stored with the pair, and the record
     of the frame's move facts on that file's link, read under the serving stamp
     (`manifest_models.derived_frame_facts`), stands against the request's roots
-    (`_record_stands`), else `None`. A record that does not stand, unread or read, is a miss
-    with or without the summary, logged with its reason. A hit's summary states the record's
+    (`_record_stands`), else `None`. An answer whose check of what its sums count twice failed says
+    so once it is `UNCHECKED_FOR` old (`Answered.recheck`). A record that does not stand, unread or
+    read, is a miss with or without the summary, logged with its reason. A hit's summary states the record's
     facts (`_with_record`). With `summary` false the body is read without its `summary`
     (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body names and its
     frame file's location, which the door hands to the renewal of a file near the end of its
@@ -4433,6 +4555,11 @@ def stored_answered(
         stored = stores.recipe_store.read_answer(request_key=prepared.key, summary=summary)
         if stored is None:
             return None
+        basis = dict(stored.facts_basis or {})
+        recheck = False
+        if basis.pop(OVERLAP_UNCHECKED, False):
+            assert stored.recorded_at is not None  # every row read has one
+            recheck = stores.now() - stored.recorded_at >= UNCHECKED_FOR
         held = _held_file(
             stores, FrameRef(spec_id=stored.spec_id, content_version=stored.content_version)
         )
@@ -4454,11 +4581,11 @@ def stored_answered(
             subject_id=stored.spec_id,
             artifact_digest=held.artifact_digest,
         )
-        if record is None or not _record_stands(record, stored.facts_basis, prepared.resolved):
+        if record is None or not _record_stands(record, basis or None, prepared.resolved):
             logger.info(
                 "datasets_analysis_facts_miss reason=%s request_key=%s spec_id=%s "
                 "content_version=%s",
-                _miss_reason(record, stored.facts_basis),
+                _miss_reason(record, basis or None),
                 prepared.key,
                 stored.spec_id,
                 stored.content_version,
@@ -4469,8 +4596,8 @@ def stored_answered(
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
-        stated = None if (stored.facts_basis or {}).get(MINIMAL_SUMMARY) else record
-        return Answered(body=body, record=stated)
+        stated = None if basis.get(MINIMAL_SUMMARY) else record
+        return Answered(body=body, record=stated, recheck=recheck)
 
 
 def run_prepared(
@@ -4638,6 +4765,7 @@ def _stored_run(
         source=source,
         bounds=bounds,
         latest=prepared.latest,
+        enrichment=stores.enrichment,
     )
     evaluation, roots = computed.evaluation, computed.roots
     _refuse_pins_without_basis(evaluation.tree)
@@ -4668,6 +4796,16 @@ minimal envelope, which states no move facts, so a hit read without its summary 
 derived manifest stating none as one read with it does (`Answered`)."""
 
 
+OVERLAP_UNCHECKED = "overlap_unchecked"
+"""The member of an answer's facts basis a run sets when its check of what its sums count twice
+failed, as when the graph did not answer. It is the one member of the basis of an answer whose
+summary states no move facts."""
+
+UNCHECKED_FOR = timedelta(minutes=15)
+"""How long an answer marked `OVERLAP_UNCHECKED` is served before a request runs its tree again
+(`Answered.recheck`)."""
+
+
 def _states_minimal(body: Mapping[str, Any]) -> bool:
     """Whether `body`, an answer as computed, contains a summary reduced to its minimal envelope."""
     return envelope_kind(body["summary"]) == "minimal"
@@ -4676,13 +4814,15 @@ def _states_minimal(body: Mapping[str, Any]) -> bool:
 def _stored_basis(
     computed: ComputedFacts, record: RecordRead | None, *, minimal: bool
 ) -> Mapping[str, Any] | None:
-    """`computed`'s facts basis, marked `MINIMAL_SUMMARY` when `minimal`, and marked
+    """`computed`'s facts basis, marked `OVERLAP_UNCHECKED` when its check failed,
+    `MINIMAL_SUMMARY` when `minimal`, and
     `UNREADABLE_RECORD` with what its result copied from its roots when `record`, its
     record read back, is one this build cannot read."""
+    unchecked = {OVERLAP_UNCHECKED: True} if computed.overlap_check == "failed" else {}
     basis = computed.facts_basis
     if basis is None:
-        return None
-    marked = {**basis, MINIMAL_SUMMARY: True} if minimal else dict(basis)
+        return unchecked or None
+    marked = {**basis, **unchecked, **({MINIMAL_SUMMARY: True} if minimal else {})}
     if record is None or record.readable:
         return marked
     carried = carried_through(

@@ -48,6 +48,7 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.calls import (
+    ADDING,
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_MAX_FRAME_ROWS,
     CarriedFacts,
@@ -63,6 +64,7 @@ from dfo_analysis_engine.calls import (
     refused_parameter,
 )
 from dfo_analysis_engine.engine.columnar import no_sets
+from dfo_analysis_engine.engine.memberships import CountedTwice, Memberships
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
@@ -128,13 +130,27 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`). `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none. `memberships` says which places and parties
+    overlap, by which a step that adds values states what it counts twice
+    (`EvaluatedStep.counted_twice`). `None` checks nothing."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
     total_members: Callable[[frozenset[int]], TotalMembers] | None = None
+    memberships: Memberships | None = None
+
+
+# The verbs that add values of their inputs, for which a step below states what each value adds
+# up (`amounts`).
+_ADDING_VERBS = frozenset({"aggregate", "sum_of", "share_of", "quotient_of"})
+
+
+def may_add(verb: str, parameters: Mapping[str, Any]) -> bool:
+    """Whether a step of `verb` may add values of its inputs. A rank does when it sums or averages
+    them."""
+    return verb in _ADDING_VERBS or (verb == "rank" and parameters.get("aggregation") in ADDING)
 
 
 _EXACT = Policy()
@@ -153,7 +169,9 @@ class EvaluatedStep:
     (`calls.VerbCall.summed_reporters`). A value adding two or more rows counts the reporters
     those rows read in every step below it, so a sum over an earlier sum counts the reporters
     both read (`calls.VerbCall.as_input`). `framed_reporters` are the overlapping reporters its
-    result's rows set side by side (`calls.VerbCall.framed_reporters`)."""
+    result's rows set side by side (`calls.VerbCall.framed_reporters`). `counted_twice` is two
+    places or parties one of its values adds up although both include the same amounts, or may
+    (`calls.VerbCall.counted_twice`)."""
 
     node: int
     verb: str
@@ -163,6 +181,7 @@ class EvaluatedStep:
     reporters_summed: int = 0
     summed_reporters: pa.Array = field(default_factory=no_sets, repr=False)
     framed_reporters: frozenset[str] = frozenset()
+    counted_twice: CountedTwice | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -217,7 +236,7 @@ def evaluate(
     roots = _admitted_roots(_root_indices(recipe), input_frames)
     periods = _latest_period(recipe, roots)
     walk = _Walk(roots=roots, periods=periods, policy=policy)
-    call, tree, carried = walk.derived(recipe)
+    call, tree, carried = walk.derived(recipe, with_amounts=False)
     return Evaluation(
         ref=call.ref,
         frame=call.frame,
@@ -536,10 +555,13 @@ class _Walk:
     steps: list[EvaluatedStep] = field(default_factory=list)
     reached: int = 0
 
-    def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
+    def derived(
+        self, node: Mapping[str, Any], *, with_amounts: bool
+    ) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
         """`node` computed, its computed tree, and how its facts were copied from its roots'
         (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
-        which is `recipe.derived_nodes` order."""
+        which is `recipe.derived_nodes` order. `with_amounts` says that a step above adds the
+        node's values, so its call states what each one adds up."""
         index = self.reached
         self.reached += 1
         inputs: dict[str, Input] = {}
@@ -554,7 +576,14 @@ class _Walk:
                 trees[slot] = {"frame": pair(root.ref), "root": child["root"]}
                 carries[slot] = {"root": child["root"]}
             else:
-                call, trees[slot], carries[slot] = self.derived(child)
+                call, trees[slot], carries[slot] = self.derived(
+                    child,
+                    with_amounts=with_amounts
+                    or (
+                        self.policy.memberships is not None
+                        and may_add(node["op_spec"]["verb"], node["op_spec"]["parameters"])
+                    ),
+                )
                 inputs[slot] = call.as_input()
                 pairs[slot] = pair(call.ref)
         op_spec = node["op_spec"]
@@ -579,6 +608,8 @@ class _Walk:
                 total_members=None
                 if self.policy.total_members is None
                 else self.policy.total_members(_data_roots(node)),
+                memberships=self.policy.memberships,
+                with_amounts=with_amounts,
             )
         except AnalysisRefused as refused:
             if refused.roots is None:
@@ -600,6 +631,7 @@ class _Walk:
                 reporters_summed=call.reporters_summed,
                 summed_reporters=call.summed_reporters,
                 framed_reporters=call.framed_reporters,
+                counted_twice=call.counted_twice,
             )
         )
         rule = call.carry_rule
