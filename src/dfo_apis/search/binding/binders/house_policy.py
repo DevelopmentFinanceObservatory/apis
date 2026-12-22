@@ -49,11 +49,11 @@ The eight policies run in order, each over the survivors of the one before:
    `MEASURE_MARGIN`. It then also sets aside every shape, of any kind, scoring below a
    set-aside series' measure less the margin, so only shapes that match as well remain. A UN series often
    repeats the phrase ("climate-specific financial support") without the provider and
-   recipient breakdown the money dataset holds, while a series that measures the phrase
+   recipient breakdown the money dataset has, while a series that measures the phrase
    better (a share of GDP beside dollars) stays. A money shape with no data at the named
-   places sets no series aside. The policy does nothing when the part states a form, which
+   places does not set a series aside. The policy does nothing when the part states a form, which
    the scores do not read, or without scores. So
-   `chooses_on`, whose facts carry none, does not count it as choosing on a measure axis.
+   `chooses_on`, whose facts have none, does not count it as choosing on a measure axis.
 
 The five convention policies (`CONVENTION_POLICIES`) run first, so a dataset default
 never sets aside a shape a convention would keep: a provider's loans go to the disbursements
