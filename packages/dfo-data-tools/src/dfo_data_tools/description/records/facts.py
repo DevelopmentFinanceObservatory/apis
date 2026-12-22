@@ -550,9 +550,9 @@ class DrawnSeries(Stored):
     """One series a card draws.
 
     `first_period` and `last_period` bound the values inside the card's window, and are
-    `None` when the window holds no value. `values` counts the points with a value and
+    `None` when the window has no value. `values` counts the points with a value and
     `missing` the points without one. `latest` is the series' latest reported value, `None`
-    when every value in the window is a projection or the window holds none. `sources` lists
+    when every value in the window is a projection or the window has none. `sources` lists
     the sources its version cites its rows by, several for a sum over a composite's component
     tables and none where its rows name no source.
     """

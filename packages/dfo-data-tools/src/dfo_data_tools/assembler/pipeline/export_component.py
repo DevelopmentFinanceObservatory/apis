@@ -854,7 +854,7 @@ def _bundled_member(
 def _sources(
     *, resolved_frame: ResolvedFrame, source_cells: Sequence[_SourceCells]
 ) -> tuple[SourceProvenance, ...]:
-    """One source per ref the rows holding `source_cells` are cited by (`cited_rows`), as the
+    """One source per ref the rows with `source_cells` are cited by (`cited_rows`), as the
     card cites them, from the frame manifest's citation. Rows without a provenance cite one
     unattributed source."""
     cited_by_ref = citation_sources_by_ref(resolved_frame.manifest)
