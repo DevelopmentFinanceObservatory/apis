@@ -589,7 +589,8 @@ def role_listing(
 
     A constraint-slot item counted with rows has the edit that binds the slot to its code
     (`_slot_edit`), also when the page leaves those rows out, and one left uncounted has none,
-    since it may have no data. A facet item
+    since it may have no data. The rows are left out where the part's place check did not
+    settle (`ResolvedScope.unsettled`), since they count the countries alone. A facet item
     has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year`
     item of `currency` have the edits that state their unit (`currency_items`,
     `base_year_items`).
@@ -647,6 +648,7 @@ def role_listing(
             parameter="axis",
         )
     assert resolved is not None  # a part with slots is definite
+    settled = resolved.scope is None or not resolved.scope.unsettled
     options = [
         o
         for menu in resolved.slot_options
@@ -658,7 +660,7 @@ def role_listing(
         options=_named(options),
         cut=False,
         decorate=lambda shown: [
-            _item(o, with_counts=True)
+            _item(o, with_counts=settled)
             | (_slot_edit(base_id, base, role, o) if o.value.ref.ref in counted else {})
             for o in shown
         ],
@@ -880,8 +882,8 @@ def _item(option: SlotOption, *, with_counts: bool) -> dict[str, Any]:
             item["rows"] = option.served_rows
         if option.served_rows_exact is not None:
             item["rows_exact"] = option.served_rows_exact
-        if option.parent is not None:
-            item["parent"] = option.parent
+    if option.parent is not None:
+        item["parent"] = option.parent
     return item
 
 

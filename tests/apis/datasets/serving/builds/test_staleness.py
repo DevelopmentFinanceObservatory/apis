@@ -1,11 +1,20 @@
-"""`staleness.stale_reason`: whether a dataset's head is stale, and why."""
+"""`staleness`: whether a dataset's head is stale, and why, and whether a build of it is due."""
 
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import pytest
 
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, StaleReason, stale_reason
-from dfo_apis.stores.database.v2_versions import Dataset, VersionSource
+from dfo_apis.datasets.serving.builds.staleness import (
+    ServingRelease,
+    StaleReason,
+    dataset_build_reason,
+    dataset_stale_reason,
+    stale_reason,
+)
+from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.v2_versions import Dataset, Head, VersionSource
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _RELEASE = _READ - timedelta(hours=1)
@@ -24,6 +33,8 @@ def _dataset(
     stale_at: datetime | None = None,
     observed: bool = True,
     activation_read_at: datetime | None = _READ,
+    unsettled_read_at: datetime | None = None,
+    kept_at: datetime | None = None,
 ) -> Dataset:
     return Dataset(
         dataset_id="spec_" + "a" * 32,
@@ -38,6 +49,8 @@ def _dataset(
         head_sources_read_at=_READ if observed else None,
         head_activation=_ACTIVATION if observed and activation_read_at is not None else None,
         head_activation_read_at=activation_read_at if observed else None,
+        head_scope_unsettled_read_at=unsettled_read_at,
+        head_kept_at=kept_at,
     )
 
 
@@ -47,6 +60,12 @@ _UNOBSERVED = _dataset(observed=False)
 # A writer without the activation columns moved the head after the observation that recorded one.
 _UNPAIRED = _dataset(activation_read_at=_READ - timedelta(minutes=1))
 _NO_ACTIVATION = _dataset(activation_read_at=None)
+_SHORT = _dataset(unsettled_read_at=_READ)
+# A writer without the scope column moved the head after the observation that recorded one.
+_SHORT_BEFORE = _dataset(unsettled_read_at=_READ - timedelta(minutes=1))
+_KEPT_AT = _READ + timedelta(days=9)
+_RETRY = timedelta(minutes=15)
+_SECOND = timedelta(seconds=1)
 _DFO_WINDOW = StaleReason.DFO_WINDOW
 _BASE_WINDOW = StaleReason.BASE_WINDOW
 _ON_RELEASE = StaleReason.RELEASE
@@ -139,7 +158,36 @@ def _serving(
             StaleReason.UNOBSERVED,
             id="no-activation",
         ),
+        pytest.param(_SHORT, (_DFO,), None, _RETRY - _SECOND, None, id="short-scope-within-retry"),
+        pytest.param(
+            _SHORT, (_DFO,), None, _RETRY, StaleReason.SCOPE_UNSETTLED, id="short-scope-at-retry"
+        ),
+        pytest.param(_SHORT, (_DFO,), None, 7 * _DAY, _DFO_WINDOW, id="short-scope-window-first"),
+        pytest.param(_SHORT_BEFORE, (_DFO,), None, _DAY, None, id="short-scope-of-another-head"),
     ],
 )
 def test_stale_reason(dataset, sources, serving, after, reason):
     assert stale_reason(dataset, sources, serving=serving, now=_READ + after) is reason
+
+
+@pytest.mark.parametrize(
+    ("dataset", "stale"),
+    [
+        pytest.param(_dataset(stale_at=_READ, kept_at=_KEPT_AT), StaleReason.MARKED, id="marked"),
+        pytest.param(_dataset(kept_at=_KEPT_AT), _DFO_WINDOW, id="window"),
+    ],
+)
+def test_a_kept_head_stays_stale_while_its_next_build_waits(monkeypatch, dataset, stale):
+    monkeypatch.setattr(v2_versions, "get_version", lambda _tx, _version_id: None)
+    tx = cast(Transaction, None)
+    head = Head(dataset=dataset, sources=(_DFO,))
+
+    def reasons(after: timedelta) -> tuple[StaleReason | None, StaleReason | None]:
+        now = _KEPT_AT + after
+        return (
+            dataset_stale_reason(tx, head, serving=None, now=now),
+            dataset_build_reason(tx, head, serving=None, now=now),
+        )
+
+    assert reasons(_RETRY - _SECOND) == (stale, None)
+    assert reasons(_RETRY) == (stale, stale)

@@ -524,8 +524,8 @@ class NoData(StrictModel):
         default=False,
         exclude=True,
         description=(
-            "whether a search that might have answered the part did not finish and may when "
-            "the question is asked again. Only the engine sets it, and a dump carries it only "
+            "whether a search that might have answered the part, or its check of the places "
+            "with data, did not finish and may when the question is asked again. Only the engine sets it, and a dump carries it only "
             "under the `ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )

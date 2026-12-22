@@ -61,6 +61,7 @@ from dfo_apis.datasets.render.bundle import linked_under
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.current import serve_current, serve_current_head
+from dfo_apis.datasets.serving.heads.head_freshness import SCOPE_UNSETTLED
 from dfo_apis.datasets.serving.heads.mint_deps import MintDeps
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.submit import submit_over_budget
@@ -659,6 +660,8 @@ def serve_mint(
     the head and verdict `serve_current_head` reached, so the head is read once. A submission
     the operation backlog refuses reads the head again and answers from it when it now links
     the rendering, as it does when another submission's run completed in between.
+    A repair of a head's place scope is admitted by `serve_current`, once it knows whether that
+    head answers the mint.
 
     One coverage snapshot serves the head check, the estimate, the budget decision and the
     fetch.
@@ -680,6 +683,20 @@ def serve_mint(
     )
     if isinstance(served, Manifest):
         return served
+    if served.verdict is not None and served.verdict.rebuild_reason == SCOPE_UNSETTLED:
+        # The head may answer whatever refuses its repair, so `serve_current` decides that
+        # before it admits the repair by the checks below (`current._admitted_ceiling`).
+        return serve_current(
+            stored,
+            resolve_requests=lambda: requests,
+            options=options,
+            trigger="mint",
+            deps=definition_deps,
+            trace_id=trace_id,
+            coverage_snapshot=coverage_snapshot,
+            head_read=served,
+            revoked_under=revoked_under,
+        )
     with phase("estimate"):
         estimate = sync_estimate(
             requests,

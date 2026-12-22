@@ -159,6 +159,7 @@ def _stored(**changes: Any) -> dict[str, object]:
         pytest.param(_stored(window=(2015, 2025)), ("window",), id="window"),
         pytest.param(_stored(window=None), ("window",), id="window-missing"),
         pytest.param(_stored(imported_data="sha256:a"), (), id="import-never-compared"),
+        pytest.param(_stored(scope_unsettled=True), (), id="unsettled-scope-never-compared"),
         pytest.param(
             _stored(members=members_digest(["C"]), window=(2014, 2026)),
             ("members", "window"),
@@ -221,6 +222,26 @@ def test_build_dependencies_records_each_latest_member_and_the_stored_shape_read
         {"stat_var": "dcid:B", "elected": None, "served": None, "facet_ids": [], "omitted": []},
     ]
     assert decode_dependencies(dependencies.as_json()) == dependencies
+
+
+def test_a_run_at_an_unsettled_scope_records_it_and_a_check_keeps_it():
+    request = _request("dcid:A", RequestedWindow(kind="all"))
+    minted = build_dependencies(
+        [request],
+        source_refs=(),
+        provenance_refresh={},
+        conversion_records=(),
+        latest_years={},
+        candidate_provenances=(),
+        scope_settled=False,
+    )
+
+    stored = decode_dependencies(minted.as_json())
+
+    assert stored == minted and minted.scope_unsettled
+    assert refreshed_dependencies(
+        stored, [request], graph=FakeGraphReader(), coverage=None, code_index=_INDEX
+    ).scope_unsettled
 
 
 @pytest.mark.parametrize(

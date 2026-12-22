@@ -570,7 +570,7 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
         own="rows series window",
     ),
     resolved_facts.DownloadLicence: _row("label"),
-    resolved_facts.ResolvedScope: _row("axis members"),
+    resolved_facts.ResolvedScope: _row("axis members unsettled"),
     resolved_facts.ResolvedFacet: _row(
         "basis ref label currency source data_commons documentation account selection refs prices"
         " stated_prices request_basis"

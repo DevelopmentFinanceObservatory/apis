@@ -181,6 +181,7 @@ from search.engine.region.requirements import (
 from search.engine.region.result import (
     RegionResult,
     every_member_phrases,
+    stating_lost_reads,
     unfinished_search_result,
     unserved_scope_refusal,
 )
@@ -638,8 +639,7 @@ async def resolve_variable(
             # the sources that limited it. A no-data result is our pass's, whose scope marks
             # the exclusions that removed nothing.
             result = dataclasses.replace(result, source_scope=state.scope)
-        result = dataclasses.replace(result, degraded=True) if lost.degraded else result
-        return result, lost
+        return stating_lost_reads(result, lost), lost
 
     # A part stating a word that names a party (`place_roles.stated_party_words`) is read
     # with it first. The answer stands only when every Spec binds the party on the word's

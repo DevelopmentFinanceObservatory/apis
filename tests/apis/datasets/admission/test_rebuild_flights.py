@@ -7,9 +7,11 @@ import asyncio
 import contextvars
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from dfo_apis.datasets.admission import admission
 from dfo_apis.datasets.admission.admission import RebuildFlights
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 
@@ -145,3 +147,28 @@ def test_every_waiter_that_rebuilds_after_a_failed_rebuild_counts_as_an_ended_tu
 
     assert [waiter.error for waiter in waiters] == [None, None]
     assert flights.ended == 3
+
+
+def test_a_lapsed_answer_stays_readable_until_newer_ones_push_it_out(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(admission, "KEPT_ANSWERS_MAX", 2)
+    flights = RebuildFlights()
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def keep(key: str, value: int) -> int:
+        return flights.kept(
+            key,
+            lambda: value,
+            now=lambda: at,
+            lasts=timedelta(minutes=1),
+            deadline=None,
+            wait_seconds=_SHORT,
+        )
+
+    assert (keep("a", 1), keep("b", 2)) == (1, 2)
+    at += timedelta(hours=1)
+    assert flights.last_kept("a", 0) == 1
+    # Stored again, "a" is newer than "b", which the third key then pushes out.
+    assert (keep("a", 3), keep("c", 4)) == (3, 4)
+    assert [flights.last_kept(key, 0) for key in "abc"] == [3, 0, 4]

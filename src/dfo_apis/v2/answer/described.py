@@ -37,7 +37,7 @@ from typing import Any, Literal
 from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.search.models.doors.response import Part, Resolution
+from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Part, Resolution
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
@@ -312,11 +312,25 @@ def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
 def _cut(resolution: Resolution) -> bool:
     """Whether a read behind `resolution` was cut: the run timed out, or a warning marks a
     read that failed or ran past its deadline, by the rule the response cache applies
-    (`is_storable`). A UN refusal counts as cut whatever the catalogue build refused."""
-    return not is_storable(
+    (`is_storable`). A UN refusal counts as cut whatever the catalogue build refused. So does
+    a part whose place check did not settle, which no warning marks (`_unsettled`)."""
+    return any(map(_unsettled, resolution.parts)) or not is_storable(
         resolution,
         timed_out=bool(resolution.diagnostics.timed_out),
         degraded_leg=False,
         refused_at_build=frozenset(),
         skills_index_incomplete=False,
     )
+
+
+def _unsettled(part: Part) -> bool:
+    """Whether `part` stands on the countries fallback one request took: a reading whose
+    scope is `ResolvedScope.unsettled`, or a refusal that is `NoData.search_unfinished`."""
+    if isinstance(part, NoDataPart):
+        spec = part.no_data.flagged_match
+        unfinished = part.no_data.search_unfinished
+    else:
+        spec = part.spec if isinstance(part, DefinitePart) else None
+        unfinished = False
+    scope = spec.resolved.scope if spec is not None else None
+    return unfinished or (scope is not None and scope.unsettled)

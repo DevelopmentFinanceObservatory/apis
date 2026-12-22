@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
+from contextlib import nullcontext
 
 import httpx
 import pytest
@@ -22,6 +23,7 @@ import pytest
 from dfo_apis.search.retrieval.clients import sdmx as sdmx_clients
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.presence import note_presence
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
@@ -62,6 +64,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 
 _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"
@@ -257,6 +260,16 @@ _ADMITTED = [("A", _KEN), ("A", "Earth"), ("D", _UGA), ("D", _KEN), ("W", "Earth
 
 def _countries_of_d() -> DefaultPlaceScope:
     return DefaultPlaceScope(places=(_KEN, _UGA), every_place=False)
+
+
+def _fell_back_events(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    """The fields of each `FELL_BACK_EVENT` line."""
+    return [
+        fields
+        for record in caplog.records
+        if (fields := getattr(record, JSON_FIELDS_ATTR, {})).get("event")
+        == place_scope.FELL_BACK_EVENT
+    ]
 
 
 def _fallback_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[object, object]]:
@@ -719,8 +732,8 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
 
     assert presence.scope("D") == _countries_of_d()
     assert presence.unsettled == {"D"}
-    (record,) = [r for r in caplog.records if r.name == place_scope.__name__]
-    assert (record.levelname, record.args[1]) == ("WARNING", ["D"])
+    (event,) = _fell_back_events(caplog)
+    assert (event["limit"], event["stat_vars"], event["stat_var_ids"]) == ("node_check", 1, ["D"])
 
     # The list stays memoised, so the next request checks its places again and reads no
     # availability.
@@ -732,7 +745,8 @@ def test_a_node_check_past_its_window_or_failing_falls_back_for_the_request_only
     assert again.scope("D") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
     assert again.unsettled == frozenset()
     assert availability.read_stat_vars() == ["D"]
-    assert graph.kinds() == ["nodes", "countries", "presence", "nodes"]
+    checks = 2 if isinstance(error, GraphDeadlineExceededError) else 1
+    assert graph.kinds() == ["nodes"] * checks + ["countries", "presence", "nodes"]
 
 
 class _HeldExecutor(Executor):
@@ -1045,6 +1059,77 @@ def test_a_failed_check_keeps_the_answers_of_the_requests_that_finished(null_nod
     }
 
 
+class _LateNodesGraph(_Graph):
+    """Its first `late_checks` node checks answer every place but `_AFRICA`, whose request runs
+    past the window."""
+
+    def __init__(self, *, late_checks: int, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._late_checks = late_checks
+
+    def node_arcs_many(self, dcids, *, properties, deadline=None):
+        arcs = super().node_arcs_many(dcids, properties=properties, deadline=deadline)
+        if self._late_checks:
+            self._late_checks -= 1
+            note_presence([dcid for dcid in dcids if dcid != _AFRICA], held=True)
+            raise GraphDeadlineExceededError("node check window")
+        return arcs
+
+    def checks(self) -> list[set[str]]:
+        return [set(places) for kind, places in self.reads if kind == "nodes"]
+
+
+_ROOM = place_scope.PLACE_CHECK_SECONDS + place_scope.CHECK_AGAIN_RESERVE_SECONDS
+
+
+@pytest.mark.parametrize("settle", [False, True], ids=["search", "mint"])
+@pytest.mark.parametrize("remaining", [None, _ROOM + 30], ids=["no-deadline", "time-left"])
+def test_a_consulted_check_past_its_window_reads_the_places_left_once_more(settle, remaining):
+    graph = _LateNodesGraph(late_checks=1, admitted=_ADMITTED)
+
+    presence = read_default_presence(
+        graph=graph,
+        availability=_Availability(data=[("D", _KEN), ("D", _AFRICA)]),
+        stat_vars=["D"],
+        consulted=["D"],
+        deadline=None if remaining is None else time.monotonic() + remaining,
+        settle=settle,
+    )
+
+    assert presence.scope("D") == DefaultPlaceScope(places=(_AFRICA, _KEN), every_place=True)
+    assert presence.unsettled == frozenset()
+    assert graph.checks() == [{_AFRICA, _KEN}, {_AFRICA}]
+
+
+@pytest.mark.parametrize(
+    ("late_checks", "consulted", "remaining", "ambient", "checks"),
+    [
+        pytest.param(2, True, None, None, 2, id="late-twice"),
+        pytest.param(1, True, _ROOM - 1, None, 1, id="no-time-left"),
+        pytest.param(1, True, None, _ROOM - 1, 1, id="no-time-left-in-the-request"),
+        pytest.param(1, False, None, None, 1, id="probe"),
+    ],
+)
+def test_a_check_takes_the_countries_when_it_may_not_check_again(
+    late_checks, consulted, remaining, ambient, checks
+):
+    graph = _LateNodesGraph(late_checks=late_checks, admitted=_ADMITTED)
+    now = time.monotonic()
+
+    with nullcontext() if ambient is None else request_deadline(now + ambient):
+        presence = read_default_presence(
+            graph=graph,
+            availability=_Availability(data=[("D", _KEN), ("D", _AFRICA)]),
+            stat_vars=["D"],
+            consulted=["D"] if consulted else [],
+            deadline=None if remaining is None else now + remaining,
+        )
+
+    assert presence.scope("D") == _countries_of_d()
+    assert presence.unsettled == {"D"}
+    assert len(graph.checks()) == checks
+
+
 class _HeldNodesGraph(_Graph):
     """Holds the first node check until `release` is set, then answers it or raises
     `first_error`, and signals `started` when it begins. With `first_error` set to
@@ -1175,6 +1260,43 @@ def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
     # The first request's countries, then the settled list's node check, then nothing.
     read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
     assert graph.kinds() == ["countries", "presence", "nodes"]
+
+
+def test_a_request_logs_one_missed_wait_with_the_reads_in_progress(monkeypatch, caplog):
+    """An earlier request left one read running. The next misses its wait for seven more, logs
+    how many and five of them, and counts the leftover as the one read no call waits for. Its
+    second missed wait logs nothing, and a later request whose reads have ended logs nothing."""
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
+    release = threading.Event()
+    wanted = [f"S{n}" for n in range(7)]
+    svs = ["LEFT", *wanted, "LATE"]
+    availability = _Availability(
+        data=[(sv, _KEN) for sv in svs], blocked=dict.fromkeys(svs, release)
+    )
+    graph = _Graph(admitted=[(sv, _KEN) for sv in svs])
+
+    def read(*stat_vars: str) -> DefaultPresence:
+        return read_default_presence(
+            graph=graph, availability=availability, stat_vars=stat_vars, consulted=stat_vars
+        )
+
+    read("LEFT")
+    caplog.clear()
+    with place_scope.waiting_once():
+        assert read(*wanted).unsettled == set(wanted)
+        assert read("LATE").unsettled == {"LATE"}
+
+    (event,) = _fell_back_events(caplog)
+    assert (event["limit"], event["stat_vars"], event["stat_var_ids"]) == ("wait", 7, wanted[:5])
+    assert (event["reads_running"], event["reads_queued"], event["reads_unwaited"]) == (8, 0, 1)
+
+    release.set()
+    _drain()
+    caplog.clear()
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", SETTLE_DEADLINE_SECONDS)
+    with place_scope.waiting_once():
+        assert not read(*svs).unsettled
+    assert _fell_back_events(caplog) == []
 
 
 def test_a_cut_read_that_ends_in_a_gateway_status_memoises_nothing(monkeypatch):

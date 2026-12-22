@@ -28,6 +28,7 @@ from dfo_apis.datasets.serving.reads.snapshots import read_stored_version
 from dfo_apis.datasets.wire.models.manifest import Manifest, year_coverage_counted
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import SubjectHead, Trigger
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import BuildBlocked
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -41,10 +42,12 @@ from dfo_data_tools.materialise.run.dependencies import (
     dependency_changes,
     refreshed_dependencies,
     run_imported_data,
+    scope_unsettled,
     serves_several_latest_periods,
     unstamped_donor_membership,
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, definition_family
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 
 __all__ = [
     "HeadRead",
@@ -117,6 +120,53 @@ def max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
     return deps.head_max_age
 
 
+def keeps_place_over_fallback(head: SubjectHead | None) -> bool:
+    """Whether `head` stays in place of a rebuild that took the countries with data because a
+    read of the full list of places timed out or failed, when it can answer the call: its own
+    run read the full list, and its version may still be served, so it is keyed on no replaced
+    import, serves its `latest` members at one period and was read under the current provider
+    membership."""
+    return (
+        head is not None
+        and not scope_unsettled(head.dependencies)
+        and not _import_replaced(head)
+        and not _serves_mixed_latest_years(head)
+        and not _donor_membership_moved(head)
+    )
+
+
+def confirm_kept_head(head: SubjectHead, *, reason: str, deps: DefinitionDeps) -> None:
+    """Confirm `head` after a rebuild of it for `reason` failed or fell short, so it serves for
+    a recheck window before the next one is tried, stating the family it stated before. The
+    log line gives the head's age, which the confirmation leaves out of `confirmed_at`. Called
+    from the handler of the rebuild's exception, which the line includes. A blocked dataset
+    (`build_blocked`) is not confirmed, so its next rebuild is due as soon as the block is
+    lifted. A failure to write the confirmation is logged, and the next call then tries the
+    rebuild."""
+    logger.warning(
+        "Datasets: a rebuild of %r (%s) left the head %s in place, %d s after its run",
+        head.subject_id,
+        reason,
+        head.content_version,
+        (deps.now() - head.materialised_at).total_seconds(),
+        exc_info=True,
+    )
+    basis = family_basis(deps)
+    try:
+        if build_blocked(head.subject_id, deps=deps) is not None:
+            return
+        deps.head_store.confirm_head(
+            subject_id=head.subject_id,
+            content_version=head.content_version,
+            family=head_family(head, basis=basis),
+            basis=basis,
+        )
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "Datasets: confirming the kept head of %r failed", head.subject_id, exc_info=True
+        )
+
+
 def head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` was confirmed inside the recheck window and the import it is keyed
     on, if any, is still the bound release's."""
@@ -135,7 +185,7 @@ def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps
 
 def head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` serves by its recheck window alone (`head_is_fresh`) with no label
-    repair due (`_labels_repair_due`) and its provider membership current
+    repair (`_labels_repair_due`) due and its provider membership current
     (`_donor_membership_moved`)."""
     return (
         head_is_fresh(head, now=now, deps=deps)
@@ -175,7 +225,7 @@ def stored_head_servable(
     )
 
 
-def _build_blocked(subject_id: str, *, deps: DefinitionDeps) -> BuildBlocked | None:
+def build_blocked(subject_id: str, *, deps: DefinitionDeps) -> BuildBlocked | None:
     """The refusal a build of `subject_id` meets now, `None` when no takedown blocks it."""
     try:
         with phase("block_read"):
@@ -202,6 +252,9 @@ _YEAR_COVERAGE = "year_coverage"
 
 
 _LABELS_INCOMPLETE = "labels_incomplete"
+
+
+SCOPE_UNSETTLED = "scope_unsettled"
 
 
 # A head whose members serve at different `latest` years rebuilds under the fingerprint
@@ -261,6 +314,79 @@ class Freshness:
     rebuild_reason: str | None = None
 
 
+def source_change(
+    head: SubjectHead,
+    *,
+    stored: StoredDefinition,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    deps: DefinitionDeps,
+    coverage: CoverageIndex,
+) -> tuple[str | None, Sequence[MaterialisationRequest]]:
+    """The reason a comparison of `head` with its sources asks for a rebuild, `None` when they
+    match, and the resolved `requests` it compared: the bound catalogue keys the head on no
+    import now (`_catalogue_unkeys`), or a member of its dependency fingerprint changed. One
+    graph read, under the definition's pinned provenances (`adapter.definition_read_scope`)."""
+    with (
+        definition_read_scope(stored.identity, code_index=deps.code_index),
+        phase("fingerprint"),
+    ):
+        resolved = requests()
+        if _catalogue_unkeys(head, resolved):
+            return _IMPORTED_DATA, resolved
+        changes = _fingerprint_changes(
+            head, resolved, graph=deps.graph, coverage=coverage, code_index=deps.code_index
+        )
+    return ",".join(changes) or None, resolved
+
+
+def blocked_source_changed(
+    head: SubjectHead,
+    *,
+    stored: StoredDefinition,
+    requests: Callable[[], Sequence[MaterialisationRequest]],
+    deps: DefinitionDeps,
+    coverage: CoverageIndex,
+) -> bool:
+    """Whether the sources of `head`, whose dataset a takedown blocks, changed since its run
+    (`source_change`). A blocked head is not confirmed, so the answer is kept for a recheck
+    window in its place, and simultaneous callers share one comparison
+    (`RebuildFlights.kept`). A comparison that fails says nothing of the sources, so it is
+    logged and the last answer known for this head is kept for another window, unchanged when
+    there is none. A caller whose wait for another's comparison is refused, as at its deadline,
+    gets that last answer too, and keeps nothing."""
+    key = ("source_change", head.subject_id, head.content_version, head.confirmed_at)
+    last_known = functools.partial(deps.rebuilds.last_kept, key, False)
+
+    def compare() -> bool:
+        try:
+            changed, _ = source_change(
+                head, stored=stored, requests=requests, deps=deps, coverage=coverage
+            )
+        except MaterialisationCancelled:
+            raise
+        except Exception:
+            logger.warning(
+                "Datasets: comparing the blocked head %s of %r with its sources failed",
+                head.content_version,
+                head.subject_id,
+                exc_info=True,
+            )
+            return last_known()
+        return changed is not None
+
+    try:
+        return deps.rebuilds.kept(
+            key,
+            compare,
+            now=deps.now,
+            lasts=deps.head_recheck_interval,
+            deadline=deps.deadline,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+        )
+    except MintBackpressure:
+        return last_known()
+
+
 def judge_head(
     head: SubjectHead | None,
     *,
@@ -283,7 +409,11 @@ def judge_head(
     `coverage` run under the definition's pinned provenances
     (`adapter.definition_read_scope`), as its materialisation does. A head whose version's
     labels were not read rebuilds once it has stood a recheck window (`_labels_repair_due`),
-    fresh or not, with no fingerprint read."""
+    fresh or not, with no fingerprint read. A head past the recheck window whose run took the
+    countries with data because a read of the full list of places timed out or failed
+    (`dependencies.scope_unsettled`) rebuilds to read the other places. This check never
+    confirms such a head, so its window counts from the run, or from the last rebuild that
+    failed and left it in place (`current.serve_current`)."""
     subject_id = stored.spec_id
     if head is None:
         return Freshness(head=None, rebuild_reason=_NO_HEAD)
@@ -299,18 +429,13 @@ def judge_head(
         return Freshness(head=None, rebuild_reason=_MAX_AGE)
     if _labels_repair_due(head, now=now, deps=deps):
         return Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
-    with (
-        definition_read_scope(stored.identity, code_index=deps.code_index),
-        phase("fingerprint"),
-    ):
-        resolved = requests()
-        if _catalogue_unkeys(head, resolved):
-            return Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
-        changes = _fingerprint_changes(
-            head, resolved, graph=deps.graph, coverage=coverage, code_index=deps.code_index
-        )
-    if changes:
-        return Freshness(head=None, rebuild_reason=",".join(changes))
+    if scope_unsettled(head.dependencies):
+        return Freshness(head=None, rebuild_reason=SCOPE_UNSETTLED)
+    changed, resolved = source_change(
+        head, stored=stored, requests=requests, deps=deps, coverage=coverage
+    )
+    if changed is not None:
+        return Freshness(head=None, rebuild_reason=changed)
     written = deps.head_store.confirm_head(
         subject_id=subject_id,
         content_version=head.content_version,
@@ -493,8 +618,9 @@ def serve_stored_head(
     whose `materialised_at` is younger than `head_serve_stale_max_age_seconds` answers too, past
     `head_max_age` included, and its check runs on the worker as an operation
     (`submit_head_check`): `pending` while it runs or its task is created or its submission is
-    younger than the time the create is given, `stale` when it could not be recorded or its task
-    is still not created after that time (`head_check_state`). The read records the check's
+    younger than the time the create is given, `stale` when it could not be recorded, its task
+    is still not created after that time, or its last run failed and may be tried again a
+    recheck window after it was queued (`head_check_state`). The read records the check's
     row, and the door joins the create before its response leaves. No head, a replaced import, a
     head past that ceiling, a missing rendering, an uncounted year coverage (`serve_head`), or
     a check that failed for good hand the call to the work executor, as `serve_fresh_head` does,
@@ -533,7 +659,7 @@ def serve_stored_head(
     freshness: HeadFreshness = "current"
     if not fresh:
         try:
-            blocked = _build_blocked(stored.spec_id, deps=deps)
+            blocked = build_blocked(stored.spec_id, deps=deps)
         except DatasetsStoreUnavailable:
             logger.warning(
                 "Datasets head check for %r not submitted; serving the head as stale",
@@ -551,6 +677,7 @@ def serve_stored_head(
             task_client=deps.task_client,
             backlog_max=deps.settings.operation_backlog_max,
             task_creates=deps.task_creates,
+            reset_spacing=deps.head_recheck_interval,
         )
         if check == "failed":
             return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
@@ -623,7 +750,7 @@ def stored_head_version(
         recheck_interval=deps.head_recheck_interval,
         serve_stale_max_age=timedelta(seconds=deps.settings.head_serve_stale_max_age_seconds),
     ):
-        if (blocked := _build_blocked(stored.spec_id, deps=deps)) is not None:
+        if (blocked := build_blocked(stored.spec_id, deps=deps)) is not None:
             raise blocked
         raise OperationSubmitted(operation=queue())
     fresh = head_is_fresh(head, now=now, deps=deps)
@@ -641,7 +768,7 @@ def stored_head_version(
     if fresh:
         return StoredHeadVersion(content_version=head.content_version, freshness="current")
     try:
-        if (blocked := _build_blocked(stored.spec_id, deps=deps)) is not None:
+        if (blocked := build_blocked(stored.spec_id, deps=deps)) is not None:
             if now - head.materialised_at >= max_age(head, deps=deps):
                 raise blocked
             return StoredHeadVersion(content_version=head.content_version, freshness="stale")
@@ -652,6 +779,7 @@ def stored_head_version(
             task_client=deps.task_client,
             backlog_max=deps.settings.operation_backlog_max,
             task_creates=deps.task_creates,
+            reset_spacing=deps.head_recheck_interval,
         )
     except (OperationBacklogFull, DatasetsStoreUnavailable):
         logger.warning(

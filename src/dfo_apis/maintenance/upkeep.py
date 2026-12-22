@@ -40,7 +40,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
     slot_digest,
 )
-from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_build_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
     TAKEDOWN_TIME_LIMIT,
@@ -762,8 +762,9 @@ def map_components_command(
 def stale_live_datasets(
     store: DatasetStore, discover: Callable[[Transaction], Iterable[str]]
 ) -> list[str]:
-    """Return stale live datasets oldest first, regardless of holder kind. A dataset a block
-    refuses (`dataset_blocks.refusing_block`) is left out, since no build of it publishes."""
+    """The live datasets a build is due for (`staleness.dataset_build_reason`), oldest first,
+    regardless of holder kind. A dataset a block refuses (`dataset_blocks.refusing_block`) is
+    left out, since no build of it publishes."""
     stale: list[v2_versions.Dataset] = []
     with store.transaction() as tx:
         now = v2_versions.database_now(tx)
@@ -772,7 +773,7 @@ def stale_live_datasets(
             if head is None or head.dataset.latest_version is None:
                 continue
             if (
-                dataset_stale_reason(tx, head, serving=None, now=now) is not None
+                dataset_build_reason(tx, head, serving=None, now=now) is not None
                 and dataset_blocks.refusing_block(tx, dataset_id) is None
             ):
                 stale.append(head.dataset)

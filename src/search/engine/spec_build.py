@@ -1793,6 +1793,7 @@ def build_spec(
                     years=download_years(plan, requested_window),
                     conversion=conversion,
                 ),
+                scope_settled=scope is None or not scope.unsettled,
             )
         free = window_free(plan)
         if free is not None:
