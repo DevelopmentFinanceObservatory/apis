@@ -976,6 +976,7 @@ def test_only_the_named_callers_load_a_revision_on_a_withdrawn_version():
             if name is not None:
                 exempt.setdefault(name, set()).add(path.relative_to(src).as_posix())
     assert exempt == {
+        "SHARE": {"dfo_apis/presentation/store/revisions.py"},
         "SLOT": {
             "dfo_apis/presentation/shares/slot_pass.py",
             "dfo_apis/presentation/store/revisions.py",
