@@ -214,9 +214,31 @@ def _operation_not_applied(
 def _breakdown_not_applied(fact: DepartureFact, family: FlowFamily | None, shows_data: bool) -> str:
     if fact.over is None:
         raise ValueError("breakdown_not_applied needs the flow axis it is over")
+    if fact.places is not None:
+        return _givers_not_marked(fact, shows_data)
     noun = role_wording(family).noun(fact.over).singular
     total = "This is the total" if shows_data else "This checked the total"
     return f"You asked for a breakdown by {noun}. {total}; name a {noun} to see one."
+
+
+def givers_not_marked_text(fact: DepartureFact) -> str:
+    """What the answer's series does not record of the donors or creditors `fact` was asked
+    for."""
+    return f"You asked for {fact.asked}. This data doesn't mark which places are {fact.asked}."
+
+
+def _givers_not_marked(fact: DepartureFact, shows_data: bool) -> str:
+    """`givers_not_marked_text`, and what the figures cover. An answer that names no place
+    states its places in its assumptions ("Assumed: every country."), so here it says nothing
+    of them, and an asker who named donors is offered a group to name."""
+    text = givers_not_marked_text(fact)
+    if fact.places != "none":
+        figures = "The figures cover" if shows_data else "The check covers"
+        noun = "place" if fact.places == "one" else "places"
+        return f"{text} {figures} the {noun} in the question."
+    if fact.asked == "donors":
+        text += ' For donors alone, name a group such as "DAC countries".'
+    return text
 
 
 def _entity_unavailable(fact: DepartureFact, _family: FlowFamily | None, _shows_data: bool) -> str:

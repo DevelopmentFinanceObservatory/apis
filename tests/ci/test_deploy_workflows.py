@@ -1074,7 +1074,7 @@ def test_a_finished_deploy_leaves_every_scheduled_job_on_the_revisions_own_image
 def _repointed_before_the_move(rollback: bool) -> set[str]:
     """Every job and service a deploy or a rollback points at the new image before traffic
     moves: the update sites in the steps that run on that route, and the migration jobs the
-    compatibility check points at its image, without the apis service."""
+    compatibility check of a deploy points at its image, without the apis service."""
     names = [step.get("name") for step in _steps()]
     moved: set[str] = set()
     for step in _steps()[: names.index(_MOVE)]:
@@ -1093,7 +1093,7 @@ def _repointed_before_the_move(rollback: bool) -> set[str]:
                 step.get("run", ""),
             )
         )
-        if step.get("run") == '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"':
+        if step.get("run") == '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"' and not rollback:
             moved |= {
                 re.fullmatch(r"\$\{\{ vars\.(\w+) \}\}", step["env"][key]).group(1)
                 for key in ("JOB_DATASETS", "JOB_PRESENTATION")
@@ -1105,7 +1105,8 @@ def _repointed_before_the_move(rollback: bool) -> set[str]:
 @pytest.mark.parametrize("rollback", [False, True], ids=["deploy", "rollback"])
 def test_a_run_that_stops_before_traffic_moves_returns_everything_it_moved(rollback: bool):
     """A run that fails or is cancelled before the move returns every job and service it
-    pointed at the new image, so the image that serves runs everything again. On a rollback
+    pointed at the new image, so the image that serves runs everything again. The two migration
+    jobs stay, since a rollback's check runs in the newest image deployed. On a rollback
     only the three artefact jobs, which hold no store credential, move to the target before
     the second check; the staged revision, whose startup writes to the store, comes after it."""
     restore = _named(_RETURN_JOBS)
@@ -1118,8 +1119,10 @@ def test_a_run_that_stops_before_traffic_moves_returns_everything_it_moved(rollb
     returned = set(re.findall(r"vars\.(\w+)", restore["env"]["JOBS"]))
     returned.add(re.fullmatch(r"\$\{\{ vars\.(\w+) \}\}", restore["env"]["WORKER"]).group(1))
 
-    assert _repointed_before_the_move(rollback) <= returned
-    assert returned == _repointed_before_the_move(False) | _repointed_before_the_move(True)
+    kept = {"JOB_DATASETS_MIGRATE", "JOB_PRESENTATION_MIGRATE"}
+    assert _repointed_before_the_move(rollback) - kept <= returned
+    assert _repointed_before_the_move(rollback) & kept == (set() if rollback else kept)
+    assert returned == (_repointed_before_the_move(False) | _repointed_before_the_move(True)) - kept
     if rollback:
         second = names.index("Check the store can still take the rollback target")
         early = set()
@@ -1174,7 +1177,7 @@ def test_the_return_step_returns_the_jobs_and_a_moved_worker(
     assert ran.returncode == reconcile, ran.stdout + ran.stderr
     assert calls[0] == (
         "reconcile job_graph_release job_search_catalogue job_origin_catalogue_candidate"
-        " job_datasets_maintenance job_datasets_migrate job_presentation_migrate"
+        " job_datasets_maintenance"
     )
     worker = ["run services update service_worker --image=host/repo/dfo-apis@sha256:old"]
     assert calls[1:] == ([] if worker_step == "skipped" else worker)

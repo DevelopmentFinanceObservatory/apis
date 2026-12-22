@@ -56,7 +56,7 @@ def test_the_default_download_is_a_bundle_named_for_the_revision(client: TestCli
     assert response.headers["content-disposition"] == (
         'attachment; filename="dfo_dcid-malariagrantdisbursements-ethiopia_2026-10-04_csv_r1.zip"'
     )
-    assert response.headers["cache-control"] == "private, max-age=3600"
+    assert response.headers["cache-control"] == "private, no-cache"
     assert "CITATION.cff" in archive.namelist()
     assert "data/dcid-malariagrantdisbursements-ethiopia.csv" in archive.namelist()
     assert descriptor["id"] == f"https://site.example{_data_url(component_id)}"

@@ -909,6 +909,7 @@ def cited_frames_gate_command(
     (`INVENTORY_EMPTY`, `ID_MAP_EMPTY`, `run_outcome.NOTHING_PROVEN`) stands. Exits 0 only with
     every pair passing, excluded or accepted, and no refusal."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
 
@@ -953,7 +954,9 @@ def cited_frames_gate_command(
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
         presentation_rows = LiveDatasetStore(connections=presentation_provider.shared_pool())
-        presentation = LivePresentationStore(store=presentation_rows)
+        presentation = LivePresentationStore(
+            store=presentation_rows, check=refusing_withdrawn(store)
+        )
         stores.callback(presentation_provider.close_shared_pool)
         artifacts = LiveArtifactStore(
             buckets={

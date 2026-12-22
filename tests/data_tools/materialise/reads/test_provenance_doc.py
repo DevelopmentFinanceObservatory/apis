@@ -1819,9 +1819,9 @@ def test_provenance_names_reads_the_least_that_names_a_provenance_as_its_citatio
     )
     graph = FakeGraphReader(arcs=arcs)
 
-    names, read_ok = provenance_names(graph, [dcid, dcid], catalogue=catalogue, deadline=None)
+    names, lost = provenance_names(graph, [dcid, dcid], catalogue=catalogue, deadline=None)
 
-    assert (names, read_ok) == ({dcid: name}, True)
+    assert (names, lost) == ({dcid: name}, None)
     assert (graph.calls["node_arc_targets_many"], graph.calls["node_labels_batch"]) == (reads, 0)
     if dcid in arcs and name != "WHO_GHO":
         cited = read_source_citations(FakeGraphReader(arcs=arcs), [dcid], catalogue=catalogue)
@@ -1831,14 +1831,15 @@ def test_provenance_names_reads_the_least_that_names_a_provenance_as_its_citatio
 def test_provenance_names_keeps_the_catalogue_names_when_the_graph_read_fails():
     class _Failing(FakeGraphReader):
         def node_arc_targets_many(self, dcids, *, properties, deadline=None):
-            raise GraphReadError("transport")
+            raise error
 
+    error = GraphReadError("transport")
     catalogue = restrictive_catalogue(
         provenances=[provenance_row("dc/base/Listed", BASE, name="Listed dataset")]
     )
 
-    names, read_ok = provenance_names(
+    names, lost = provenance_names(
         _Failing(), ["dc/base/Listed", _WHO], catalogue=catalogue, deadline=None
     )
 
-    assert (names, read_ok) == ({"dc/base/Listed": "Listed dataset"}, False)
+    assert (names, lost) == ({"dc/base/Listed": "Listed dataset"}, error)

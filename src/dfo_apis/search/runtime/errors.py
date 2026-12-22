@@ -266,11 +266,12 @@ class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededEr
 
     @classmethod
     def from_cut(cls, exc: graph_errors.GraphDeadlineExceededError) -> GraphDeadlineFailure:
-        """Report a data-tools read cut as a Search infrastructure failure."""
+        """Report a data-tools deadline failure as a Search infrastructure failure, cut where
+        `exc` is."""
         if isinstance(exc, cls):
             return exc
         failure = cls(str(exc), upstream_status=exc.upstream_status)
-        failure.read_budget_exhausted = True
+        failure.read_budget_exhausted = exc.read_budget_exhausted
         failure.__cause__ = exc
         return failure
 

@@ -476,13 +476,14 @@ def label_refs(
 
     def name_provenances() -> tuple[dict[str, str], bool]:
         with phase("provenance_names"):
-            return provenance_names(
+            names, lost = provenance_names(
                 graph,
                 list(provenance_refs),
                 catalogue=catalogue,
                 deadline=deadline,
                 unlisted=unlisted,
             )
+            return names, lost is None
 
     beside = (
         submit_with_context(
