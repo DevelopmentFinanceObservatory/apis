@@ -127,8 +127,9 @@ writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
 
-`admin migrate-pins [--dry-run] [--accept-shortfall CODE]...` runs by hand, once, when Presentation switches to v2 ids,
-after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
+`admin migrate-pins [--dry-run] [--accept-shortfall CODE]...` runs by hand, once, when
+Presentation switches to v2 ids, after `admin load-id-map` and with identity version 2 on. It
+keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
 the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
 pin the unkept version row with a file job for its xlsx and its bundle and a
@@ -158,7 +159,8 @@ runtime database settings and Presentation's database settings.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by
-hand, after `admin migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads
+hand, after `admin migrate-pins`, with identity version 2 on
+(`dfo_apis.maintenance.cited_frames`). It first reads
 `ai`'s conversation export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do
 not hash to `HEX`, its header's pair count differs from its lines, or it was generated more than
 24 hours ago. It then classes each pair of live pins, live references (card heads and live share
@@ -193,8 +195,9 @@ for a pair that passes. It reads `BUCKET` and writes nothing to it, so its ident
 read on that bucket.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
-[--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after `admin backfill-cited-frames`,
-before the cutover (`dfo_apis.maintenance.cited_gate`). It writes nothing. It refuses the export
+[--accept DATASET_ID@VERSION_ID=REASON]... [--accept-shortfall CODE]...` runs by hand after
+`admin backfill-cited-frames`, before the cutover (`dfo_apis.maintenance.cited_gate`). It writes
+nothing. It refuses the export
 as the backfill does, then classes every pair of live pins, live references and the export: only
 `kept` passes, a kept version with a live `hold` row of each holder its citers need, no
 withdrawal, and its Parquet, CSV and codebook in the pinned bucket; `derived_frame`, `revoked`

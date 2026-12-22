@@ -26,11 +26,13 @@ import dfo_tool
 import gen_identity_schemas
 import httpx
 import jsonschema
+import mock_server
 import score_run
 import trial_server
 import validate_mock
 import yaml
 from referencing import Registry, Resource
+from starlette.testclient import TestClient
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
@@ -142,7 +144,7 @@ def test_refine_options_second_page():
 def test_options_refuse_a_role_the_dataset_does_not_take():
     name = world("R01")
     r = httpx.get(
-        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "no_such_slot"}
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"axis": "no_such_slot"}
     )
     assert r.status_code == 400 and r.json()["code"] == "request_invalid"
     assert "recipient" in r.json()["detail"]
@@ -151,7 +153,7 @@ def test_options_refuse_a_role_the_dataset_does_not_take():
 def test_options_of_an_entity_role_carry_no_parent():
     name = world("R01")
     r = httpx.get(
-        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"role": "recipient"}
+        f"{base()}/{name}/v2/datasets/{R01['roles']}/options", params={"axis": "recipient"}
     )
     assert r.status_code == 200 and r.json()["items"]
     assert all("parent" not in item for item in r.json()["items"])
@@ -160,25 +162,25 @@ def test_options_of_an_entity_role_carry_no_parent():
 def test_options_list_currencies_and_one_currencys_base_years():
     name = world("R01")
     url = f"{base()}/{name}/v2/datasets/{R01['roles']}/options"
-    currencies = httpx.get(url, params={"role": "currency"})
+    currencies = httpx.get(url, params={"axis": "currency"})
     assert currencies.status_code == 200, currencies.text
     assert [item["id"] for item in currencies.json()["items"]] == ["EUR", "USD"]
-    years = httpx.get(url, params={"role": "base_year", "currency": "EUR"})
+    years = httpx.get(url, params={"axis": "base_year", "currency": "EUR"})
     assert years.status_code == 200, years.text
     assert [item["edit"]["set"]["unit"]["base_year"] for item in years.json()["items"]] == [
         2021,
         2022,
     ]
     for params in (
-        {"role": "base_year"},
-        {"role": "currency", "currency": "EUR"},
-        {"role": "base_year", "currency": "JPY"},
+        {"axis": "base_year"},
+        {"axis": "currency", "currency": "EUR"},
+        {"axis": "base_year", "currency": "JPY"},
     ):
         r = httpx.get(url, params=params)
-        assert (r.status_code, r.json()["code"], r.json()["pointer"]) == (
+        assert (r.status_code, r.json()["code"], r.json()["parameter"]) == (
             400,
             "request_invalid",
-            "/currency",
+            "currency",
         ), params
 
 
@@ -233,7 +235,7 @@ def test_every_example_action_executes_on_the_mock():
     actions = example_actions()
     assert len(actions) >= 4, actions
     for path, action in actions:
-        assert action.keys() <= {"method", "href", "body"}, (path, action)
+        assert action.keys() <= {"method", "href", "body", "body_schema"}, (path, action)
         method, href = action["method"], action["href"]
         if method == "POST" and "body" not in action:
             continue  # the caller writes the body (NextRequest.body)
@@ -253,6 +255,23 @@ def test_a_definition_post_with_no_body_reads_by_where_it_sits():
     refused = {"code": "dataset_unknown", "action": "fix", "status": 404, "next": [post]}
     assert "Next: POST /v2/datasets" in dfo_tool.render_problem(api, refused)
     assert dfo_tool.next_call(api, post).startswith("run_steps")
+
+
+def test_a_query_fault_renders_the_parameter_it_names():
+    """`Problem.parameter`: the tool names the query parameter a 400 points at."""
+    name = world("R01")
+    api = dfo_tool.Api(f"{base()}/{name}", False)
+    url = f"{base()}/{name}/v2/graph/node/members"
+    for params, parameter in (
+        ({"id": "country/KEN", "relation": "child", "as_of": "2020-01-01"}, "as_of"),
+        ({"id": "country/KEN", "relation": "child", "projection": "countries"}, "projection"),
+        ({"id": "country/KEN", "relation": "includes", "projection": "moons"}, "projection"),
+        ({"id": "country/KEN", "relation": "includes", "as_of": "2020-01-01"}, "as_of"),
+    ):
+        r = httpx.get(url, params=params)
+        assert (r.status_code, r.json()["parameter"]) == (400, parameter), (params, r.text)
+        text = dfo_tool.render_problem(api, r.json())
+        assert f"Parameter: {parameter}" in text and "at the parameter" in text, text
 
 
 def test_answer_request_shapes():
@@ -309,6 +328,20 @@ def test_rank_without_by_refused():
     assert route.status_code == 400 and route.json()["code"] == "request_invalid"
 
 
+def test_a_schema_refusal_of_a_step_points_at_the_member_written():
+    import mock_server
+
+    for member, pointer in [
+        ({"by": "rows"}, "/derive/steps/0/by"),
+        ({"period": 20000}, "/derive/steps/0/period"),
+        ({"period": {"last": 0}}, "/derive/steps/0/period"),
+        ({"order": "sideways"}, "/derive/steps/0/order"),
+    ]:
+        step = {"as": "top", "op": "rank", "input": "aid", "by": "value"} | member
+        body = {"derive": steps(step)}
+        assert mock_server.schema_errors(body, "DatasetCreateRequest") == pointer, member
+
+
 def test_rank_with_quotient_refused():
     name = world("T12")
     step = {"as": "top", "op": "rank", "input": "aid", "by": "value", "operation": "quotient"}
@@ -342,8 +375,12 @@ def test_filter_membership_and_comparison_types():
     assert result.structured["series_total"] == 1 and "France" in result.text
     for column, value in [("period", 2015), ("value", "foo")]:
         result = filtered({"column": column, "comparison": ">", "value": value})
-        assert result.structured["code"] == "filter_predicate_type_mismatch", result.text
-        assert result.structured["status"] == 422
+        body = result.structured
+        assert (body["code"], body["cause"]) == (
+            "derive_step_invalid",
+            "filter_predicate_type_mismatch",
+        ), result.text
+        assert body["status"] == 422
 
 
 def test_missing_json_response_fails_validation():
@@ -354,10 +391,22 @@ def test_missing_json_response_fails_validation():
         "response_headers": {
             "content-type": "application/json",
             "x-dfo-commit": "a",
+            "x-dfo-trace-id": "t",
+            "server-timing": "total;dur=1",
+            "etag": '"e"',
             "cache-control": "public, max-age=0, must-revalidate, s-maxage=60",
         },
     }
     assert validate_mock.check_http(record) == ["GET /v2 200: missing JSON body"]
+    # Each header the response always sends is required, and a sent header meets its schema.
+    del record["response_headers"]["x-dfo-trace-id"]
+    record["response_headers"]["cache-control"] = "no-store"
+    assert validate_mock.check_http(record) == [
+        "GET /v2 200: Cache-Control 'no-store' does not match "
+        "{'type': 'string', 'const': 'public, max-age=0, must-revalidate, s-maxage=60'}",
+        "GET /v2 200: no x-dfo-trace-id header",
+        "GET /v2 200: missing JSON body",
+    ]
 
 
 def test_relative_growth_accepted():
@@ -432,11 +481,15 @@ def test_share_refuses_a_partially_matched_population():
     args = steps({"as": "s", "op": "share", "input": "aid", "of": "dac", "by": "provider"})
     args["inputs"]["dac"] = "spec_e3c61e80b31feb2753904b3865557ade"
     result = run("run_steps", args, world("T12"))
-    assert result.structured["code"] == "share_of_key_unmatched", result.text
+    body = result.structured
+    assert (body["code"], body["cause"]) == ("derive_step_invalid", "share_of_key_unmatched"), (
+        result.text
+    )
     assert "next" not in result.api.last_body
     args["steps"][0]["operation"] = "quotient"
     result = run("run_steps", args, world("T12"))
-    assert result.structured["code"] == "share_of_key_unmatched"
+    body = result.structured
+    assert (body["code"], body["cause"]) == ("derive_step_invalid", "share_of_key_unmatched")
     assert "next" not in result.api.last_body
 
 
@@ -614,13 +667,14 @@ def test_quickstart_csv_uses_the_resolved_dataset_and_follows_both_redirects():
     assert response.text.splitlines() == [
         "stat_var,financingProvider,financingRecipient,time_period,value,unit,"
         "measurementMethod,provenance,status,"
-        "financingProvider_label,financingProvider_code,financingProvider_party_kind,"
-        "financingProvider_type,financingProvider_party_class,financingProvider_party_whole,"
-        "financingRecipient_label,financingRecipient_code,financingRecipient_party_kind,"
-        "financingRecipient_type,financingRecipient_party_class,financingRecipient_party_whole",
-        "dcid:Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
-        "2022,301250000.0,USD,,provenance/OECDDAC2A,,"
-        "Germany,5,party,Country,official,false,Kenya,KEN,party,Country,official,false",
+        "financingProvider_label,financingProvider_code,financingProvider_code_system,"
+        "financingProvider_party_kind,financingProvider_type,financingProvider_party_class,"
+        "financingProvider_party_whole,financingRecipient_label,financingRecipient_code,"
+        "financingRecipient_code_system,financingRecipient_party_kind,financingRecipient_type,"
+        "financingRecipient_party_class,financingRecipient_party_whole",
+        "Amount_FinancialFlow_Disbursement_DAC2aAidType206_Nominal,country/DEU,country/KEN,"
+        "2022,301250000.0,USD,,provenance/OECDDAC2A,,Germany,5,oecd-dac,party,Country,official,"
+        "false,Kenya,KEN,iso3166-1-alpha3,party,Country,official,false",
     ]
 
 
@@ -629,7 +683,7 @@ def test_a_dataset_alone_takes_one_request():
     assert [(c["method"], c["path"].rsplit("/", 1)[-1]) for c in r.api.calls] == [
         ("POST", "versions")
     ]
-    assert r.structured["kept"] is False and "expires_at" in r.structured
+    assert r.structured["retention"] == "temporary" and "expires_at" in r.structured
     assert all(f["state"] == "stored" for f in r.structured["files"].values())
 
 
@@ -689,7 +743,6 @@ def test_withdrawn_version_stops_without_a_rebuild():
     r = run("get_data", {"dataset": ids["spec_31c0"], "version": ids["cv_dead"]}, world("T05"))
     versions = f"/v2/datasets/{ids['spec_31c0']}/versions"
     assert [(c["method"], c["path"]) for c in r.api.calls] == [
-        ("GET", f"{versions}?version={ids['cv_dead']}"),
         ("GET", f"{versions}/{ids['cv_dead']}"),
     ]
     assert r.structured["code"] == "version_withdrawn" and r.structured["action"] == "stop"
@@ -812,18 +865,265 @@ def test_a_revision_sends_the_etag_it_read():
 def test_a_component_etag_is_a_digest_of_the_body():
     name = world("R01")
     made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
-    read = httpx.get(f"{base()}/{name}/v2/components/{made.structured['id']}")
+    here = f"{base()}/{name}/v2/components/{made.structured['id']}"
+    read = httpx.get(here)
     digest = hashlib.sha256(read.content).hexdigest()
     assert read.headers["etag"] == f'"{digest}"', read.headers["etag"]
+    # The owner's tag puts the stored-state part before the same digest.
+    owned = httpx.get(here, headers={"Authorization": "Bearer trial-signed-in-user"})
+    assert owned.content == read.content
+    assert re.fullmatch(rf'"[0-9a-f]{{16}}{digest}"', owned.headers["etag"]), owned.headers["etag"]
+
+
+def test_a_write_compares_the_stored_state_and_an_unpublish_answers_204():
+    name = world("R01")
+    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    here = f"{base()}/{name}/v2/components/{made.structured['id']}"
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    merge = {**owner, "Content-Type": "application/merge-patch+json"}
+    public = httpx.get(here).headers["etag"]
+    refused = httpx.patch(here, json={"title": "x"}, headers={**merge, "If-Match": public})
+    assert refused.status_code == 412, refused.text
+    assert refused.json()["current"] == refused.headers["etag"]
+    unpublished = httpx.patch(
+        here, json={"published": False}, headers={**merge, "If-Match": refused.json()["current"]}
+    )
+    assert (unpublished.status_code, unpublished.content) == (204, b""), unpublished.text
+    gone = httpx.delete(here, headers={**owner, "If-Match": unpublished.headers["etag"]})
+    assert gone.status_code == 204, gone.text
+
+
+def test_only_an_unpublish_that_keeps_its_source_revises_a_component_on_an_expired_version():
+    """The mock runs in process, since only its state can expire a version it has drawn."""
+    name = world("R01")
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{name}/v2/")
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    source = {"dataset": R01["roles"]}
+    made = client.post(
+        "components",
+        json={"kind": "line", "source": source, "select": {"limit": 3}},
+        headers=owner | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert made.status_code == 201, made.text
+    here = f"components/{made.json()['id']}"
+    held = made.json()["drawn_on"]["version"]
+    mock_server.WORLDS[name].version(held)["state"] = "expired"
+    tag = made.headers["etag"]
+
+    def patch(body):
+        sent = owner | {"If-Match": tag, "Content-Type": "application/merge-patch+json"}
+        return client.patch(here, json=body, headers=sent)
+
+    for body in (
+        {"title": "x"},
+        {"published": False, "source": source | {"version": held}},
+        {"published": False, "select": {"limit": 2}},
+        {"published": False, "fix": True},
+    ):
+        refused = patch(body)
+        assert refused.status_code == 410, (body, refused.text)
+        assert refused.json()["code"] == "version_expired", refused.text
+    kept = patch({"published": False, "title": "x", "source": source})
+    assert (kept.status_code, kept.content) == (204, b""), kept.text
+    tag = kept.headers["etag"]
+    assert patch({"published": True}).status_code == 410
+
+    # A page of the live component: fix fixes its version, and a change of items does not.
+    page = client.post(
+        "components",
+        json={"kind": "page", "items": [made.json()["id"]]},
+        headers=owner | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert page.status_code == 201, page.text
+    here, tag = f"components/{page.json()['id']}", page.headers["etag"]
+    refused = patch({"published": False, "fix": True})
+    assert (refused.status_code, refused.json()["code"]) == (410, "version_expired")
+    emptied = patch({"published": False, "items": []})
+    assert emptied.status_code == 204, emptied.text
+    tag = emptied.headers["etag"]
+    assert patch({"published": False, "fix": True}).status_code == 204
+
+
+def test_an_unpublish_with_fix_skips_an_item_that_is_already_fixed():
+    """In process, since only the mock's state can expire a version."""
+    name = world("R01")
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{name}/v2/")
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+
+    def create(body):
+        made = client.post(
+            "components", json=body, headers=owner | {"Idempotency-Key": token_urlsafe(24)}
+        )
+        assert made.status_code == 201, made.text
+        return made
+
+    live = create({"kind": "line", "source": {"dataset": R01["roles"]}}).json()
+    version = live["drawn_on"]["version"]
+    fixed = create({"kind": "line", "source": {"dataset": R01["roles"], "version": version}})
+    page = create({"kind": "page", "items": [fixed.json()["id"]]})
+    mock_server.WORLDS[name].version(version)["state"] = "expired"
+
+    unpublished = client.patch(
+        f"components/{page.json()['id']}",
+        json={"published": False, "fix": True},
+        headers=owner
+        | {"If-Match": page.headers["etag"], "Content-Type": "application/merge-patch+json"},
+    )
+    assert unpublished.status_code == 204, unpublished.text
+
+
+def published_note():
+    """A published note in a fresh world: the client, its path and the owner's ETag."""
+    client = TestClient(mock_server.app, base_url=f"http://testserver/w/{world('R01')}/v2/")
+    made = client.post(
+        "components",
+        json={"kind": "note", "text": "x"},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert made.status_code == 201, made.text
+    return client, f"components/{made.json()['id']}", made.headers["etag"]
+
+
+OWNER = {"Authorization": "Bearer trial-signed-in-user"}
+CURATOR = {"Authorization": f"Bearer {mock_server.CURATOR_TOKEN}"}
+
+
+def revise(client, here, tag, body, who=OWNER):
+    headers = who | {"If-Match": tag, "Content-Type": "application/merge-patch+json"}
+    return client.patch(here, json=body, headers=headers)
+
+
+def test_an_identical_write_is_answered_from_the_state_it_stored():
+    client, here, tag = published_note()
+    first = revise(client, here, tag, {"title": "a"})
+    again = revise(client, here, tag, {"title": "a"})
+    assert (again.status_code, again.headers["etag"]) == (200, first.headers["etag"]), again.text
+    assert again.json()["revision"] == first.json()["revision"]
+
+    later = revise(client, here, first.headers["etag"], {"title": "b"})
+    refused = revise(client, here, tag, {"title": "a"})
+    assert (refused.status_code, refused.json()["code"]) == (412, "edit_conflict")
+    current = refused.json()["current"]
+    assert current == refused.headers["etag"] and later.headers["etag"].startswith(current[:-1])
+
+    deletes = [client.delete(here, headers=OWNER | {"If-Match": current}) for _ in range(2)]
+    assert [gone.status_code for gone in deletes] == [204, 204]
+    withdrawn = [
+        revise(client, here, tag, {"title": "a"}),
+        client.delete(here, headers=OWNER | {"If-Match": tag}),
+    ]
+    assert [gone.json()["code"] for gone in withdrawn] == ["component_withdrawn"] * 2
+
+
+def test_a_curator_patches_listed_alone_with_a_tag_no_cache_shares():
+    client, here, owned = published_note()
+    private = "no-store, no-transform"
+    for who in (OWNER, CURATOR):
+        for query in ("", "?format=png"):
+            read = client.get(here + query, headers=who)
+            assert re.fullmatch(r'"[0-9a-f]{80}"', read.headers["etag"]), read.headers["etag"]
+            assert read.headers["cache-control"] == private
+    public = client.get(here)
+    assert re.fullmatch(r'"[0-9a-f]{64}"', public.headers["etag"])
+    assert public.headers["cache-control"].startswith("public")
+
+    tag = client.get(here, headers=CURATOR).headers["etag"]
+    assert revise(client, here, tag, {"listed": True}).status_code == 403
+    assert revise(client, here, tag, {"listed": True, "title": "a"}, CURATOR).status_code == 404
+    listed = revise(client, here, tag, {"listed": True}, CURATOR)
+    assert (listed.status_code, listed.json()["listed"]) == (200, True), listed.text
+    assert [item["id"] for item in client.get("components?listed=true").json()["items"]] == [
+        listed.json()["id"]
+    ]
+
+    stale = revise(client, here, owned, {"published": False})
+    hidden = revise(client, here, stale.json()["current"], {"published": False})
+    assert hidden.status_code == 204, hidden.text
+    assert client.get(here, headers=CURATOR).status_code == 404
+    unlist = revise(client, here, hidden.headers["etag"], {"listed": False}, CURATOR)
+    assert unlist.status_code == 404
+
+
+def test_a_second_oversize_item_refuses_an_expanded_page():
+    """The bound is lowered, since no fixture draws an item of 2 MiB."""
+    client, here, _ = published_note()
+    small = here.removeprefix("components/")
+
+    def create(body):
+        made = client.post(
+            "components", json=body, headers=OWNER | {"Idempotency-Key": token_urlsafe(24)}
+        )
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    large = [create({"kind": "note", "text": "x" * 900}) for _ in range(2)]
+    bound, mock_server.ENVELOPE_BYTES = mock_server.ENVELOPE_BYTES, 800
+    try:
+        one = create({"kind": "page", "items": [small, large[0]]})
+        read = client.get(f"components/{one}?expand=items")
+        assert read.status_code == 200, read.text
+        assert [i if isinstance(i, str) else i["id"] for i in read.json()["items"]] == [
+            small,
+            large[0],
+        ]
+        assert isinstance(read.json()["items"][0], dict)
+        assert read.json()["items"][1] == large[0]
+
+        two = f"components/{create({'kind': 'page', 'items': large})}?expand=items"
+        public, owned = client.get(two), client.get(two, headers=OWNER)
+        for refused in (public, owned):
+            assert (refused.status_code, refused.json()["code"]) == (422, "select_limit_exceeded")
+        assert "etag" not in public.headers and "current" not in public.json()
+        assert re.fullmatch(r'"[0-9a-f]{16}"', owned.headers["etag"])
+        assert owned.json()["current"] == owned.headers["etag"]
+        assert owned.headers["cache-control"] == "no-store, no-transform"
+
+        many = client.get(
+            f"components/{create({'kind': 'page', 'items': [small] * 4})}?expand=items"
+        )
+        assert many.status_code == 422, many.text
+    finally:
+        mock_server.ENVELOPE_BYTES = bound
+
+
+def test_a_title_outside_its_bounds_is_refused():
+    client, here, tag = published_note()
+    for title in ("", "x" * 121):
+        made = client.post(
+            "components",
+            json={"kind": "note", "text": "x", "title": title},
+            headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+        )
+        for refused in (made, revise(client, here, tag, {"title": title})):
+            problem = refused.json()
+            assert (refused.status_code, problem["code"]) == (400, "request_invalid"), problem
+            assert problem["pointer"] == "/title", problem
+    assert revise(client, here, tag, {"title": None}).status_code == 200
+
+
+def test_a_foreign_origin_is_refused_before_the_credential_header():
+    client, here, tag = published_note()
+    foreign = {"Origin": "https://elsewhere.example", "X-API-Key": "k"}
+    refused = revise(client, here, tag, {"title": "a"}, OWNER | foreign)
+    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
+
+
+def test_only_a_route_that_reads_a_credential_refuses_an_api_key_header():
+    name = world("R01")
+    here, key = f"{base()}/{name}/v2/datasets/{R01['roles']}", {"X-API-Key": "k"}
+    assert httpx.get(here, headers=key).status_code == 200
+    refused = httpx.get(f"{here}/options", headers=key)
+    assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
 
 
 def test_a_revise_cannot_change_kind():
     name = world("R01")
     made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
     here = f"{base()}/{name}/v2/components/{made.structured['id']}"
-    etag = httpx.get(here).headers["etag"]
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    etag = httpx.get(here, headers=owner).headers["etag"]
     headers = {
-        "Authorization": "Bearer trial-signed-in-user",
+        **owner,
         "If-Match": etag,
         "Content-Type": "application/merge-patch+json",
     }
@@ -840,7 +1140,8 @@ def test_a_stale_revision_is_refused_with_the_current_etag():
     cid = made.structured["id"]
     run("chart", {"component": cid, "revision": 1, "title": "First"}, name, token=True)
     r = run("chart", {"component": cid, "revision": 1, "title": "Second"}, name, token=True)
-    current = httpx.get(f"{base()}/{name}/v2/components/{cid}").headers["etag"]
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    current = httpx.get(f"{base()}/{name}/v2/components/{cid}", headers=owner).headers["etag"]
     assert "edit_conflict" in r.text and f"Current: {current}." in r.text, r.text
     assert "Current revision 2." in r.text and "Next: describe" in r.text
     assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
@@ -859,7 +1160,7 @@ def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_
         return made.json()["id"]
 
     def patch(id, body):
-        etag = httpx.get(f"{collection}/{id}").headers["etag"]
+        etag = httpx.get(f"{collection}/{id}", headers=owner).headers["etag"]
         sent = {**owner, "If-Match": etag, "Content-Type": "application/merge-patch+json"}
         return httpx.patch(f"{collection}/{id}", json=body, headers=sent)
 
@@ -918,7 +1219,7 @@ def test_a_create_is_identified_by_its_caller_and_idempotency_key():
         assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid")
     first = create(note, key)
     assert first.status_code == 201, first.text
-    replay = create({**note, "published": True, "cite": False}, key)
+    replay = create({**note, "published": True}, key)
     assert (replay.status_code, replay.json()) == (200, first.json())
     reused = create({**note, "text": "Other"}, key)
     assert (reused.status_code, reused.json()["code"]) == (422, "idempotency_key_reused")
@@ -945,6 +1246,86 @@ def test_the_chart_tool_makes_the_idempotency_key_for_each_call():
     assert not any(key in m.text or key in json.dumps(m.structured) for key in sent for m in made)
     tools = (Path(__file__).parent / "tool-schemas.json").read_text()
     assert "idempotency" not in tools.lower().replace("idempotenthint", "")
+
+
+def test_only_a_bare_unpublish_of_a_published_component_is_not_counted_by_the_day():
+    client, here, tag = published_note()
+    used = mock_server.WORLDS[client.base_url.path.split("/")[2]].component_writes
+    subject, made = next(iter(used.items()))
+    assert made == 1
+    steps = [
+        ({"published": False}, 0),
+        ({"published": False}, 1),
+        ({"published": True}, 1),
+        ({"published": False, "title": "a"}, 1),
+        ({"title": "b"}, 1),
+        ({"published": True}, 1),
+    ]
+    for body, counted in steps:
+        before = used[subject]
+        answer = revise(client, here, tag, body)
+        assert answer.status_code in (200, 204), (body, answer.text)
+        assert used[subject] - before == counted, body
+        tag = answer.headers["etag"]
+    # A page's fix counts beside published false, whether or not it fixes anything.
+    page = client.post(
+        "components",
+        json={"kind": "page", "items": []},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    before = used[subject]
+    fixed = {"published": False, "fix": True}
+    path = f"components/{page.json()['id']}"
+    assert revise(client, path, page.headers["etag"], fixed).status_code == 204
+    assert used[subject] - before == 1
+
+    used[subject] = 500
+    refused = revise(client, here, tag, {"published": False, "title": "c"})
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert revise(client, here, tag, {"published": False}).status_code == 204
+
+
+def test_a_component_write_is_refused_in_the_order_the_service_checks_it():
+    client, here, tag = published_note()
+    assert client.delete(here, headers=OWNER | {"If-Match": tag}).status_code == 204
+    for match, code in (
+        ({}, "precondition_required"),
+        ({"If-Match": '"0000000000000000"'}, "component_withdrawn"),
+    ):
+        refused = client.delete(here, headers=OWNER | match)
+        assert refused.json()["code"] == code, refused.text
+
+    chart = client.post(
+        "components",
+        json={"kind": "line", "source": {"dataset": R01["roles"]}},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    ).json()
+    source = {"dataset": R01["roles"], "version": chart["drawn_on"]["version"]}
+    citation = client.post(
+        "components",
+        json={"kind": "citation", "source": source},
+        headers=OWNER | {"Idempotency-Key": token_urlsafe(24)},
+    )
+    assert citation.status_code == 201, citation.text
+    merge = OWNER | {"Content-Type": "application/merge-patch+json"}
+    for id, body in ((citation.json()["id"], {"title": "a"}), (chart["id"], STRICT_CHART)):
+        for match in ({}, {"If-Match": '"0000000000000000"'}):
+            refused = client.patch(f"components/{id}", json=body, headers=merge | match)
+            assert (refused.status_code, refused.json()["code"]) == (400, "request_invalid"), body
+
+
+STRICT_CHART = {"fix": True, "require_snapshot": True}
+
+
+def test_a_stored_patch_that_cannot_be_drawn_answers_204():
+    client, here, tag = published_note()
+    undrawn = OWNER | {"X-Mock-Fault": "undrawn"}
+    stored = revise(client, here, tag, {"title": "a"}, undrawn)
+    assert (stored.status_code, stored.content) == (204, b""), stored.text
+    read = client.get(here, headers=OWNER)
+    assert read.json()["title"] == "a"
+    assert read.headers["etag"].startswith(stored.headers["etag"][:-1])
+    assert revise(client, here, stored.headers["etag"], {"title": "b"}).status_code == 200
 
 
 def test_the_two_503s_of_journey_i_are_served():
@@ -1038,10 +1419,10 @@ def test_restored_unsupported_operation_never_builds_as_a_sum():
     sid, raw = prepare_definition({"identity_version": 2, **request}, rules=rules)
     restored = post_datasets(name, {"id": sid, "definition": json.loads(raw)})
     assert restored.status_code == 201, restored.text
-    for query in ("", "?priority=background"):
+    for body in ({}, {"priority": "background"}):
         build = httpx.post(
-            f"{base()}/{name}/v2/datasets/{sid}/versions{query}",
-            json={},
+            f"{base()}/{name}/v2/datasets/{sid}/versions",
+            json=body,
             headers={"Authorization": "Bearer trial-signed-in-user"},
         )
         assert build.status_code == 501 and build.json()["code"] == "mock_miss", build.text
@@ -1166,16 +1547,23 @@ def test_a_no_data_part_keeps_its_nearest_and_alternate():
 
 def test_permanent_reaches_the_tool_output():
     r = run("get_data", {"dataset": R01["cited"]}, world("R01"))
-    assert r.structured["permanent"] is True and r.structured["kept"] is True
+    assert r.structured["retention"] == "permanent"
     assert "expires_at" not in r.structured
     assert "Permanent: " in r.text, r.text
 
 
-def test_a_version_read_goes_to_route_9_then_route_10():
-    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, world("R01"))
+def test_a_version_read_goes_to_route_10():
+    name = world("R01")
+    r = run("get_data", {"dataset": R01["cited"], "version": R01["cited_cv"]}, name)
     paths = [(c["method"], c["path"]) for c in r.api.calls]
-    assert paths[0][0] == "GET" and "?version=" in paths[0][1], paths
-    assert r.structured["permanent"] is True
+    assert paths == [("GET", f"/v2/datasets/{R01['cited']}/versions/{R01['cited_cv']}")], paths
+    assert r.structured["retention"] == "permanent"
+    # Route 9 lists versions; version= is refused naming the parameter.
+    listing = httpx.get(
+        f"{base()}/{name}/v2/datasets/{R01['cited']}/versions",
+        params={"version": R01["cited_cv"]},
+    )
+    assert listing.status_code == 400 and listing.json()["parameter"] == "version"
 
 
 def test_score_reports_tool_conflict_after_get_and_the_next_call():
@@ -1225,7 +1613,12 @@ def test_candidate_text_names_subject_and_a_working_followup():
         candidates = listed.structured["parts"][0]["candidates"]
         assert len(candidates) == 5
         assert all(c["dataset"]["id"] in listed.text for c in candidates), listed.text
-        missing = {"status": "candidates", "index": 0, "candidates": candidates}
+        missing = {
+            "status": "candidates",
+            "index": 0,
+            "candidates": candidates,
+            "candidates_total": 5,
+        }
         assert schema_errors(missing, "PartCandidates")
         assert not schema_errors({**missing, "question": question}, "PartCandidates")
 
@@ -1253,19 +1646,25 @@ def test_unavailable_derivations_do_not_crash_or_drop_missing_periods():
     cases = [
         (
             {"op": "filter", "where": {"column": "value", "comparison": ">", "value": 1e15}},
-            "population_empty",
+            ("population_empty", None),
         ),
-        ({"op": "growth", "period": {"from": 2013, "to": 2022}}, "growth_gap_year"),
-        ({"op": "rank", "by": "value", "period": 2018}, "population_empty"),
-        ({"op": "rank", "by": "value", "period": {"last": 3}}, "mock_miss"),
-        ({"op": "aggregate", "by": "not-a-role"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "unknown"}, "request_invalid"),
-        ({"op": "aggregate", "by": "provider", "operation": "mean"}, "mock_miss"),
-        ({"op": "share", "of": "aid", "by": "wrong"}, "request_invalid"),
+        (
+            {"op": "growth", "period": {"from": 2013, "to": 2022}},
+            ("derive_step_invalid", "growth_gap_year"),
+        ),
+        ({"op": "rank", "by": "value", "period": 2018}, ("population_empty", None)),
+        ({"op": "rank", "by": "value", "period": {"last": 3}}, ("mock_miss", None)),
+        ({"op": "aggregate", "by": "not-a-role"}, ("request_invalid", None)),
+        (
+            {"op": "aggregate", "by": "provider", "operation": "unknown"},
+            ("request_invalid", None),
+        ),
+        ({"op": "aggregate", "by": "provider", "operation": "mean"}, ("mock_miss", None)),
+        ({"op": "share", "of": "aid", "by": "wrong"}, ("request_invalid", None)),
     ]
-    for step, code in cases:
+    for step, expected in cases:
         r = run("run_steps", steps({"input": "aid", "as": "result", **step}), name)
-        assert r.structured["code"] == code, r.text
+        assert (r.structured["code"], r.structured.get("cause")) == expected, r.text
     r = run(
         "run_steps",
         steps({"input": "aid", "as": "result", "op": "aggregate", "by": "provider"}),
@@ -1287,10 +1686,12 @@ def test_issued_pages_and_rebuilds_are_bound_to_the_version():
                 client.get(url + "/data", params={"format": "json", "page_size": size}).status_code
                 == 400
             )
-        r = client.post(
-            f"{root}/{R01['big']}/versions", params={"rebuild": R01["inline_old"]}, json={}
-        )
+        r = client.post(f"{root}/{R01['big']}/versions", json={"rebuild": R01["inline_old"]})
         assert r.status_code == 404
+        # rebuild and priority go in the body; either in the query is refused naming it.
+        for name, value in (("rebuild", R01["inline_old"]), ("priority", "background")):
+            r = client.post(f"{root}/{R01['big']}/versions", params={name: value}, json={})
+            assert r.status_code == 400 and r.json()["parameter"] == name, r.text
 
 
 def test_plain_job_cannot_swallow_a_rebuild_comparison():
@@ -1418,7 +1819,13 @@ def test_a_refusal_states_its_elected_count_as_a_param():
     refusal = {"code": "no_observations", "action": "fix", "detail": "DFO elected 3 readings."}
     assert schema_errors({**refusal, "params": {"elected_count": 3}}, "Refusal") == []
     assert schema_errors({**refusal, "params": {"elected_count": "3"}}, "Refusal")
-    problem = {"code": "not_found", "action": "stop", "params": {}}
+    problem = {
+        "type": "https://docs.developmentfinance.org/codes/not_found",
+        "status": 404,
+        "code": "not_found",
+        "action": "stop",
+        "params": {},
+    }
     assert schema_errors(problem, "Problem") == []
 
 

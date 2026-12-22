@@ -296,13 +296,15 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
 
 
 def _options(client: TestClient, stored: StoredDefinition, role: str, **params: Any):
-    return client.get(f"/v2/datasets/{stored.spec_id}/options", params={"role": role, **params})
+    return client.get(f"/v2/datasets/{stored.spec_id}/options", params={"axis": role, **params})
 
 
 def _page(response) -> list[dict]:
+    """The page's items, each without its `kind`, which every item of one page shares."""
     assert response.status_code == 200, response.text
     body = response.json()
     assert list(_OPTION_PAGE.iter_errors(body)) == []
+    assert len({item.pop("kind") for item in body["items"]}) <= 1
     return body["items"]
 
 
@@ -369,6 +371,16 @@ def test_each_role_class_lists_its_options(rig: Rig):
         empty = {
             role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role)) for role in ("method", "unit")
         }
+        kinds = {
+            axis: {i["kind"] for i in _options(v2, ANY_DONOR_TO_GUATEMALA, axis).json()["items"]}
+            for axis in ("provider", "recipient", "source", _PURPOSE)
+        }
+    assert kinds == {
+        "provider": {"entity"},
+        "recipient": {"entity"},
+        "source": {"facet"},
+        _PURPOSE: {"slot"},
+    }
     # Entity options carry coverage over the dataset's window, an edit and, on a provider
     # role that binds no member, the edit that adds each, and never rows or a parent.
     assert [(d["id"], d["coverage"], d.keys() - {"label"}) for d in donors] == [
@@ -555,7 +567,7 @@ def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes
         refused = _options(v2, GERMANY_TO_GUATEMALA, role)
     assert refused.status_code == 400
     problem = refused.json()
-    assert (problem["code"], problem["pointer"]) == ("request_invalid", "/role")
+    assert (problem["code"], problem["parameter"]) == ("request_invalid", "axis")
     for taken in ("provider", "source", "method", _PURPOSE, _MODALITY, "nettingBasis"):
         assert taken in problem["detail"]
 
@@ -610,7 +622,7 @@ def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):
     assert seen == whole
     for other in (other_role, other_dataset):
         assert (other.status_code, other.json()["code"]) == (400, "request_invalid")
-        assert other.json()["pointer"] == "/page_token"
+        assert other.json()["parameter"] == "page_token"
 
 
 def test_a_token_from_the_moved_to_id_on_the_old_id_answers_308(rig: Rig):
@@ -621,7 +633,7 @@ def test_a_token_from_the_moved_to_id_on_the_old_id_answers_308(rig: Rig):
         first = _options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE, page_size=1).json()
         moved = v2.get(
             f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
-            params={"role": _PURPOSE, "page_size": 1, "page_token": first["next_page_token"]},
+            params={"axis": _PURPOSE, "page_size": 1, "page_token": first["next_page_token"]},
             follow_redirects=False,
         )
     assert moved.status_code == 308
@@ -633,7 +645,7 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
         etag = first.headers["ETag"]
         again = v2.get(
             f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
-            params={"role": _PURPOSE},
+            params={"axis": _PURPOSE},
             headers={"If-None-Match": etag},
         )
     assert first.json()["partial"] is False
@@ -793,7 +805,7 @@ def test_a_dataset_route_7_cannot_describe_answers_404(
     rig: Rig, identity_version_2, dataset_id: str, code: str
 ):
     with rig.v2() as v2:
-        refused = v2.get(f"/v2/datasets/{dataset_id}/options", params={"role": "provider"})
+        refused = v2.get(f"/v2/datasets/{dataset_id}/options", params={"axis": "provider"})
     assert (refused.status_code, refused.json()["code"]) == (404, code)
     assert refused.headers["Cache-Control"] == "no-store"
     assert rig.describes == []
@@ -822,7 +834,7 @@ def test_a_kept_part_never_answers_for_an_id_moved_or_quarantined_since(
             rig.datasets.quarantined.add(GERMANY_TO_GUATEMALA.spec_id)
         after = v2.get(
             f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
-            params={"role": _PURPOSE},
+            params={"axis": _PURPOSE},
             follow_redirects=False,
         )
     assert after.status_code == status
@@ -1111,7 +1123,9 @@ def _applied_unit(stored: StoredDefinition, edit: dict[str, Any]) -> dict[str, A
 @pytest.mark.usefixtures("converting")
 def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig: Rig):
     with rig.v2() as v2:
-        currencies = _page(_options(v2, GERMANY_TO_GUATEMALA, "currency"))
+        listed = _options(v2, GERMANY_TO_GUATEMALA, "currency")
+        assert {item["kind"] for item in listed.json()["items"]} == {"currency"}
+        currencies = _page(listed)
     edits = [
         (c["id"], prices, c[prices].pop("edit"))
         for c in currencies
@@ -1151,7 +1165,9 @@ def test_currencies_list_the_unit_conversion_with_the_edits_that_state_each(rig:
 @pytest.mark.usefixtures("converting")
 def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
     with rig.v2() as v2:
-        years = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR"))
+        listed = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR")
+        assert {item["kind"] for item in listed.json()["items"]} == {"base_year"}
+        years = _page(listed)
         none = _page(_options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="GTQ"))
         first = _options(v2, GERMANY_TO_GUATEMALA, "base_year", currency="EUR", page_size=1)
         token = first.json()["next_page_token"]
@@ -1167,7 +1183,7 @@ def test_a_currencys_base_years_each_carry_the_edit_that_states_it(rig: Rig):
     ]
     assert none == []
     assert _page(followed) == years[1:2]
-    assert (other.status_code, other.json()["pointer"]) == (400, "/page_token")
+    assert (other.status_code, other.json()["parameter"]) == (400, "page_token")
 
 
 @pytest.mark.parametrize(
@@ -1184,10 +1200,10 @@ def test_a_currency_the_role_cannot_take_answers_400(rig: Rig, role, params):
     with rig.v2() as v2:
         refused = _options(v2, GERMANY_TO_GUATEMALA, role, **params)
     problem = refused.json()
-    assert (refused.status_code, problem["code"], problem["pointer"]) == (
+    assert (refused.status_code, problem["code"], problem["parameter"]) == (
         400,
         "request_invalid",
-        "/currency",
+        "currency",
     )
 
 

@@ -4,6 +4,7 @@ recover it once when it falls due with a full enqueue timeout left before the de
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import threading
 import time
@@ -11,19 +12,23 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.store import OperationState
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from dfo_apis.v2 import jobs
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import inline_builds_left
 
 _STATE: dict[str, OperationState] = {
     "queued": "pending",
     "running": "running",
     "succeeded": "done",
+    "failed": "failed",
 }
 _AT = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
@@ -378,3 +383,73 @@ def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
     assert [name for name, _ in store.writes][:1] == ["settle_lapsed"]
     assert given == [pytest.approx(60 - 47 - jobs.RECOVERY_MARGIN_SECONDS, abs=jobs.POLL_SECONDS)]
     assert job.status == "queued"
+
+
+@pytest.mark.parametrize(
+    ("status", "done"),
+    [("queued", False), ("running", False), ("succeeded", True), ("failed", True)],
+)
+def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
+    monkeypatch: pytest.MonkeyPatch, status: str, done: bool
+):
+    version_id = "cv_" + "c" * 32
+    job = _job(
+        status,
+        result_version=version_id if status == "succeeded" else None,
+        problem={"code": "version_expired", "detail": "Gone."} if status == "failed" else None,
+    )
+    built = SimpleNamespace(version_id=version_id)
+    files = {"csv": {"href": "/x", "bytes": 1, "sha256": "0" * 64, "state": "stored"}}
+
+    class _Store:
+        def transaction(self, *, deadline=None):
+            return contextlib.nullcontext(object())
+
+    monkeypatch.setattr(jobs.v2_versions, "get_version", lambda _tx, _id: built)
+    monkeypatch.setattr(jobs, "later_files", lambda _tx, _version: {})
+    monkeypatch.setattr(jobs, "version_files", lambda version, *, later: files)
+
+    body = jobs.job_body(
+        SimpleNamespace(store=_Store()),  # ty: ignore[invalid-argument-type]
+        job,
+        caller=job.caller,
+    )
+
+    assert not schema_errors("Job", body), schema_errors("Job", body)
+    assert body["done"] is done
+    assert body["dataset"] == {"id": job.dataset, "href": f"/v2/datasets/{job.dataset}"}
+    if status == "failed":
+        assert "result" not in body
+        assert (body["problem"]["code"], body["problem"]["detail"]) == ("version_expired", "Gone.")
+    elif done:
+        assert body["result"] == {
+            "kind": "version",
+            "version": version_id,
+            "href": f"/v2/datasets/{job.dataset}/versions/{version_id}",
+            "files": files,
+        }
+
+
+@pytest.mark.parametrize("prefer", [{}, {"Prefer": "wait=5"}], ids=["at-once", "with-wait"])
+@pytest.mark.parametrize(
+    ("sent", "parameter"),
+    [
+        ([("X-API-Key", "k")], "X-API-Key"),
+        ([("Authorization", "Bearer a"), ("Authorization", "Bearer b")], "Authorization"),
+    ],
+    ids=["x-api-key", "repeated-authorization"],
+)
+def test_a_job_read_refuses_a_misplaced_credential_before_it_reads_the_job(
+    monkeypatch: pytest.MonkeyPatch, sent: list[tuple[str, str]], parameter: str, prefer: dict
+):
+    async def read_job(*_args: object) -> Job:
+        raise AssertionError("the job was read")
+
+    monkeypatch.setattr(jobs, "read_job", read_job)
+    app = build_v2_app([RouteGroup.JOBS], datasets=SimpleNamespace())  # type: ignore[arg-type]
+
+    response = TestClient(app).get(f"/v2/jobs/job_{'0' * 26}", headers=[*sent, *prefer.items()])
+
+    problem = response.json()
+    assert (response.status_code, problem["code"]) == (400, "request_invalid")
+    assert problem["parameter"] == parameter

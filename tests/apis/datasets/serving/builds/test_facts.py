@@ -21,9 +21,11 @@ from dfo_apis.datasets.serving.builds import files as files_module
 from dfo_apis.datasets.serving.builds.facts import change_facts, frame_refs, series_entries
 from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
+    NO_ENRICHMENT,
     CsvEnrichment,
     attempt_names,
     codebook,
+    encode_version_files,
     read_codebook,
     write_version_files,
 )
@@ -169,7 +171,7 @@ class TestSeries:
 
 # The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
 # wrote it.
-_LARGE_CSV_SHA256 = "574d250c8be13e8182463dcd5e46d7c53b5cfb0e4fd8f543607b55061356dd11"
+_LARGE_CSV_SHA256 = "267513770a1c94f8c31c87b5435f9a412573dde7c35624fd604d92f31369d73f"
 _METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
 
@@ -267,12 +269,14 @@ class TestCsvEnrichment:
         enrichment = [
             "provider_label",
             "provider_code",
+            "provider_code_system",
             "provider_party_kind",
             "provider_type",
             "provider_party_class",
             "provider_party_whole",
             "recipient_label",
             "recipient_code",
+            "recipient_code_system",
             "recipient_party_kind",
             "recipient_type",
             "recipient_party_class",
@@ -283,15 +287,27 @@ class TestCsvEnrichment:
         assert header == [*frame_columns, *enrichment]
         cells = [dict(zip(header, line, strict=True)) for line in lines]
         assert [
-            (cell["provider"], cell["provider_label"], cell["provider_code"]) for cell in cells
+            (
+                cell["provider"],
+                cell["provider_label"],
+                cell["provider_code"],
+                cell["provider_code_system"],
+            )
+            for cell in cells
         ] == [
-            ("country/DEU", "Germany", "DEU"),
-            ("country/DEU", "Germany", "DEU"),
-            ("country/DEU", "Germany", "DEU"),
+            ("country/DEU", "Germany", "DEU", "iso3166-1-alpha3"),
+            ("country/DEU", "Germany", "DEU", "iso3166-1-alpha3"),
+            ("country/DEU", "Germany", "DEU", "iso3166-1-alpha3"),
             # A code the code index lists gives the publisher's code.
-            ("dfo/G7", "G7", "20001"),
-            ("dfo/G7", "G7", "20001"),
+            ("dfo/G7", "G7", "20001", "oecd-dac"),
+            ("dfo/G7", "G7", "20001", "oecd-dac"),
         ]
+        # The CSV states each variable as its bare dcid; the canonical Parquet keeps the
+        # frame grammar's prefix.
+        assert {cell["stat_var"] for cell in cells} == {"SV_A"}
+        assert set(pq.read_table(io.BytesIO(parquet)).column("stat_var").to_pylist()) == {
+            "dcid:SV_A"
+        }
         assert [cell["provider_party_kind"] for cell in cells] == [
             "party",
             "party",
@@ -482,9 +498,17 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
         "AdministrativeArea1,Country,EurostatNUTS1",
     ]
     assert cells[f"{provider}_party_whole"] == ["false", "false", "true"]
-    assert header[-6:] == [
+    assert header[-7:] == [
         f"{recipient}_{field}"
-        for field in ("label", "code", "party_kind", "type", "party_class", "party_whole")
+        for field in (
+            "label",
+            "code",
+            "code_system",
+            "party_kind",
+            "type",
+            "party_class",
+            "party_whole",
+        )
     ]
 
 
@@ -554,3 +578,32 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
     )
     written = client.bucket("working").objects[files["csv"].object_name].decode()
     assert written.splitlines() == trial.splitlines()
+
+
+_FRAME_VECTOR = (
+    Path(__file__).resolve().parents[5]
+    / "contract"
+    / "vectors"
+    / "frame"
+    / "frame-basic-single-row.json"
+)
+# The `cv_` of the vector's rows under `_DATASET`, computed before served files stated bare
+# dcids and code systems.
+_PINNED_VERSION_ID = "cv_34aa538b562b0646d618ea43fcd04da1"
+
+
+def test_served_files_state_bare_dcids_and_leave_the_hashed_rows_and_their_id_as_they_were():
+    vector = json.loads(_FRAME_VECTOR.read_text())
+    columns = tuple(vector["expected_columns"])
+    rows = [tuple(row.get(column) for column in columns) for row in vector["rows"]]
+    chunks = frame_chunks_of(columns, [rows])
+
+    rows_sha256 = stream_frame_sha256(chunks())
+    stored = encode_version_files(chunks, enrichment=NO_ENRICHMENT)
+
+    assert rows_sha256 == vector["expected_frame_sha256"]
+    assert base_version_id(dataset_id=_DATASET, rows_sha256=rows_sha256) == _PINNED_VERSION_ID
+    header, line = list(csv.reader(io.StringIO(stored["csv"].decode())))
+    assert dict(zip(header, line, strict=True))["stat_var"] == "MalariaGrantDisbursements"
+    parquet = pq.read_table(io.BytesIO(stored["parquet"]))
+    assert parquet.column("stat_var").to_pylist() == ["dcid:MalariaGrantDisbursements"]

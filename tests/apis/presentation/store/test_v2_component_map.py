@@ -7,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Event
-from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pg8000.exceptions
@@ -51,12 +50,18 @@ from tests.apis.datasets.test_component_retention_live import (
     _holders,
 )
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.test_component_write_routes_live import _writer_client
+from tests.apis.v2.test_component_write_routes_live import (
+    SAVED_FRAME_ROW,
+    SavedFrames,
+    _writer_client,
+    saved_frame_read,
+)
 from tests.apis.v2.test_components_routes import _client
 from tests.apis.v2.token_support import install_signer
 
@@ -1001,28 +1006,21 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
     assert page is not None
     assert ("component", page) in _holders(store, _OTHER)
 
-    def saved_rows(component, frame):
-        return [
-            {
-                "legacy_revision": component.editing_state["legacy_revision"],
-                "frame": frame.content_version,
-            }
-        ]
-
+    frames = SavedFrames()
     _, rig = _writer_client(store, presentation, tmp_path)
     client = TestClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=rig.runtime,
             component_store=presentation,
-            legacy_frames=SimpleNamespace(rows=saved_rows),
+            legacy_frames=frames,
         )
     )
     historical = client.get(f"/v2/components/{old_id}?revision=1&expand=items")
     assert historical.status_code == 200, historical.text
     (item,) = historical.json()["items"]
-    assert item["payload"]["rows"] == [{"legacy_revision": 1, "frame": _OTHER}]
-    assert item["drawn_on"] == {"version": _OTHER}
+    assert saved_frame_read(item["payload"]["rows"]) == (1.0, _OTHER)
+    assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     assert "legacy_saved_items" not in historical.json()
     # The page reads as it was recorded. The map records a revision v1 replaced as fixed.
     assert historical.json()["live"] is (first_projection != "after")
@@ -1032,7 +1030,7 @@ def test_historical_live_page_draws_its_saved_card_after_legacy_replace(
         assert head.json()["items"] == []
     else:
         (replacement,) = head.json()["items"]
-        assert replacement["payload"]["rows"] == [{"legacy_revision": 2, "frame": _DERIVED}]
+        assert saved_frame_read(replacement["payload"]["rows"]) == (2.0, _DERIVED)
 
 
 @pytest.mark.live
@@ -1128,7 +1126,14 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
                 "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
                 (_DERIVED, _DATASET),
             )
-        deps = PassDeps(presentation, store, copies, {}, legacy_draw=lambda *_: None)
+        deps = PassDeps(
+            presentation,
+            store,
+            copies,
+            {},
+            legacy_draw=lambda *_: [dict(SAVED_FRAME_ROW)],
+            definition=PASS_LABELS,
+        )
         assert (
             switch_component(deps=deps, component_id=slot, dataset_id=_DATASET, target=_DERIVED)
             == "switched"
@@ -1202,13 +1207,14 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
         page = mapping.mapped_component_id(presentation, old_id)
     assert page is not None
 
+    frames = SavedFrames()
     _, rig = _writer_client(store, presentation, tmp_path)
     with TestClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=rig.runtime,
             component_store=presentation,
-            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+            legacy_frames=frames,
         )
     ) as client:
         if transition == "switch-snapshot":
@@ -1220,8 +1226,8 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
 
     assert result.status_code == 200, result.text
     (item,) = result.json()["items"]
-    assert item["payload"]["rows"] == [{"frame": _OTHER}]
-    assert item["drawn_on"] == {"version": _OTHER}
+    assert saved_frame_read(item["payload"]["rows"])[1] == _OTHER
+    assert item["drawn_on"] == {"version": _OTHER, "retention": "kept"}
     baseline = {"version": _OTHER, "revision": 1, "since": start}
     if transition == "switch-withdraw":
         assert item["history"] == [baseline]
@@ -1240,7 +1246,7 @@ def test_historical_live_page_keeps_refreshes_from_its_own_revision(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize("count", [30, 55])
-def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
+def test_mapped_slot_history_counts_each_draw_once_and_marks_later_withdrawals(
     presentation, store, copies, tmp_path, count
 ):
     old_id = "oldOneAb"
@@ -1278,7 +1284,7 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
             [RouteGroup.COMPONENTS],
             datasets=rig.runtime,
             component_store=presentation,
-            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+            legacy_frames=SavedFrames(),
         )
     ) as client:
         path = f"/v2/components/{page}?revision=1&expand=items"
@@ -1290,9 +1296,18 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
             insert_withdrawal(tx, version_id=_DERIVED, withdrawn_by="operator", reason="withdrawn")
         visible = client.get(path).json()["items"][0]
         assert visible["drawn_on"]["version"] == _OTHER
-        # The remaining draws all show one version, which the slot has served from the start.
-        assert visible["history"] == [
-            {"version": _OTHER, "revision": 1, "since": start.isoformat()}
+        # Each draw keeps its place; the withdrawn version's draws carry the mark.
+        keys = ("version", "revision", "since", "withdrawn")
+        assert [
+            {key: entry[key] for key in keys if key in entry} for entry in visible["history"]
+        ] == [
+            {
+                "version": pairs[i % 2][1],
+                "revision": 1,
+                "since": (start + timedelta(minutes=i)).isoformat(),
+            }
+            | ({"withdrawn": True} if pairs[i % 2][1] == _DERIVED else {})
+            for i in list(reversed(range(count)))[:50]
         ]
 
 
@@ -1300,13 +1315,14 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
 @pytest.mark.usefixtures("live_database")
 @pg
 @pytest.mark.parametrize(
-    ("bound", "entries"), [(None, 40), (45, 25)], ids=["whole-timeline", "bounded-read"]
+    ("bound", "entries"), [(None, 50), (45, 45)], ids=["whole-timeline", "bounded-read"]
 )
-def test_saved_history_counts_only_available_draws_towards_its_limit(
+def test_saved_history_keeps_withdrawn_draws_in_place_and_marked(
     presentation, store, copies, tmp_path, monkeypatch, bound, entries
 ):
-    """60 frames were served and the newest 20 are withdrawn, so a read of the whole timeline
-    shows the other 40. A read that stops at 45 frames shows 25 and adds no starting entry."""
+    """60 frames were served and the newest 20 are withdrawn. A read of the whole timeline shows
+    the newest 50, the withdrawn 20 marked. A read that stops at 45 frames shows those 45 and
+    adds no starting entry."""
     if bound is not None:
         monkeypatch.setattr(v2_component_reads, "MAX_SLOT_DRAWINGS", bound)
     old_id = "oldOneAb"
@@ -1347,13 +1363,20 @@ def test_saved_history_counts_only_available_draws_towards_its_limit(
             [RouteGroup.COMPONENTS],
             datasets=rig.runtime,
             component_store=presentation,
-            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+            legacy_frames=SavedFrames(),
         )
     ) as client:
         result = client.get(f"/v2/components/{old_id}?revision=1&expand=items")
     assert result.status_code == 200, result.text
     (item,) = result.json()["items"]
-    assert [entry["version"] for entry in item["history"]] == served[40 - entries : 40][::-1]
+    withdrawn = set(served[40:])
+    assert [
+        {key: entry[key] for key in ("version", "withdrawn") if key in entry}
+        for entry in item["history"]
+    ] == [
+        {"version": version, "withdrawn": True} if version in withdrawn else {"version": version}
+        for version in served[60 - entries :][::-1]
+    ]
 
 
 @pytest.mark.live
@@ -1546,16 +1569,14 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
             (slot,),
         ) == {"component_id": slot}
 
-    def rows(component, frame):
-        return [{"frame": frame.content_version}]
-
+    frames = SavedFrames()
     _, rig = _writer_client(store, presentation, tmp_path)
     client = TestClient(
         build_v2_app(
             [RouteGroup.COMPONENTS],
             datasets=rig.runtime,
             component_store=presentation,
-            legacy_frames=SimpleNamespace(rows=rows),
+            legacy_frames=frames,
         )
     )
     with monkeypatch.context() as patch:
@@ -1595,7 +1616,7 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
         prior = client.get(f"/v2/components/{page}?revision=1&expand=items")
         assert prior.status_code == 200, prior.text
         (item,) = prior.json()["items"]
-        assert item["payload"]["rows"] == [{"frame": _DERIVED}]
+        assert saved_frame_read(item["payload"]["rows"])[1] == _DERIVED
 
     withdrawn = client.get(f"/v2/components/{slot}?revision=1")
     assert withdrawn.status_code == 410, withdrawn.text
@@ -1623,6 +1644,6 @@ def test_legacy_snapshot_retires_v2_live_slots_without_losing_saved_page(
         result = client.get(f"/v2/components/{legacy_id}?revision={revision}&expand=items")
         assert result.status_code == 200, result.text
         (item,) = result.json()["items"]
-        assert item["payload"]["rows"] == [{"frame": version}]
+        assert saved_frame_read(item["payload"]["rows"])[1] == version
         assert ("component", page) in _holders(store, version)
     assert _preflight_legacy_reader(presentation) == [*_MAPPED, _WITHDRAWALS]

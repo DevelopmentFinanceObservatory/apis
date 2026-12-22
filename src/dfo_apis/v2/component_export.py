@@ -27,6 +27,7 @@ from dfo_frame_grammar import (
 )
 from PIL import Image, ImageDraw, ImageFont
 
+from dfo_apis.datasets.serving.builds.files import CODE_FIELD, CODE_SYSTEM_FIELD, LABEL_FIELD
 from dfo_apis.v2.component_render import encoded
 from dfo_data_tools.assembler.core.ports import Continuation
 from dfo_data_tools.assembler.intents.bind import role_columns
@@ -38,6 +39,19 @@ from dfo_data_tools.materialise.output.unit_cells import (
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import continuation_leads
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+
+
+def _roles(*, columns: Sequence[str]) -> tuple[str, ...]:
+    """The entity-role columns of a component's served rows (`role_columns`), leaving out the
+    label, code and code system columns route 11's JSON rows add beside each role
+    (`files.enrichment_requests`)."""
+    roles = role_columns(columns=columns)
+    beside = {
+        f"{role}_{field}"
+        for role in roles
+        for field in (LABEL_FIELD, CODE_FIELD, CODE_SYSTEM_FIELD)
+    }
+    return tuple(role for role in roles if role not in beside)
 
 
 def component_csv(rows: Sequence[Mapping[str, Any]]) -> bytes:
@@ -115,7 +129,14 @@ def _period(label: object) -> tuple[str, int] | None:
 
 
 def _unit_cell(unit: object) -> object:
-    """The logical unit behind a Parquet struct or a resolved chart's JSON cell."""
+    """The logical unit behind a served row's unit text (`files.served_unit_text`: a ref as
+    it is, a converted or composed unit as its JCS object), a Parquet struct, or a resolved
+    chart's JSON cell."""
+    if isinstance(unit, str) and unit.startswith("{"):
+        try:
+            return json.loads(unit)
+        except json.JSONDecodeError:
+            return unit
     if not isinstance(unit, Mapping):
         return unit
     if "ref" in unit and (ref := unit["ref"]) is not None:
@@ -164,7 +185,7 @@ def _series(
 ) -> dict[str, list[_Point]]:
     """Group observation grains and join only the estimates recorded as continuations."""
     columns = tuple(dict.fromkeys(key for row in rows for key in row))
-    roles = role_columns(columns=columns)
+    roles = _roles(columns=columns)
     coordinates = tuple(
         dict.fromkeys(
             column
@@ -274,7 +295,7 @@ def _table(
             for column in (TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN)
             if column in columns
         ]
-        dimensions = role_columns(columns=tuple(columns))
+        dimensions = _roles(columns=tuple(columns))
         labels = _varying_columns(rows, ("series", *dimensions, STAT_VAR_COLUMN))
         shown_columns = labels[: _TABLE_COLUMNS - len(values)] + values
     if not shown_columns:
@@ -413,7 +434,7 @@ def _bars(
     left, _, right, _ = _PLOT
     step = (right - left) / len(shown)
     ticks = []
-    roles = role_columns(columns=tuple(rows[0]))
+    roles = _roles(columns=tuple(rows[0]))
     dimensions = (selected,) if selected is not None else ("series", *roles, STAT_VAR_COLUMN)
     varying = _varying_columns(rows, (*dimensions, TIME_PERIOD_COLUMN))
     for index, (row, value) in enumerate(shown):
@@ -512,9 +533,7 @@ def component_png(
             footer = "Mixed units. " + _table(draw, rows, small_font, show_values=True)
         else:
             unit = _unit_text(next(iter(units.values()), None))
-            roles = (
-                role_columns(columns=tuple(rows[0])) if rows and kind == "bar" and not chart else ()
-            )
+            roles = _roles(columns=tuple(rows[0])) if rows and kind == "bar" and not chart else ()
             varying_roles = _varying_columns(rows, roles)
             constants = [
                 str(rows[0][role])

@@ -811,11 +811,11 @@ def _facet_basis(row: Mapping[str, str], v1: Mapping[str, Any], v2: Mapping[str,
             if not isinstance(facet, Mapping) or not facet.get("basis"):
                 continue
             kind = _FACET_KIND.get(axis)
-            roles = {n.get("role") for n in names if n.get("kind") == kind}
+            roles = {n.get("origin") for n in names if n.get("kind") == kind}
             if kind == "source":
                 asked = any(
                     n.get("kind") == "source"
-                    and n.get("role") == "asked"
+                    and n.get("origin") == "asked"
                     and n.get("node") == facet.get("ref")
                     for n in names
                 )
@@ -1447,7 +1447,7 @@ def _asked_source_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
         for n in b.get("names") or []
         if n.get("kind") == "source"
         and n.get("node")
-        and (polarity.get(n.get("role") or ""), n["node"]) in restated
+        and (polarity.get(n.get("origin") or ""), n["node"]) in restated
     }
     return [], [f"node:{n}" for n in sorted(nodes)]
 
@@ -2208,9 +2208,9 @@ async def _route_7_pages(
 ) -> list[dict[str, Any]]:
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
-    `part`, `role` and `currency` as called, `status`, and on a `200` the `items` of every
-    page in order with `partial`, true when route 7 marked any page of the walk partial, or
-    else the problem's `code`. A read that raises (an error the app does
+    `part`, `role` (sent as `axis`) and `currency` as called, `status`, and on a `200` the
+    `items` of every page in order with `partial`, true when route 7 marked any page of the
+    walk partial, or else the problem's `code`. A read that raises (an error the app does
     not answer as a problem) keeps `status` None and the `error`; a missed bank read
     raises."""
     from scripts import project_consumer_fixtures as fixtures
@@ -2218,7 +2218,7 @@ async def _route_7_pages(
     headers = {"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL}
     pages: list[dict[str, Any]] = []
     for call in fixtures.route_7_calls(v1, v2):
-        params = {"role": call.role, "page_size": ROUTE_7_PAGE_SIZE}
+        params = {"axis": call.role, "page_size": ROUTE_7_PAGE_SIZE}
         if call.currency is not None:
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
@@ -2546,7 +2546,7 @@ def v2_measure_named(part: Mapping[str, Any]) -> bool:
         for a in part.get("alternatives") or []
     )
     return offers and any(
-        n.get("kind") == "measure" and n.get("node") and n.get("role") == "asked"
+        n.get("kind") == "measure" and n.get("node") and n.get("origin") == "asked"
         for n in part.get("names") or []
     )
 

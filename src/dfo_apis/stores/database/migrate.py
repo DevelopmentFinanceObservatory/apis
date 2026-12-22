@@ -275,6 +275,18 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1022_daily_count_reserved.sql"): RollbackApproval(
         "9583c90f417e67f2519b700d616378415e7605f5446d76451f49f672fc2dfe98"
     ),
+    # Rewrites stored facts: drops `label` beside `name` in `dimensions`, drops `trace` and
+    # `inputs`, adds `facts_format` 1, and drops `codes` from `files`. The prior image serves
+    # the stored facts as the body, except `files`, which it renders from the row, so the
+    # missing `codes` changes nothing it serves. Beside rewritten rows its routes 8 and 10
+    # serve every version with no `trace` and a derived one with no `inputs`, which its schema
+    # does not require, and with `facts_format`, a member its closed response schema does not
+    # declare. A client that validates those two responses against the prior image's document
+    # refuses them until this image serves again. Nothing is lost, since the row's `manifest` and
+    # `inputs` contain `trace` and `inputs`, and this image renders them.
+    (_BOOKKEEPING_TABLE, "1023_v2_version_stored_facts.sql"): RollbackApproval(
+        "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4"
+    ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
         "c66e62e1e813f4551d99a0a450f7eb9b78860adeeba84c4182c162fa2b81b53a"
@@ -313,6 +325,17 @@ _ROLLBACK_SAFE = {
     # Only the scheduled mapper reads the independent scan position and lease.
     (_PRESENTATION_TABLE, "1004_component_mapping_cursor.sql"): RollbackApproval(
         "99ef92b1f1e7d6f654452f748986ca62b5673af2baf0e5baba21067c17805f8b",
+    ),
+    # The earlier image reads a citation as an uncited component of an unknown kind, and its
+    # recovery refuses an unsettled citation intent, which may have no component row yet.
+    (_PRESENTATION_TABLE, "1005_citation_kind.sql"): RollbackApproval(
+        "fcb8e2d9666742f3ec6f574941f44d787e79117bdc13ed2ba94a5bb449c52b39",
+        precondition=(
+            "SELECT id FROM presentation.v2_component WHERE kind = 'citation' "
+            "UNION ALL SELECT intent_key FROM presentation.component_write "
+            "WHERE request -> 'editing_state' ->> 'kind' = 'citation' "
+            "AND state IN ('pending', 'committed', 'lost', 'abandoned') LIMIT 1"
+        ),
     ),
 }
 
@@ -467,7 +490,7 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
 @dataclass(frozen=True)
 class Refusal:
     """One reason the other image cannot run beside the store. `subject` names the migration
-    file, for a state check its trigger; `count` is the rows found, when the reason reads rows.
+    file, for a state check its trigger. `count` is the rows found, when the reason reads rows.
     A `warning` reports the reason without refusing: the other image already runs beside it."""
 
     code: str
@@ -675,7 +698,7 @@ def run_compatibility_check(
             bookkeeping_table=bookkeeping_table,
             direction=direction,
         )
-    except Exception as exc:  # the process boundary: any failure to read is unchecked
+    except Exception as exc:  # at the process boundary, any failure to read is unchecked
         return unchecked("store_unreadable", f"{type(exc).__name__}: {exc}")
     for refusal in refusals:
         print(

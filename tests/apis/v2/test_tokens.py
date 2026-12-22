@@ -181,21 +181,26 @@ def test_an_empty_issuer_or_key_set_fails_closed(signer, issuer, key_file):
 
 
 @pytest.mark.parametrize(
-    ("headers", "code"),
+    ("headers", "code", "parameter"),
     [
-        ([_authorization("dfo_k_example")], "invalid_api_key"),
-        ([(b"x-api-key", b"dfo_k_example")], "invalid_api_key"),
-        ([_authorization("dfo_k_example"), (b"x-api-key", b"dfo_k_example")], "invalid_api_key"),
-        ([_authorization("a"), _authorization("a")], "request_invalid"),
-        ([_authorization("a"), (b"x-api-key", b"b")], "request_invalid"),
-        ([_authorization("a..b")], "unauthenticated"),
-        ([(b"authorization", b"Basic value")], "unauthenticated"),
+        ([_authorization("dfo_k_example")], "invalid_api_key", None),
+        ([(b"x-api-key", b"dfo_k_example")], "request_invalid", "X-API-Key"),
+        (
+            [_authorization("dfo_k_example"), (b"x-api-key", b"dfo_k_example")],
+            "request_invalid",
+            "X-API-Key",
+        ),
+        ([_authorization("a"), _authorization("a")], "request_invalid", "Authorization"),
+        ([_authorization("a"), (b"x-api-key", b"b")], "request_invalid", "X-API-Key"),
+        ([_authorization("a..b")], "unauthenticated", None),
+        ([(b"authorization", b"Basic value")], "unauthenticated", None),
     ],
 )
-def test_supplied_credentials_cannot_fall_back_to_anonymous(signer, headers, code):
+def test_supplied_credentials_cannot_fall_back_to_anonymous(signer, headers, code, parameter):
     _, keys, settings = signer
     assert verify_bearer(_request(), keys, settings) is None
     with pytest.raises(ProblemError, match=code) as refused:
         verify_bearer(_request(*headers), keys, settings)
     assert refused.value.detail
+    assert (refused.value.code, refused.value.parameter) == (code, parameter)
     assert all(value.decode() not in refused.value.detail for _, value in headers if len(value) > 5)

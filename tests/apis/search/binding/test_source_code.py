@@ -113,6 +113,7 @@ from search.engine.region import phase_place_materialise, phase_rank_bind, pipel
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_roles import PlaceAssignment
 from search.engine.region.state import ResolveState
+from search.engine.region.unread_base import warning_unread_bases
 from search.engine.spec_build import build_shape_model
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
@@ -859,6 +860,29 @@ def test_a_part_naming_only_its_code_answers_on_its_statvars_without_a_model_cal
     assert (ask.requests, llm.prompts) == ([], [])
     usage = response.diagnostics.llm_usage or {}
     assert (usage.get("jev_input_tokens", 0), usage.get("jev_output_tokens", 0)) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("text", "dropped"),
+    [(_DEGG, []), ("debt service", ['The requested qualifier "GDP" was not applied.'])],
+    ids=["only-the-code", "words-beside-the-code"],
+)
+def test_a_posted_code_with_a_quantity_reads_it_only_beside_other_words(text, dropped, monkeypatch):
+    """`AnswerPart.code`: a part whose text writes nothing beside its code answers the code's
+    series and reads no quantity, so a base GDP the words do not ground carries no warning.
+    Words beside the code leave the quantity read, and the base warns as not applied
+    (`unread_base.warning_unread_bases`, as route 4 runs it)."""
+    part = ParsedPart(
+        variable_text=text,
+        entities=[ParsedEntity(text="Kenya")],
+        source_code=_DEGG,
+        quantity=ParsedQuantity(form="share", base="GDP"),
+    )
+    with warning_unread_bases():
+        (answer,) = _respond(part, monkeypatch, _BindLLM()).parts
+
+    assert answer.status == "definite", answer
+    assert [w.message for w in answer.warnings if w.code == "query_qualifier_dropped"] == dropped
 
 
 def _code_part(variable_text: str, source_code: str) -> ParsedPart:

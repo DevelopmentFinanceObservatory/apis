@@ -25,7 +25,6 @@ import json
 import logging
 from collections.abc import Mapping
 
-from dfo_spec_kit.registry import REGISTRY
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -33,7 +32,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from dfo_data_tools.platform.telemetry.trace import set_trace_id
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire import codes
-from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, CodeCatalogue
+from dfo_data_tools.platform.wire.codes import (
+    PLATFORM_CODE_CATALOGUE,
+    V1_REGISTRY,
+    CodeCatalogue,
+)
 from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemDetails, ProblemIssue
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 
@@ -234,35 +237,36 @@ def _sorted_first(class_name: str, class_codes: list[str]) -> str:
 
 def _render_registered_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
     """Render a code present in both sources, populating catalogue and registry fields."""
-    code = _sorted_first("catalogued and registered", [c for c in catalogue if c in REGISTRY])
+    code = _sorted_first("catalogued and registered", [c for c in catalogue if c in V1_REGISTRY])
     return codes.registry_entry_body(
-        code=code, registry_entry=REGISTRY[code], catalogue_entry=catalogue[code]
+        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue[code]
     ).model_dump()
 
 
 def _render_warning_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
     """Render a warning code absent from the catalogue, so title and detail are null."""
     code = _sorted_first(
-        "warning", [entry.code for entry in REGISTRY if entry.classification == "warning"]
+        "warning", [entry.code for entry in V1_REGISTRY if entry.classification == "warning"]
     )
     return codes.registry_entry_body(
-        code=code, registry_entry=REGISTRY[code], catalogue_entry=catalogue.get(code)
+        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue.get(code)
     ).model_dump()
 
 
 def _render_no_data_reason_refusal_code_exemplar(catalogue: CodeCatalogue) -> dict[str, object]:
     """Render a refusal code used as a no-data reason, with no problem-details mapping."""
     code = _sorted_first(
-        "refusal with no problem_details channel",
+        "no-data reason refusal with no problem_details channel",
         [
             entry.code
-            for entry in REGISTRY
+            for entry in V1_REGISTRY
             if entry.classification == "refusal"
+            and any(mapping.channel == "no_data_reason" for mapping in entry.mappings)
             and not any(mapping.channel == "problem_details" for mapping in entry.mappings)
         ],
     )
     return codes.registry_entry_body(
-        code=code, registry_entry=REGISTRY[code], catalogue_entry=catalogue.get(code)
+        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue.get(code)
     ).model_dump()
 
 
@@ -270,10 +274,10 @@ def _render_multi_channel_code_exemplar(catalogue: CodeCatalogue) -> dict[str, o
     """Render a code with mappings across multiple channels."""
     code = _sorted_first(
         "more than one channel",
-        [entry.code for entry in REGISTRY if len({m.channel for m in entry.mappings}) > 1],
+        [entry.code for entry in V1_REGISTRY if len({m.channel for m in entry.mappings}) > 1],
     )
     return codes.registry_entry_body(
-        code=code, registry_entry=REGISTRY[code], catalogue_entry=catalogue.get(code)
+        code=code, registry_entry=V1_REGISTRY[code], catalogue_entry=catalogue.get(code)
     ).model_dump()
 
 

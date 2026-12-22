@@ -36,12 +36,9 @@ def test_website_route_tombstones_publish_disjoint_patterns_and_recovery_only_ro
     assert not re.fullmatch(patterns["version"], "versions")
     assert not re.fullmatch(patterns["dataset"], "operations")
     assert "/api/graph/schema/node/{ref+}" not in rows
-    for path in (
-        "/api/datasets/{dataset}",
-        "/api/datasets/{dataset}/{version}",
-        "/api/graph/variables/table",
-    ):
-        assert rows[path]["redirect"] is False
+    for path in ("/api/datasets/{dataset}", "/api/datasets/{dataset}/{version}"):
+        assert rows[path]["redirect"] is True
+    assert rows["/api/graph/variables/table"]["redirect"] is False
     for suffix in ("", "/file", "/files/{digest}"):
         row = rows[f"/api/datasets/derived/{{ops}}/{{ocv}}{suffix}"]
         assert row["next"] == [{"method": "GET", "href": "/v2/datasets/{ops}"}]
@@ -83,22 +80,25 @@ def test_an_unknown_rule_is_refused() -> None:
         dfo_client_contract.rule("cache")
 
 
-def test_client_codes_are_disjoint_from_the_refusal_codes() -> None:
+def test_client_codes_are_sorted_and_listed_once() -> None:
     client = [row["code"] for row in dfo_client_contract.client_codes()["codes"]]
-    refusals = {row["code"] for row in dfo_client_contract.actions()["codes"]}
     assert client == sorted(set(client))
-    assert not refusals & set(client)
     assert dfo_client_contract.client_codes_schema()["title"] == "Client codes"
 
 
-def test_client_code_tables_are_disjoint() -> None:
+def test_client_code_tables_share_codes_only_with_the_refusal_codes() -> None:
+    """A client or proxy code may share a refusal code's spelling, which the
+    validator holds to the same meaning; no other two tables share a code."""
     tables = {
-        "client": dfo_client_contract.client_codes(),
-        "proxy": dfo_client_contract.proxy_codes(),
-        "warning": dfo_client_contract.warning_codes(),
-        "actions": dfo_client_contract.actions(),
+        name: {row["code"] for row in table["codes"]}
+        for name, table in (
+            ("client", dfo_client_contract.client_codes()),
+            ("proxy", dfo_client_contract.proxy_codes()),
+            ("warning", dfo_client_contract.warning_codes()),
+        )
     }
-    codes = [row["code"] for table in tables.values() for row in table["codes"]]
-    assert len(codes) == len(set(codes))
+    refusals = {row["code"] for row in dfo_client_contract.actions()["codes"]}
+    assert not tables["client"] & tables["proxy"]
+    assert not tables["warning"] & (tables["client"] | tables["proxy"] | refusals)
     assert dfo_client_contract.proxy_codes_schema()["title"] == "Proxy codes"
     assert dfo_client_contract.warning_codes_schema()["title"] == "Warning codes"

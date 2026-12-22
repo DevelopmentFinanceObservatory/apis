@@ -17,7 +17,7 @@ import pytest
 from dfo_spec_kit import identity
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
     CatalogueAnswer,
@@ -36,7 +36,7 @@ from dfo_apis.search.reading.words.unit_text import (
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.v2.answer import edits, projection
+from dfo_apis.v2.answer import edits, projection, request_map
 from dfo_apis.v2.answer.candidates import Mark, Reading, distinct_sentences
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import (
@@ -257,7 +257,7 @@ def test_a_catalogue_question_names_the_read_that_answers_it() -> None:
         {"method": "GET", "href": "/v2/graph/node/members?id=country%2FMWI&relation=variable"}
     ]
     assert project(unscoped, context=CONTEXT)["refusal"]["next"] == [
-        {"method": "GET", "href": "/v2"}
+        {"method": "GET", "href": "/v2/graph/node?kind=source"}
     ]
 
 
@@ -452,7 +452,14 @@ def test_a_re_ask_keeps_the_qualifiers_of_the_question() -> None:
     assert schema_errors(answer) == []
     asks = [a for a in answer["parts"][0]["refusal"]["alternatives"] if "ask" in a]
     assert [a["label"] for a in asks] == [option["label"] for option in options]
-    assert {a["ask"]["parts"][0]["text"] for a in asks} == {"total ODA grants"}
+    for ask in asks:
+        (part,) = ask["ask"]["parts"]
+        assert (part["text"], part["qualifiers"]) == ("ODA grants", ["total"])
+        # The search reads the qualifier as the part's member and in its query.
+        request = request_map.to_resolve_request(ask["ask"])
+        assert isinstance(request.input, ParsedInput)
+        assert request.input.parts[0].qualifiers == ["total"]
+        assert request.input.raw_query == "ODA grants total"
 
 
 def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None:
@@ -465,7 +472,7 @@ def test_unit_words_dfo_could_not_resolve_are_a_unit_name_with_no_node() -> None
     (part,) = answer["parts"]
     assert part["refusal"]["code"] == "unit_not_resolved"
     units = [n for n in part["names"] if n["kind"] == "unit"]
-    assert units == [{"kind": "unit", "label": "local currency", "role": "asked"}]
+    assert units == [{"kind": "unit", "label": "local currency", "origin": "asked"}]
     rows = {r["member"]: r for r in load_register()}
     for member in ("NoDataOption.mentions", "ParsedPart.unit_text"):
         assert outcome(rows[member], wire, answer)[0] == "equal", member
@@ -480,7 +487,7 @@ def test_a_candidates_part_beside_another_part_names_its_asked_measure() -> None
     assert schema_errors(answer) == []
     candidates, definite = answer["parts"]
     assert candidates["status"] == "candidates"
-    assert {"kind": "measure", "label": "Mortality", "role": "asked"} in candidates["names"]
+    assert {"kind": "measure", "label": "Mortality", "origin": "asked"} in candidates["names"]
     assert candidates["tokens"][0]["text"].startswith("2 readings.")
     assert [n["kind"] for n in definite["names"]].count("measure") == 1
 
@@ -544,7 +551,7 @@ def test_a_flagged_no_data_part_names_the_measure_its_reading_stands_in_for() ->
     answer = project(v1, context=CONTEXT)
     assert schema_errors(answer) == []
     (part,) = answer["parts"]
-    assert {"kind": "measure", "label": "aid per person", "role": "asked"} in part["names"]
+    assert {"kind": "measure", "label": "aid per person", "origin": "asked"} in part["names"]
     assert "aid per person" not in "".join(t["text"] for t in part["tokens"])
     judged = judge(v1.model_dump(mode="json"), answer, load_approved())
     assert [d for d in judged.unapproved if d.get("name") == "SentenceToken.text"] == []
@@ -789,7 +796,7 @@ def test_the_measure_is_asked_only_when_named_values_set_it_apart_from_every_oth
     (part,) = answer["parts"]
     (token,) = [t for t in part["tokens"] if t["kind"] == "measure"]
     assert token["origin"] == role
-    assert {n["role"] for n in part["names"] if n["kind"] == "measure"} == {role}
+    assert {n["origin"] for n in part["names"] if n["kind"] == "measure"} == {role}
 
 
 @pytest.mark.parametrize(
@@ -1540,9 +1547,9 @@ def test_a_total_of_a_side_the_question_named_nothing_on_is_assumed(named: bool)
     role = "asked" if named else "assumed"
     (token,) = [t for t in part["tokens"] if t.get("node") == "DACOfficialDonors"]
     (name,) = [n for n in part["names"] if n.get("node") == "DACOfficialDonors"]
-    assert (token["origin"], name["role"]) == (role, role)
+    assert (token["origin"], name["origin"]) == (role, role)
     (kenya,) = [n for n in part["names"] if n.get("node") == "country/KEN"]
-    assert kenya["role"] == "asked"
+    assert kenya["origin"] == "asked"
 
 
 _NGA = "country/NGA"
@@ -1559,14 +1566,14 @@ _CRS = "provenance/OECDCreditorReportingSystem"
                 "kind": "source",
                 "node": "provenance/OECDDAC2A",
                 "label": "OECD DAC2a",
-                "role": "asked",
+                "origin": "asked",
             },
         ),
-        (2, None, {"kind": "source", "node": _CRS, "label": "CRS", "role": "asked"}),
+        (2, None, {"kind": "source", "node": _CRS, "label": "CRS", "origin": "asked"}),
         (
             2,
             {"text": "CRS", "ref": _CRS, "polarity": "exclude"},
-            {"kind": "source", "node": _CRS, "label": "CRS", "role": "excluded"},
+            {"kind": "source", "node": _CRS, "label": "CRS", "origin": "excluded"},
         ),
     ],
     ids=["asked-differs-from-served", "asked-is-served", "excluded"],
@@ -1588,7 +1595,7 @@ def test_each_source_the_question_names_is_a_name_beside_the_served_one(
     sources = [n for n in part["names"] if n["kind"] == "source"]
     assert name in sources
     assert any(
-        n["node"] == served and n["role"] in ("served", "provider_reported") for n in sources
+        n["node"] == served and n["origin"] in ("served", "provider_reported") for n in sources
     )
     assert {t.get("origin") for t in part["tokens"]} <= {
         None,
@@ -2191,7 +2198,7 @@ def test_a_part_with_no_provenance_facet_names_every_source_it_serves() -> None:
         },
     }
     names = _projected(resolved)["names"]
-    assert [(n["node"], n["role"]) for n in names if n["kind"] == "source"] == [
+    assert [(n["node"], n["origin"]) for n in names if n["kind"] == "source"] == [
         ("dc/p/crs", "served"),
         ("dc/p/iati", "served"),
     ]

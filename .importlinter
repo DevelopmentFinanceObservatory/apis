@@ -318,7 +318,7 @@ layers =
     presentation
     datasets
     search | graph | skills
-    stores
+    stores | citations
 ignore_imports =
     # Retained is imported under TYPE_CHECKING for the download annotation only.
     dfo_apis.search.retrieval.download -> search.engine.region.observations.party_totals
@@ -966,6 +966,6 @@ ignore_imports =
     dfo_apis.v2.options -> dfo_apis.v2.search
     dfo_apis.v2.options -> search.engine.app
     dfo_apis.v2.options -> search.engine.deps
-    # Route 7 shares route 4's projection, which words a re-ask by the parsed door's own rules.
-    dfo_apis.v2.answer.part_ask -> search.engine.entry.operations
+    # Route 7 shares route 4's projection, whose query writes a part's member phrases as the
+    # parsed door reads them (`PURPOSE_PHRASE`).
     dfo_apis.v2.answer.part_ask -> search.engine.entry.parsed_fields

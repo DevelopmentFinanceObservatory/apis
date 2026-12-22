@@ -4,7 +4,9 @@ job, the request the steps make, the derived version id and its publication."""
 from __future__ import annotations
 
 import contextvars
+import csv
 import dataclasses
+import io
 import json
 import os
 import threading
@@ -25,6 +27,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
 from dfo_apis.datasets.identities.adapter import build_identity_document
 from dfo_apis.datasets.identities.shape import resolve_shape
 from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
@@ -129,9 +132,10 @@ def _derived(rig, derive: dict) -> str:
     return response.json()["id"]
 
 
-def _build(rig, dataset_id: str, query: str = ""):
+def _build(rig, dataset_id: str, rebuild: str | None = None):
+    body = {} if rebuild is None else {"rebuild": rebuild}
     return rig.client.post(
-        f"/v2/datasets/{dataset_id}/versions{query}", content="{}", headers=_JSON
+        f"/v2/datasets/{dataset_id}/versions", content=json.dumps(body), headers=_JSON
     )
 
 
@@ -155,6 +159,10 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         base,
     )
     assert facts["inputs"] == {"aid": input_cv}
+    [(stored,)] = _sql("SELECT facts FROM datasets.v2_version WHERE id = %s", facts["id"])
+    assert not schema_errors("StoredVersionFacts", stored), schema_errors(
+        "StoredVersionFacts", stored
+    )
     assert facts["resolved_periods"]["period"] == str(input_facts["coverage"]["to"])
     assert facts["resolved_periods"]["rule"] == "half1"
     [(inputs, resolved)] = _sql(
@@ -317,7 +325,22 @@ def test_legacy_rank_checks_each_recipient_kind(rig, extra, expected_status, cha
         assert all("financingProvider" not in row for row in rows)
     else:
         assert all(row["financingProvider"] == donor for row in rows)
-    assert all("financingRecipient_party_kind" not in row and row["status"] is None for row in rows)
+    assert all(row["status"] is None for row in rows)
+    # Route 11's rows are the CSV's rows, with its enrichment columns, an empty cell as null.
+    with rig.store.transaction() as tx:
+        stored = v2_versions.get_version(tx, version["id"])
+    assert stored is not None
+    with rig.runtime.files.open(*file_location(stored, "csv")) as source:
+        header, *lines = csv.reader(io.TextIOWrapper(source, encoding="utf-8", newline=""))
+    assert {"financingRecipient_label", "financingRecipient_party_kind"} <= set(header)
+    assert [list(row) for row in rows] == [header] * len(lines)
+    assert [
+        [
+            cell if isinstance(cell, str) else "" if cell is None else str(cell)
+            for cell in row.values()
+        ]
+        for row in rows
+    ] == lines
 
 
 @pytest.mark.parametrize(
@@ -492,7 +515,7 @@ def test_a_growth_to_a_year_records_the_start_it_chose_and_rebuilds_from_it(rig)
         resolved_periods=resolved,
     )
 
-    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+    rebuilt = _build(rig, derived, facts["id"])
 
     assert rebuilt.status_code == 201, rebuilt.text
     assert rebuilt.json()["id"] == facts["id"]
@@ -510,7 +533,7 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
     )
     (rig.files.objects.root / parquet).unlink()
 
-    rebuilt = _build(rig, derived, f"?rebuild={facts['id']}")
+    rebuilt = _build(rig, derived, facts["id"])
 
     assert rebuilt.status_code == 201, rebuilt.text
     assert rebuilt.json()["id"] == facts["id"]
@@ -554,7 +577,7 @@ def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, monkeypatch, neste
         recorded,
     )
 
-    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+    rebuilt = _build(rig, derived, recorded)
 
     assert rebuilt.status_code == 201, rebuilt.text
     assert rebuilt.json()["inputs"] == built.json()["inputs"]
@@ -619,7 +642,7 @@ def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig)
         facts["id"],
     )
 
-    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+    rebuilt = _build(rig, derived, recorded)
 
     assert rebuilt.status_code in (200, 201), rebuilt.text
     assert rebuilt.json()["id"] == recorded
@@ -1327,7 +1350,7 @@ def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
     monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=50, requests=1))
     before = _operations()
 
-    refused = _build(rig, following, f"?rebuild={built.json()['id']}")
+    refused = _build(rig, following, built.json()["id"])
 
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), refused.text
     assert _operations() == before

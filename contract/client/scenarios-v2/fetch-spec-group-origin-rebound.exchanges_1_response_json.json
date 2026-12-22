@@ -209,354 +209,354 @@
      "kind": "provider",
      "label": "France",
      "node": "country/FRA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "measure",
      "label": "net disbursements (bilateral flows)",
      "node": "amount",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "where:",
      "kind": "recipient",
      "label": "the 44 Least Developed Countries",
      "node": "groups/UN.LDC",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "how:dac2aAidType",
      "kind": "slot",
      "label": "official development assistance",
      "node": "DAC2aAidType206",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "when:",
      "kind": "period",
      "label": "1960 to 2024",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "about": "unit:",
      "kind": "unit",
      "label": "Current US dollars",
      "node": "CurrencyUSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "source",
      "label": "OECD DAC2a",
      "node": "provenance/ONEDAC2aBilateral",
-     "role": "provider_reported"
+     "origin": "provider_reported"
     },
     {
      "kind": "recipient",
      "label": "Afghanistan",
      "member_of": "groups/UN.LDC",
      "node": "country/AFG",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Angola",
      "member_of": "groups/UN.LDC",
      "node": "country/AGO",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Burundi",
      "member_of": "groups/UN.LDC",
      "node": "country/BDI",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Benin",
      "member_of": "groups/UN.LDC",
      "node": "country/BEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Burkina Faso",
      "member_of": "groups/UN.LDC",
      "node": "country/BFA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Bangladesh",
      "member_of": "groups/UN.LDC",
      "node": "country/BGD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Central African Republic",
      "member_of": "groups/UN.LDC",
      "node": "country/CAF",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Democratic Republic of the Congo",
      "member_of": "groups/UN.LDC",
      "node": "country/COD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Comoros",
      "member_of": "groups/UN.LDC",
      "node": "country/COM",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Djibouti",
      "member_of": "groups/UN.LDC",
      "node": "country/DJI",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Eritrea",
      "member_of": "groups/UN.LDC",
      "node": "country/ERI",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Ethiopia",
      "member_of": "groups/UN.LDC",
      "node": "country/ETH",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Guinea",
      "member_of": "groups/UN.LDC",
      "node": "country/GIN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "The Gambia",
      "member_of": "groups/UN.LDC",
      "node": "country/GMB",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Guinea-Bissau",
      "member_of": "groups/UN.LDC",
      "node": "country/GNB",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Haiti",
      "member_of": "groups/UN.LDC",
      "node": "country/HTI",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Cambodia",
      "member_of": "groups/UN.LDC",
      "node": "country/KHM",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Kiribati",
      "member_of": "groups/UN.LDC",
      "node": "country/KIR",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Laos",
      "member_of": "groups/UN.LDC",
      "node": "country/LAO",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Liberia",
      "member_of": "groups/UN.LDC",
      "node": "country/LBR",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Lesotho",
      "member_of": "groups/UN.LDC",
      "node": "country/LSO",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Madagascar",
      "member_of": "groups/UN.LDC",
      "node": "country/MDG",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Mali",
      "member_of": "groups/UN.LDC",
      "node": "country/MLI",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Myanmar [Burma]",
      "member_of": "groups/UN.LDC",
      "node": "country/MMR",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Mozambique",
      "member_of": "groups/UN.LDC",
      "node": "country/MOZ",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Mauritania",
      "member_of": "groups/UN.LDC",
      "node": "country/MRT",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Malawi",
      "member_of": "groups/UN.LDC",
      "node": "country/MWI",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Niger",
      "member_of": "groups/UN.LDC",
      "node": "country/NER",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Nepal",
      "member_of": "groups/UN.LDC",
      "node": "country/NPL",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Rwanda",
      "member_of": "groups/UN.LDC",
      "node": "country/RWA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Sudan",
      "member_of": "groups/UN.LDC",
      "node": "country/SDN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Senegal",
      "member_of": "groups/UN.LDC",
      "node": "country/SEN",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Solomon Islands",
      "member_of": "groups/UN.LDC",
      "node": "country/SLB",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Sierra Leone",
      "member_of": "groups/UN.LDC",
      "node": "country/SLE",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Somalia",
      "member_of": "groups/UN.LDC",
      "node": "country/SOM",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "South Sudan",
      "member_of": "groups/UN.LDC",
      "node": "country/SSD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Chad",
      "member_of": "groups/UN.LDC",
      "node": "country/TCD",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Togo",
      "member_of": "groups/UN.LDC",
      "node": "country/TGO",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Timor-Leste",
      "member_of": "groups/UN.LDC",
      "node": "country/TLS",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Tuvalu",
      "member_of": "groups/UN.LDC",
      "node": "country/TUV",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Tanzania",
      "member_of": "groups/UN.LDC",
      "node": "country/TZA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Uganda",
      "member_of": "groups/UN.LDC",
      "node": "country/UGA",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Yemen",
      "member_of": "groups/UN.LDC",
      "node": "country/YEM",
-     "role": "asked"
+     "origin": "asked"
     },
     {
      "kind": "recipient",
      "label": "Zambia",
      "member_of": "groups/UN.LDC",
      "node": "country/ZMB",
-     "role": "asked"
+     "origin": "asked"
     }
    ],
    "question": "dataset",

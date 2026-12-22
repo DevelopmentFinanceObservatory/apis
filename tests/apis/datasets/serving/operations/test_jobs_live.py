@@ -219,9 +219,10 @@ def test_a_superseded_attempt_writes_nothing(jobs, clock):
         jobs.fail(job.id, attempt=1, problem=TOO_MANY_ROWS),
         jobs.complete(job.id, attempt=1, version_id="cv_" + "1" * 32),
         jobs.settle_lapsed(job.id, attempt=1, new_submission=True),
+        jobs.defer(job.id, attempt=1, waiting_on="job_other"),
     ]
 
-    assert stale == [None] * 5
+    assert stale == [None] * 6
     assert jobs.get(job.id) == before
     recorded = jobs.record_inputs(job.id, attempt=2, inputs={"u5": "cv_" + "1" * 32})
     assert recorded is not None and recorded.inputs == {"u5": "cv_" + "1" * 32}

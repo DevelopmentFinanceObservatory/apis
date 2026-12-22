@@ -55,6 +55,8 @@ class CodeMapping:
     no route. `doors` is `None` when the mapping applies regardless of door
     (the registry format's convention for an omitted `doors` member).
     `http_status` is set only when `channel` is `"problem_details"`.
+    `documents` names the contracts that own a mapping on `platform.any`,
+    `"v1"`, `"v2"` or both, and is `None` on every other endpoint.
     """
 
     endpoint: str
@@ -62,6 +64,7 @@ class CodeMapping:
     doors: tuple[str, ...] | None = None
     http_status: int | None = None
     operations: tuple[str, ...] | None = None
+    documents: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,12 +142,14 @@ class CodeRegistry:
 def _mapping_from_json(raw: dict[str, Any]) -> CodeMapping:
     doors = raw.get("doors")
     operations = raw.get("operations")
+    documents = raw.get("documents")
     return CodeMapping(
         endpoint=raw["endpoint"],
         channel=raw["channel"],
         doors=tuple(doors) if doors is not None else None,
         http_status=raw.get("http_status"),
         operations=tuple(operations) if operations is not None else None,
+        documents=tuple(documents) if documents is not None else None,
     )
 
 

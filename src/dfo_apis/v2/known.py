@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 
 from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
@@ -53,6 +54,7 @@ from dfo_apis.stores.specs.identity import read_row, recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import mint_version, registry_projection
 from dfo_apis.v2.caching import CacheClass
+from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.versions import available_version, version_problem
 
@@ -79,15 +81,25 @@ class DatasetMoved(Exception):
 
 
 class Relocated(Exception):
-    """Raised inside a `/v2` request to answer `308` with the request path's `old_prefix`
-    replaced by `new_prefix`. With `keep_rest` the rest of the path and the query are kept.
-    Without it the location is `new_prefix` alone."""
+    """Raised inside a request for version `version_id` of `dataset_id` that another version
+    answers for, to answer `308`. With a `new_version_id` the location is the request's path
+    with those two id segments replaced by `new_dataset_id` and `new_version_id`, under the
+    route that served the request, with the rest of the path and the query kept. With none the
+    version has no successor, and the location is the dataset `new_dataset_id` alone."""
 
-    def __init__(self, old_prefix: str, new_prefix: str, *, keep_rest: bool) -> None:
-        super().__init__(old_prefix)
-        self.old_prefix = old_prefix
-        self.new_prefix = new_prefix
-        self.keep_rest = keep_rest
+    def __init__(
+        self,
+        *,
+        dataset_id: str,
+        version_id: str,
+        new_dataset_id: str,
+        new_version_id: str | None,
+    ) -> None:
+        super().__init__(version_id)
+        self.dataset_id = dataset_id
+        self.version_id = version_id
+        self.new_dataset_id = new_dataset_id
+        self.new_version_id = new_version_id
 
 
 def dataset_unknown(dataset_id: str) -> ProblemError:
@@ -96,7 +108,7 @@ def dataset_unknown(dataset_id: str) -> ProblemError:
     return ProblemError(
         "dataset_unknown",
         detail=f"No dataset {dataset_id} is stored. Post its definition to store it.",
-        next_requests=[{"method": "POST", "href": "/v2/datasets"}],
+        next_requests=[DEFINITION_POST],
     )
 
 
@@ -192,8 +204,9 @@ def _row_definition(tx: Transaction, dataset_id: str) -> StoredDefinition | None
 
     An identity version 2 row holds the canonical public definition and is read by its RFC
     8785 bytes (`identity.row_identity`), with no alias table, taxonomy or graph read. Promotion
-    (`builds.promote_definition`) and the repair job (`definition_repair._defines`) read it the
-    same way (`identity.read_row`), so the three agree on every row. A row is a memo the next
+    (`builds.promote_definition`) and the repair (`definition_repair.repair_definition_rows`,
+    through `identity.canonical_row`) read it the same way (`identity.read_row`), so the three
+    agree on every row. A row is a memo the next
     answer naming the dataset writes again (`naming.Named.put`), so a row that fails the read
     is read as no row, logged once at error naming the definition row and the id, and none of
     its bytes are served.
@@ -254,9 +267,10 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
                 tx, dataset_id=mapping.dataset_id, version_id=mapping.new_version
             )
             raise Relocated(
-                f"/v2/datasets/{dataset_id}/versions/{version_id}",
-                f"/v2/datasets/{kept.dataset_id}/versions/{kept.version_id}",
-                keep_rest=True,
+                dataset_id=dataset_id,
+                version_id=version_id,
+                new_dataset_id=kept.dataset_id,
+                new_version_id=kept.version_id,
             )
         moved = v2_versions.get_id_mapping(tx, dataset_id)
         if moved is not None and (
@@ -270,22 +284,28 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
     return available_version(tx, dataset_id=dataset_id, version_id=version_id)
 
 
-def moved_derived_version(tx: Transaction, dataset_id: str) -> Relocated | None:
-    """The `308` to the dataset an `ops_` id moved to, which an `ocv_` of it answers, or `None`
-    when the id map does not have `dataset_id`."""
+def moved_derived_version(tx: Transaction, dataset_id: str, version_id: str) -> Relocated | None:
+    """The `308` to the dataset an `ops_` id moved to, which its `ocv_` `version_id` answers,
+    or `None` when the id map does not have `dataset_id`."""
     mapping = v2_versions.get_id_mapping(tx, dataset_id)
     if mapping is None:
         return None
     return Relocated(
-        f"/v2/datasets/{dataset_id}", f"/v2/datasets/{mapping.new_id}", keep_rest=False
+        dataset_id=dataset_id,
+        version_id=version_id,
+        new_dataset_id=mapping.new_id,
+        new_version_id=None,
     )
 
 
+FIRST_PARTY_PREFIX = "/internal/"
+"""The prefix of every first-party operation's path, each of which answers `no-store`."""
+
+
 def _replaced(request: Request, old: str, new: str) -> str:
-    """The request's path with its prefix `old` replaced by `new`, and its query kept."""
-    path = request.url.path
-    if path == old or path.startswith(old + "/"):
-        path = new + path[len(old) :]
+    """The request's path with the segments `old`, wherever the route's prefix puts them,
+    replaced by `new`, and its query kept. `old` is matched as whole segments only."""
+    path = re.sub(re.escape(old) + "(?=/|$)", lambda _: new, request.url.path, count=1)
     query = request.url.query
     return f"{path}?{query}" if query else path
 
@@ -293,26 +313,39 @@ def _replaced(request: Request, old: str, new: str) -> str:
 def moved_location(request: Request, exc: DatasetMoved) -> str:
     """The request's path with the dataset id segment replaced by the moved-to id, and its
     query kept."""
-    return _replaced(request, f"/v2/datasets/{exc.old_id}", f"/v2/datasets/{exc.new_id}")
+    return _replaced(request, f"/datasets/{exc.old_id}", f"/datasets/{exc.new_id}")
 
 
-def _redirect(location: str) -> Response:
+def relocated_location(request: Request, exc: Relocated) -> str:
+    """The location of `exc`'s `308` for `request` (`Relocated`)."""
+    if exc.new_version_id is None:
+        return f"/v2/datasets/{exc.new_dataset_id}"
+    return _replaced(
+        request,
+        f"/datasets/{exc.dataset_id}/versions/{exc.version_id}",
+        f"/datasets/{exc.new_dataset_id}/versions/{exc.new_version_id}",
+    )
+
+
+def _redirect(request: Request, location: str) -> Response:
+    """The `308` to `location`: `no-store` on a first-party operation, as its other answers
+    are, and short on a public route."""
+    cache = (
+        CacheClass.NO_STORE if request.url.path.startswith(FIRST_PARTY_PREFIX) else CacheClass.SHORT
+    )
     return Response(
-        status_code=308,
-        headers={"Location": location, "Cache-Control": CacheClass.SHORT.cache_control},
+        status_code=308, headers={"Location": location, "Cache-Control": cache.cache_control}
     )
 
 
 async def _on_moved(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, DatasetMoved)
-    return _redirect(moved_location(request, exc))
+    return _redirect(request, moved_location(request, exc))
 
 
 async def _on_relocated(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, Relocated)
-    if not exc.keep_rest:
-        return _redirect(exc.new_prefix)
-    return _redirect(_replaced(request, exc.old_prefix, exc.new_prefix))
+    return _redirect(request, relocated_location(request, exc))
 
 
 def install_moved_handler(app: FastAPI) -> None:

@@ -61,6 +61,9 @@ def checkout(tmp_path, monkeypatch, small_taxonomy):
     mirror = Path(validate_registry.MIRROR_RELATIVE_PATH)
     mirror.parent.mkdir(parents=True)
     shutil.copy("registries/codes.json", mirror)
+    v2_document = Path(validate_registry.V2_DOCUMENT_RELATIVE_PATH)
+    v2_document.parent.mkdir(parents=True)
+    shutil.copy(ROOT / v2_document, v2_document)
     taxonomy = Path("src/dfo_apis/stores/specs/taxonomy")
     taxonomy.mkdir(parents=True)
     (taxonomy / "aliases.json").write_text("{}\n")
@@ -92,14 +95,15 @@ def run(*args):
 def test_multicommit_first_push_catches_earlier_deletion(checkout, mode):
     path = Path("contract/registries/codes.json")
     data = json.loads(path.read_text())
-    data["entries"] = [row for row in data["entries"] if row["code"] != "allowance_exhausted"]
+    # The v2 document registers no artifact_not_found, so only the baseline check refuses it.
+    data["entries"] = [row for row in data["entries"] if row["code"] != "artifact_not_found"]
     path.write_text(json.dumps(data))
     shutil.copy(path, validate_registry.MIRROR_RELATIVE_PATH)
     git("commit", "-qam", "remove published code")
     git("commit", "--allow-empty", "-qm", "later change")
     result = run("0" * 40, *mode)
     assert result.returncode == 1
-    assert "allowance_exhausted: published entry was deleted" in result.stderr
+    assert "artifact_not_found: published entry was deleted" in result.stderr
 
 
 def test_missing_previous_tip_refuses_even_when_parent_exists(checkout):

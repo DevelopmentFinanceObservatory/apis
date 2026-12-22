@@ -484,5 +484,7 @@ def test_a_write_past_a_bound_request_deadline_runs_as_v1_wrote_it():
     row = DefinitionRow(identity_version="spec1", definition={"a": 1})
     with request_deadline(time.monotonic() - 1):
         asyncio.run(writer.write({"spec_" + "a" * 32: row}))
-    assert len(statements) == 1
-    assert "INSERT INTO datasets.memo" in statements[0]
+    # The ids' advisory lock, then the insert, and no `statement_timeout` before either.
+    assert len(statements) == 2
+    assert "pg_advisory_xact_lock" in statements[0]
+    assert "INSERT INTO datasets.memo" in statements[1]

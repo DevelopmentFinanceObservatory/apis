@@ -114,6 +114,7 @@ from dfo_apis.datasets.serving.builds.build import (
 )
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.builds.facts import (
+    FACTS_FORMAT,
     files_facts,
     frame_refs,
     preview_facts,
@@ -715,7 +716,6 @@ def build_derived(
             files=files,
             release=release.release_id,
             resolved=resolved,
-            inputs=inputs,
             continuing=continuing,
         )
         return BuiltVersion(
@@ -948,12 +948,11 @@ def derived_facts(
     files: Mapping[Any, Any],
     release: str,
     resolved: Mapping[str, Any] | None,
-    inputs: Mapping[str, str],
     continuing: Sequence[ContinuedSeries] = (),
 ) -> dict[str, object]:
     """The facts of a derived version, read from its frame. They state the rows, the first,
     latest, lowest and highest values of every line, and the span of its periods. They state
-    the preview, the files, the inputs and the resolved periods, with every `growth` start the
+    the preview, the files and the resolved periods, with every `growth` start the
     build chose. A row `continuing` admits folds into the `series` entry it continues and into
     `series_total` (`facts.folded_series`)."""
     statistics = SeriesStatisticsSink(continuing=continuing)
@@ -967,6 +966,7 @@ def derived_facts(
     )
     span = finished.figures.span
     facts: dict[str, object] = {
+        "facts_format": FACTS_FORMAT,
         "release": release,
         "rows_sha256": rows_sha256,
         "coverage": {
@@ -979,7 +979,6 @@ def derived_facts(
         "series_total": len(series),
         "preview": preview_facts(*preview_rows(chunks), fields=fields),
         "files": files_facts(files),
-        "inputs": dict(inputs),
     }
     if resolved is not None:
         facts["resolved_periods"] = {

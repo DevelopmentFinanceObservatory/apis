@@ -23,7 +23,7 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
-from dfo_apis.stores.database.v2_versions import Lineage
+from dfo_apis.stores.database.v2_versions import Lineage, RecordedFile
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
@@ -31,6 +31,12 @@ from tests.apis.datasets.analysis.builds.test_tree import _Frames
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
 _ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
+# The files every build writes, whose size and SHA-256 the stored facts record
+# (`facts.STORED_FILE_FORMATS`).
+_FILES = {
+    file_format: RecordedFile(object_name=f"data.{file_format}", bytes=1, sha256="0" * 64)
+    for file_format in ("csv", "parquet")
+}
 # A version's manifest trace that records `_ESTIMATED`.
 _TRACE = {
     "facets": [{"axis": "measurementMethod", "ref": "Reported"}],
@@ -73,14 +79,16 @@ def test_an_estimate_continuation_folds_into_the_series_it_continues():
         lambda: iter([frame]),
         rows_sha256="0" * 64,
         fields={"country/KEN": {"label": "Kenya"}},
-        files={},
+        files=_FILES,
         release="r",
         resolved=None,
-        inputs={"a": _A.version_id},
         continuing=(_ESTIMATED,),
     )
 
     assert facts["series_total"] == facts["coverage"]["series"] == 1
+    # Stored facts carry their format; route 10 renders the inputs from the version row.
+    assert facts["facts_format"] == 1
+    assert "inputs" not in facts
     (kenya,) = facts["series"]
     assert (kenya["first"], kenya["latest"]) == (
         {"period": "2019", "value": 50.0},
@@ -101,10 +109,9 @@ def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
         lambda: iter([_filtered_frame()]),
         rows_sha256="0" * 64,
         fields={},
-        files={},
+        files=_FILES,
         release="r",
         resolved=resolved,
-        inputs={"a": _A.version_id},
     )
 
     assert facts["resolved_periods"] == resolved

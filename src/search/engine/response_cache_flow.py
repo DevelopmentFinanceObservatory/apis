@@ -55,6 +55,7 @@ from search.engine.region.bound_options import counts_bound_options
 from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
+from search.engine.region.unread_base import warns_unread_bases
 from search.engine.response_cache_keys import (
     StoredBundle,
     from_bundle,
@@ -295,6 +296,7 @@ class CacheScope:
                 party_totals_left_out=leaves_party_totals_out(),
                 counts_bound_options=counts_bound_options(),
                 row_identities=self._row_identities,
+                unread_base_warned=warns_unread_bases(),
             )
             if self.active or durable is not None
             else None

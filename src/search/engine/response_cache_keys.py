@@ -134,6 +134,7 @@ def scope_document(
     party_totals_left_out: bool = False,
     counts_bound_options: bool = False,
     row_identities: bool = False,
+    unread_base_warned: bool = False,
 ) -> dict:
     """Build shared key material from caller-supplied values.
 
@@ -171,6 +172,9 @@ def scope_document(
     member appears only when it is true.
     `counts_bound_options` is whether its answers count the other values of a bound slot
     (`bound_options.counts_bound_options`), as routes 4 and 7 do, and appears only when true.
+    `unread_base_warned` is whether the request warns of a posted base it reads no base from
+    (`unread_base.warns_unread_bases`), as route 4's do, so a warned answer never serves a
+    version 1 request. The member appears only when it is true.
     """
     document = {
         "schema_version": schema_version,
@@ -199,6 +203,8 @@ def scope_document(
         document["counts_bound_options"] = True
     if row_identities:
         document["row_identities"] = True
+    if unread_base_warned:
+        document["unread_base_warned"] = True
     return document
 
 

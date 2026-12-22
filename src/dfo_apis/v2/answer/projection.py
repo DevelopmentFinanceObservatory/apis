@@ -49,6 +49,7 @@ from dfo_apis.v2.answer.candidates import (
     distinct_sentences,
 )
 from dfo_apis.v2.answer.named import dataset_ref, named_dataset
+from dfo_apis.v2.codes import DEFINITION_POST
 from dfo_apis.v2.naming import Named
 
 MAX_CANDIDATES = 6
@@ -226,7 +227,7 @@ def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
     reason = wire.get("reason")
     detail = wire.get("rendered_sentence") or DECLINED_DETAIL.get(reason or "")
     if reason == "requires_analysis":
-        nxt = [{"method": "POST", "href": "/v2/datasets"}]
+        nxt = [dict(DEFINITION_POST)]
         return _compact({"code": reason, "action": _action(reason), "detail": detail}) | {
             "next": nxt
         }
@@ -234,13 +235,13 @@ def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
-    """A catalogue question, with the read that answers it: the members of the place it
-    named, else the release's counts and examples."""
+    """A catalogue question, with the read that answers it: the variables of the place it
+    named, else the sources the graph holds."""
     place = ((wire.get("scope") or {}).get("place") or {}).get("ref")
     if place:
         href = f"/v2/graph/node/members?id={quote(place, safe='')}&relation=variable"
     else:
-        href = "/v2"
+        href = "/v2/graph/node?kind=source"
     return {
         "code": "catalogue_question",
         "action": _action("catalogue_question"),
@@ -271,7 +272,7 @@ def _resolution(
     answer["parts"] = parts
     _put(answer, "guides", sorted(wire.get("skills") or {}))
     if any(p.get("steps") and p.get("dataset") for p in parts):
-        answer["next"] = [{"method": "POST", "href": "/v2/datasets"}]
+        answer["next"] = [dict(DEFINITION_POST)]
 
 
 # ---------------------------------------------------------------- part
@@ -529,7 +530,7 @@ def _sentence_names(
     unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """A name for every token of the sentence other than its text. Its label is the token's words
-    and its role the token's origin, except that the served source has the role `served`
+    and its origin the token's origin, except that the served source has the origin `served`
     (`provider_reported` for a report by the provider). A token whose words name a set of
     entities ("Ghana and Kenya") has the set's first member, and that member's name is
     labelled by the entity, as every later member's is (`_unstated`). The names `_unstated`
@@ -557,7 +558,7 @@ def _sentence_names(
         label = (labels.get(node) or node) if node in firsts else token["text"]
         out.append(
             _compact({"kind": token["kind"], "node": node, "label": label})
-            | _compact({"role": role, "about": token.get("about")})
+            | _compact({"origin": role, "about": token.get("about")})
         )
     # A group's published total stands for every member its token names.
     named = {t["node"] for t in tokens if t.get("node")} | {
@@ -617,7 +618,7 @@ def name_totals(res: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """A name for every source the part's parse names: role `asked` for a source it includes,
+    """A name for every source the part's parse names: origin `asked` for a source it includes,
     `excluded` for one it excludes, its node the reference the words name and its label the
     words, else the reference. Every provenance a declared composite reads as a component
     table that the exclusions remove, and that no excluded source name lists, is an
@@ -630,10 +631,12 @@ def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
         mention = SourceMention.model_validate(data)
         role = "excluded" if mention.polarity == "exclude" else "asked"
         label = mention.text or mention.ref
-        out.append(_compact({"kind": "source", "node": mention.ref, "label": label, "role": role}))
-    excluded = {n.get("node") for n in out if n["role"] == "excluded"}
+        out.append(
+            _compact({"kind": "source", "node": mention.ref, "label": label, "origin": role})
+        )
+    excluded = {n.get("node") for n in out if n["origin"] == "excluded"}
     out += [
-        {"kind": "source", "node": ref, "label": ref, "role": "excluded"}
+        {"kind": "source", "node": ref, "label": ref, "origin": "excluded"}
         for ref in p.get("excluded_sources") or []
         if ref not in excluded
     ]
@@ -692,7 +695,7 @@ def _unstated(
         label = entity.get("label") or ref
         role = "assumed" if ref in unnamed else "asked"
         out.append(
-            {"kind": kind, "node": ref, "label": label, "role": role}
+            {"kind": kind, "node": ref, "label": label, "origin": role}
             | _compact({"member_of": entity.get("member_of")})
         )
         named.add(ref)
@@ -705,7 +708,7 @@ def _unstated(
         role = "asked" if facet.get("basis") == "bound" else "assumed"
         if kind == "source":
             role = _served_role(reported)
-        out.append({"kind": kind, "node": ref, "label": facet.get("label") or ref, "role": role})
+        out.append({"kind": kind, "node": ref, "label": facet.get("label") or ref, "origin": role})
     if not (by_axis.get("provenance") or {}).get("ref"):
         out += _served_sources(res, named, reported)
     shape = res.get("shape") or {}
@@ -713,7 +716,7 @@ def _unstated(
     if measure and measure not in named:
         label = shape.get("label") or measure
         role = "asked" if measure_asked else "assumed"
-        out.append({"kind": "measure", "node": measure, "label": label, "role": role})
+        out.append({"kind": "measure", "node": measure, "label": label, "origin": role})
     return out
 
 
@@ -729,7 +732,9 @@ def _served_sources(
         if not ref or ref in named:
             continue
         label = source.get("label") or ref
-        out.append({"kind": "source", "node": ref, "label": label, "role": _served_role(reported)})
+        out.append(
+            {"kind": "source", "node": ref, "label": label, "origin": _served_role(reported)}
+        )
         named.add(ref)
     return out
 
@@ -769,7 +774,7 @@ def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> l
         if (kind, row["text"]) in worded:
             continue
         node = row.get("node")
-        out.append(_compact({"kind": kind, "node": node, "label": row["text"], "role": "asked"}))
+        out.append(_compact({"kind": kind, "node": node, "label": row["text"], "origin": "asked"}))
     return out
 
 
@@ -798,7 +803,7 @@ def _asked_measure(
     ]
     return [
         _compact({"kind": t["kind"], "node": t.get("node"), "label": t["text"]})
-        | {"role": t["origin"]}
+        | {"origin": t["origin"]}
         for t in _tokens(heading[:1], assumed, res, measure_asked=measure_asked)
     ]
 
@@ -815,7 +820,7 @@ def _replaced_measure(
     different fact. A measure name of `names` already lists those words and has their name."""
     worded = {n.get("label") for n in names if n["kind"] == "measure"}
     return [
-        {"kind": "measure", "label": text, "role": "asked"}
+        {"kind": "measure", "label": text, "origin": "asked"}
         for t in top_plan or []
         if t.get("part_index") == index
         and (t.get("segment") or "heading") == "heading"
@@ -837,7 +842,7 @@ def _asked_unit(
         return []
     if any(n["kind"] == "unit" and n.get("label") == text for n in names):
         return []
-    return [{"kind": "unit", "label": text, "role": "asked"}]
+    return [{"kind": "unit", "label": text, "origin": "asked"}]
 
 
 def _distinct(names: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:

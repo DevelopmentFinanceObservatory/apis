@@ -39,7 +39,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface, within_prefix
+from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.platform.wire.caller import CLIENT_HEADER
 from search.engine.app import search_surface
@@ -394,7 +394,8 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
     for v1 slots and v2 components. Enabled API surfaces
     share the platform's RFC 9457 envelope, code registry, and trace id. When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
-    surface resolves callers under, read once.
+    surface resolves callers under, read once. The service app refuses to build with a
+    setting that does nothing (`dfo_apis.v2.runtime.refuse_idle_settings`).
 
     Logs `apis_startup_begin` as the process starts building the app and `apis_app_built`
     with the build's duration. The surfaces' startup loads take most of that time.
@@ -424,7 +425,10 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             on_close=close_passes,
         )
     else:
+        from dfo_apis.v2.runtime import refuse_idle_settings
+
         groups = v2_route_groups()
+        refuse_idle_settings(components_mounted="components" in groups)
         component_writes = False
         if "components" in groups:
             from dfo_apis.stores.database.component_live import ComponentWriteSettings
@@ -452,7 +456,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
 
             # The datasets and jobs groups read the Datasets surface's `Deps`, the search group
-            # Search's `SearchDeps`, and route 8's `Origin` check reads the `DFO_CORS_ORIGINS`
+            # Search's `SearchDeps`, and every `Origin` check reads the `DFO_CORS_ORIGINS`
             # allow-list.
             v2 = build_v2_app(
                 [RouteGroup(group) for group in groups],
@@ -471,13 +475,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
         cors_headers = ("Content-Type", CLIENT_HEADER)
         if component_writes:
             cors_methods = (*cors_methods, "PATCH", "DELETE")
-            cors_headers = (
-                *cors_headers,
-                "Authorization",
-                "X-API-Key",
-                "If-Match",
-                "Idempotency-Key",
-            )
+            cors_headers = (*cors_headers, "Authorization", "If-Match", "Idempotency-Key")
             v2_headers = (*v2_headers, "ETag", "Location")
         app = platform_create_app(
             deployed_surfaces(
@@ -505,12 +503,11 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 Principals,
                 service_account_unavailable_response,
             )
+            from dfo_apis.v2.mount import serves_path
             from dfo_apis.v2.problems import problem_response
 
-            v2_private = getattr(v2.state, "private_paths", ()) if v2 is not None else ()
-
             def service_account_unavailable(path: str, detail: str) -> Response:
-                if v2 is not None and (within_prefix(path, "/v2") or path in v2_private):
+                if v2 is not None and serves_path(v2, path):
                     return problem_response("service_unavailable", detail=detail)
                 return service_account_unavailable_response(detail)
 

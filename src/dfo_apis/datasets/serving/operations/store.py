@@ -1052,7 +1052,7 @@ class LiveOperationStore:
         ):
             return existing, False, now
         # The row being reset keeps its place, so only the others count. The v1 backlog counts
-        # v1 rows alone: a v2 job (`kind` set) has a cap in `jobs.LiveJobStore`.
+        # v1 rows alone. A v2 job (`kind` set) has its cap in `jobs.LiveJobStore`.
         live = live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         backlog_row = tx.fetch_one(
             f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} "

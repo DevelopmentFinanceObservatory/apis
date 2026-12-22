@@ -6,6 +6,7 @@ domestic product" by the declared measure that both name."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -17,8 +18,18 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
+from dfo_apis.v2.answer.projection import project
+from dfo_apis.v2.answer.request_map import to_resolve_request
+from dfo_apis.v2.answer.route import _unread_base_switch
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import resolve_async
+from search.engine.region.unread_base import warning_unread_bases
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_per_capita_guard_unresolved_denominator import (
     _GDP_REAL,
@@ -28,6 +39,8 @@ from tests.apis.search.test_per_capita_guard_unresolved_denominator import (
     _ReadingLLM,
     _sv_node,
 )
+from tests.apis.v2.answer.conftest import CONTEXT
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -109,6 +122,32 @@ def _resolve(monkeypatch, query: str, part: dict, *, elect: str) -> ResolveRespo
     )
 
 
+def _materialise_every_shape(monkeypatch) -> None:
+    def materialise(shape, *args, **kwargs) -> Materialised:
+        return Materialised(
+            sv_dcids=list(shape.sv_arc_facts),
+            has_data=True,
+            coverage=CoverageBare(has_data=True, window=None),
+            available_at_place=None,
+            member_facts={
+                sv: ArcsMemberFacts(arcs=_NODES[sv]["arcs"]) for sv in shape.sv_arc_facts
+            },
+        )
+
+    monkeypatch.setattr("search.engine.region.materialise_step.materialise", materialise)
+
+
+def _resolve_parts(parts: list[dict], *, elect: str) -> ResolveResponse:
+    """Resolve a route 4 `parts` body about Ghana on the parsed door, bind electing the
+    shape labelled `elect`."""
+    request = to_resolve_request({"parts": parts})
+    assert isinstance(request, ResolveRequest)
+    graph = _AnyQueryGraph(nodes=_NODES, resolve={"Ghana": "country/GHA"}, obs={})
+    return asyncio.run(
+        resolve_async(request, graph=graph, llm=_ReadingLLM(elect), sdmx=FakeSdmxClient())
+    )
+
+
 _IN_THE_MEASURE = (
     "Ghana debt to GDP ratio",
     {"measure": "debt to GDP ratio", "quantity": {"form": "rate", "base": "GDP"}},
@@ -162,3 +201,114 @@ def test_a_named_base_holds_the_bind_to_the_series_dividing_by_it(
     shape = answer.model_dump()["entry"]["identity"]["shape"]
     assert shape["measurement_denominator"] == {"ref": denominator}
     assert "denominator_unverified" not in [warning.code for warning in answer.warnings]
+
+
+_GHANA = [{"text": "Ghana"}]
+_SHARE_OF_GDP_PART = {
+    "text": "debt as a share of GDP",
+    "entities": _GHANA,
+    "quantity": {"form": "share", "base": "GDP"},
+}
+_UNWRITTEN_BASE = {
+    "text": "debt as a share of exports",
+    "entities": _GHANA,
+    "quantity": {"form": "share", "base": "GDP"},
+}
+_HYPHENATED_BASE = {
+    "text": "debt-to-GDP ratio",
+    "entities": _GHANA,
+    "quantity": {"form": "rate", "base": "GDP"},
+}
+
+
+def _gdp_warnings(warnings) -> list:
+    return [
+        w
+        for w in warnings
+        if w["code"] == "query_qualifier_dropped" and '"GDP"' in w.get("detail", "")
+    ]
+
+
+def test_route_4_warns_on_the_part_whose_posted_base_no_base_is_read_from(monkeypatch) -> None:
+    """Under route 4's switch (`warning_unread_bases`) the part whose words do not ground its
+    posted base GDP carries `query_qualifier_dropped` naming it, on its own part after the
+    engine collapses the duplicate first part, and the parts whose words ground it ("share
+    of GDP", "debt-to-GDP ratio") carry none. The same request outside the switch, as the
+    version 1 parsed door runs it, carries no such warning."""
+    _materialise_every_shape(monkeypatch)
+    parts = [_SHARE_OF_GDP_PART, _SHARE_OF_GDP_PART, _UNWRITTEN_BASE, _HYPHENATED_BASE]
+    with warning_unread_bases():
+        warned = _resolve_parts(parts, elect=_SHARE_OF_GDP)
+    answer = project(warned, context=CONTEXT)
+    by_question = {part["question"]: part for part in answer["parts"]}
+    assert set(by_question) == {part["text"] for part in parts}
+    assert _gdp_warnings(by_question["debt as a share of exports"].get("warnings", ()))
+    for text in ("debt as a share of GDP", "debt-to-GDP ratio"):
+        assert not _gdp_warnings(by_question[text].get("warnings", ())), text
+
+    v1 = _resolve_parts(parts, elect=_SHARE_OF_GDP)
+    assert isinstance(v1, Resolution)
+    assert not any('"GDP"' in w.message for part in v1.parts for w in part.warnings)
+
+
+def test_route_4_leaves_a_question_body_base_the_reading_posted_unwarned(monkeypatch) -> None:
+    """A question body's base comes from the engine's reading, so route 4's switch
+    (`_unread_base_switch`) stays off for it: a reading of "debt as a share of exports" that
+    posts base GDP answers with no `query_qualifier_dropped` for GDP. The same reading
+    under the switch itself warns, so the reading does carry an ungrounded base."""
+    query = "Ghana debt as a share of exports"
+    part = {"measure": "debt as a share of exports", "quantity": {"form": "share", "base": "GDP"}}
+    question = ResolveRequest(input=RawTextInput(query=query))
+    with _unread_base_switch(question):
+        answer = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
+    parts = project(answer, context=CONTEXT)["parts"]
+    assert parts
+    assert not [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]
+
+    with warning_unread_bases():
+        control = _resolve(monkeypatch, query, part, elect=_SHARE_OF_GDP)
+    parts = project(control, context=CONTEXT)["parts"]
+    assert [w for p in parts for w in _gdp_warnings(p.get("warnings", ()))]
+
+
+@pytest.mark.parametrize(
+    ("excluded", "left_out_sources"),
+    [("Togo", []), ("World Bank", [("dc/s/WorldBank", "exclude")])],
+    ids=["place", "organisation"],
+)
+def test_route_4_answers_an_excluded_entity_as_the_contract_states(
+    monkeypatch, bind_catalogue: Callable[[Catalogue], None], excluded: str, left_out_sources
+) -> None:
+    """`AnswerEntity.exclude`: an excluded organisation that publishes a source leaves that
+    source out, with no warning. Any other excluded entity, a place here, is not subtracted:
+    the part answers without it and warns `query_qualifier_dropped` naming it."""
+    rows = [
+        ProvenanceRow(
+            id=f"provenance/{name}",
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{publisher.replace(' ', '')}", label=publisher),
+            name=name,
+            url="https://example.org",
+        )
+        for name, publisher in [("IDS", "World Bank"), ("CRS", "OECD")]
+    ]
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+    _materialise_every_shape(monkeypatch)
+    entities = [{"text": "Ghana"}, {"text": excluded, "exclude": True}]
+    answer = _resolve_parts(
+        [{"text": "debt as a share of GDP", "entities": entities}], elect=_SHARE_OF_GDP
+    )
+    assert isinstance(answer, Resolution)
+    (part,) = answer.parts
+    assert part.restatement is not None
+    sources = [(m.ref, m.polarity) for m in part.restatement.sources or ()]
+    assert sources == left_out_sources
+    (projected,) = project(answer, context=CONTEXT)["parts"]
+    dropped = [
+        w["detail"] for w in projected.get("warnings", ()) if w["code"] == "query_qualifier_dropped"
+    ]
+    assert dropped == (
+        []
+        if left_out_sources
+        else [f'The requested qualifier "except {excluded}" was not applied.']
+    )

@@ -418,6 +418,28 @@ def test_older_reader_requires_legacy_authority_and_completed_cleanup(tmp_path, 
     assert ("precondition_rows", name) in refused
 
 
+def test_an_older_reader_runs_only_while_no_component_or_open_intent_is_a_citation(tmp_path):
+    name = "1005_citation_kind.sql"
+    state = (
+        "CREATE TABLE presentation.v2_component (id TEXT, kind TEXT);"
+        "CREATE TABLE presentation.component_write (intent_key TEXT, request TEXT, state TEXT);"
+        "INSERT INTO presentation.v2_component VALUES ('plain', 'source');"
+        "INSERT INTO presentation.component_write VALUES "
+        """('done', '{"editing_state": {"kind": "citation"}}', 'settled'),"""
+        """('open', '{"editing_state": {"kind": "source"}}', 'pending');"""
+    )
+    assert _rollback_across(tmp_path, name, state, table=_PRESENTATION_TABLE) == []
+    cited = state + "INSERT INTO presentation.v2_component VALUES ('cited', 'citation');"
+    opened = state + (
+        "INSERT INTO presentation.component_write VALUES "
+        """('create', '{"editing_state": {"kind": "citation"}}', 'pending');"""
+    )
+    for refused in (cited, opened):
+        assert ("precondition_rows", name) in _rollback_across(
+            tmp_path, name, refused, table=_PRESENTATION_TABLE
+        )
+
+
 def test_only_a_released_legacy_slot_passes_the_withdrawal_precondition(tmp_path):
     state = _PRESENTATION + "INSERT INTO presentation.v2_component VALUES ('old','gone');"
     check = "1003_component_withdrawal.sql"

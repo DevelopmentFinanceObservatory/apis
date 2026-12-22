@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from datetime import date
 from typing import Any
@@ -9,15 +10,18 @@ from typing import Any
 import jsonschema
 import pytest
 
-from dfo_apis.v2 import contract, edit_checks
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer.projection import ProjectionContext
+from tests.apis.v2.support import STRICT_CONTRACT
 
 RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
 CONTEXT = ProjectionContext(release=RELEASE, as_of=date(2026, 12, 14))
 
 
 def _validator(schema: str) -> jsonschema.Draft202012Validator:
-    document = contract.document()
+    """A validator for `schema` in the strict document, where a member the contract does not
+    declare fails."""
+    document = json.loads(STRICT_CONTRACT.read_text(encoding="utf-8"))
     root = {"$ref": f"#/components/schemas/{schema}", "components": document["components"]}
     return jsonschema.Draft202012Validator(
         root, format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER
@@ -28,7 +32,7 @@ ANSWER = _validator("Answer")
 
 
 def schema_errors(answer: dict[str, Any]) -> list[str]:
-    """Every way `answer` breaks the packaged contract's `Answer` schema."""
+    """Every way `answer` breaks the strict contract's `Answer` schema."""
     return [
         f"{'/'.join(map(str, e.absolute_path))}: {e.message}" for e in ANSWER.iter_errors(answer)
     ]
