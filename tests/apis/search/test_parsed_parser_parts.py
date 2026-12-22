@@ -103,6 +103,72 @@ def test_a_party_class_with_no_place_stays_in_the_measure(query, words, measure)
     assert [(e.text, e.role_text) for e in part.entities or ()] == [("Ghana", "destination")]
 
 
+def _entity(text: str, role: str | None = None, *, members: bool = False, **more: object) -> dict:
+    return {"text": text, "role_text": role, "members": members, **more}
+
+
+_KENYA_ROW = _entity("Kenya", members=True)
+_SPARED = _entity("Kenya", "to", excluded=True)
+
+
+@pytest.mark.parametrize(
+    ("entities", "open_roles", "kept", "opened"),
+    [
+        pytest.param([_entity("all countries", members=True)], None, [], None, id="every-place"),
+        pytest.param([_entity("countries", members=True)], None, [], None, id="no-quantifier"),
+        pytest.param(
+            [_entity("all countries", "from", members=True)], None, [], ["origin"], id="from-each"
+        ),
+        pytest.param(
+            [_entity("every donor", "from", members=True), _entity("all countries", "to")],
+            None,
+            [],
+            ["origin"],
+            id="one-figure-opens-no-side",
+        ),
+        pytest.param([_entity("world")], ["destination"], [], ["destination"], id="world-sideless"),
+        pytest.param([_entity("World", members=True)], None, [], None, id="world-by-country"),
+        pytest.param([_entity("World")], None, ["World"], None, id="world-total"),
+        pytest.param(
+            [_entity("World", "to")], ["origin"], ["World"], ["origin"], id="world-on-its-side"
+        ),
+        pytest.param(
+            [_entity("all low income countries", members=True)],
+            None,
+            ["all low income countries"],
+            None,
+            id="narrowed",
+        ),
+        pytest.param(
+            [_KENYA_ROW, _entity("all countries", members=True)],
+            None,
+            ["Kenya", "all countries"],
+            None,
+            id="beside-a-place",
+        ),
+        pytest.param(
+            [_entity("all countries", "to", members=True), _SPARED],
+            None,
+            ["Kenya"],
+            ["destination"],
+            id="less-an-excluded-place",
+        ),
+    ],
+)
+def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, kept, opened) -> None:
+    """The parser posts the words of a question about every country, or the World, as an
+    entity on some wordings and only the part's members on others. Both read as the open
+    scope; the World of one figure, a narrowed set and a set beside a place stay."""
+    request = _request(
+        "GDP", {"variable_text": "GDP", "entities": entities, "open_roles": open_roles}
+    )
+    answers = {entity["text"]: Resolved(_COUNTRY) for entity in entities}
+    (part,) = _read(request, _Resolver(answers))
+    assert [entity.text for entity in part.entities or ()] == kept
+    assert part.open_roles == opened
+    assert part.variable_text == "GDP"
+
+
 def test_an_excluded_party_class_stays_an_entity() -> None:
     """A party class the query leaves out keeps its row, so the exclusion reads it as a
     stretch (`parsed_fields.parsed_exclusions`); it never joins the measure as a term."""

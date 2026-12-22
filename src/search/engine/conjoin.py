@@ -953,6 +953,7 @@ def _status_part(
         reading_facts=region.unpublished_whole_facts,
         request_words=region.entity_words is not None,
         source_code_refusal=region.source_code_refusal,
+        members_in_words=region.members_in_words,
     )
 
 
