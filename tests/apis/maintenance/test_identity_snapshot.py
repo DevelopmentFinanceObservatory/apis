@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from unittest.mock import MagicMock
@@ -12,7 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from dfo_apis.maintenance import identity_snapshot
-from dfo_apis.maintenance.identity_parts import SOURCES, read_part
+from dfo_apis.maintenance.identity_parts import EXPECTED_TABLES, SOURCES, read_part
 from dfo_apis.maintenance.identity_snapshot import (
     DATASETS_SOURCES,
     PRESENTATION_SOURCES,
@@ -66,15 +67,19 @@ class _EmptyStore:
         sources = DATASETS_SOURCES if schema == "datasets" else PRESENTATION_SOURCES
         names = {f"{schema}.{column}" for source in sources for column in source.columns}
         names |= {name for name in UNREAD if name.startswith(f"{schema}.")}
+        types = dict.fromkeys(names, "text")
+        types |= {f"{table}.n": "bigint" for table in EXPECTED_TABLES if table.startswith(schema)}
         self.columns: list[Mapping[str, object]] = [
             {
                 "schema_name": schema,
                 "table_name": table,
                 "column_name": column,
-                "type_name": "text",
+                "type_name": type_name,
                 "granted": True,
             }
-            for _, table, column in (name.split(".") for name in sorted(names))
+            for (_, table, column), type_name in (
+                (name.split("."), type_name) for name, type_name in sorted(types.items())
+            )
         ]
 
     @contextmanager
@@ -189,6 +194,26 @@ def test_bucket_records_of_every_layout_are_read_and_a_deleted_one_keeps_the_ids
     assert (frames.ids, frames.versions) == ((_OTHER,), (f"{_OTHER}@{_CV}", f"{_OTHER}@{_HELD}"))
     assert part.trailer.text_ids["ai_bucket.frames/"].unextracted == ()
     assert part.trailer.unextracted_versions == (f"{_OTHER}@{_HELD}", f"{_GONE}@{_CV}")
+
+
+def test_a_mint_record_with_a_damaged_pair_is_counted_and_the_run_goes_on():
+    pair = {"spec_id": _SPEC, "content_version": _CV}
+    options = {"columns": ["party_kind"]}
+    part, _, _ = _collect(
+        {
+            f"mints/v5/{at}.json": _json(
+                {"frame": pair, "dataset": pair | damaged, "options": options}
+            )
+            for at, damaged in enumerate(({"spec_id": [_SPEC]}, {"content_version": {"v": _CV}}))
+        }
+    )
+
+    assert part.trailer.other_ids == {"mint_records": 1}
+    assert part.trailer.counts["mint_records"] == 4
+    assert Counter((line.content_version, line.version_dropped) for line in part.references) == {
+        (_CV, None): 2,
+        (None, True): 1,
+    }
 
 
 def test_an_object_outside_the_declared_prefixes_stops_the_run_by_prefix():
