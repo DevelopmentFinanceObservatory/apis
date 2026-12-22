@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from dfo_apis.presentation.shares import mapped_titles
+from dfo_apis.presentation.shares import mapped_titles, withdrawn_cards
 from dfo_apis.stores.database.definition_rows import DeadlinePassed
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -127,3 +127,18 @@ def test_a_payload_that_does_not_come_back_costs_its_page_the_title(monkeypatch)
     store = _store(_Connection(missing={"share1"}))
 
     assert mapped_titles._without_title(_SHARES, presentation=store, datasets=store) == {"page1"}
+
+
+def test_a_page_with_words_is_known_by_its_first_entry_that_has_them(monkeypatch):
+    """The page with its notices is a second copy of it, so the search for words builds none."""
+    replaced = []
+    message = withdrawn_cards._wordless_message
+    monkeypatch.setattr(
+        withdrawn_cards,
+        "_wordless_message",
+        lambda each, suggested: replaced.append(each) or message(each, suggested),
+    )
+    page = {"messages": [{"role": "user", "text": "Hi"}, *({"role": "bot", "text": "Hi"},) * 3]}
+
+    assert withdrawn_cards.read_payload(page, kind="conversation").worded
+    assert replaced == page["messages"][:2]

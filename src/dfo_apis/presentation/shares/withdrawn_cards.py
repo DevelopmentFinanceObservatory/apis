@@ -68,6 +68,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
+from itertools import zip_longest
 from typing import Any, cast
 
 from dfo_apis.presentation.store.shares import (
@@ -133,6 +134,7 @@ _CARD_TEXTS = ("titles", "notes")
 _WITHDRAWN_TITLE = "Card withdrawn"
 _WITHDRAWN_BODY = "The data behind this card was withdrawn, so the card is no longer shown."
 
+_ABSENT = object()
 _WITHHELD_TITLE = "Text withheld"
 _WITHHELD_TEXT = "This text was withheld because data behind it was withdrawn."
 
@@ -300,7 +302,7 @@ def read_payload(payload: object, *, kind: ShareKind, title: str | None = None) 
                 if not _names_frame(widget) and _keeps_values(widget):
                     untied[index] = _component_revision(widget)
         rest["widgets"] = other
-    worded = kind != "search" and _wordless(payload) != payload
+    worded = kind != "search" and _has_words(payload)
     return PayloadReading(
         cards=cards,
         loose=_references(rest, whole=True),
@@ -341,23 +343,39 @@ def _names_frame(widget: Mapping[str, object]) -> bool:
 
 def _wordless(page: Mapping[str, object]) -> dict[str, object]:
     """`page` with a notice in place of every text the assistant wrote, or may have written."""
-    held = dict(page)
+    return {**page, **{name: list(entries) for name, entries in _with_notices(page).items()}}
+
+
+def _has_words(page: Mapping[str, object]) -> bool:
+    """Whether `_wordless` changes `page`. It compares one entry at a time and builds no second
+    page, which can take several times the memory of the first."""
+    return any(
+        not isinstance(stored := page[name], list)
+        or any(old != new for old, new in zip_longest(stored, entries, fillvalue=_ABSENT))
+        for name, entries in _with_notices(page).items()
+    )
+
+
+def _with_notices(page: Mapping[str, object]) -> dict[str, Iterator[object]]:
+    """The entries of each part of `page` that can have the assistant's words, each entry made when
+    it is asked for, with a notice in place of those words."""
+    held: dict[str, Iterator[object]] = {}
     suggested = _suggestions(page)
     if messages := page.get("messages"):
-        held["messages"] = (
-            [_wordless_message(each, suggested) for each in messages]
-            if isinstance(messages, list)
-            else []
-        )
+        listed = messages if isinstance(messages, list) else []
+        held["messages"] = (_wordless_message(each, suggested) for each in listed)
     if activity := page.get("activity"):
-        held["activity"] = [_wordless_entry(each, suggested) for each in _mappings(activity)]
+        listed = activity if isinstance(activity, list) else []
+        held["activity"] = (
+            _wordless_entry(each, suggested) for each in listed if isinstance(each, Mapping)
+        )
     if isinstance(widgets := page.get("widgets"), list):
-        held["widgets"] = [
+        held["widgets"] = (
             {**widget, "title": _WITHHELD_TITLE, "body": _WITHHELD_TEXT}
             if isinstance(widget, Mapping) and widget.get("kind") == "text"
             else widget
             for widget in widgets
-        ]
+        )
     return held
 
 

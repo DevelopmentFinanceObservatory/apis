@@ -52,9 +52,9 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 _PAYLOAD_BYTES = 10 * 1024 * 1024
 
 # How many batches an instance holds in memory, for lists and for the read of one page together. In
-# Python a batch of rows of figures takes about 100 MB, and one payload at `MAX_SHARE_PAYLOAD_BYTES`
-# made only of small objects about 290 MB, so two take at most about 600 MB. A batch outlives its
-# connection, so the pool does not limit them.
+# Python a batch of rows of figures takes about 100 MB. One payload at `MAX_SHARE_PAYLOAD_BYTES` made
+# only of small objects takes about 250 MB, and up to 520 MB while it is searched, so two take at
+# most about 1 GB. A batch outlives its connection, so the pool does not limit them.
 _BATCHES_HELD = threading.BoundedSemaphore(2)
 
 _QUERY_CANCELED = "57014"
