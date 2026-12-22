@@ -148,6 +148,8 @@ gh workflow run deploy-v2.yml --repo DevelopmentFinanceObservatory/apis --ref v2
 
 The run takes its workflow and scripts from the tip and builds the target. The serving image runs the compatibility check against the target before the build, again right before the target's apis revision is staged, and a third time after the warm probe, before the worker, the maintenance job and traffic move. The run applies no migration and runs no migration job of the target, so the store keeps the newer schema, and the target's app, worker and maintenance tasks run on it. A run that fails or is cancelled before traffic moves returns every job it moved, and a moved worker, to the serving image.
 
+Before a rollback of the apis service, dispatched or by hand, to an image without `GET /internal/refresh`, remove the liveness probe that calls it, as [deploy/graph-release.md](graph-release.md) describes. The probe otherwise gets a 404 and Cloud Run keeps restarting the target's instances.
+
 A rollback points the scheduled origin catalogue job at the target's image after traffic moves, and the workflow pauses no schedule. The job's build identity covers its own code (`JOB_MODULES` in `packages/dfo-data-tools/src/dfo_data_tools/indexes/origin_catalogue/build/job_identity.py`), so on the target's image it computes another identity and builds on its next tick, reading the graph the service reads. A build that image refuses is built and refused again on every tick. So pause the trigger before every apis rollback, dispatched or by hand, and check that `describe` prints `PAUSED`:
 
 ```sh
@@ -400,7 +402,7 @@ Manual deployments trigger via `workflow_dispatch` in GitHub Actions and always 
 dispatched commit, whether or not it's already live, since dispatch exists to force a redeploy
 (to re-run the migration jobs, for instance, or to roll back). Roll back by dispatching the older
 commit rather than by moving traffic in the Cloud Run console: dispatch also points the
-scheduled origin catalogue, graph release and search catalogue jobs at that commit's image, so the scheduled runs keep its format roots current (see [deploy/origin-catalogue.md](origin-catalogue.md), [deploy/graph-release.md](graph-release.md) and [deploy/search-catalogue.md](search-catalogue.md)). An image older than `4be674b7d` cannot open a graph release; [deploy/graph-release.md](graph-release.md) gives the rollback floor and the environment older images read.
+scheduled origin catalogue, graph release and search catalogue jobs at that commit's image, so the scheduled runs keep its format roots current (see [deploy/origin-catalogue.md](origin-catalogue.md), [deploy/graph-release.md](graph-release.md) and [deploy/search-catalogue.md](search-catalogue.md)). An image older than `4be674b7d` cannot open a graph release; [deploy/graph-release.md](graph-release.md) gives the rollback floor, the environment older images read, and the liveness probe to remove before a rollback to an image without `GET /internal/refresh`.
 
 ### Frame1 conversion before the decode cap
 
