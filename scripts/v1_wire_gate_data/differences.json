@@ -183,6 +183,128 @@
    "why": "GET /codes/{code} answers 200 for the two codes the Presentation registry adds; the registry only grows, and no path at default settings emits either code."
   },
   {
+   "pointer": "/probe/code-not-found/0/body/mappings",
+   "base": [
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "platform.any",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.write",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.render",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.shares",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_read",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_data",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "datasets.export_link",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema_node",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema",
+     "http_status": 404
+    }
+   ],
+   "head": [
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "platform.any",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.write",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.render",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.shares",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_read",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "presentation.component_data",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "datasets.export_link",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema_node",
+     "http_status": 404
+    },
+    {
+     "channel": "problem_details",
+     "doors": null,
+     "endpoint": "graph.schema",
+     "http_status": 404
+    },
+    {
+     "channel": "mcp_refusal",
+     "doors": null,
+     "endpoint": "mcp.tools",
+     "http_status": null
+    }
+   ],
+   "why": "GET /codes/{code} answers a registry entry with its mappings, and the registry lists the MCP tool channel (`mcp.tools`) for `not_found`; an entry's mappings only grow, and every mapping the base serves stays."
+  },
+  {
    "pointer": "/probe/presentation-capabilities-delete/0/body/capability_version",
    "base": "pres_946fbe691d6a35aa",
    "head": "pres_dc8b19fe76ee9a5a",
