@@ -493,7 +493,7 @@ class _RaiseOnAny:
         raise GraphInfraError("FakeGraph(raise=True): simulated transport error")
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
-        raise GraphInfraError("FakeGraph(raise=True): simulated transport error")
+        raise GraphReadFailure("FakeGraph(raise=True): simulated transport error")
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         raise GraphInfraError("FakeGraph(raise=True): simulated transport error")

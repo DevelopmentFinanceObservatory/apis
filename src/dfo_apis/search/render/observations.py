@@ -47,7 +47,6 @@ from dfo_apis.search.models.terms.vocab import (
     PreviewOrder,
 )
 from dfo_apis.search.render.phrases.labels import humanize_ref, join_labels
-from dfo_apis.search.runtime.errors import READ_DEADLINE_ERRORS, GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.text.blocks import documentation_link
@@ -572,7 +571,7 @@ def _read_labels(
     try:
         if label_dcids:
             labels = label_source.node_labels_batch(label_dcids)
-    except (*READ_DEADLINE_ERRORS, GraphReadError, GraphInfraError):
+    except (TimeoutError, GraphReadError):
         logger.warning(
             "Label read failed for %d nodes of an observation preview; showing their dcids",
             len(label_dcids),
