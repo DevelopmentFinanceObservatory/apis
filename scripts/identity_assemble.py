@@ -34,16 +34,27 @@ with the count of its distinct ids and versions, and the run prints a line for e
 - `identity_v2_versions`: see the refusal of a version below.
 - `definitions_withheld`: the ids whose definition a collector withheld, and apart from them those
   that no part defines (`undefined`), which the rehearsal holds.
+- `gone_objects`: the records of `ai`'s bucket that were listed and then missing at their read,
+  with the ids and versions in their names. No lifecycle rule deletes from that bucket.
+- `absent`: the sources whose table the database lacks, with the known reason
+  (`identity_parts.CAN_BE_ABSENT`).
+
+The summary also names the stores that no collector reads (`not_read`), and the run prints a line
+for each.
 
 A reference to an id recorded at identity version 2 is left out, since it needs no import, and
 the inventory counts what is left. The summary printed at the end counts what was left out, the
-retired collections, the bucket objects gone before their read, the columns not searched with the
+retired collections, the bucket objects, the columns not searched with the
 reason of each, and each accepted id with the columns it was found in.
 
 The run refuses, writes nothing and exits 1 when:
 
 - a part does not fit the format, was cut short, or differs from its own counts,
 - a source has no count, or two parts count it,
+- a part states a source absent that is none of `identity_parts.CAN_BE_ABSENT`, or lists its table,
+- a database or bucket of a part gives no reference, or gives ids of which the Datasets database
+  has recorded none. Both are what a collector pointed at the wrong one gives.
+  `--accept-store STORE.DATABASE` passes one, named as the refusal names it,
 - a part names another release than the packaged cutover taxonomy,
 - two references have one key,
 - a column's text holds an id that no reference of any part names. Find the key it is stored
@@ -86,6 +97,8 @@ from pydantic import ValidationError
 import dfo_apis.stores.specs.runtime as identity_runtime
 from dfo_apis.datasets.identities.id_map import names_bare_id
 from dfo_apis.maintenance.identity_parts import (
+    CAN_BE_ABSENT,
+    NOT_READ,
     REQUIRED_SOURCES,
     UNGRANTED,
     Part,
@@ -101,6 +114,8 @@ _VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _MINTING = ("groupby", "without_party_totals")
 """The options that make another dataset version."""
 _DEFINITION_SOURCES = ("spec_definition", "definition_row")
+_RECORDING_SOURCES = frozenset({"spec_registry", "definition_row", "version_records", "v2_version"})
+"""The sources of the Datasets database that record an id when apis defines or builds it."""
 _RENDERING_SOURCES = ("rendering_name", "version_records", "v2_version", "mint_records")
 """The sources that say what a pair is rendered as, in the order they are asked. A later one is
 asked when the earlier ones do not name the pair or do not know its options. The computed names of
@@ -118,6 +133,7 @@ def assemble(
     accept_other_ids: Mapping[str, int] | None = None,
     accept_options_unknown: int = 0,
     accept_ungranted: Collection[str] = (),
+    accept_stores: Collection[str] = (),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The snapshot document of `parts` and a summary of what it holds. The taxonomies are in the
     packaged files' form.
@@ -217,6 +233,7 @@ def assemble(
             "each is recorded at identity version 2, so nothing needs an import and no snapshot is "
             "written"
         )
+    accepted_stores = _check_stores(parts, accepted=accept_stores)
     document = {
         "release": release,
         "taxonomy": taxonomy,
@@ -236,9 +253,6 @@ def assemble(
         },
         "other_ids": other_ids,
         "defined_outside_registry": _outside_registry(kept, definitions, registered),
-        "absent": {
-            source: reason for part in parts for source, reason in part.trailer.absent.items()
-        },
         "without_definition": sum(
             reference["definition"] is None and reference["spec_id"].startswith("spec_")
             for reference in references
@@ -250,6 +264,7 @@ def assemble(
         },
         "no_bare_reference": _no_bare_reference(references),
         "versions_dropped": sum(line.version_dropped is True for line in kept),
+        "accepted_stores": accepted_stores,
         "accepted_unextracted": accepted,
         "accepted_unextracted_versions": accepted_versions,
         "reported_without_stopping": {
@@ -265,7 +280,10 @@ def assemble(
                 "versions": identity_v2_versions,
             },
             "definitions_withheld": _withheld(parts, definitions, identity_v2=identity_v2),
+            "gone_objects": _gone_objects(parts),
+            "absent": _absent(parts),
         },
+        "not_read": dict(NOT_READ),
         "objects": {
             f"{part.header.store}.{prefix}": stated.model_dump()
             for part in parts
@@ -439,6 +457,63 @@ def _withheld(
     return {"count": len(ids), "ids": sorted(ids), "undefined": sorted(ids - set(definitions))}
 
 
+def _gone_objects(parts: Sequence[Part]) -> dict[str, Any]:
+    """How many bucket objects were gone before their read, and the ids and versions in their
+    names."""
+    objects = [stated for part in parts for stated in part.trailer.objects.values()]
+    return {
+        "count": sum(stated.gone for stated in objects),
+        "ids": sorted({spec_id for stated in objects for spec_id in stated.gone_ids}),
+        "versions": sorted({version for stated in objects for version in stated.gone_versions}),
+    }
+
+
+def _absent(parts: Sequence[Part]) -> dict[str, Any]:
+    """The absent sources, each with the reason `CAN_BE_ABSENT` knows."""
+    absent = sorted(source for part in parts for source in part.trailer.absent)
+    return {
+        "count": len(absent),
+        "sources": {source: CAN_BE_ABSENT[source][1] for source in absent},
+    }
+
+
+def unmatched_stores(parts: Sequence[Part]) -> dict[str, str]:
+    """Why each database or bucket of the parts, as `store.database`, could be the wrong one: no
+    reference comes from it, or the Datasets database has recorded none of its ids."""
+    recorded = {
+        line.spec_id
+        for part in parts
+        for line in part.references
+        if line.source in _RECORDING_SOURCES
+    }.union(*(part.identity_v2 for part in parts))
+    unmatched: dict[str, str] = {}
+    for part in parts:
+        databases: dict[str, set[str]] = {}
+        for column, stated in part.trailer.columns.items():
+            databases.setdefault(column.partition(".")[0], set()).update(stated.sources)
+        for database, sources in databases.items():
+            ids = {line.spec_id for line in part.references if line.source in sources}
+            name = f"{part.header.store}.{database}"
+            if sources and not ids:
+                unmatched[name] = "no reference"
+            elif ids and not sources & _RECORDING_SOURCES and not ids & recorded:
+                unmatched[name] = f"{len(ids)} ids, none recorded in the Datasets database"
+    return dict(sorted(unmatched.items()))
+
+
+def _check_stores(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
+    """The accepted databases and buckets, each with what made it need an acceptance."""
+    unmatched = unmatched_stores(parts)
+    if left := {name: unmatched[name] for name in unmatched if name not in accepted}:
+        raise PartRefused(
+            f"databases or buckets that could be the wrong ones: {left}. Check what each collector "
+            "was pointed at. --accept-store STORE.DATABASE passes one that is right"
+        )
+    if unused := sorted(set(accepted) - unmatched.keys()):
+        raise PartRefused(f"accepted stores that need no acceptance: {unused}")
+    return unmatched
+
+
 def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
     """The reason of each column a collector's role could not read, as `store.column`."""
     reasons = {
@@ -482,6 +557,8 @@ _IN_WORDS = {
     "usage_log": "ids and versions that no reference names in the website's usage log",
     "identity_v2_versions": "versions passed as those of identity version 2 datasets",
     "definitions_withheld": "ids whose definition a collector withheld",
+    "gone_objects": "bucket records deleted between their listing and their read",
+    "absent": "sources whose table the database lacks",
 }
 
 
@@ -553,6 +630,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="STORE.COLUMN",
         help="a column a collector had no grant to read, as the refusal names it; repeat per column",
     )
+    parser.add_argument(
+        "--accept-store",
+        action="append",
+        default=[],
+        metavar="STORE.DATABASE",
+        help="a database or bucket that gives no reference or no id apis has recorded, as the "
+        "refusal names it; repeat per store",
+    )
     args = parser.parse_args(argv)
     cutover, working = identity_runtime.TAXONOMY_FILES
     try:
@@ -570,6 +655,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             accept_other_ids=dict(args.accept_other_ids),
             accept_options_unknown=args.accept_options_unknown,
             accept_ungranted=args.accept_ungranted,
+            accept_stores=args.accept_store,
         )
         Snapshot.model_validate(document)
     except PartRefused as exc:
@@ -587,6 +673,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     for line in _reported(summary["reported_without_stopping"]):
         print(line, file=sys.stderr)
+    for store, holds in summary["not_read"].items():
+        print(f"not read: {store}, {holds}", file=sys.stderr)
     return 0
 
 

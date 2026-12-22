@@ -492,7 +492,7 @@ The run withdraws the version and every version derived from it in one transacti
 
 ### Identity map
 
-The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts.
+The rehearsal reads one snapshot of every version 1 reference the services store. `admin collect-identity-references --ai-bucket BUCKET --out PATH` writes the part that the Datasets and Presentation databases and `ai`'s frame bucket hold, and reads both databases without writing to either. It stops on a column that `src/dfo_apis/maintenance/identity_snapshot.py` neither reads nor excuses, and names it: declare the column there, then run again. It also stops on a table outside the `datasets` and `presentation` schemas, and on a declared column its role has no grant on, except those of the two migration tables. In the bucket it stops on an object outside the prefixes that file declares, and names the prefix. `ai` and the website each write a part of their own database. `src/dfo_apis/maintenance/identity_parts.py` defines the part format and lists the sources each service counts.
 
 Use one apis commit for the release label, the apis collector, the assembler and the rehearsal: the commit of the image that will run `admin load-id-map`, which refuses a rehearsal made under another cutover taxonomy. That is the image `JOB_DATASETS_MAINTENANCE` holds, and its config names the commit as `DFO_BUILD_COMMIT`. In an apis checkout, with the environment's values for the variables:
 
@@ -520,7 +520,7 @@ RUN="identity-$(date -u +%Y%m%dT%H%M%SZ)"
 gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" --region="$REGION" --project="$PROJECT_ID" --wait \
   --args=admin,collect-identity-references,--ai-bucket=$AI_BUCKET,--out=gs://$DATASETS_ARTIFACT_BUCKET_WORKING/maintenance-inputs/$RUN/apis.jsonl
 gcloud run jobs execute "$SERVICE_AI-cited-frames-export" --region="$REGION" --project="$PROJECT_ID" --wait \
-  --args=-m,harness.identity_references_export,--release,$RELEASE,--out,gs://$AI_BUCKET/exports/$RUN/ai.jsonl
+  --args=-m,harness.identity_references_export,--release,$RELEASE,--out,gs://$AI_BUCKET/exports/identity-references/$RUN/ai.jsonl
 gcloud run jobs execute "$LIBRARY_SHARE_CHECK_JOB_WEBSITE" --region="$REGION" --project="$PROJECT_ID" --wait \
   --args=dist/collect-identity-references.cjs,--release,$RELEASE,--out,gs://$WEBSITE_BUCKET/$RUN/website.jsonl
 ```
@@ -542,13 +542,19 @@ uv run python -m scripts.identity_assemble apis.jsonl ai.jsonl website.jsonl --o
 
 The summary counts the references left out because their id is recorded at identity version 2, the references with no definition, the groupbys, and the retired collections. It lists the ids whose only definition is outside the registry, which `admin load-id-map` refuses as `source_missing`, and under `no_bare_reference` the ids that get no mapping because every reference to them is grouped, cut or of unknown options. `columns_not_searched` gives the reason of each column a collector's role could not read. The assembler refuses any but those of the apis and website migration tables, unless `--accept-ungranted STORE.COLUMN` passes it.
 
-Some findings do not stop the assembler. It lists them in the summary under `reported_without_stopping`, each with the count of its distinct ids and versions, and prints a line for each to stderr at the end. Read the lists whose count is not 0:
+Some findings do not stop the assembler. It lists them in the summary under `reported_without_stopping`, each with a count, and prints a line for each to stderr at the end. Read the lists whose count is not 0:
 
 - `cached_only`: what only a cached answer holds. The answers expire within 168 hours, and `latest_expiry` gives when the last one does.
 - `unnamed_frames`: the frame objects in `ai`'s bucket that no reference names. apis has no record of the id, or none of it at that version, so it cannot serve what the name states. An id or version that a column also holds unnamed still stops the assembler. This is no list of files to delete: a derived frame's object can hold the only copy of its op-spec.
 - `usage_log`: the ids and versions in the website's `event.props` that no reference names, and under `references` the number of ids in that column, repeats included. Nothing opens a dataset from an event.
 - `identity_v2_versions`: the versions that passed because the id before them is recorded at identity version 2, or because the version is one of another dataset at identity version 2. Check that each belongs to that id, since a text can put a version after another id.
 - `definitions_withheld`: the ids whose definition a collector left out because it could hold a person's words, without those recorded at identity version 2. `undefined` lists those of them that no part defines, which the rehearsal holds.
+- `gone_objects`: the mint and anchor records that were listed and then missing at their read, with the ids and versions in their names. No lifecycle rule deletes from `ai`'s frame bucket, so someone deleted them during the run. The name of an anchor record holds no id. An id or version in such a name that no reference names stops the assembler. Run the apis collector again when the count is not 0.
+- `absent`: the sources whose table the database lacks. Only the two retired collection tables and `ai`'s `plan_rewrite_backup` can be, and the assembler refuses any other.
+
+No collector reads `ai`'s definition bucket, `$PROJECT_ID-ai-definition-store`, which the summary names under `not_read`. It holds the definition of each dataset an `ai` search wrote, and its lifecycle rule deletes an object after 30 days. An id that only this bucket holds gets no mapping.
+
+The assembler refuses a database or bucket that gives no reference, and one whose ids the Datasets database has recorded none of, since a collector pointed at the wrong environment gives the same. The refusal names it as `STORE.DATABASE`, such as `apis.ai_bucket`. Check the collector's settings, and pass one that is right with `--accept-store STORE.DATABASE`.
 
 `ai`'s `plan_rewrite_backup.row` keeps the rows a rewrite replaced. In an environment converted to identity version 2 before the export, it still names the datasets the conversion refused, and those ids stay unmapped.
 

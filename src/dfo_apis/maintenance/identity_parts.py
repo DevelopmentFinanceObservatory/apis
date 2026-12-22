@@ -60,7 +60,8 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `other_ids`: how many name anything else that is no `spec_` or `ops_` id, such as a damaged id.
   The collector writes no line and no value for either, since the value can be any text. The
   assembler refuses the snapshot until the operator accepts each source's count.
-- `absent`: each source whose table is gone, with the evidence. Its count is 0. `ai` states
+- `absent`: each source whose table is gone, with the evidence. Its count is 0. Only a source of
+  `CAN_BE_ABSENT` can be, and `columns` must have no column of its table. `ai` states
   `plan_rewrite_backup.row` so, where no rewrite made that table.
 - `identity_v2` and `rendered`: the number of those lines. The part of another store leaves both
   out.
@@ -122,7 +123,9 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   `unextracted_versions` then leave out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
   it is refused. An id found there and nowhere else
   does not stop the assembler, which counts it.
-- `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read.
+- `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read, with
+  the ids and versions in the names of the gone ones. Those are in the prefix's `text_ids` and
+  `unextracted_versions` too, so one that no line names stops the assembler.
 - `read_at`: when the reads of each store began and ended. A database is read in one read-only
   repeatable-read transaction, after `SET LOCAL row_security = off`, so that a row policy makes a
   read fail and hides no row. No transaction covers a bucket, so its objects are read after the
@@ -206,6 +209,25 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
 )
 """Every place a version 1 reference is stored, by the service whose collector reads it. A
 snapshot needs a count of each (`REQUIRED_SOURCES`)."""
+
+CAN_BE_ABSENT: Mapping[str, tuple[str, str]] = MappingProxyType(
+    {
+        "collection_member": (
+            "collection_member",
+            "0021_drop_collections.sql drops datasets.collection_member",
+        ),
+        "collection_registry": (
+            "collection_registry",
+            "0021_drop_collections.sql drops datasets.collection_registry",
+        ),
+        "plan_rewrite_backup.row": (
+            "plan_rewrite_backup",
+            "ai's plan rewrite creates the table and plan_rewrite --drop-backup drops it",
+        ),
+    }
+)
+"""The sources whose table a database can lack, each with its table and the known reason. A part
+that states any other source absent is refused, and so is one whose columns include the table."""
 
 REQUIRED_SOURCES = frozenset(source for sources in SOURCES.values() for source in sources)
 
@@ -291,6 +313,16 @@ written and is then deleted, so no stored reference depends on it."""
 
 FRAME_OBJECTS = "ai_bucket.frames/"
 """The column that stands for the names of the frame objects in `ai`'s bucket."""
+
+NOT_READ: Mapping[str, str] = MappingProxyType(
+    {
+        "ai-definition-store": "ai's bucket of the definitions its searches wrote, one object per "
+        "dataset id. A lifecycle rule deletes each after 30 days. An id that only this bucket "
+        "holds gets no mapping",
+    }
+)
+"""The stores that hold ids and that no collector reads, by the end of the bucket's name after the
+project, with what each holds."""
 
 COLLECTION_ID_PATTERN = r"^col_[0-9a-zA-Z_]{1,64}$"
 """The id of a retired collection."""
@@ -467,6 +499,8 @@ class Objects(_Line):
 
     listed: int = Field(ge=0)
     gone: int = Field(ge=0)
+    gone_ids: tuple[SpecId, ...] = ()
+    gone_versions: tuple[VersionInText, ...] = ()
 
 
 class Trailer(_Line):
@@ -585,6 +619,17 @@ def _check_counts(part: Part, *, name: str) -> None:
         - sources
     ):
         raise PartRefused(f"{name} counts sources of another store: {sorted(foreign)}")
+    if refused := sorted(trailer.absent.keys() - (sources & CAN_BE_ABSENT.keys())):
+        raise PartRefused(
+            f"{name} states sources absent that every database has: {refused}. Check that the "
+            "collector read the right database, and that no migration renamed a table"
+        )
+    if present := sorted(
+        source
+        for source in trailer.absent
+        if any(f".{CAN_BE_ABSENT[source][0]}." in column for column in trailer.columns)
+    ):
+        raise PartRefused(f"{name} states sources absent whose table it lists: {present}")
     if nonzero := [source for source in trailer.absent if trailer.counts.get(source) != 0]:
         raise PartRefused(f"{name} counts rows of sources it states are gone: {sorted(nonzero)}")
     written = dict.fromkeys(sources, 0)
@@ -664,11 +709,13 @@ def _check_columns(part: Part, *, name: str) -> None:
 
 __all__ = [
     "CACHED_COLUMNS",
+    "CAN_BE_ABSENT",
     "COLLECTION_ID_PATTERN",
     "EXAMPLE",
     "FRAME_OBJECTS",
     "ID_IN_TEXT",
     "IN_TEXT",
+    "NOT_READ",
     "OPTION_NAMES",
     "PART_VERSION",
     "REQUIRED_SOURCES",

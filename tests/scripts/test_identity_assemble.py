@@ -11,9 +11,11 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.maintenance.identity_parts import (
+    CAN_BE_ABSENT,
     EXAMPLE,
     ID_IN_TEXT,
     IN_TEXT,
+    NOT_READ,
     SOURCES,
     UNGRANTED,
     Header,
@@ -28,7 +30,7 @@ from dfo_apis.maintenance.identity_parts import (
     split_match,
 )
 from dfo_apis.stores.specs.runtime import runtime_rules
-from scripts.identity_assemble import assemble, main
+from scripts.identity_assemble import assemble, main, unmatched_stores
 from scripts.identity_pilot import Snapshot, pilot
 
 _AT = datetime(2026, 1, 5, tzinfo=UTC)
@@ -133,7 +135,9 @@ WEBSITE = (line(7, "share_ref", _UNKNOWN),)
 
 
 def joined(*texts: str, **options: object):
+    """The join, with every store accepted that needs it unless `accept_stores` is given."""
     parts = [read_part(text.splitlines(), name=f"part {i}") for i, text in enumerate(texts)]
+    options.setdefault("accept_stores", unmatched_stores(parts))
     return assemble(parts, taxonomy=_TAXONOMY, working_taxonomy=_TAXONOMY, aliases={}, **options)
 
 
@@ -350,11 +354,13 @@ def test_the_command_prints_a_count_for_each_class_that_did_not_stop_it(tmp_path
         (tmp_path / name).write_text(text)
 
     paths = [str(tmp_path / name) for name in texts]
-    assert main([*paths, "--out", str(tmp_path / "snapshot.json")]) == 0
+    accepted = ("--accept-store", "ai.public", "--accept-store", "website.public")
+    assert main([*paths, "--out", str(tmp_path / "snapshot.json"), *accepted]) == 0
     captured = capsys.readouterr()
     classes = json.loads(captured.out)["reported_without_stopping"]
     lines = captured.err.splitlines()
-    assert len(lines) == len(classes)
+    assert len(lines) == len(classes) + len(NOT_READ)
+    assert all(any(store in line for line in lines) for store in NOT_READ)
     counts = {
         name: next(int(n) for n in re.findall(r"\b\d+\b", line))
         for name in classes
@@ -408,17 +414,69 @@ def test_withheld_definitions_are_listed_and_those_no_part_defines_apart():
     }
 
 
-@pytest.mark.parametrize("dropped", [False, True], ids=["row", "table-dropped"])
-def test_a_plan_rewrite_backup_is_a_source_that_can_be_absent(dropped):
-    source = "plan_rewrite_backup.row"
-    ai = (
-        part("ai", absent={source: "no such table"})
-        if dropped
-        else part("ai", line(5, source, _OLD))
-    )
-    document, summary = joined(part("apis", *APIS), ai, part("website"))
-    assert document["inventory"][source] == (0 if dropped else 1)
-    assert summary["absent"].keys() == ({source} if dropped else set())
+def _without(text: str, *sources: str) -> dict:
+    """The trailer of `text` with `sources` stated absent and no column of theirs."""
+    end = json.loads(text.splitlines()[-1])
+    for source in sources:
+        del end["columns"][f"public.{source}"], end["text_ids"][f"public.{source}"]
+    return end | {"absent": dict.fromkeys(sources, "gone")}
+
+
+def _with_trailer(text: str, end: dict) -> str:
+    return "\n".join([*text.splitlines()[:-1], json.dumps(end)])
+
+
+def test_a_source_is_absent_only_where_its_table_can_be():
+    apis, website = part("apis", *APIS), part("website", *WEBSITE)
+    ai = part("ai", *AI)
+    backup = "plan_rewrite_backup.row"
+    dropped = _without(ai, backup)
+    document, summary = joined(apis, _with_trailer(ai, dropped), website)
+    assert document["inventory"][backup] == 0
+    assert summary["reported_without_stopping"]["absent"] == {
+        "count": 1,
+        "sources": {backup: CAN_BE_ABSENT[backup][1]},
+    }
+
+    held = {"public.plan_rewrite_backup.id": {"treatment": "type", "reason": "bigint"}}
+    listed = dropped | {"columns": dropped["columns"] | held}
+    with pytest.raises(PartRefused, match="whose table it lists"):
+        joined(apis, _with_trailer(ai, listed), website)
+
+    empty = part("ai")
+    gone = _without(empty, *SOURCES["ai"])
+    gone |= {"columns": held, "schemas": ["public"]}
+    with pytest.raises(PartRefused, match=r"every database has: .*'turn_specs'"):
+        joined(apis, _with_trailer(empty, gone), website)
+
+
+@pytest.mark.parametrize(
+    ("ai", "reason"),
+    [
+        pytest.param((), "no reference", id="empty"),
+        pytest.param((line(5, "turn_specs", _UNKNOWN),), "1 ids, none recorded", id="other-ids"),
+    ],
+)
+def test_a_store_that_could_be_the_wrong_one_is_refused_until_accepted(ai, reason):
+    parts = (part("apis", *APIS), part("ai", *ai), part("website", line(7, "share_ref", _OLD)))
+    with pytest.raises(PartRefused, match=rf"wrong ones: {{'ai\.public': '{reason}"):
+        joined(*parts, accept_stores=())
+    _, summary = joined(*parts, accept_stores=["ai.public"])
+    assert summary["accepted_stores"].keys() == {"ai.public"}
+    with pytest.raises(PartRefused, match="need no acceptance"):
+        joined(*parts, accept_stores=["ai.public", "website.public"])
+
+
+def test_a_bucket_object_gone_before_its_read_is_reported_with_the_ids_of_its_name():
+    pair = f"{_OLD}@{_FRAME}"
+    gone = {"listed": 3, "gone": 2, "gone_ids": (_OLD,), "gone_versions": (pair,)}
+    apis = part("apis", *APIS, objects={"mints/": gone})
+    _, summary = joined(apis, part("ai"), part("website"))
+    assert summary["reported_without_stopping"]["gone_objects"] == {
+        "count": 2,
+        "ids": [_OLD],
+        "versions": [pair],
+    }
 
 
 def test_a_column_with_no_grant_passes_when_apis_is_known_to_lack_it_or_the_operator_accepts_it():

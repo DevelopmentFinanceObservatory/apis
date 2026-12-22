@@ -48,6 +48,7 @@ from dfo_apis.datasets.frames.frame_name import complete_rendering, frame_versio
 from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, recorded_mintings
 from dfo_apis.maintenance.identity_parts import (
     CACHED_COLUMNS,
+    CAN_BE_ABSENT,
     COLLECTION_ID_PATTERN,
     FRAME_OBJECTS,
     IN_TEXT,
@@ -309,10 +310,7 @@ DATASETS_SOURCES = (
 )
 
 ABSENT = MappingProxyType(
-    {
-        "collection_member": "0021_drop_collections.sql drops datasets.collection_member",
-        "collection_registry": "0021_drop_collections.sql drops datasets.collection_registry",
-    }
+    {source: CAN_BE_ABSENT[source][1] for source in ("collection_member", "collection_registry")}
 )
 """The Datasets sources whose table a migration dropped, by the evidence. No column of either is
 declared, so a database that has the table after all stops the run."""
@@ -614,6 +612,7 @@ search for ids. The live test compares the declared columns with a migrated data
 migration that adds a column fails it until the column is declared."""
 
 _MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
+_EXPORTS = ("exports/conversation-frames/", "exports/identity-references/")
 BUCKET_COLUMNS = MappingProxyType(
     {
         f"ai_bucket.{_MINTS}": Column(treatment="read", sources=("mint_records",)),
@@ -623,9 +622,18 @@ BUCKET_COLUMNS = MappingProxyType(
             reason="the names of frame objects, which are no record that apis serves an id from. The "
             "names are searched, and no frame is read",
         ),
+        **{
+            f"ai_bucket.{prefix}": Column(
+                treatment="unread",
+                reason="files an export of ai's database wrote, whose rows ai's part reads. The "
+                "names are searched, and no file is read",
+            )
+            for prefix in _EXPORTS
+        },
     }
 )
-"""The prefixes of `ai`'s frame bucket, accounted for as columns."""
+"""The prefixes of `ai`'s frame bucket, accounted for as columns. An object under any other stops
+the run."""
 
 
 class RecordObjects(Protocol):
@@ -1081,16 +1089,23 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
     A mint record is two references, each with the record's options: the dataset pair it was
     minted from, and the frame pair it names. An anchor record is one per root and per population.
     The count of mint references is two for each object listed and not gone, and that of anchors is
-    of the `spec_id` members in the bytes read. An object the bucket's lifecycle rule deletes
-    between the listing and its read is counted as gone (`Objects`).
+    of the `spec_id` members in the bytes read. No lifecycle rule deletes from this bucket, so a
+    record missing at its read was deleted by hand or replaced by a tombstone after the listing.
+    It is counted as gone (`Objects`), and the ids and versions in its name are kept. The name of
+    an anchor record holds none.
 
     Raises:
-        CollectionRefused: An object is not a record of its kind. The message names the object.
+        CollectionRefused: The bucket has an object outside the prefixes of `BUCKET_COLUMNS`, or an
+            object is not a record of its kind. The message names the prefix or the object.
     """
     collected.columns |= BUCKET_COLUMNS
     with collected.timed("ai_bucket"), ThreadPoolExecutor(BUCKET_READS) as reads:
+        listed = objects.names("")
+        if undeclared := _undeclared(listed):
+            raise CollectionRefused(f"bucket prefixes no source reads or excuses: {undeclared}")
         for source, prefix in (("mint_records", _MINTS), ("anchors", _ANCHORS)):
-            names = objects.names(prefix)
+            names = [name for name in listed if name.startswith(prefix)]
+            missing = _Found()
             found = collected.found.setdefault(f"ai_bucket.{prefix}", _Found())
             gone = members = 0
             for name, data in zip(
@@ -1098,6 +1113,8 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
             ):
                 if data is None:
                     gone += 1
+                    for searched in (found, missing):
+                        searched.add(_IN_TEXT.findall(name))
                     continue
                 record = _record(name, data)
                 found.add(_IN_TEXT.findall(data.decode(errors="replace")))
@@ -1116,15 +1133,43 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
                     options = _stated(stated)
                 for pair in pairs:
                     _note_pair(collected, source, pair, options)
-            collected.objects[prefix] = Objects(listed=len(names), gone=gone)
+            collected.objects[prefix] = Objects(
+                listed=len(names),
+                gone=gone,
+                gone_ids=tuple(sorted(missing.ids)),
+                gone_versions=tuple(sorted(missing.versions)),
+            )
             collected.counts[source] = (
                 2 * (len(names) - gone) if source == "mint_records" else members
             )
-        frames = objects.names(_FRAMES)
-        collected.objects[_FRAMES] = Objects(listed=len(frames), gone=0)
-        found = collected.found.setdefault(FRAME_OBJECTS, _Found())
-        for name in frames:
-            found.add(_IN_TEXT.findall(name))
+        for prefix in (_FRAMES, *_EXPORTS):
+            names = [name for name in listed if name.startswith(prefix)]
+            collected.objects[prefix] = Objects(listed=len(names), gone=0)
+            found = collected.found.setdefault(f"ai_bucket.{prefix}", _Found())
+            for name in names:
+                found.add(_IN_TEXT.findall(name))
+
+
+def _undeclared(names: Iterable[str]) -> dict[str, int]:
+    """How many of the objects `names` are outside every prefix of `BUCKET_COLUMNS`, by the
+    shortest prefix that no declared one is under. An object with no such prefix counts under an
+    empty one, since its name could hold any text."""
+    declared = tuple(column.removeprefix("ai_bucket.") for column in BUCKET_COLUMNS)
+    outside: Counter[str] = Counter()
+    for name in names:
+        if not name.startswith(declared):
+            ends = (match.end() for match in re.finditer("/", name))
+            outside[
+                next(
+                    (
+                        name[:end]
+                        for end in ends
+                        if not any(prefix.startswith(name[:end]) for prefix in declared)
+                    ),
+                    "",
+                )
+            ] += 1
+    return dict(sorted(outside.items()))
 
 
 def _read(objects: RecordObjects, name: str) -> bytes | None:
