@@ -75,7 +75,7 @@ from dfo_apis.search.models.terms.vocab import (
     Ordering,
     StatusLiteral,
 )
-from dfo_apis.search.reading.words.role_sets import GivingRole
+from dfo_apis.search.reading.words.role_sets import GivingRole, givers_noun
 from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
@@ -978,8 +978,7 @@ def with_dropped_open_roles(
     *,
     giving_role: GivingRole | None = None,
     every_place: bool = False,
-    givers_as_one: bool = False,
-    givers_in_doubt: bool = False,
+    each_giver: bool = False,
 ) -> RegionResult:
     """Return `region` warning `query_qualifier_dropped` for each of `open_axes`, the part's
     open roles and the sides opened by a whole population requested member by member
@@ -992,19 +991,14 @@ def with_dropped_open_roles(
     as for an operation over that axis (`with_runnable_operations`): the part warns and
     records a `breakdown_not_applied` departure, once per axis, so an axis a dropped
     operation already departs on raises nothing more. A subject-only answer declares no role
-    on any axis. Where the part asks for its givers by a word (`giving_role`,
-    `InterpretedPart.giving_role`), an answer over the places it names warns and departs for
-    that word: "government debt of Kenya by creditor" answers with Kenya's debt. So does one for
-    a part that names `every_place` (`InterpretedPart.every_place`): "GDP of all countries by
-    donor", or for the total over its givers (`InterpretedPart.givers_as_one`): "health spending
-    from all donors" answers with more than the donors' part. "Debt owed to all creditors" gets
-    no note, since a debt series is that total. A part whose question asks for its givers in both
-    ways (`InterpretedPart.givers_in_doubt`) warns. Another part that names no place refuses
-    (`_givers_refusal`), since "GDP by donor" would answer with every place, donor or not. Over an
-    index that declares no table's subjects (`_declares_subjects`), or where the places of some
-    of what `region` reads are the givers (`places_give`), that part warns too. An answer whose
-    places all are does neither. A side opened by no such
-    word raises nothing there: the places of "which countries receive the most remittances"
+    on any axis. Where the part asks for givers (`giving_role`, `InterpretedPart.giving_role`),
+    that answer covers places that are none of them, so it warns and departs for the word: "GDP
+    of the donors", "government debt of Kenya by creditor". It refuses (`_givers_refusal`) where
+    the part asks for each of them (`each_giver`, "GDP by donor") and names no place, its own or
+    `every_place` (`InterpretedPart.every_place`), unless the index declares no table's subjects
+    (`_declares_subjects`) or the places of some of what `region` reads are the givers
+    (`places_give`). An answer whose places all are does neither. A side opened for recipients
+    raises nothing there: the places of "which countries receive the most remittances"
     are the ones asked for. A candidate set departs or refuses only where every candidate
     declares no role. A result that answers nothing warns only for a bound axis. An axis every
     Spec binding it reads as a group's members (`_reads_members`) delivers the requested
@@ -1035,10 +1029,9 @@ def with_dropped_open_roles(
             warning = _undeclared_open_role_warning(axis)
             warnings.append(warning)
             departure_facts[warning_key(warning)] = breakdown_not_applied(axis, asked=None)
-    answers_as_one = givers_as_one and giving_role == "creditor"
     giving: set[GivingPlaces] = (
         {places_give(spec, giving_role) for spec in region.specs}
-        if giving_role is not None and not answers_as_one and marks_no_side(region)
+        if giving_role is not None and marks_no_side(region)
         else set()
     )
     if giving_role is not None and giving - {"all"}:
@@ -1048,8 +1041,8 @@ def with_dropped_open_roles(
             for dcids in spec.definition.identity.entities.values()
             for dcid in dcids
         }
-        named = places or every_place or givers_as_one or givers_in_doubt
-        if not named and giving == {"none"} and _declares_subjects():
+        alone = each_giver and not places and not every_place
+        if alone and giving == {"none"} and _declares_subjects():
             return _givers_refusal(region, giving_role)
         # Every place is several, though the Spec lists none.
         fact = givers_not_marked(giving_role, places=len(places) or (2 if every_place else 0))
@@ -1072,11 +1065,11 @@ type GivingPlaces = Literal["all", "some", "none"]
 
 def places_give(spec: Spec, role: GivingRole) -> GivingPlaces:
     """How much of `spec`, whose series declare no flow role, is about places that are `role`s.
-    Only donors are declared so: by each dataset it is served from
+    Only donors, or providers, are declared so: by each dataset it is served from
     (`DatasetDeclaration.subject_axis`: DAC1's GNI is the donors'), by its UN series
     (`declared_side`: climate finance provided), or by a group it reads that a dataset
     publishes as a provider ("DAC countries")."""
-    if role != "donor":
+    if role not in ("donor", "provider"):
         return "none"
     index = get_index()
     shape = spec.definition.identity.shape
@@ -1128,7 +1121,7 @@ def _givers_refusal(region: RegionResult, giving_role: GivingRole) -> RegionResu
         separate=region.separate,
         degraded=region.degraded or region.search_unfinished,
         llm_usage=region.llm_usage,
-        unmarked_givers=f"{giving_role}s",
+        unmarked_givers=givers_noun(giving_role),
     )
 
 

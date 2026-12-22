@@ -6,8 +6,9 @@ import pytest
 
 from dfo_apis.search.reading.words.role_sets import (
     asks_for_all,
-    giver_wordings,
-    giving_role,
+    asks_for_each,
+    asks_for_givers,
+    giver_word,
     names_every_place,
 )
 
@@ -34,37 +35,43 @@ from dfo_apis.search.reading.words.role_sets import (
     ],
 )
 def test_a_closed_form_names_the_role_the_question_uses(query, role):
-    assert giving_role(query) == role
+    assert asks_for_givers(query)
+    assert giver_word(query) == role
 
 
 @pytest.mark.parametrize(
-    "query",
+    ("query", "role"),
     [
-        "GDP by country of origin",
-        # The receiving side, and the other words for a giver.
-        "remittances by recipient",
-        "health expenditure by provider",
-        "exports by exporter",
-        "loans of each lender",
-        # A rate over people.
-        "blood donations per donor",
-        "coût par donateur",
-        # A ranking has its own note.
-        "top 10 donors by GDP",
-        # A word that narrows the set, leaves it out, or makes a compound of it.
-        "bilateral donors' GDP",
-        "GDP excluding donors' GDP",
-        "GDP by donor type",
-        "GDP by non-donor",
-        "GDP of each creditor of Ghana",
-        "GDP of the donor country",
-        "GDP funded by donors",
-        "Donors Forum GDP",
-        "do all donors report GDP",
+        ("GDP of the donors", "donor"),
+        ("top 10 donors by GDP", "donor"),
+        ("which creditor has the highest GDP", "creditor"),
+        ("GDP by donor type", "donor"),
+        ("bilateral donors' GDP", "donor"),
+        ("health expenditure for a provider", "provider"),
+        ("coût par donateur", "donor"),
+        ("GDP by country of origin", None),
+        ("remittances by recipient", None),
+        ("exports by exporter", None),
     ],
 )
-def test_a_role_word_outside_the_closed_forms_names_none(query):
-    assert giving_role(query) is None
+def test_a_word_for_givers_is_read_outside_the_closed_forms(query, role):
+    """The word is enough for the note, and none of these refuses or leaves the measure."""
+    assert giver_word(query) == role
+    assert not asks_for_givers(query)
+    assert not asks_for_each(query)
+
+
+@pytest.mark.parametrize(
+    ("query", "measure", "role"),
+    [
+        ("debt by creditor and GDP by donor", "GDP", "donor"),
+        ("debt by creditor and GDP by donor", "debt", "creditor"),
+        ("debt by creditor and donors' GDP", "GDP", "donor"),
+        ("debt by creditor and GDP by donor", "size of the economy", "creditor"),
+    ],
+)
+def test_a_measure_is_asked_for_by_the_giver_word_beside_it(query, measure, role):
+    assert giver_word(query, after=measure) == role
 
 
 @pytest.mark.parametrize(
@@ -86,24 +93,27 @@ def test_a_phrase_for_all_givers_is_met_by_their_total(phrase, for_all):
 
 
 @pytest.mark.parametrize(
-    ("query", "ways"),
+    ("query", "phrase", "each"),
     [
-        ("health spending from all donors", {"whole"}),
-        ("health spending from all the donors", {"whole"}),
-        ("government debt owed to all creditors in 2020", {"whole"}),
-        ("GDP by all donor countries", {"whole"}),
-        ("GDP of all donors", {"each"}),
-        ("GDP of all the donors", {"each"}),
-        ("all donors' GDP", {"each"}),
-        ("GDP from all donors' reports", {"each"}),
-        ("GDP, all donors", {"each"}),
-        ("aid from every donor", {"each"}),
-        ("aid from all donors, by donor", {"each", "whole"}),
-        ("aid from all recipients", set()),
+        ("health spending from all the donors", None, False),
+        ("government debt owed to all creditors in 2020", None, False),
+        ("GDP by all donor countries", None, False),
+        ("GDP of all the donors", None, True),
+        ("GDP from all donors' reports", None, True),
+        ("GDP, all donors", None, True),
+        ("aid from every donor", None, True),
+        ("aid from all donors, by donor", None, False),
+        ("aid from every recipient", None, False),
+        ("loans of each lender", None, False),
+        # The phrase leaves out the word before it, which the question holds.
+        ("GDP and aid from all donors", "all donors", False),
+        ("GDP of all donors and aid from all donors", "all donors", False),
+        ("GDP of all donors and aid from all donors", "of all donors", True),
+        ("GDP by donor", "all donors", True),
     ],
 )
-def test_givers_after_the_word_for_their_side_are_asked_for_as_one(query, ways):
-    assert giver_wordings(query) == ways
+def test_only_a_figure_of_each_giver_is_asked_for_alone(query, phrase, each):
+    assert asks_for_each(query, phrase=phrase) is each
 
 
 @pytest.mark.parametrize(
@@ -117,6 +127,14 @@ def test_givers_after_the_word_for_their_side_are_asked_for_as_one(query, ways):
         ("government debt across countries by creditor", True),
         ("which countries have the highest debt by creditor", True),
         ("GDP worldwide by donor", True),
+        ("GDP by donor worldwide", True),
+        ("debt of every economy by creditor", True),
+        ("size of the economy by donor", False),
+        ("government debt by debtor and creditor", True),
+        ("debt of all the borrowers by creditor", True),
+        ("debt by creditor and debtor", True),
+        ("aid to the recipient by donor", False),
+        ("GDP in place by donor", False),
         ("GDP of every recipient country by donor", True),
         ("World Bank lending by donor", False),
         ("GDP of donors' countries", False),

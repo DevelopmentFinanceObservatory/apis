@@ -86,7 +86,7 @@ from dfo_apis.search.models.terms.vocab import (
     OperationVerb,
     PartyClass,
 )
-from dfo_apis.search.reading.words.role_sets import GivingRole
+from dfo_apis.search.reading.words.role_sets import GivingRole, givers_noun
 from dfo_apis.search.render.facts.departure_fact import (
     DepartureFact,
     SummedCode,
@@ -297,13 +297,13 @@ def breakdown_not_applied(over: RoleAxis, *, asked: str | None) -> DepartureFact
 
 
 def givers_not_marked(role: GivingRole, *, places: int) -> DepartureFact:
-    """The donors or creditors the request asked for by `role`, answered by a series that
+    """The givers the request asked for by `role`, answered by a series that
     declares no role and names `places` places. The place slot clears it where that is none; a
     named place is the request's own, which no edit drops."""
     return DepartureFact(
         code="breakdown_not_applied",
         binding_ref=None if places else WHERE_REF,
-        asked=f"{role}s",
+        asked=givers_noun(role),
         over="origin",
         places="many" if places > 1 else "one" if places else "none",
     )

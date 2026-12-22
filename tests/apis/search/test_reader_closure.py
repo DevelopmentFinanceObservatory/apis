@@ -65,11 +65,11 @@ _GAPS = {
     # The words before an entity the query leaves out ("excluding North Africa"); a repost
     # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
     "excluded entity wording": 8,
-    # The word a lone part's query asks for its givers by where the reader opened no side. An
-    # answer that notes it restates it (`interpreted.finished_region`).
-    "giving_role": 2,
-    # Whether the query asks for the total over them, which that answer restates too.
-    "givers_as_one": 2,
+    # The word a query asks for givers by where the part opens no side for it. An answer that
+    # notes it restates it (`interpreted._restated_givers`).
+    "giving_role": 6,
+    # Whether the query asks for each of them, which that answer restates too.
+    "each_giver": 4,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
@@ -248,8 +248,7 @@ def _role_note(
         part.open_axes,
         giving_role=part.giving_role,
         every_place=part.every_place,
-        givers_as_one=part.givers_as_one,
-        givers_in_doubt=part.givers_in_doubt,
+        each_giver=part.each_giver,
     )
     note = [
         departure_text(fact, family=None, shows_data=True)

@@ -15,7 +15,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
 )
 from dfo_apis.search.models.terms.entity import EntityGroup
-from dfo_apis.search.reading.words.role_sets import giving_role as giving_role_of
+from dfo_apis.search.reading.words.role_sets import giver_word
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import result
@@ -123,7 +123,9 @@ def test_a_giving_role_a_series_does_not_record_warns_and_departs_once(places, c
 @pytest.mark.parametrize("word", ["donor", "creditor"])
 def test_a_part_that_asks_for_givers_alone_refuses_where_none_are_marked(word):
     """ "Every donor's GDP" names no place, so the answer would cover every place."""
-    region = with_dropped_open_roles(_country_region({}), {"origin"}, giving_role=word)
+    region = with_dropped_open_roles(
+        _country_region({}), {"origin"}, giving_role=word, each_giver=True
+    )
     assert (region.status, region.no_data_reason, region.unmarked_givers, region.specs) == (
         "no_data",
         "entity_role_not_admitted",
@@ -139,7 +141,9 @@ def test_an_index_that_declares_no_subjects_refuses_no_givers(monkeypatch):
         monkeypatch.setitem(
             cast(dict, datasets), dataset, dataclasses.replace(row, subject_axis=None)
         )
-    region = with_dropped_open_roles(_country_region({}), {"origin"}, giving_role="donor")
+    region = with_dropped_open_roles(
+        _country_region({}), {"origin"}, giving_role="donor", each_giver=True
+    )
     assert (region.status, region.unmarked_givers) == ("definite", None)
     assert [w.code for w in region.warnings] == [QUERY_QUALIFIER_DROPPED]
 
@@ -168,7 +172,7 @@ def test_a_refusal_for_givers_keeps_the_facts_of_a_read_that_did_not_finish():
         source_unsearched=True,
         admitted_qualifier_phrases=frozenset({"current prices"}),
     )
-    refusal = with_dropped_open_roles(region, {"origin"}, giving_role="donor")
+    refusal = with_dropped_open_roles(region, {"origin"}, giving_role="donor", each_giver=True)
     assert refusal.unmarked_givers == "donors"
     unread, unconfirmed = refusal.warnings
     assert unread == _UNFINISHED.model_copy(update={"spec_id": None})
@@ -204,7 +208,7 @@ def test_places_that_are_the_givers_answer_with_no_note(monkeypatch, subject_axi
     monkeypatch.setitem(cast(dict, get_index().datasets), dataset, declared)
     monkeypatch.setattr(result, "served_datasets", lambda _spec: frozenset({dataset}))
 
-    answer = with_dropped_open_roles(region, {"origin"}, giving_role="donor")
+    answer = with_dropped_open_roles(region, {"origin"}, giving_role="donor", each_giver=True)
     assert (answer.status, bool(answer.warnings)) == (
         "no_data" if outcome == "no_data" else "definite",
         outcome == "noted",
@@ -231,7 +235,9 @@ def test_a_un_series_whose_places_provide_answers_for_donors(series, query, stat
         update={"definition": spec.definition.model_copy(update={"identity": identity})}
     )
     region = dataclasses.replace(region, specs=(spec,))
-    answer = with_dropped_open_roles(region, {"origin"}, giving_role=giving_role_of(query))
+    answer = with_dropped_open_roles(
+        region, {"origin"}, giving_role=giver_word(query), each_giver=True
+    )
     assert (answer.status, answer.warnings) == (status, ())
 
 
@@ -253,7 +259,9 @@ def test_a_part_refuses_only_where_no_reading_is_about_the_givers(
     monkeypatch.setattr(result, "served_datasets", lambda _spec: frozenset(next(datasets)))
     region = _country_region({})
     region = dataclasses.replace(region, specs=region.specs * len(served))
-    answer = with_dropped_open_roles(region, {"origin"}, giving_role=giving_role_of(query))
+    answer = with_dropped_open_roles(
+        region, {"origin"}, giving_role=giver_word(query), each_giver=True
+    )
     assert (answer.status, bool(answer.warnings)) == (status, noted)
 
 
@@ -268,7 +276,7 @@ def test_a_part_refuses_only_where_no_reading_is_about_the_givers(
 )
 def test_a_question_for_givers_a_series_marks_keeps_its_answer(query):
     """The corpus questions that name donors or creditors, each answered by data with sides."""
-    word = giving_role_of(query)
+    word = giver_word(query)
     assert word is not None
     sides = ("recipient", "creditor" if word == "creditor" else "financingProvider")
     region = dataclasses.replace(_country_region({}), answered_roles=sides)

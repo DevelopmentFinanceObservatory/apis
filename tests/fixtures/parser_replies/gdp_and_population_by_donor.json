@@ -1,0 +1,58 @@
+{
+ "parsed": {
+  "kind": "parsed",
+  "raw_query": "GDP and population by donor",
+  "user_message": "GDP and population by donor",
+  "analysis": "offer",
+  "parts": [
+   {
+    "variable_text": "GDP"
+   },
+   {
+    "variable_text": "population"
+   }
+  ]
+ },
+ "target": {
+  "kind": "resolution",
+  "parts": [
+   {
+    "measure": "GDP",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   },
+   {
+    "measure": "population",
+    "code": null,
+    "unit": null,
+    "quantity": null,
+    "sources": [],
+    "qualifiers": [],
+    "purpose": [],
+    "members": [
+     "place"
+    ],
+    "breakdowns": [],
+    "entities": [],
+    "dates": []
+   }
+  ],
+  "entities": [],
+  "dates": [],
+  "analysis": "helpful"
+ },
+ "route": "fast",
+ "model": "x",
+ "ms": {
+  "total": 35.31250000014552,
+  "generate": 34.99620799993863
+ }
+}

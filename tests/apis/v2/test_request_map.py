@@ -390,7 +390,8 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
     the dates and the unit sit: a point's end and the unit's leniency are the structured
     fields' own, and the measure gains the words of a unit posted in members. The phrases
     and the form the part posts apart reach the engine as the same members. A v2 part opens
-    a side by its axis alone, so it does not keep the word "donor" or "creditor"."""
+    a side by its axis alone, so it does not keep the word "donor" or "creditor", which asks for a
+    figure of each."""
     moved = {"restatement", "role_query", "dates", "unit_best_effort"}
     worded = 0
     for reader, query, target in _readings():
@@ -413,7 +414,7 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
                 query=asked.input.raw_query or "",
             ).parts
             unit_words = {"variable_text"} if part.restatement.unit is not None else set()
-            role_word = {"giving_role"} if posted.giving_role is not None else set()
+            role_word = {"giving_role", "each_giver"} if posted.giving_role is not None else set()
             assert _misses(posted, again) <= moved | unit_words | role_word, query
             assert posted.date_request == again.date_request, query
             restated = part.restatement

@@ -194,25 +194,29 @@ def test_a_lone_breakdown_beside_one_left_out_warns(monkeypatch, left_out, codes
 
 
 @pytest.mark.parametrize(
-    ("givers_alone", "place", "answers"),
+    ("givers_alone", "place", "basis", "answers"),
     [
-        ("donor", None, ["dac1"]),
-        (None, None, ["ids", "dac1"]),
-        ("creditor", None, ["ids", "dac1"]),
-        ("donor", "Kenya", ["ids", "dac1"]),
+        ("donor", None, "elected", ["dac1"]),
+        ("donor", None, "twin", ["dac1"]),
+        ("donor", None, "nominated", ["ids", "dac1"]),
+        ("donor", None, None, ["ids", "dac1"]),
+        (None, None, "twin", ["ids", "dac1"]),
+        ("creditor", None, "twin", ["ids", "dac1"]),
+        ("donor", "Kenya", "twin", ["ids", "dac1"]),
     ],
 )
 @pytest.mark.usefixtures("subjects_declared")
 def test_the_reading_about_donors_answers_for_every_donor_alone(
-    monkeypatch, givers_alone, place, answers
+    monkeypatch, givers_alone, place, basis, answers
 ) -> None:
     """ "GNI of every donor" matches DAC1's series, whose places are the donors, and another
-    source's, whose places are not. The first answers alone, as a definite answer. A part that
+    source's, whose places are not. The first answers alone, as a definite answer, where it reads
+    the elected measure. One nominated for another measure answers beside the other. A part that
     asks for no givers, for creditors, or for a named place keeps both."""
     named = [] if place is None else None
     rows = [
-        (make_spec(name, name, "country/KEN", identity_entities=named), name, _shape(name), None)
-        for name in ("ids", "dac1")
+        (make_spec(name, name, "country/KEN", identity_entities=named), name, _shape(name), offered)
+        for name, offered in (("ids", None), ("dac1", None if basis == "elected" else basis))
     ]
     monkeypatch.setattr(
         result,
@@ -229,6 +233,12 @@ def test_the_reading_about_donors_answers_for_every_donor_alone(
     monkeypatch.setattr(candidate_collapse, "_assemble_candidate_set", both)
     monkeypatch.setattr(candidate_collapse, "start_answer_related_read", lambda *_: None)
     monkeypatch.setattr(candidate_collapse, "restate_scope_warning", lambda *_: None)
-    specs, _ = settle(monkeypatch, state, grounded_candidates(*rows))
+    grounded = grounded_candidates(*rows)
+    dac1 = rows[1][0].spec_id
+    entries = {
+        **grounded.entries,
+        dac1: dataclasses.replace(grounded.entries[dac1], is_elected=basis == "elected"),
+    }
+    specs, _ = settle(monkeypatch, state, dataclasses.replace(grounded, entries=entries))
     kept = [name for spec, name, *_ in rows if spec.spec_id in {s.spec_id for s in specs}]
     assert kept == answers

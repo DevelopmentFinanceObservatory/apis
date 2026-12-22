@@ -576,8 +576,8 @@ def test_every_donors_measure_refuses_and_streams_no_sentence(monkeypatch) -> No
 
 def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> None:
     """The parser service's recorded reply to "population by country and GDP of every donor"
-    names "donor" as the place of the GDP. That part refuses, and the other answers with no note
-    on donors. The fixture graph has neither measure, so both ask for its fertility rate."""
+    names "donor" as the place of the GDP. That part refuses, and the other answers with the
+    note. The fixture graph has neither measure, so both ask for its fertility rate."""
     recorded = json.loads((_REPLIES / "population_and_gdp_donor.json").read_text())
     reply = recorded["target"]
     for part in reply["parts"]:
@@ -586,7 +586,7 @@ def test_a_part_whose_places_are_the_word_donor_refuses_alone(monkeypatch) -> No
     response, _ = _resolve_query(monkeypatch, query, reply)
     by_country, donors = response.parts
     assert by_country.status == "definite"
-    assert "query_qualifier_dropped" not in [warning.code for warning in by_country.warnings]
+    assert "query_qualifier_dropped" in [warning.code for warning in by_country.warnings]
     assert (donors.status, donors.no_data.reason) == ("no_data", "entity_not_resolved")
     assert donors.no_data.entity_terms == ["donor"]
 

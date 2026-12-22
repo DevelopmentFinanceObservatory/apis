@@ -1069,8 +1069,10 @@ def _about_givers(
     state: ResolveState, specs: list[Spec], grounded: _GroundedCandidates
 ) -> list[Spec]:
     """`specs` whose places are the donors the part asks for alone (`ResolveState.givers_alone`),
-    where some are and none declares a flow role: DAC1's GNI for "GNI by donor", beside a
-    reading of every country's. All of them where none is, or where the part names a place."""
+    where one of them reads the elected measure and no candidate declares a flow role: a DAC1
+    reading beside its twin over every country. All of them where none does, since DAC1's GNI is
+    no answer to "GDP by donor" alone, or where the part names a place. It chooses among
+    candidates, and leaves the other sources of one reading to the source list."""
     role = state.givers_alone
     if role is None or any(
         spec.definition.identity.entities
@@ -1078,7 +1080,13 @@ def _about_givers(
         for spec in specs
     ):
         return specs
-    return [spec for spec in specs if places_give(spec, role) == "all"] or specs
+    giving = [spec for spec in specs if places_give(spec, role) == "all"]
+    reads_the_measure = any(
+        grounded[spec.spec_id].is_elected
+        or answers_for_the_elected_reading(grounded[spec.spec_id].candidate.basis)
+        for spec in giving
+    )
+    return giving if reads_the_measure else specs
 
 
 async def assemble_candidates(
