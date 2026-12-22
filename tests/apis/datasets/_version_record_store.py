@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import ClassVar
 
 from dfo_apis.datasets.versions.storage.version_lister import ROLE_COLUMNS_SQL
@@ -163,6 +163,7 @@ CREATE TABLE datasets.hold (
     charge TEXT,
     charged_at TEXT
 );
+CREATE TABLE datasets.dataset_block (dataset_id TEXT NOT NULL, version_id TEXT NOT NULL);
 CREATE TABLE datasets.withdrawal (
     version_id TEXT PRIMARY KEY,
     withdrawn_by TEXT NOT NULL,
@@ -552,32 +553,39 @@ class _VersionRecordFakeTransaction:
 
     def _recipe_roots(self, datasets: list[str], versions: list[str]) -> list[Mapping[str, object]]:
         return [
-            {"frame_dataset": dataset, "frame_version": version, "dataset": d, "version": v}
+            {
+                "frame_dataset": dataset,
+                "frame_version": version,
+                "dataset": d,
+                "version": v,
+                "named": n,
+            }
             for dataset, version in zip(datasets, versions, strict=True)
-            for d, v in self._roots_of_frame(dataset, version)
+            for d, v, n in self._roots_of_frame(dataset, version)
         ]
 
-    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str]]:
-        found, unread = {(dataset, version)}, [(dataset, version)]
+    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str, str]]:
+        found, unread = {(dataset, version, version)}, [(dataset, version, version)]
         while unread:
-            roots, listed = self._inputs(*unread.pop())
-            pairs = []
+            roots, listed = self._inputs(*unread.pop()[:2])
+            named = []
             for d, v in roots:
-                base = self._conn.execute(
+                bases = self._conn.execute(
                     "SELECT base_content_version FROM datasets.version_record "
-                    "WHERE subject_id = ? AND content_version = ?",
-                    (d, v),
-                ).fetchone()
+                    "WHERE content_version = ? AND (subject_id = ? OR subject_id IN "
+                    "(SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = ?))",
+                    (v, d, d),
+                ).fetchall()
                 if d is not None and v is not None:
-                    pairs.append((str(d), str(base[0] if base and base[0] else v)))
+                    named += [(str(d), str(base[0] or v), str(v)) for base in bases or [(None,)]]
             for each in listed:
                 holders = self._conn.execute(
                     "SELECT subject_id, coalesce(base_content_version, content_version) "
                     "FROM datasets.version_record WHERE content_version = ?",
                     (each,),
                 ).fetchall()
-                pairs += [(holder[0], holder[1]) for holder in holders] or [("", each)]
-            unread += (new := set(pairs) - found)
+                named += [(holder[0], holder[1], each) for holder in holders] or [("", each, each)]
+            unread += (new := set(named) - found)
             found |= new
         return found
 
@@ -624,11 +632,32 @@ class _VersionRecordFakeTransaction:
                 rows.append({"dataset": dataset, "version": version})
         return rows
 
+    def _refusing_block(self, dataset: str, *_: object) -> list[Mapping[str, object]]:
+        """`dataset_blocks.refusing_block`, for a block on the dataset itself."""
+        at = datetime.now(UTC)
+        return [
+            {
+                "dataset_id": dataset,
+                "version_id": row[0],
+                "reason_code": "version_withdrawn",
+                "set_by": "ops",
+                "set_at": at,
+                "lifted_at": None,
+                "lifted_by": None,
+                "lift_reason": None,
+            }
+            for row in self._conn.execute(
+                "SELECT version_id FROM datasets.dataset_block WHERE dataset_id = ? LIMIT 1",
+                (dataset,),
+            )
+        ]
+
     _WITHDRAWAL_READS: ClassVar[Mapping[str, Callable[..., list[Mapping[str, object]]]]] = {
-        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version)": _recipe_roots,
+        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version, named)": _recipe_roots,
         "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS": _without_inputs,
         "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)": _withdrawn_versions,
         "WITH frame AS (": _revoked_pairs,
+        "WITH RECURSIVE tree(dataset_id) AS (": _refusing_block,
     }
 
 

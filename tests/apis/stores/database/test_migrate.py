@@ -452,6 +452,7 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "1024_v2_version_unmarked_facts.sql",
         "1025_v2_version_rows_digest.sql",
         "1028_reference_gate_pinned_map.sql",
+        "1029_v2_dataset_block.sql",
         "1030_v2_head_scope.sql",
     ]
     statements = [sql for sql, _params in conn.executed]

@@ -90,7 +90,8 @@ class Dataset:
     `head_read_at` of the observation that recorded it (`observed_activation`).
     `head_scope_unsettled_read_at` is the `head_read_at` of an observation whose build took the
     countries with data for the full list of places (`scope_unsettled`), and `head_kept_at` when
-    a build last left the head in place because it failed or fell short (`keep_head`)."""
+    a build last left the head in place because it failed or fell short, or when a request last
+    queued a repair of it (`keep_head`)."""
 
     dataset_id: str
     identity_version: str
@@ -431,8 +432,9 @@ def lock_dataset(tx: Transaction, dataset_id: str) -> None:
 
 
 def keep_head(tx: Transaction, *, dataset_id: str) -> None:
-    """Record that a build ended now and left the dataset's head in place
-    (`Dataset.head_kept_at`). The caller holds the row (`lock_dataset`)."""
+    """Record that the dataset's head stays in place from now, since a build ended without
+    moving it or its repair was queued (`Dataset.head_kept_at`). A caller that writes the
+    version rows too holds the dataset row (`lock_dataset`)."""
     tx.execute(
         "UPDATE datasets.v2_dataset SET head_kept_at = now() WHERE dataset_id = %s", (dataset_id,)
     )

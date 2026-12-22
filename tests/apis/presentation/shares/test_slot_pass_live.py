@@ -680,6 +680,55 @@ def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
         datasets.close_all()
 
 
+def test_a_block_ends_the_pass_and_leaves_each_slot_on_its_version(world: World):
+    """The head is taken down with a pass to it queued, which blocks the dataset. The pass ends
+    with every slot still on the version it showed, and that version still held."""
+    holders = world.live_slots(2)
+    published = world.publish(_A, minutes=1)
+    assert published.pass_job is not None
+    _take_down_head(world.store, _A)
+
+    world.run(published.pass_job)
+
+    job = world.jobs.get(published.pass_job.id)
+    assert job is not None and job.status == "succeeded"
+    assert world.holds() == {holder: [_O] for holder in holders}
+    assert {check[0] for check in world.checks().values() if check} == {_O}
+
+
+def test_a_blocked_dataset_leaves_a_share_s_card_slot_and_rows_as_they_were(reads):
+    store = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name).slot_pass.keeping.store
+    _insert_version(store, dataset_id=_DATASET, version_id=_O)
+    share_id = reads.share(reads.card(), latest=True)["id"]
+
+    def answers() -> list[tuple[int, dict]]:
+        shown = (
+            reads.client.get(f"/api/presentation/shares/{share_id}"),
+            reads.slot_card(share_id),
+            reads.data(share_id),
+        )
+        return [(answer.status_code, answer.json()) for answer in shown]
+
+    before = answers()
+    assert [status for status, _ in before] == [200] * 3
+    _take_down_head(store, _A)
+
+    assert answers() == before
+
+
+def _take_down_head(store: LiveDatasetStore, version_id: str) -> None:
+    """What a takedown of `version_id` writes in its transaction: the withdrawal, the block and
+    the stale mark."""
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=version_id, reason="licence", withdrawn_by="ops")
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+            "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+            (_DATASET, version_id),
+        )
+        v2.mark_stale(tx, _DATASET)
+
+
 def _insert_version(store: LiveDatasetStore, *, dataset_id: str, version_id: str) -> None:
     now = datetime.now(UTC)
     with store.transaction() as tx:

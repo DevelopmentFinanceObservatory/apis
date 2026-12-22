@@ -43,6 +43,13 @@ takedown`), and proving a version's objects are tombstones (`recover`).
    is refused and clears the mark (`publication.publish_version`), unless the refusal is for
    an inherited withdrawal, which leaves the head. Whether a version is kept or permanent
    plays no part.
+
+   It also blocks the dataset of each version in the closure (`dataset_blocks.set_blocks`),
+   since the source's next change gives the withdrawn figures another `cv_`. While the block
+   stands no build of the dataset, or of one derived from it, publishes, and route 8 answers
+   the `410` with no build. `lift_block` ends it. With `source_corrected` the row is written
+   lifted, and refuses only a build that began reading before it. A replacement sends readers
+   on and says nothing of the source, so it changes neither.
 2. The objects (`reconcile_withdrawn`). For every version in the closure, each name
    registered for it, or for a derived build that named it as an input
    (`write_grants.registered_writes`), and each name a listing of those versions' `{cv}/`
@@ -78,14 +85,23 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Literal
 
 from google.api_core.exceptions import GoogleAPICallError
 
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
+from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import pinned_map, v2_versions, withdrawals, write_grants
+from dfo_apis.stores.database import (
+    dataset_blocks,
+    pinned_map,
+    v2_versions,
+    withdrawals,
+    write_grants,
+)
+from dfo_apis.stores.database.dataset_blocks import DatasetBlock
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -150,7 +166,10 @@ class Takedown:
     pairs it revoked, `tombstoned` the tombstones it wrote as `tier:name`, `soft_deleted` the
     pinned objects a tombstone replaced, whose old generation the operator removes, and
     `failed` each listing, read or write that failed. `withdrawing` lists the versions of the
-    closure that have no purge row. The rest are `purged`."""
+    closure that have no purge row. The rest are `purged`. `blocks` has the block of each version
+    of the closure as it stands after the run, one from an earlier run or one lifted since
+    included, and `blocked_datasets` those of their datasets that a standing block refuses, under
+    whichever of the dataset's ids it was set."""
 
     version_id: str
     replaced_by: str | None = None
@@ -162,6 +181,8 @@ class Takedown:
     soft_deleted: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     withdrawing: list[str] = field(default_factory=list)
+    blocks: list[DatasetBlock] = field(default_factory=list)
+    blocked_datasets: frozenset[str] = frozenset()
 
 
 def take_down(
@@ -172,12 +193,15 @@ def take_down(
     reason: str,
     withdrawn_by: str,
     replaced_by: str | None = None,
+    source_corrected: bool = False,
     before_files: Callable[[Sequence[str]], None] | None = None,
 ) -> Takedown:
-    """Withdraw `version_id` and every version derived from it, and tombstone their objects in
-    `buckets`, as the module docstring describes. `before_files` gets the closure once its
-    withdrawal is committed and before any file is overwritten, the last time a run can read
-    those files. An error it raises is logged, and the files are overwritten all the same.
+    """Withdraw `version_id` and every version derived from it, block their datasets, and
+    tombstone their objects in `buckets`, as the module docstring describes. `source_corrected`
+    says that the source no longer has the withdrawn figures, so the datasets stay open to
+    builds that begin after it. `before_files` gets the closure once its withdrawal and blocks
+    are committed and before any file is overwritten, the last time a run can read those files.
+    An error it raises is logged, and the files are overwritten all the same.
 
     Raises:
         ValueError: `version_id` or `replaced_by` is not a `cv_` id, they are the same id,
@@ -197,7 +221,12 @@ def take_down(
     try:
         with store.transaction(deadline=bounded_deadline(None)) as tx:
             reached = _withdraw_closure(
-                tx, outcome, reason=reason, withdrawn_by=withdrawn_by, waits=waits
+                tx,
+                outcome,
+                reason=reason,
+                withdrawn_by=withdrawn_by,
+                source_corrected=source_corrected,
+                waits=waits,
             )
     except Exception as exc:
         if extract_sqlstate(exc) == _LOCK_NOT_AVAILABLE:
@@ -260,7 +289,13 @@ def planned_closure(
 
 
 def _withdraw_closure(
-    tx: Transaction, outcome: Takedown, *, reason: str, withdrawn_by: str, waits: list[str]
+    tx: Transaction,
+    outcome: Takedown,
+    *,
+    reason: str,
+    withdrawn_by: str,
+    source_corrected: bool,
+    waits: list[str],
 ) -> list[str]:
     """Run the module docstring's first part in `tx`, recording into `outcome`, and return the
     closure, the named version first. Each lock it is about to wait for is appended to
@@ -299,6 +334,12 @@ def _withdraw_closure(
         )
     outcome.withdrawn = [version_id for version_id in closure if inserted_by_version[version_id]]
     outcome.already = [version_id for version_id in closure if not inserted_by_version[version_id]]
+    outcome.blocks = dataset_blocks.set_blocks(
+        tx, closure, set_by=withdrawn_by, source_corrected=source_corrected
+    )
+    outcome.blocked_datasets = dataset_blocks.blocked_datasets(
+        tx, [block.dataset_id for block in outcome.blocks]
+    )
     if outcome.withdrawn:
         waits.append("the dataset rows whose latest version the closure has")
         outcome.stale = v2_versions.mark_stale_where_latest(tx, outcome.withdrawn)
@@ -348,6 +389,96 @@ def _decide(
         raise TakedownRefused(f"replacement {replaced_by} has no version row")
     if v2_versions.get_withdrawal(tx, replaced_by) is not None:
         raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
+
+
+class NotBlocked(ValueError):
+    """The dataset has no block to lift."""
+
+
+type NextBuild = Literal["same_withdrawn_version", "source_changed", "not_known"]
+"""What the recorded sources say of a build after the lift. `same_withdrawn_version`: the served
+release gives every source the revision the withdrawn version read, so a build makes that
+version again and is refused. `source_changed`: it gives one another revision, which does not
+prove that the withdrawn figures are gone. `not_known`: no release was read, the version's row
+is gone, or a source is known by its refresh date or its age."""
+
+
+@dataclass(frozen=True)
+class LiftedBlock:
+    """What a lift ended, or would end: the dataset's own `blocks`, the blocks of `derived`
+    datasets that a takedown of one of its versions set, and `next_build` by withdrawn version
+    of its own. `still_refused_by` is a block that refuses the dataset's builds all the same,
+    on a dataset it is derived from."""
+
+    blocks: list[DatasetBlock]
+    derived: list[DatasetBlock]
+    next_build: Mapping[str, NextBuild]
+    still_refused_by: DatasetBlock | None
+
+
+class _DryRun(Exception):
+    """Rolls a dry run's transaction back."""
+
+
+def lift_block(
+    store: DatasetStore,
+    dataset_id: str,
+    *,
+    lifted_by: str,
+    reason: str,
+    serving: ServingRelease | None,
+    apply: bool,
+) -> LiftedBlock:
+    """Lift the block of `dataset_id` and those its takedowns put on datasets derived from it
+    (`dataset_blocks.lift`), so their next request builds: each one whose latest version is
+    withdrawn is marked stale. Without `apply` the same statements run and are rolled back. The
+    withdrawals stay. `serving` is the release `next_build` compares with, `None` when it could
+    not be read.
+
+    Raises:
+        ValueError: `lifted_by` or `reason` is empty.
+        NotBlocked: the dataset has no block, or its blocks were lifted before.
+    """
+    if not lifted_by.strip() or not reason.strip():
+        raise ValueError("a lift needs a reason and who lifts the block")
+    lifted: LiftedBlock | None = None
+    try:
+        with store.transaction(deadline=bounded_deadline(None)) as tx:
+            own, derived = dataset_blocks.lift(tx, dataset_id, lifted_by=lifted_by, reason=reason)
+            if not own:
+                earlier = dataset_blocks.blocks_of(tx, dataset_id)
+                raise NotBlocked(
+                    f"{dataset_id} has no block"
+                    if not earlier
+                    else f"the block of {dataset_id} was lifted at {earlier[-1].lifted_at}"
+                )
+            versions = [block.version_id for block in (*own, *derived)]
+            v2_versions.mark_stale_where_latest(tx, versions)
+            lifted = LiftedBlock(
+                blocks=own,
+                derived=derived,
+                next_build={
+                    block.version_id: _next_build(tx, block.version_id, serving) for block in own
+                },
+                still_refused_by=dataset_blocks.refusing_block(tx, dataset_id),
+            )
+            if not apply:
+                raise _DryRun
+    except _DryRun:
+        pass
+    assert lifted is not None
+    return lifted
+
+
+def _next_build(tx: Transaction, version_id: str, serving: ServingRelease | None) -> NextBuild:
+    version = v2_versions.get_version(tx, version_id)
+    sources = v2_versions.version_sources(tx, version_id)
+    if serving is None or version is None or version.inputs or not sources:
+        return "not_known"
+    by_release = [source for source in sources if source.known_by == "release"]
+    if any(source.revision != serving.revision(source.source) for source in by_release):
+        return "source_changed"
+    return "same_withdrawn_version" if len(by_release) == len(sources) else "not_known"
 
 
 def reconcile_withdrawn(
@@ -482,10 +613,14 @@ __all__ = [
     "RELIST_AFTER_PURGE",
     "TAKEDOWN_LOCK_TIMEOUT",
     "VERSION_ID",
+    "LiftedBlock",
+    "NextBuild",
+    "NotBlocked",
     "Reconciled",
     "Takedown",
     "TakedownLockTimeout",
     "TakedownRefused",
+    "lift_block",
     "planned_closure",
     "reconcile_withdrawn",
     "take_down",

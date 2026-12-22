@@ -8,7 +8,7 @@
 -- nothing of this one.
 --
 -- `head_kept_at` is when a build last ended without moving the head because that build
--- failed or fell short, which spaces the next try. A move of the head and a new stale mark
+-- failed or fell short, or when a repair of the head was queued, which spaces the next try. A move of the head and a new stale mark
 -- clear it.
 --
 -- The runtime and worker roles inherit access from 0001 and 0012. Both columns are nullable, so

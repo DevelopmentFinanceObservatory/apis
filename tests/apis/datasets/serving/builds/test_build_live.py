@@ -769,32 +769,46 @@ def test_a_build_at_the_countries_fallback_replaces_only_a_head_at_one(
 
 
 @pytest.mark.parametrize(
-    ("short", "status"),
-    [pytest.param(True, "succeeded", id="repair"), pytest.param(False, "failed", id="window")],
+    ("short", "blocked"),
+    [
+        pytest.param(True, False, id="repair"),
+        pytest.param(False, False, id="window"),
+        pytest.param(True, True, id="blocked-during-the-repair"),
+    ],
 )
 def test_a_failed_repair_of_a_short_scope_returns_the_stored_version(
-    store, jobs, objects, monkeypatch, caplog, short, status
+    store, jobs, objects, monkeypatch, caplog, short, blocked
 ):
-    """A head stale for its scope alone answers when its repair fails. One stale for its age
-    fails the job."""
+    """A head stale for its scope alone answers when its repair fails. One stale for its age,
+    or whose dataset a takedown blocked meanwhile, fails the job."""
     dataset = register_definition(build_deps(store))
     age = timedelta(minutes=20) if short else timedelta(days=2)
     built = _built(dataset, read_at=datetime.now(UTC) - age, scope_unsettled=short)
     publish_registered(store, job=_claimed(jobs, dataset), built=built, serving=None)
 
     def failing(*_args, **_kwargs):
+        if blocked:
+            _sql(
+                "INSERT INTO datasets.dataset_block (dataset_id, version_id, reason_code, set_by) "
+                "VALUES (%s, %s, 'version_withdrawn', 'ops')",
+                dataset,
+                "cv_" + "8" * 32,
+            )
         raise RuntimeError("the build failed")
 
     monkeypatch.setattr(build_module, "materialise_definition", failing)
 
     final = _build(store, jobs, objects, _claimed(jobs, dataset))
 
-    assert (final.status, final.result_version) == (status, _FIRST if short else None)
+    kept = short and not blocked
+    assert (final.status, final.result_version) == (
+        ("succeeded", _FIRST) if kept else ("failed", None)
+    )
     row = _head(store, dataset)
     assert row.latest_version == _FIRST
-    assert (row.head_kept_at is not None) is short
+    assert (row.head_kept_at is not None) is kept
     ages = [record.args[3] for record in caplog.records if "stays" in record.msg]
-    assert [round(kept / age) for kept in ages] == [1] * short
+    assert [round(each / age) for each in ages] == [1] * kept
 
 
 def _blocked_lock_waits() -> int:

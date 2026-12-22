@@ -288,7 +288,9 @@ def serve_current(
     timed out or failed is due a repair past that window. Whether that head can answer the call
     is decided before the repair starts. When it can, the repair only tries to better that
     answer: whatever refuses or fails it (the member read, admission, the ledger, the build),
-    the head answers, and it is confirmed, so the next repair is tried a window later. A repair
+    the head answers, and it is confirmed, so the next repair is tried a window later. While a
+    takedown blocks the subject (`HeadReader.build_blocked`) the head answers with no repair and
+    no confirmation, so a repair is due as soon as the block is lifted. A repair
     submitted as an operation leaves the head unconfirmed until the worker runs it. One caller
     at a time waits for its repair, and the others answer from the head at once. When the head
     cannot answer, the rebuild is an ordinary one, and its version is recorded and served even
@@ -427,6 +429,8 @@ def _check_currency(
         return rebuild()
     # The stored version answers, so nothing below may refuse or fail the call.
     try:
+        if deps.head_store.build_blocked(subject_id):
+            return held
         return rebuild(joins=False)
     except (MaterialisationCancelled, HeadFenceLost):
         raise

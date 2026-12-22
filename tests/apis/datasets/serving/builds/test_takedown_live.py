@@ -371,6 +371,23 @@ def test_a_failed_tombstone_is_listed_exits_1_and_a_rerun_writes_it(store, jobs,
     assert _live(buckets) == _EMPTY
 
 
+def test_a_takedown_that_could_block_nothing_for_a_version_warns(store, jobs, buckets, command):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    _, (line, *_) = command(buckets)
+    assert (line["severity"], line["versions_without_dataset"]) == ("INFO", [])
+    # The withdrawal outlives the version's row, and no row then names its dataset.
+    _sql("DELETE FROM datasets.dataset_block")
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL")
+    _sql("DELETE FROM datasets.version_source")
+    _sql("DELETE FROM datasets.operation")
+    _sql("DELETE FROM datasets.v2_version")
+
+    _, (line, *_) = command(buckets)
+
+    assert (line["severity"], line["versions_without_dataset"]) == ("WARNING", [_BASE])
+
+
 def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     store, jobs, buckets, monkeypatch
 ):
@@ -538,12 +555,13 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _copy_version(_REPLACEMENT)
-    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    # The dataset stays open, so the build is refused for its own `cv_` and not by the block.
+    _take_down(store, buckets, replaced_by=_REPLACEMENT, source_corrected=True)
 
     outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC) + timedelta(minutes=1)),
         serving=None,
     )
 
@@ -658,7 +676,8 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     _copy_version(_REPLACEMENT)
-    _take_down(store, buckets, replaced_by=_REPLACEMENT)
+    # The dataset stays open, so the build is refused for its own `cv_` and not by the block.
+    _take_down(store, buckets, replaced_by=_REPLACEMENT, source_corrected=True)
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
         _REPLACEMENT,
@@ -667,7 +686,7 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
     outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
-        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
+        built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC) + timedelta(minutes=1)),
         serving=None,
     )
 

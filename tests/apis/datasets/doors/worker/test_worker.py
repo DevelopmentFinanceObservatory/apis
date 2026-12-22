@@ -966,6 +966,7 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
         content_version="cv_stub",
         trace=SimpleNamespace(family_statement=UNKNOWN_FAMILY),
         inventory=(),
+        dependencies=SimpleNamespace(scope_unsettled=False),
     )
     monkeypatch.setattr(serve_module, "build_version", lambda **_: built)
     monkeypatch.setattr(

@@ -377,6 +377,15 @@ def _fail_member_read(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
     rig.resolve = _graph_down
 
 
+def _block(_monkeypatch: pytest.MonkeyPatch, rig: _Rig) -> None:
+    """A takedown of another version of the dataset blocks its builds."""
+    with rig.version_store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.dataset_block (dataset_id, version_id) VALUES (%s, %s)",
+            (rig.stored.spec_id, "cv_" + "8" * 32),
+        )
+
+
 def _fill_the_queue(monkeypatch: pytest.MonkeyPatch, _rig: _Rig) -> None:
     def full(**_kwargs):
         raise OperationBacklogFull(in_flight=1, limit=1)
@@ -465,12 +474,34 @@ def test_a_caller_answers_from_a_short_head_while_another_repairs_it(version_sto
     assert rig.deps.head_store.read_head(subject_id) == before
 
 
-def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker(
+def test_a_blocked_short_head_is_served_with_no_repair_until_the_block_is_lifted(
     version_store, monkeypatch
+):
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    _block(monkeypatch, rig)
+    rig.clock.at += _RECHECK
+
+    served = [rig.serve()[0].trace["served_from"]]
+    runs = rig.materialisation_runs()
+    with version_store.transaction() as tx:
+        tx.execute("DELETE FROM datasets.dataset_block")
+    served.append(rig.serve()[0].trace["served_from"])
+
+    assert served == ["head", "materialise"]
+    assert (runs, rig.materialisation_runs()) == (1, 2)
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker_unless_blocked(
+    version_store, monkeypatch, blocked
 ):
     rig = _Rig(version_store, dated=True)
     minted, _ = rig.serve()
     rig.shorten_head()
+    if blocked:
+        _block(monkeypatch, rig)
     rig.clock.at += _RECHECK
     for module in (current, spec_id):
         monkeypatch.setattr(module, "within_sync_budget", lambda _estimate, **_: False)
@@ -504,7 +535,7 @@ def test_a_mint_answers_from_a_short_head_whose_repair_goes_to_the_worker(
 
     assert manifest.trace["served_from"] == "head"
     assert manifest.content_version == minted.content_version
-    assert len(tasks.enqueued) == 1
+    assert len(tasks.enqueued) == (0 if blocked else 1)
 
 
 _FIRST_FAMILY = MemberFamily(digest="a" * 64, count=3)

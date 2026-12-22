@@ -7,7 +7,10 @@ and graph release, with the claimed job, the store, the run's `DefinitionDeps` a
 claim's attempt. An exception it raises leaves the lease to lapse, and the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`) settles it.
 
-`run_build_job` resolves the job's dataset to its definition and requests
+`run_build_job` first reads whether the dataset, or one it is derived from, is blocked
+(`publication.blocked_build_problem`). A blocked one fails the job with `410 version_withdrawn`,
+before any graph read, and publication checks it again under the retention lock. It
+then resolves the job's dataset to its definition and requests
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
 resolves to its registered definition, whose members the build core reads through the
@@ -165,6 +168,7 @@ from dfo_apis.datasets.serving.builds.publication import (
     Published,
     Refused,
     Superseded,
+    blocked_build_problem,
     job_withdrawal_problem,
     keep_after_failure,
 )
@@ -502,6 +506,11 @@ def _run_build(
     inline: bool,
     stop: InlineStop | None,
 ) -> None:
+    with services.store.transaction() as tx:
+        blocked = blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
+    if blocked is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=blocked)
+        return
     recorded: v2_versions.Version | None = None
     repairable = False
     if job.mode.startswith(REBUILD_MODE_PREFIX):
@@ -819,7 +828,7 @@ def _derived_outcome(
         )
         return None
     except InputUnreadable:
-        withdrawn = _withdrawn_input(versions, store=services.store)
+        withdrawn = _withdrawn_input(versions, job=job, store=services.store)
         if withdrawn is None:
             raise
         job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
@@ -954,14 +963,17 @@ def _defer_for_swap(job: Job, *, job_store: JobStore, services: BuildServices) -
 
 
 def _withdrawn_input(
-    versions: Mapping[str, InputVersion], *, store: DatasetStore
+    versions: Mapping[str, InputVersion], *, job: Job, store: DatasetStore
 ) -> Mapping[str, object] | None:
-    """The `410` of the first input version, by name, that is withdrawn, or `None`."""
+    """The `410` of the first input version, by name, that is withdrawn, or `None`. The block
+    its takedown put on the dataset answers in its place (`blocked_build_problem`)."""
     with store.transaction() as tx:
         for _, version in sorted(versions.items()):
             withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
             if withdrawal is not None:
-                return job_withdrawal_problem(tx, withdrawal, subject=version.version_id)
+                return blocked_build_problem(
+                    tx, job.dataset, read_at=job.claimed_at
+                ) or job_withdrawal_problem(tx, withdrawal, subject=version.version_id)
     return None
 
 
@@ -1099,7 +1111,10 @@ def _fixed_version(
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
         if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
-            raise InputBuildFailed(job_withdrawal_problem(tx, withdrawal, subject=version_id))
+            raise InputBuildFailed(
+                blocked_build_problem(tx, job.dataset, read_at=job.claimed_at)
+                or job_withdrawal_problem(tx, withdrawal, subject=version_id)
+            )
         row = v2_versions.get_version(tx, version_id)
         now = v2_versions.database_now(tx)
     if row is None or row.dataset_id != dataset_id:

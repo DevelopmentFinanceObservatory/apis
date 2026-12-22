@@ -307,10 +307,17 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1028_reference_gate_pinned_map.sql"): RollbackApproval(
         "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be"
     ),
+    # A new table the prior image never names, and an index on `spec_alias`, whose rows it reads
+    # and writes as before. The prior image runs beside both and enforces no block: it
+    # publishes new versions of a blocked dataset, which `dataset_blocks_present` refuses. The
+    # versions taken down stay withdrawn.
+    (_BOOKKEEPING_TABLE, "1029_v2_dataset_block.sql"): RollbackApproval(
+        "8867e91bebdf21cf0f0a37f5026fc93c0bc945f3eaa7e6f9ed7ba8507219f441"
+    ),
     # Two nullable columns. The prior image reads and writes neither, and a head it moves leaves
     # `head_scope_unsettled_read_at` behind, which this image reads as a full scope.
     (_BOOKKEEPING_TABLE, "1030_v2_head_scope.sql"): RollbackApproval(
-        "20ddb2d76820a43a83bce69587a3f943bdc55243e4332f9489077742e5f1a3f0"
+        "3766e6c23023e5b95dd574f8618185bbf57ff924c9e122c63e7a33a13ccb36d3"
     ),
     # Only new tables and indexes. The mapping check below protects v2 readers.
     (_PRESENTATION_TABLE, "1000_v2_component.sql"): RollbackApproval(
@@ -519,6 +526,13 @@ V2_STATE: dict[str, tuple[StateCheck, ...]] = {
             "SELECT count(*) FROM datasets.artifact_reference "
             "WHERE reference_kind = 'pin' AND starts_with(principal, 'account:')",
             created_by="0007_artifact_references.sql",
+        ),
+        # The earlier image reads no block, so it would build and publish the withdrawn figures
+        # again under another version. A lifted block refuses nothing.
+        StateCheck(
+            "dataset_blocks_present",
+            "1029_v2_dataset_block.sql",
+            "SELECT count(*) FROM datasets.dataset_block WHERE lifted_at IS NULL",
         ),
         # A stored share holds the numbers of the cards it shows. An image without the code that
         # hides them serves them after their version is taken down. The shares are

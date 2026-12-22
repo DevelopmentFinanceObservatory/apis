@@ -2,7 +2,8 @@
 of it is due (`dataset_build_reason`). Route 6's `stale` and publication's `Published.stale`
 read the first. Route 8's choice between serving the latest version and building, a derived
 build's reuse of its inputs and the scheduled refresh read the second. A build is due when the
-head is stale, except for `SCOPE_RETRY` after a build left the head in place.
+head is stale, except for `SCOPE_RETRY` after a build left the head in place or its repair was
+queued.
 
 The rule reads only what the stores have: the dataset row's stale mark and head observation,
 the source revisions the observation that established the head read, both from one statement
@@ -36,8 +37,9 @@ A head is stale, checked in this order, when:
    or failed (`Dataset.scope_unsettled`), so its rows can lack places, and `SCOPE_RETRY` has
    passed since that build began reading.
 
-No build of a head is due for `SCOPE_RETRY` after one left it in place (`Dataset.head_kept_at`),
-whatever these rules say, and the head stays stale by them meanwhile. Publication keeps a head
+No build of a head is due for `SCOPE_RETRY` after one left it in place, or after route 8 queued
+the repair rule 5 asks for (`Dataset.head_kept_at`), whatever these rules say, and the head stays
+stale by them meanwhile. So a repair that can never succeed is tried once each `SCOPE_RETRY`. Publication keeps a head
 when a build takes the countries for a head that has the full list of places, and when the
 build rule 5 asked for fails (`publication.keep_after_failure`). A later stale mark ends it.
 
@@ -82,7 +84,8 @@ DFO_WINDOW = timedelta(days=7)
 BASE_WINDOW = timedelta(hours=24)
 SCOPE_RETRY = timedelta(minutes=15)
 """How long a head whose build could not read the full list of places serves before the next
-build tries to, and how long after a build that left a head in place the next one is due."""
+build tries to, and how long after a build that left a head in place, or after a repair of it was
+queued, the next one is due."""
 
 
 class StaleReason(StrEnum):
@@ -164,7 +167,8 @@ def stale_reason(
 
 
 def _kept_lately(dataset: Dataset, now: datetime) -> bool:
-    """Whether a build left the head of `dataset` in place less than `SCOPE_RETRY` ago."""
+    """Whether a build left the head of `dataset` in place, or its repair was queued, less than
+    `SCOPE_RETRY` ago."""
     return dataset.head_kept_at is not None and now < dataset.head_kept_at + SCOPE_RETRY
 
 
@@ -176,7 +180,7 @@ def dataset_build_reason(
     now: datetime,
 ) -> StaleReason | None:
     """Why a build of `head`'s dataset is due, or `None` while none is: `dataset_stale_reason`,
-    with every dataset the walk reaches whose head a build left in place less than
+    with every dataset the walk reaches whose `Dataset.head_kept_at` is less than
     `SCOPE_RETRY` ago counted as fresh."""
     return _walk(tx, head, serving=serving, now=now, settled=lambda d: _kept_lately(d, now))
 
