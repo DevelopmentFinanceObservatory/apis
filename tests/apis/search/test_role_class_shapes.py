@@ -2300,6 +2300,19 @@ def test_families_of_equal_score_and_named_values_both_stay():
     assert len(elect_five_tuple_family(_rival_shapes(debt_score=0.8, crs_score=0.8), _reads())) == 2
 
 
+def test_only_a_family_with_a_rival_reads_its_coverage():
+    """Coverage separates rivals that read the same phrases, so a shape with none is kept
+    with no read."""
+    lone = debt_shape()
+    rivals = _rival_shapes(debt_score=0.8, crs_score=0.8)
+    read: list[ShapeDraft] = []
+
+    kept = elect_five_tuple_family([lone, *rivals], _reads(), series_at_places=read.append)
+
+    assert len(kept) == 3
+    assert {id(shape) for shape in read} == {id(shape) for shape in rivals}
+
+
 def test_shapes_of_other_five_tuples_and_role_classes_are_not_rivals():
     shapes = [debt_shape(), *_rival_shapes(debt_score=0.9, crs_score=0.7)]
 

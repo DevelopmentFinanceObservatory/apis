@@ -21,7 +21,7 @@ from dfo_apis.search.families.shape import STANDARD_SHAPE_LABEL, declared_role_n
 from dfo_apis.search.families.values.bound_values import (
     five_tuple_member_facts,
     holds_family_members,
-    identity_member_facts,
+    identity_index_rows,
 )
 from dfo_apis.search.families.values.measure_election import (
     applies_value,
@@ -1103,7 +1103,7 @@ def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list
 
 
 class PopulationKind(StrEnum):
-    """Which members a shape's identity names (`identity_member_facts`).
+    """Which members a shape's identity names (`bound_values.identity_member_facts`).
 
     - `index_rows`: index members and index slot taxonomy.
     - `index_rows_recalled_taxonomy`: index members and taxonomy obtained by recall.
@@ -1126,8 +1126,7 @@ class PopulationKind(StrEnum):
 
 def population_kind(shape: ShapeDraft) -> PopulationKind:
     """The kind of population `shape`'s identity denotes (`PopulationKind`)."""
-    _population, index_sourced = identity_member_facts(shape)
-    if index_sourced:
+    if identity_index_rows(shape):
         if shape.slot_taxonomy_index_sourced:
             return PopulationKind.INDEX_ROWS
         return PopulationKind.INDEX_ROWS_RECALLED_TAXONOMY
