@@ -752,7 +752,7 @@
    "pointer": "/static/deployed/openapi/components/schemas/CreateShareBody/properties/payload/description",
    "base": "website-owned JSON stored with the share as given and read back on GET, at most 10485760 bytes as compact UTF-8",
    "head": "website-owned JSON stored with the share as given and read back on GET without what shows a withdrawn version, at most 10485760 bytes as compact UTF-8, each number counted as a plain decimal",
-   "why": "The description states what a takedown leaves of a stored payload. `payload` keeps its type, and a share that shows no withdrawn version is served as stored."
+   "why": "The description states what a takedown leaves of a stored payload, and that the bound counts each number as a plain decimal. `payload` keeps its type, and a share that shows no withdrawn version is served as stored."
   },
   {
    "pointer": "/static/deployed/openapi/components/schemas/ShareReadResponse/properties/payload/description",
