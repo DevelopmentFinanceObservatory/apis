@@ -42,7 +42,7 @@ from dfo_data_tools.description.records.steps import (
     VersionRef,
 )
 from dfo_data_tools.description.text.caveats_text import caveat_text
-from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary
+from dfo_data_tools.description.words.vocabulary import MeasureWords, Vocabulary, named_source
 from dfo_data_tools.description.words.world_bank import world_bank_definition
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -131,11 +131,19 @@ class Words:
         self.gap(f"{path}.label")
         return {"label": dcid}
 
+    def source_name(self, source: str, stored: str | None = None) -> str | None:
+        """As `name`, for a source, whose dcid is no name of it (`named_source`)."""
+        return named_source(
+            source, self.vocabulary.label(source), stored, self.evidence.get(source)
+        )
+
     def source_label(self, source: str, path: str, stored: str | None = None) -> Wire:
-        """The `label` member of the source object at `path`: as `label` words it, with
-        `UNNAMED_SOURCE` for a source nothing names."""
-        if self.name(source, stored) is not None:
-            return self.label(source, path, stored)
+        """The `label` member, and `at_mint` where it is not today's, of the source object at
+        `path`, with `UNNAMED_SOURCE` and a gap for a source nothing names (`named_source`)."""
+        if (today := named_source(source, self.vocabulary.label(source))) is not None:
+            return {"label": today}
+        if (kept := self.source_name(source, stored)) is not None:
+            return {"label": kept, "at_mint": True}
         self.gap(f"{path}.label")
         return {"label": UNNAMED_SOURCE}
 
@@ -897,17 +905,16 @@ def input_evidence(inputs: Sequence[DescriptionRecord]) -> list[SourceEvidence]:
 def version_credits(record: DescriptionRecord, inputs: Sequence[DescriptionRecord]) -> list[Credit]:
     """The sources the records of a computed version's inputs credit (`input_evidence`), each
     counting the version's observation group naming it and those naming none, which were computed from
-    the inputs. The version's counts by source have no variable to trace an observation group to the inputs
-    it read, so an observation group naming no source counts towards every credit. With its counts by
-    source unknown, each count is unknown. The credit reaches one level, since an input that
+    the inputs. An observation group naming a composite counts as `_series_of` counts it. The version's
+    counts by source have no variable to trace an observation group to the inputs it read, so an
+    observation group naming no source counts towards every credit. With its counts by source unknown,
+    each count is unknown. The credit reaches one level, since an input that
     is itself a computed version credits no direct source and adds none."""
-    counts = source_counts(record.series)
+    unsourced = (source_counts(record.series) or {}).get(None, 0)
     return [
-        Credit(
-            source=source,
-            series=None if counts is None else counts.get(source.ref, 0) + counts.get(None, 0),
-        )
+        Credit(source=source, series=None if named is None else named + unsourced)
         for source in input_evidence(inputs)
+        for named in [_series_of(record.series, source.ref)]
     ]
 
 
@@ -986,10 +993,9 @@ def source_entry(source: SourceEvidence, *, series: int | None, words: Words, pa
     """One source: today's name, else the name stored at mint unless that was the bare ref;
     its publisher's short name, else the publisher's label; the licence recorded at mint;
     and the link to its document."""
-    stored = source.name if source.name != source.ref else None
     return {
         "ref": source.ref,
-        **words.source_label(source.ref, path, stored),
+        **words.source_label(source.ref, path, source.name),
         "publisher": words.known(_publisher(source.ref, words.vocabulary), f"{path}.publisher"),
         "licence": words.known(source.licence, f"{path}.licence"),
         "series": words.known(series, f"{path}.series"),
@@ -1004,8 +1010,7 @@ def documentation_link(ref: str) -> str:
 
 def source_name(source: SourceEvidence, words: Words) -> str:
     """A source's name for a sentence, as `source_entry` labels it."""
-    stored = source.name if source.name != source.ref else None
-    return words.name(source.ref, stored) or UNNAMED_SOURCE
+    return words.source_name(source.ref, source.name) or UNNAMED_SOURCE
 
 
 def _publisher(source: str, vocabulary: Vocabulary) -> str | None:
@@ -1014,7 +1019,7 @@ def _publisher(source: str, vocabulary: Vocabulary) -> str | None:
     facts = vocabulary.sources.get(source)
     if facts is None or facts.publisher is None:
         return None
-    return vocabulary.label(facts.publisher)
+    return named_source(facts.publisher, vocabulary.label(facts.publisher))
 
 
 def _series_of(series: SeriesFacts, source: str) -> int | None:
@@ -1136,7 +1141,7 @@ def partial_periods(
                     **words.source_label(
                         source,
                         f"freshness.partial_periods.{n}.source",
-                        stored.get(source) if stored.get(source) != source else None,
+                        stored.get(source),
                     ),
                 },
                 "period": period,

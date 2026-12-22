@@ -2,8 +2,9 @@
 
 A frame whose rows share one span binds that span as its only period.
 Missing rows become `status: "missing"`. Non-null statuses pass through,
-and other rows contribute their observed value. `source_ref` comes from the
-observation group coordinates. `unit` comes from the rows: a unit dcid becomes its label,
+and other rows contribute their observed value. `source_refs` come from
+the observation group's provenance and variable, as its version cites them
+(`dfo_data_tools.assembler.core.cited_sources`). `unit` comes from the rows: a unit dcid becomes its label,
 a converted unit passes through, and a composed unit binds side by side, a
 `StatVar` side becoming `{stat_var, label}`. Labels use `ResolvedFrame.labels`
 with the raw ref as fallback, and a unit label is cut to 200 characters.

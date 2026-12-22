@@ -18,7 +18,7 @@ from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
-from dfo_data_tools.assembler.core.cited_sources import cited_sources
+from dfo_data_tools.assembler.core.cited_sources import cited_rows
 from dfo_data_tools.assembler.core.ports import NamedSeries, ResolvedFrame
 from dfo_data_tools.assembler.intents.bind import BoundSeries
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
@@ -26,6 +26,7 @@ from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.blocks import UNNAMED_SOURCE
 from dfo_data_tools.description.text.citation import citation_line, figures_processed
 from dfo_data_tools.description.text.compose import change_step
+from dfo_data_tools.description.words.vocabulary import named_source
 from dfo_data_tools.indexes.source_facts.partial_period import reaches
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
@@ -178,10 +179,9 @@ def _build_sources_for_refs(
 
 def _source_name(ref: str, *, cited: Mapping[str, object], labels: Mapping[str, str]) -> str:
     """The name of the source `ref`: its citation entry's label, else the frame's label of it,
-    else `UNNAMED_SOURCE`. A label equal to `ref` names nothing: a citation stores the ref where
-    the mint found no name."""
-    names = (cast("str | None", cited.get("label")), labels.get(ref))
-    return next((name for name in names if name and name != ref), UNNAMED_SOURCE)
+    else `UNNAMED_SOURCE` (`named_source`)."""
+    label = cast("str | None", cited.get("label"))
+    return named_source(ref, label, labels.get(ref)) or UNNAMED_SOURCE
 
 
 def source_names(refs: Sequence[str], *, resolved_frame: ResolvedFrame) -> list[str]:
@@ -207,7 +207,7 @@ def build_all_sources(
     *, resolved_frame: ResolvedFrame
 ) -> tuple[tuple[dict[str, object], ...], dict[str | None, str]]:
     """Builds `source_card` sources from the refs the frame's rows are cited by
-    (`cited_sources`), in first-seen order.
+    (`cited_rows`), in first-seen order.
 
     A ref with no citation entry is handled by `_build_sources_for_refs`."""
     columns = cast("Sequence[str]", resolved_frame.frame["columns"])
@@ -219,16 +219,7 @@ def build_all_sources(
     cells = dict.fromkeys(
         (cast("str | None", row[index]), cast("str | None", row[stat_var])) for row in rows
     )
-    raw_refs = list(
-        dict.fromkeys(
-            ref
-            for provenance, variable in cells
-            for ref in cited_sources(
-                resolved_frame.manifest, provenance=provenance, stat_var=variable
-            )
-            or (None,)
-        )
-    )
+    raw_refs = cited_rows(resolved_frame.manifest, cells)
     return _build_sources_for_refs(raw_refs=raw_refs, resolved_frame=resolved_frame)
 
 
@@ -321,10 +312,11 @@ def _translate_warnings(
     warnings it shows.
 
     A warning's `detail` is its message, then, for each counted field it includes, the field's
-    lead words and its refs' `labels`, the bare dcid where `labels` has none, each followed
-    by its years where the field has them (`_named_refs`). A provenance `labels` has no name
-    for is counted and left unnamed. The fields share the room the message leaves within `_WARNING_DETAIL_MAX` equally, and a field's unused share passes to
-    the next. Drops `severity` and raises `AssertionError` for an unmapped code."""
+    lead words and its refs' `labels`, the bare dcid where `labels` has none, each followed by
+    its years where the field has them (`_named_refs`). A provenance `labels` has no name for is
+    counted and left unnamed. The fields share the room the message leaves within
+    `_WARNING_DETAIL_MAX` equally, and a field's unused share passes to the next. Drops
+    `severity` and raises `AssertionError` for an unmapped code."""
     translated: list[dict[str, object]] = []
     for warning in warnings:
         code = cast(str, warning["code"])
@@ -341,7 +333,7 @@ def _translate_warnings(
             names = [
                 labels.get(ref, ref.removeprefix(STAT_VAR_REF_PREFIX))[:LABEL_MAX] + years
                 for ref, years in _named_items(counted, field)
-                if not field.provenance or labels.get(ref, ref) != ref
+                if not field.provenance or named_source(ref, labels.get(ref))
             ]
             room = (_WARNING_DETAIL_MAX - len(detail)) // (len(present) - index)
             detail += _named_refs(field, names, count=cast(int, counted["count"]), budget=room)

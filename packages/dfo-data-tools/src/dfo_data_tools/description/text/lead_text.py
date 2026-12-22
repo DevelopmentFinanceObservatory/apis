@@ -299,13 +299,13 @@ def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: W
         shared = [other for other in at_period if base(other) == named]
         if len(shared) < 2:
             return named
-        refs = [
-            ref
+        # The first facet is the source (`facets`).
+        labels = [
+            words.name(ref) if n else words.source_name(ref)
             for n, refs_held in enumerate(facets(series))
             if len({facets(other)[n] for other in shared}) > 1
             for ref in refs_held
         ]
-        labels = [words.name(ref) for ref in refs]
         if any(label is None for label in labels):
             return None
         told = ", ".join(label for label in labels if label is not None)

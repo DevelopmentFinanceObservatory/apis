@@ -8,7 +8,7 @@ refs the version cites those rows by, so a card and its version name the same so
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import cast
 
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
@@ -50,6 +50,20 @@ def cited_sources(
         for source in cast("Sequence[Mapping[str, object]]", citation.get("sources") or ())
     }
     return tuple(table for table in declared if table in listed) or declared
+
+
+def cited_rows(
+    manifest: Mapping[str, object], cells: Iterable[tuple[str | None, str | None]]
+) -> tuple[str | None, ...]:
+    """The distinct refs `cited_sources` gives the rows whose `(provenance, stat_var)` are
+    `cells`, in first-seen order, with `None` for rows naming no provenance."""
+    return tuple(
+        dict.fromkeys(
+            ref
+            for provenance, stat_var in cells
+            for ref in cited_sources(manifest, provenance=provenance, stat_var=stat_var) or (None,)
+        )
+    )
 
 
 def _serves(component: Mapping[str, object], stat_var: str) -> bool:

@@ -36,7 +36,7 @@ from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import FIXTURE_RETRIEVED_ON, build_resolved_frame
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
-from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
 from dfo_data_tools.materialise.download.bundle_naming import card_slug
 from tests.apis.presentation.frames.test_frame_store import (
     FakeGraphReader,
@@ -1712,6 +1712,63 @@ def test_a_card_over_a_composite_frame_cites_its_tables_and_names_the_composite(
         assert "OECD DAC2a (bilateral flows)" in text
         assert DAC2A_BILATERAL in text
         assert cut in text
+
+
+def test_a_bundle_cites_the_component_table_its_card_draws(
+    frame_store, revision_store, release_registry
+):
+    """A card drawing the bilateral variable of a composite over two tables cites the one that
+    serves it, and so does its bundle."""
+    tables = {CRS: "OECD CRS", "provenance/ONEImputedMultilateralSectors": "ONE Imputed"}
+    frame = build_resolved_frame(
+        frame_ref=_FRAME_REF,
+        role_keys=("recipient",),
+        rows=[
+            _row(
+                recipient=recipient,
+                period=str(year),
+                value=float(year),
+                stat_var=stat_var,
+                provenance=CRS_INCLUSIVE,
+            )
+            for stat_var in (_STAT_VAR, "dcid:Imputed")
+            for recipient in ("country/ETH", "country/KEN")
+            for year in range(2019, 2024)
+        ],
+        labels={"country/ETH": "Ethiopia", "country/KEN": "Kenya"},
+        manifest={
+            "schema_version": 1,
+            "trace": {
+                "components": [
+                    {"provenance": table, "stat_vars": [stat_var]}
+                    for table, stat_var in zip(tables, (_STAT_VAR, "dcid:Imputed"), strict=True)
+                ]
+            },
+            "citation": {
+                "text": "exemplar",
+                "sources": [{"ref": ref, "label": name} for ref, name in tables.items()],
+            },
+        },
+    )
+    frame_store.put(resolved_frame=frame)
+    created = write_component(
+        intent={
+            **_INTENTS["line_chart"],
+            "select": {"stat_var": _STAT_VAR, "recipient": ["country/ETH", "country/KEN"]},
+            "frame_ref": _frame_ref_body(_FRAME_REF),
+        },
+        frame_store=frame_store,
+        revision_store=revision_store,
+        release_registry=release_registry,
+    )
+
+    files = _unzip(
+        _export(created, frame_store=frame_store, revision_store=revision_store, bundle=True).data
+    )
+
+    bundled = [one["title"] for one in json.loads(files["datapackage.json"])["sources"]]
+    carded = [one["name"] for one in created.resolved_payload["provenance"]["sources"]]
+    assert bundled == carded == ["OECD CRS"]
 
 
 def _no_registry(created, revision_store, frame_store):
