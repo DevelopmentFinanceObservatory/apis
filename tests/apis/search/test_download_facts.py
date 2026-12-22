@@ -352,9 +352,9 @@ def test_an_undated_span_whose_last_date_the_partial_mark_moved_states_no_years(
     may hold no point in, so the last year is unproven and no years are stated."""
     monkeypatch.setattr(
         plan_series,
-        "served_until",
-        lambda *, source, method, newest, include=frozenset(): (
-            "2004" if newest == "2005" else newest
+        "facet_cut",
+        lambda *, source, method, include=frozenset(): (
+            lambda period: "2004" if period == "2005" else period
         ),
     )
     plan = _standard_plan({_PLACE: [_facet("a", [2000, 2002, 2005], dated=False)]})

@@ -32,8 +32,6 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import (
     RESOLVE_RESPONSE_ADAPTER,
-    ROW_IDENTITY,
-    ROW_IDENTITY_CONTEXT,
     NoDataPart,
     Part,
     Resolution,
@@ -58,6 +56,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.models.terms.base import ROW_IDENTITY, ROW_IDENTITY_CONTEXT
 from dfo_apis.search.models.terms.statvar import SentenceFacts
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document
 from dfo_apis.search.reading.words.normalise import normalise_query

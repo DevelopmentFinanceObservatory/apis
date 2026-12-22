@@ -263,6 +263,9 @@ class VersionRecord:
     # Builds and settles the version's description record in the transaction that writes the
     # version row. `None` writes no record.
     describer: VersionDescriber | None = field(default=None, compare=False)
+    # The dataset and version of each root of the recipe a published frame came with, which is
+    # stored after the version. The write judges them for withdrawals and does not store them.
+    recipe_roots: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
         if (self.base_content_version is None) != (self.frame_summed is None):
@@ -384,6 +387,11 @@ class VersionRecordWriter(Protocol):
     def record_version(self, record: VersionRecord, *, trace_id: str | None = None) -> bool:
         """Insert the immutable record once. Return `True` only when this call creates the
         row, including under concurrent first writes.
+
+        Raises:
+            SnapshotRevoked: The version is a derived frame that is revoked, or was computed at
+                any depth from a version withdrawn when the transaction reads it. Nothing is
+                written.
         """
         ...
 

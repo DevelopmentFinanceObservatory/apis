@@ -363,7 +363,8 @@ FIELDS: Final[Mapping[type[BaseModel], Row | Callable[[Any], BaseModel]]] = {
     ),
     outcomes.NoData: _row(
         "reason cause category message gate entity_terms ambiguous_entities source_terms"
-        " ambiguous_sources unit_alternatives unbound_qualifiers denominator options",
+        " ambiguous_sources unit_alternatives unbound_qualifiers denominator options"
+        " search_unfinished source_unsearched",
         rebuilt={
             "nearest_real": GIVEN,
             "flagged_match": GIVEN,

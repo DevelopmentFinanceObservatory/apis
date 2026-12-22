@@ -33,8 +33,10 @@ stored under an `ops_` id and an `ocv_` content version.
 - `warnings`: the warnings Analysis runs of the recipe raised under an overlap policy the
   request serves, one per code (`frame_warnings`), empty for a frame stored without a recipe.
 
-A version with no record refuses `snapshot_not_found`, a revoked one `snapshot_revoked`, and a
-frame past retention `artifact_expired`.
+A version with no record, or whose inputs the store cannot name, refuses `snapshot_not_found`,
+one revoked or computed at any depth from a withdrawn version `snapshot_revoked`, and a frame
+past retention `artifact_expired`. A check the store cannot make answers a retryable
+`service_unavailable` (`store_errors.store_answering`).
 
 `render_derived_file` writes the frame in the format the file selector names
 (`doors.files.selector_options`): `csv`, `xlsx` or `parquet`, alone or in a bundle zip beside the
@@ -99,7 +101,11 @@ from dfo_apis.datasets.wire.models.manifest import (
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.models.publish import Recipe
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecordWriter
-from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, read_stored_frame
+from dfo_apis.datasets.wire.refusals.store_errors import (
+    DatasetsStoreUnavailable,
+    read_stored_frame,
+    store_answering,
+)
 from dfo_apis.datasets.wire.warnings import (
     REPORTER_CODES,
     REPORTERS_COMBINED,
@@ -424,14 +430,17 @@ def read_derived_manifest(
     unread and `move_facts` is `None`, for a caller that states a record it read already.
 
     Raises:
-        SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
+        SnapshotNotFound: The version has no record, or the store cannot name its inputs.
+        SnapshotRevoked: The version, or one it was computed from at any depth, is taken down.
+        DatasetsStoreUnavailable: The store could not be read, so nothing is served.
         ArtifactExpired: No servable stored frame is left.
         StoredRecipeInvalid: An anchored recipe has a rolling entry that does not parse.
     """
     now = reads.now()
-    stored = read_servable_version(
-        reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=now
-    )
+    with store_answering("the check of a derived frame"):
+        stored = read_servable_version(
+            reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=now
+        )
     if stored_frame_location(stored.servable) is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)
     retention = version_retention(
@@ -607,13 +616,19 @@ def locate_derived_frame(
     rules 2 and 3).
 
     Raises:
-        SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
+        SnapshotNotFound: The version has no record, or the store cannot name its inputs.
+        SnapshotRevoked: The version, or one it was computed from at any depth, is taken down.
+        DatasetsStoreUnavailable: The store could not be read, so nothing is served.
         ArtifactExpired: No servable stored frame is left.
         OverCeilingError: `bytes`, for a frame1 document past `reads.frame1_max_bytes`.
     """
-    stored = read_servable_version(
-        reads.snapshot_reader, subject_id=spec_id, content_version=content_version, now=reads.now()
-    )
+    with store_answering("the check of a derived frame"):
+        stored = read_servable_version(
+            reads.snapshot_reader,
+            subject_id=spec_id,
+            content_version=content_version,
+            now=reads.now(),
+        )
     location = stored_frame_location(stored.servable)
     if location is None:
         raise ArtifactExpired(id=spec_id, content_version=content_version)

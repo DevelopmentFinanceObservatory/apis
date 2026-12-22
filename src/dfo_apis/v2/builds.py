@@ -23,10 +23,14 @@
    latest version is served at once (`Served`) while its head is fresh
    (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
    expired. The check writes nothing else. A withdrawn or replaced latest version answers its
-   `410` while the head is fresh, expired or not. Otherwise the
-   dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
-   a build of the same bytes is refused, observes the head, clears the mark and answers that
-   `410` (`builds.publication.publish_version`), so each stale mark costs one build.
+   `410` while the head is fresh, expired or not, unless its dataset is blocked. Otherwise the
+   dataset builds. A takedown marks stale every dataset whose latest version it withdraws, and
+   blocks it. A request that would build a blocked dataset, one derived from it, or a `rebuild`
+   of a version of either answers `410 version_withdrawn`, naming the version taken down
+   (`dataset_blocks.refusing_block`), before any estimate, graph read or job. Where the
+   takedown set no block, or it is lifted, a build of the same bytes is refused, observes the
+   head, clears the mark and answers that `410` (`builds.publication.publish_version`), so each
+   stale mark costs one build.
 3. The cost of the dataset's whole tree (`v2_jobs.tree_estimate`), read under the request
    scope's release and catalogue as the build reads it (`v2_jobs.resolve_build_requests`): a
    base dataset's `admission.sync_estimate`, a derived dataset's the sum over its followed and
@@ -158,7 +162,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import dataset_blocks, definition_rows, v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
@@ -623,6 +627,13 @@ def _admitted_job(
     wait_deadline: float | None,
     wait_declined: bool,
 ) -> tuple[Job, InlineRun | None]:
+    """Admit the build and create or join its job (`_job_for`). A blocked dataset answers first,
+    from the store alone, so its requests read no graph and leave no job."""
+    with phase("pg_version"), runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
+        block = dataset_blocks.refusing_block(tx, dataset_id)
+    if block is not None:
+        # The problem a build job fails with under the block (`blocked_build_problem`).
+        raise ProblemError("version_withdrawn", detail=f"Version {block.version_id} was withdrawn.")
     with runtime.request_scope():
         try:
             cost = _estimate(runtime, dataset_id, recorded)
@@ -831,7 +842,11 @@ def _stored_state(
         )
         if problem is None:
             return Served(latest)
-        if problem.code == "version_expired":
+        if (
+            problem.code == "version_expired"
+            or dataset_blocks.refusing_block(tx, dataset_id) is not None
+        ):
+            # `_admitted_job` answers for the block, whatever the withdrawn version's own code.
             return None
         raise problem
 
