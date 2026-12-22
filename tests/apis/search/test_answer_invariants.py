@@ -40,6 +40,7 @@ holds a door to a recorded bound, so it runs on the covering array's cells only
 
 from __future__ import annotations
 
+import contextvars
 import itertools
 import json
 import re
@@ -48,15 +49,22 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, fields, replace
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
 from dfo_apis.datasets.identities.adapter import to_materialisation_request
 from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.search.models.parts.warning_codes import (
+    OBSERVATIONS_PROBE_FAILED,
+    OBSERVATIONS_TIMED_OUT,
+)
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError, GraphReadFailure
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxTransportError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
@@ -66,7 +74,9 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from search.engine.region.observations import dispatch, fetch
 from search.engine.region.result import RegionResult
+from search.engine.response_cache_keys import is_region_storable
 from tests._covering_array import Grid, uncovered
 from tests.apis.search.support import _answer_invariants_record, _grid_cells
 from tests.apis.search.support import _answer_invariants_world as fixture_world
@@ -1111,9 +1121,11 @@ def i5_provenance_less_dispatch(run: Doors) -> list[str]:
                 found.append(
                     f"{door} cites no source and its sentence names one: {said.sentence!r}"
                 )
-            if said.preview is not None and {s.provenance for s in said.preview if s.dates} != {
-                None
-            }:
+            if (
+                said.preview is not None
+                and said.preview_omitted != OBSERVATIONS_TIMED_OUT
+                and {s.provenance for s in said.preview if s.dates} != {None}
+            ):
                 found.append(
                     f"{door} cites no source and its preview serves "
                     f"{[(s.place, s.provenance, len(s.dates)) for s in said.preview]}"
@@ -1133,7 +1145,8 @@ def i5_provenance_less_dispatch(run: Doors) -> list[str]:
 def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
     """A nearest-real suggestion states what the same query answers with the relaxed
     binding left out, and an answer that found no observation at its named places suggests
-    exactly the Specs that query answers with."""
+    exactly the Specs that query answers with. A preview either side states as timed out is
+    not compared. One missing with no reason is."""
     cell = run.cell
     if cell.kind != "nearest_real" or cell.pin != "none":
         return []
@@ -1156,7 +1169,13 @@ def i6_nearest_real_is_the_relaxed_answer(run: Doors) -> list[str]:
     return [
         f"the suggestion against the relaxed query's answer states {difference}"
         for suggestion, direct in zip(statements(run.first), statements(relaxed), strict=True)
-        for difference in differences(suggestion, direct)
+        for difference in differences(
+            suggestion,
+            direct,
+            ignoring=_PREVIEW_FIELDS
+            if OBSERVATIONS_TIMED_OUT in (suggestion.preview_omitted, direct.preview_omitted)
+            else frozenset(),
+        )
     ]
 
 
@@ -1855,6 +1874,121 @@ def test_every_cell_holds_every_invariant(
         for invariant, check in checks_for(cell).items():
             failures += [f"{cell} | {invariant} | {message}" for message in check(run)]
     assert not failures, "\n".join(failures)
+
+
+@pytest.mark.parametrize("cut_short", [TimeoutError, GraphDeadlineExceededError])
+def test_a_suggestion_whose_preview_times_out_says_so(
+    recorded_engine, monkeypatch: pytest.MonkeyPatch, cut_short: type[Exception]
+) -> None:
+    """A suggestion's preview read that crosses its deadline, at SDMX or at the graph, leaves
+    a stated omission and no warning, which I6 accepts. I6 still reports a suggestion with neither a preview nor a reason."""
+    recorded_engine("named_pair")
+    cell = Cell(
+        "named_pair", "other_unit", "nearest_real", "none", "since", True, "none", "dcid_order"
+    )
+    run = doors(cell)
+
+    def timed_out(*_args: object, **_kwargs: object) -> NoReturn:
+        raise cut_short("the preview read crossed its deadline")
+
+    # Only the suggestion's door times out: the relaxed query's answer is cached for the grid.
+    with monkeypatch.context() as patched:
+        patched.setattr(fetch, "_preview_one", timed_out)
+        cut = run.world.first(
+            [ALAND, BLAND], DATES[cell.date], preview=True, unit_text=UNIT_TEXT[cell.unit]
+        )
+
+    (said,) = statements(cut)
+    assert said.preview_omitted == OBSERVATIONS_TIMED_OUT
+    assert not {w.code for w in cut.result.warnings} & {
+        OBSERVATIONS_TIMED_OUT,
+        OBSERVATIONS_PROBE_FAILED,
+    }
+    assert i6_nearest_real_is_the_relaxed_answer(replace(run, first=cut)) == []
+
+    (spec,) = cut.specs
+    spec.resolved.observations = None
+    _STATED.pop(id(cut))
+    assert any(
+        "preview: None against" in found
+        for found in i6_nearest_real_is_the_relaxed_answer(replace(run, first=cut))
+    )
+
+
+_PREVIEWING: contextvars.ContextVar[bool] = contextvars.ContextVar("previewing", default=False)
+# What each client of the world raises for a read past its deadline, and for a failed one.
+_LOST = {
+    "graph": (GraphDeadlineFailure, GraphReadFailure),
+    "sdmx": (TimeoutError, GraphInfraError),
+    "materialise_graph": (GraphDeadlineExceededError, GraphReadError),
+    "materialise_sdmx": (TimeoutError, SdmxTransportError),
+}
+
+
+@pytest.mark.parametrize("unit", ["none", "converting"])
+@pytest.mark.parametrize("route", ["named_pair", "named_bulk", "discovered_bulk"])
+def test_an_answer_outlives_each_read_its_preview_loses(
+    recorded_engine, monkeypatch: pytest.MonkeyPatch, route: str, unit: str
+) -> None:
+    """Each read the preview makes fails in turn, once past its deadline and once outright.
+    The answer comes back with the coverage of the whole one, and its preview has the same
+    figures or states why it has none. Nothing stores it."""
+    recorded_engine(route)
+    record, build = fixture_world._record, dispatch._build_observations
+    made: list[tuple[str, str]] = []
+    failing: dict[tuple[str, str], type[Exception]] = {}
+
+    def previewing(*args: Any, **kwargs: Any) -> Any:
+        token = _PREVIEWING.set(True)
+        try:
+            return build(*args, **kwargs)
+        finally:
+            _PREVIEWING.reset(token)
+
+    def read(client: str, method: str) -> None:
+        record(client, method)
+        if _PREVIEWING.get():
+            made.append((client, method))
+            if (lost := failing.get((client, method))) is not None:
+                raise lost(f"{client}.{method} was lost")
+
+    def answered() -> tuple[Answer, Any]:
+        made.clear()
+        world = fixture_world.world(route, "overlap", "definite")
+        answer = world.first([ALAND, BLAND], None, preview=True, unit_text=UNIT_TEXT[unit])
+        assert (answer.error, answer.refusal) == (None, None), failing
+        (spec,) = answer.specs
+        return answer, spec.resolved
+
+    def covered(resolved: Any) -> dict[str, Any]:
+        # A whole preview raises the coverage's `evidence` to "observed".
+        return resolved.coverage.model_dump(exclude={"evidence"})
+
+    def figures(resolved: Any) -> list[Any]:
+        return [
+            (s.stat_var.ref, [e.ref for e in s.entities], s.points)
+            for s in resolved.observations.series
+        ]
+
+    monkeypatch.setattr(dispatch, "_build_observations", previewing)
+    monkeypatch.setattr(fixture_world, "_record", read)
+    _, whole = answered()
+    reads = list(dict.fromkeys(made))
+    assert figures(whole) and ("graph", "node_labels_batch") in reads
+
+    for lost_read in reads:
+        for lost, timed_out in zip(_LOST[lost_read[0]], (True, False), strict=True):
+            failing = {lost_read: lost}
+            answer, resolved = answered()
+            assert lost_read in made
+            assert covered(resolved) == covered(whole), failing
+            omitted = resolved.observations.omitted
+            if omitted is None:
+                assert figures(resolved) == figures(whole), failing
+            else:
+                assert (omitted.reason == OBSERVATIONS_TIMED_OUT) is timed_out, (failing, omitted)
+            assert answer.result is not None
+            assert not is_region_storable(answer.result, refused_at_build=frozenset()), failing
 
 
 def test_a_bulk_read_substitution_does_not_excuse_extra_pair_reads_or_serial_depth() -> None:

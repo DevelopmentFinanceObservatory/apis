@@ -151,6 +151,10 @@ def bound_release_served() -> Callable[[], bool]:
 
 _no_wait: ContextVar[bool] = ContextVar("datasets_materialise_no_wait", default=False)
 
+_wait_limit: ContextVar[tuple[float, float] | None] = ContextVar(
+    "datasets_materialise_wait_limit", default=None
+)
+
 _keying: ContextVar[bool] = ContextVar("datasets_materialise_keying", default=False)
 
 
@@ -184,6 +188,17 @@ def refusing_materialise_waits() -> Generator[None]:
 
 
 @contextmanager
+def limiting_materialise_waits(seconds: float, *, until: float) -> Generator[None]:
+    """Make every `bounded_materialise_slot` entered in the block wait at most `seconds` each
+    time it asks, and never past the monotonic time `until`, whatever its own wait."""
+    token = _wait_limit.set((seconds, until))
+    try:
+        yield
+    finally:
+        _wait_limit.reset(token)
+
+
+@contextmanager
 def bounded_materialise_slot(
     ledger: ByteLedger | None,
     *,
@@ -197,10 +212,15 @@ def bounded_materialise_slot(
     ends can shrink it (`ledger.Reservation.shrink_to`). It yields `None` with no ledger.
 
     `deadline` is an absolute monotonic timestamp. A past deadline makes one zero-wait attempt.
-    Inside `refusing_materialise_waits` the wait is zero. Inside `keying_holds_no_bytes` the
+    Inside `refusing_materialise_waits` the wait is zero, and `limiting_materialise_waits` shortens
+    it. Inside `keying_holds_no_bytes` the
     slot raises `SlotWhileKeying` before anything else, a missing ledger included. A missing
     ledger skips the limit. Failure to reserve raises retryable `MintBackpressure`
-    (503). The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
+    (503), whose `for_swap` says whether a release swap was the cause: the wait's last look at the
+    release says so, or, when that look found it served, a read of the ledger and the release as
+    the wait ends. A swap that fails in the instant between the end of the wait and that read
+    counts as no swap.
+    The wait records as the `materialise_wait` phase and adds its whole milliseconds to the
     `permit_wait_ms` count. The grant labels the request's `datasets.timings` line with the
     price's kind (`ledger_kind`) and bytes (`ledger_ask_bytes`), the bytes reserved by each class after
     it (`ledger_held_studio_bytes`, `ledger_held_outside_bytes`,
@@ -252,12 +272,22 @@ def bounded_materialise_slot(
             f"a {kind} slot was entered while the context holds a {held.kind} reservation"
         )
     served = bound_release_served()
+    replaced = False
+
+    def still_waiting() -> bool:
+        nonlocal replaced
+        replaced = not served()
+        return not replaced
+
     caller = caller_class()
     flight = _leading.get()
     lift = flight.is_lifted if flight is not None and caller is CallerClass.outside else None
     ask = charge.bytes
     background = caller is CallerClass.background
     _wait_seconds = 0.0 if _no_wait.get() else float(wait_seconds)
+    if (limit := _wait_limit.get()) is not None:
+        seconds, until = limit
+        _wait_seconds = max(0.0, min(_wait_seconds, seconds, until - time.monotonic()))
     if deadline is not None:
         _wait_seconds = max(0.0, min(_wait_seconds, deadline - time.monotonic()))
     refusal = MintBackgroundDeclined if background else MintBackpressure
@@ -265,25 +295,30 @@ def bounded_materialise_slot(
     with phase("materialise_wait"):
         if background:
             fits = ask <= ledger.cap(caller)
-            reservation = ledger.try_reserve(ask, caller=caller) if fits and served() else None
+            reservation = (
+                ledger.try_reserve(ask, caller=caller) if fits and still_waiting() else None
+            )
         else:
             reservation = ledger.reserve(
                 ask,
                 caller=caller,
                 timeout=_wait_seconds,
-                keep_waiting=served,
+                keep_waiting=still_waiting,
                 lift=lift,
                 poll_seconds=STALE_CHECK_SECONDS,
             )
+    if reservation is None:
+        # Read before anything else runs, so that a swap that ends next is still the cause.
+        for_swap = replaced or ledger.swapping() or not served()
     count("permit_wait_ms", round((time.perf_counter() - started) * 1000))
     if reservation is None:
-        raise refusal()
+        raise refusal(ask_bytes=ask, for_swap=for_swap)
     reservation.kind = kind
     with reservation:
         with phase("materialise_wait"):
             still_served = served()
         if not still_served:
-            raise refusal()
+            raise refusal(ask_bytes=ask, for_swap=True)
         label_grant(ledger, reservation)
         leading = (
             flight.leading(reservation)
@@ -846,6 +881,7 @@ __all__ = [
     "bound_release_served",
     "bounded_materialise_slot",
     "keying_holds_no_bytes",
+    "limiting_materialise_waits",
     "refuse_async_over_ceiling",
     "refuse_excel_over_estimate",
     "refuse_inline_over_ceiling",
