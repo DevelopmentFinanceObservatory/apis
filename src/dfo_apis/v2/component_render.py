@@ -13,6 +13,7 @@ from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.components.mapped_card import draws_saved_card
 from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
+from dfo_apis.presentation.components.saved_on import OriginalBusy, saved_on
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
     SelectionRejected,
@@ -149,6 +150,14 @@ def stored_payload(
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
                 stored_selection=revision is not None,
+                saved_on=saved_on(
+                    revision.editing_state if revision is not None else state,
+                    datasets=runtime.store,
+                    open_file=runtime.files.open,
+                    code_index=lambda: runtime.definition_deps().code_index,
+                    # A read draws the version its component already stands on.
+                    settled=revision is not None,
+                ),
             )
             result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
             if revision is not None:
@@ -158,6 +167,10 @@ def stored_payload(
             return result
     except SelectionRejected as exc:
         raise _selection_problem(exc) from None
+    except OriginalBusy as exc:
+        raise ProblemError(
+            "service_unavailable", detail="The version the card was made on did not answer."
+        ) from exc
     except MemoryError:
         raise ProblemError(
             "service_unavailable", detail="Component frame readers are busy."

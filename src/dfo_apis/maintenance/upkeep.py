@@ -684,7 +684,8 @@ def map_components_command(
     component is deferred, or when one batch without `drain` leaves ids, which its
     `legacy_component_mapping` line states by `ids_left`.
 
-    Each id that stays on v1 has one `legacy_component_stays_on_v1` WARNING line with its
+    Each id that stays on v1, and each mapped share whose component page has a slot its own page
+    never draws, has one `legacy_component_stays_on_v1` WARNING line with its
     `code` and its digest (`mapping.Outcome`), and the last line,
     `legacy_component_mapping_counts`, counts the ids of the whole run by result, code, kind and
     mode, and those whose sources or warnings `/v2` states otherwise, each on its own
