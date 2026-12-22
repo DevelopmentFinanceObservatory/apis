@@ -61,6 +61,7 @@ class FakeTrees:
         self.imports = 0
         self.tasks_listed = "{sweep,settle,age-operations,rewrite-warnings}"
         self.extra_refusal: str | None = None
+        self.never_exit = 20
         self.calls: list[tuple[str, tuple[str, ...]]] = []
 
     def reset(self) -> None:
@@ -122,7 +123,8 @@ class FakeTrees:
             json.dumps({"refused": code, "store": store, "subject": "f", "count": 1})
             for code in codes
         ]
-        return Ran(3, "\n".join(lines), "")
+        harmless = rehearsal.OVERRIDABLE_CODES.issuperset(codes)
+        return Ran(3 if harmless else self.never_exit, "\n".join(lines), "")
 
 
 @pytest.fixture
@@ -226,6 +228,17 @@ def test_a_head_missing_one_state_check_fails_the_v2_leg(
     assert ran == 1
     assert said[-1] == "rehearsal failed at leg 7 (v2 refusal)"
     assert code in said[-2]
+
+
+def test_a_head_that_lets_an_override_pass_a_v2_state_code_fails_the_v2_leg(
+    trees: FakeTrees, tmp_path: Path
+) -> None:
+    trees.never_exit = 3
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 1
+    assert said[-1] == "rehearsal failed at leg 7 (v2 refusal)"
 
 
 def test_a_fake_that_differs_between_the_trees_is_named(tmp_path: Path) -> None:

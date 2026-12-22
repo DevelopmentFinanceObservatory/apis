@@ -38,7 +38,7 @@ on:
         type: string
         default: ""
       override_compatibility:
-        description: Type the full commit this run deploys to proceed when the compatibility check refuses or cannot run; leave empty otherwise
+        description: Type the full commit this run deploys to proceed when the compatibility check cannot run or refuses for a code that may be overridden; leave empty otherwise
         type: string
         default: ""
 

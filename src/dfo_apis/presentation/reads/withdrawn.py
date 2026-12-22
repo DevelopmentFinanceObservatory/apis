@@ -5,11 +5,11 @@ A card revision keeps the numbers, the title and the text it was drawn with, so 
 version leaves them in the row. `LivePresentationStore` asks here after it loads a revision, and
 the legacy drawing of a mapped component (`v2/component_compatibility.py`) asks in the transaction
 it already has. A share read asks for every frame its payload names at once
-(`withdrawn_among`). `ops_proofs.withdrawn_frame` judges a card's frame. A frame counts as withdrawn when its version is, when a v1 pair it names is
-revoked or mapped to a withdrawn version (`pinned_map.withdrawn_references`), and, for an
-analysis frame, when any version it was computed from at any depth is (`recipe_roots_of`). An
-analysis frame whose inputs the store cannot name is refused too, since none of them can be
-checked (`frames_without_inputs`).
+(`withdrawn_among`). `ops_proofs.withdrawn_frame` judges a card's frame. A frame counts as
+withdrawn when its version is, when a v1 pair it names is revoked or mapped to a withdrawn version
+(`pinned_map.withdrawn_references`), and, for an analysis frame, when any version it was computed
+from at any depth is (`recipe_roots_of`). An analysis frame whose inputs the store cannot name is
+refused too, since none of them can be checked (`frames_without_inputs`).
 """
 
 from __future__ import annotations

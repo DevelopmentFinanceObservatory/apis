@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -20,6 +20,7 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
     _PRESENTATION_TABLE,
+    NEVER_OVERRIDE,
     REFUSED_EXIT,
     apply_pending,
     read_manifest,
@@ -250,7 +251,7 @@ def test_v2_state_refuses_the_pre_v2_image_by_its_kind(store, table, seed, code,
         bookkeeping_table=table,
     )
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert ran == REFUSED_EXIT
+    assert ran in NEVER_OVERRIDE.values()
     assert code in {line["refused"] for line in lines}
 
 
@@ -318,7 +319,7 @@ def test_a_forward_deploy_over_the_pre_v2_image_warns_of_v2_state_a_rollback_ref
     assert [line for line in forward if "refused" in line] == []
     assert forward[-1]["compatible"] is True
 
-    assert run_compatibility_check(**run) == REFUSED_EXIT
+    assert run_compatibility_check(**run) == NEVER_OVERRIDE["v2_jobs_present"]
     rollback = _lines(capsys)
     assert {(line["subject"], line["refused"]) for line in rollback} == reasons
 
@@ -443,6 +444,13 @@ def _revocation(tx: Transaction) -> None:
     )
 
 
+def _refusal_exit(codes: Collection[str]) -> int:
+    """An owner's withdrawal alone leaves a refusal an operator may override."""
+    if set(codes) == {"slot_withdrawals_present"}:
+        return REFUSED_EXIT
+    return min(NEVER_OVERRIDE[code] for code in codes if code in NEVER_OVERRIDE)
+
+
 _SHARES = "withdrawn_versions_in_shares"
 _CARDS = "withdrawn_versions_in_components"
 _ADDRESSES = "withdrawn_inputs_at_computed_addresses"
@@ -544,13 +552,13 @@ def test_a_withdrawal_refuses_an_image_that_does_not_state_it_hides_withdrawn_ca
         }
         for code, protection in codes.items()
     }
-    assert ran == REFUSED_EXIT
+    assert ran == _refusal_exit(codes)
     assert {line.pop("refused"): line for line in lines} == rows
     assert run(silent | {"honours": [_ADDRESSES, _CARDS, _INPUTS, _SHARES]})[0] == 0
     for stated in (_ADDRESSES, _CARDS, _INPUTS, _SHARES):
         left = {code for code, protection in codes.items() if protection != stated}
         ran, lines = run(silent | {"honours": [stated]})
-        assert ran == (REFUSED_EXIT if left else 0)
+        assert ran == (_refusal_exit(left) if left else 0)
         assert {line["refused"] for line in lines if "refused" in line} == left
     ran, lines = run(silent, "forward")
     assert (ran, {line.pop("warning"): line for line in lines if "warning" in line}) == (0, rows)

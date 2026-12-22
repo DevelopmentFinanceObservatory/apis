@@ -860,7 +860,7 @@ def test_the_later_rollback_checks_read_the_service_again_and_not_the_registry(t
 def test_a_refusal_or_an_unchecked_store_stops_the_run(
     tmp_path: Path, exits: dict, code: int, failures: list, mode: str
 ):
-    """The task's exit status decides: 3 refuses and any other failure is unchecked. Both stop
+    """The task's exit status decides: 3 refuses and 4 or 1 is unchecked. Both stop
     the step after both stores ran, each naming its class, its execution and a log query an
     operator can paste, and both migration jobs are left on the image they ran. The script
     reads no logs itself."""
@@ -920,6 +920,48 @@ def test_the_typed_override_turns_each_failure_into_a_warning_it_names(tmp_path:
     )
     moved = [(f"migrate-{store}", f"--image={_INCOMING}") for store in _STORES]
     assert _updates(calls) == (moved if mode == "forward" else [])
+
+
+@pytest.mark.parametrize(
+    ("exits", "stopped"),
+    [
+        ({"migrate-presentation": 37}, ["presentation: operator_withdrawals_present"]),
+        (
+            {"migrate-datasets": 33, "migrate-presentation": 3},
+            ["datasets: computed_address_withdrawals_present"],
+        ),
+        (
+            {"migrate-datasets": 4, "migrate-presentation": 99},
+            ["presentation: a code newer than this script"],
+        ),
+        (
+            {"migrate-datasets": 20, "migrate-presentation": 28},
+            ["datasets: v2_jobs_present", "presentation: component_withdrawals_present"],
+        ),
+    ],
+    ids=["alone", "beside-an-overridable-one", "unnamed-beside-unchecked", "both-stores"],
+)
+@pytest.mark.parametrize("mode", ["rollback", "forward"])
+@pytest.mark.parametrize("overridden", [True, False])
+def test_no_override_passes_a_code_that_must_never_be_overridden(
+    tmp_path: Path, exits: dict, stopped: list, mode: str, overridden: bool
+):
+    """The step names the code, and a forward deploy's jobs go back to the image they ran."""
+    repo, older, newer = _history(tmp_path)
+    route = _route(mode, older, newer)
+    override = {"OVERRIDE": route["target"]} if overridden else {}
+
+    ran, calls, _ = _check(tmp_path, repo, mode=mode, exits=exits, **override, **route)
+
+    assert ran.returncode == 5, ran.stdout + ran.stderr
+    named = [
+        line.removeprefix("::error::").split(" stopped the run.")[0]
+        for line in ran.stdout.splitlines()
+        if " stopped the run. No override" in line
+    ]
+    assert named == stopped
+    returned = [(f"migrate-{store}", f"--image={_BEFORE}") for store in _STORES]
+    assert _updates(calls)[-2:] == (returned if mode == "forward" else [])
 
 
 def test_an_override_naming_another_commit_fails_before_any_check(tmp_path: Path):

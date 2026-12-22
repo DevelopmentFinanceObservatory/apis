@@ -101,7 +101,9 @@ name: Deploy
 # manifest, which git builds from the target commit, once before the build,
 # again right before the target's apis revision is staged, and a last time
 # right before traffic moves, and runs no migration job of the target. A refusal, or a check that could not run, stops the run unless
-# the dispatch's override_compatibility names the commit it deploys.
+# the dispatch's override_compatibility names the commit it deploys. A refusal
+# for a code in `NEVER_OVERRIDE` (src/dfo_apis/stores/database/migrate.py)
+# stops the run even then.
 
 on:
   workflow_call:
@@ -125,8 +127,9 @@ on:
       override_compatibility:
         description: >-
           On a dispatch, the full commit this run deploys, typed to proceed
-          when the compatibility check refuses or cannot run. Empty runs the
-          check strictly; any other value fails the run.
+          when the compatibility check cannot run, or refuses for a code that
+          may be overridden (deploy/README.md). Empty runs the check
+          strictly; any other value fails the run.
         type: string
         default: ""
 

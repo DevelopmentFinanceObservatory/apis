@@ -40,8 +40,14 @@
 # protection. The refusal does not read whether the store has rows that need it.
 #
 # The check's exit status, read from the execution's task, decides: 0
-# approves, 3 refuses (REFUSED_EXIT), and anything else, 4 (UNCHECKED_EXIT)
-# included, means the check could not run. A failure prints its class, the
+# approves, 3 refuses for reasons an operator may override (REFUSED_EXIT), 20
+# to 99 refuses for a code that no override passes, and anything else, 4
+# (UNCHECKED_EXIT) included, means the check could not run. Each status from 20
+# on stands for one code (`NEVER_OVERRIDE` in
+# src/dfo_apis/stores/database/migrate.py, `never_override_code` here). When
+# several stand, the status names one and the execution's log lists them all.
+# An image from before those statuses exits 3 for every refusal, so the script
+# cannot tell its codes apart and the override passes them. A failure prints its class, the
 # execution's name and a `gcloud logging read` query an operator can paste to
 # see the execution's JSON lines, which name each code; the script reads no
 # logs. A forward approval prints the same query, since its `warning` lines
@@ -56,8 +62,9 @@
 # OVERRIDE is the run's typed override_compatibility input. It must be empty or
 # the full commit TARGET names; any other value fails at once. Equal to TARGET,
 # it turns each refusal and each unchecked store into a warning naming what it
-# overrode, and the script exits 0. It does not change a direction that
-# disagrees with MODE.
+# overrode, and the script exits 0. When a store refuses for a code that no
+# override passes, it changes nothing and the script exits 5. It does not
+# change a direction that disagrees with MODE.
 #
 # Env:
 #   MODE              forward or rollback -- required
@@ -82,8 +89,9 @@
 # `outcome=rerun` for a rollback whose target already serves or
 # `outcome=serving_changed` when a later check finds another image serving.
 # Exits 0 when both stores approve, the override covers every failure, or a
-# rollback's target already serves; 3 when a store refused; 4 when no store
-# refused and one went unchecked; and 1 on an override that names another
+# rollback's target already serves; 5 when a store refused for a code that no
+# override passes, whatever OVERRIDE is; 3 when a store refused; 4 when no
+# store refused and one went unchecked; and 1 on an override that names another
 # commit, a direction that disagrees with MODE, a migration job a forward deploy
 # could not read or point at CHECKER, or a job it could not return.
 
@@ -91,6 +99,7 @@ set -euo pipefail
 
 REFUSED_EXIT=3
 UNCHECKED_EXIT=4
+NEVER_OVERRIDE_EXIT=5
 # Cloud Run's limit for one environment variable value, in bytes.
 MAX_MANIFEST_BYTES=32768
 
@@ -110,9 +119,41 @@ if [ -n "$OVERRIDE" ] && [ "$OVERRIDE" != "$TARGET" ]; then
   exit 1
 fi
 
+# Prints the code a check's exit status from 20 on stands for.
+never_override_code() {
+  case "$1" in
+    20) echo v2_jobs_present ;;
+    21) echo v2_versions_present ;;
+    22) echo v2_definitions_present ;;
+    23) echo account_pin_principals ;;
+    24) echo answer_shares_present ;;
+    25) echo v2_components_present ;;
+    26) echo component_writes_present ;;
+    27) echo component_subjects_present ;;
+    28) echo component_withdrawals_present ;;
+    29) echo share_withdrawals_present ;;
+    30) echo share_revocations_present ;;
+    31) echo component_card_withdrawals_present ;;
+    32) echo component_card_revocations_present ;;
+    33) echo computed_address_withdrawals_present ;;
+    34) echo computed_address_revocations_present ;;
+    35) echo share_input_withdrawals_present ;;
+    36) echo share_input_revocations_present ;;
+    37) echo operator_withdrawals_present ;;
+    38) echo precondition_rows ;;
+    39) echo history_ambiguous ;;
+    40) echo migration_unrecorded ;;
+    41) echo migration_absent ;;
+    42) echo migration_unapproved ;;
+    *) echo "a code newer than this script" ;;
+  esac
+}
+
 refused=0
 unchecked=0
 failures=()
+# Each store and code that stops the run whatever the override says.
+standing=()
 fail() {
   # $1 refused or unchecked, $2 the message.
   if [ "$1" = refused ]; then refused=$((refused + 1)); else unchecked=$((unchecked + 1)); fi
@@ -125,6 +166,12 @@ finish() {
     echo "Both stores approve: the other image can run beside them."
     [ "$MODE" = forward ] && keep=true
     exit 0
+  fi
+  if [ "${#standing[@]}" -gt 0 ]; then
+    for entry in "${standing[@]}"; do
+      echo "::error::$entry stopped the run. No override passes it (deploy/README.md)."
+    done
+    exit "$NEVER_OVERRIDE_EXIT"
   fi
   if [ -n "$OVERRIDE" ]; then
     [ "$MODE" = forward ] && keep=true
@@ -417,6 +464,10 @@ for store in datasets presentation; do
     --format='value(status.lastAttemptResult.exitCode)')" || code=""
   if [ "$code" = "$REFUSED_EXIT" ]; then
     fail refused "$store: refused (exit $code) in execution $execution. Its refused lines name each code: $query"
+  elif [[ "$code" =~ ^[2-9][0-9]$ ]]; then
+    name="$(never_override_code "$code")"
+    standing+=("$store: $name")
+    fail refused "$store: refused (exit $code, $name) in execution $execution. Its refused lines name each code: $query"
   else
     fail unchecked "$store: unchecked (exit ${code:-unknown}) in execution $execution. Its unchecked line names the error: $query"
   fi
