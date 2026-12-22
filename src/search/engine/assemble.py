@@ -632,6 +632,7 @@ def build_no_data_part(
     request_words: bool = True,
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    role_sets: Sequence[str] = (),
 ) -> NoDataPart:
     """Build a no-data part with optional grounded near-matches.
 
@@ -657,7 +658,8 @@ def build_no_data_part(
     ``source_ambiguous`` and ``source_code_ambiguous`` ``ambiguous_candidates`` has the
     candidates' labels. ``source_code_refusal`` is the refusal a ``source_code_*`` outcome
     rests on, whose sentence it words. ``members_in_words`` is whether the asker typed the
-    question (`RegionResult.members_in_words`), which words the next step of a refused set.
+    question (`RegionResult.members_in_words`), which words the next step of a refused set,
+    and ``role_sets`` the sets it names by a role word (`role_sets_sentence`).
     ``qualifier_terms`` are the category terms of a ``qualifier_not_bound`` outcome, and
     ``unbound_sources`` the sources it could not bind. ``NoData.unbound_qualifiers`` lists
     both, terms first. ``scope`` names the sources an outcome the request reached was read
@@ -771,6 +773,7 @@ def build_no_data_part(
         departures=departures,
         source_code_refusal=source_code_refusal,
         members_in_words=members_in_words,
+        role_sets=role_sets,
     )
     rendered = sentence_from_plan(plan)
     if include_skills and skills_index is not None:
@@ -814,6 +817,7 @@ def build_no_data_part(
                 denominator=denominator,
                 source_code_refusal=source_code_refusal,
                 members_in_words=members_in_words,
+                role_sets=role_sets,
             ),
             nearest_real=nearest_real,
             flagged_match=flagged_match,

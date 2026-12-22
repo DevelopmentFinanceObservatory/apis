@@ -105,15 +105,17 @@ def _with_open_sides(part: ParsedPart) -> ParsedPart:
 
 
 def _asks_every_place(entity: ParsedEntity, part: ParsedPart) -> bool:
-    """Whether `entity` names no place but every one: a whole set nothing narrows ("all
+    """Whether `entity` names no place but every one: a whole set no other word narrows ("all
     countries", `whole_sets.whole_set`), or the World where the part asks for members, its own
     or, for a World on no side, those of a side the part opens. The World of a part that
-    asks for one figure ("world population") is the place itself."""
+    asks for one figure ("world population") is the place itself. A set named by a role word
+    ("all donors", "all donor countries") holds the parties of that role alone, so it stays
+    an entity, which the engine reads as a population of its side or refuses."""
     if entity.dcid is not None or entity.excluded:
         return False
     named = whole_set(entity.text)
     if named is not None:
-        return not named.narrowed
+        return named.role is None and not named.narrowed
     if entity.text.casefold() != _WORLD:
         return False
     return bool(entity.members) or (entity.role_text is None and bool(part.open_roles))

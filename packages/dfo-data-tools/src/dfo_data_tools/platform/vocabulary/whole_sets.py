@@ -26,10 +26,11 @@ class WholeSet:
     """A set of places a text names. ``role`` is the role word among its words, singular
     ("provider" for "all providers"), the `ParsedPart.open_roles` value that asks for every
     member of the role. ``narrowed`` is whether another word keeps some of the members only
-    ("all low income countries")."""
+    ("all low income countries"). ``bare`` is whether no quantifier opens it ("countries")."""
 
     role: str | None = None
     narrowed: bool = False
+    bare: bool = False
 
 
 def whole_set(text: str) -> WholeSet | None:
@@ -45,7 +46,7 @@ def whole_set(text: str) -> WholeSet | None:
     if not words:
         return None
     if words[0] not in _QUANTIFIERS:
-        return WholeSet() if _PLACE_NOUNS.issuperset(words) else None
+        return WholeSet(bare=True) if _PLACE_NOUNS.issuperset(words) else None
     nouns = [word for word in words[1:] if word not in _FILLERS]
     if len(words) < 2 or not _NARROWING_PREPOSITIONS.isdisjoint(nouns):
         return None

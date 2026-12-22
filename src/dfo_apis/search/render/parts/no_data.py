@@ -38,7 +38,7 @@ from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from dfo_data_tools.platform.vocabulary.whole_sets import whole_set
 
 if TYPE_CHECKING:
@@ -409,9 +409,15 @@ def no_data_phrase(
 def _not_resolved_phrase(terms: Sequence[str], *, members_in_words: bool) -> str:
     """The entity_not_resolved phrase: names the query could not use as places, then one
     sentence per text that names a whole set (`whole_set`). A caller posting a parsed part is
-    told to leave the set out of entities and ask for the role in `open_roles`; an asker who
-    typed the question (``members_in_words``) is told what to ask in its place."""
-    sets = {term: named for term in terms if (named := whole_set(term)) is not None}
+    told to leave the set out of entities and ask for the role in `open_roles`, and reads a
+    set no quantifier opens ("countries") as a place name. An asker who typed the question
+    (``members_in_words``) is told what to ask in its place, by `role_sets_sentence` for a set
+    named by a role word."""
+    sets = {
+        term: named
+        for term in terms
+        if (named := whole_set(term)) is not None and (members_in_words or not named.bare)
+    }
     places = [term for term in terms if term not in sets]
     sentences = []
     if places:
@@ -421,7 +427,9 @@ def _not_resolved_phrase(terms: Sequence[str], *, members_in_words: bool) -> str
             f"Could not use {joined} as {noun} for this query. Try a different place name."
         )
     for term, named in sets.items():
-        if members_in_words and named.narrowed:
+        if members_in_words and named.role is not None:
+            sentences.append(f'This measure has no list of places for "{term}".')
+        elif members_in_words and named.narrowed:
             sentences.append(
                 f'Could not tell which places "{term}" asks for. Name the places, or a group '
                 'such as "Africa" or "low income countries".'
@@ -714,11 +722,13 @@ def no_data_message(
     denominator: NoDataDenominator | None = None,
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    role_sets: Sequence[str] = (),
 ) -> str:
     """The bare no-data sentence: `no_data_phrase` with every term given, plus the guidance
     a bare no_observations sentence adds, the denominators a denominator_not_available
     refusal compared (`denominator_sentence`), the side a role_incompatible refusal's
-    terms cannot be (`misdirected_sentence`), and the sources a scoped part was read
+    terms cannot be (`misdirected_sentence`), what to name in place of a typed role set
+    (`role_sets_sentence`), and the sources a scoped part was read
     under (`scope_sentence`), as `no_data_sentence_plan` renders it when it names no near
     match."""
     phrase = no_data_phrase(
@@ -742,6 +752,8 @@ def no_data_message(
         text += denominator_sentence(denominator)
     if misdirected := misdirected_sentence(reason, entity_terms, role_axis):
         text += f" {misdirected}"
+    if named_sets := role_sets_sentence(reason, role_sets):
+        text += f" {named_sets}"
     closing = scope_sentence(reason, scope, qualifier_terms)
     return f"{text} {closing}" if closing else text
 
@@ -780,6 +792,37 @@ def misdirected_sentence(
         f"{joined} {'names' if one else 'name'} {population}, so {'it' if one else 'they'} "
         f"cannot be the {refused} side of this flow."
     )
+
+
+# The refusals a set named by a role word can cause on a measure that lists no such parties.
+_ROLE_SET_REASONS: frozenset[str] = frozenset(
+    {
+        "entity_not_resolved",
+        "entity_role_not_admitted",
+        "denominator_not_available",
+        "variable_not_resolved",
+    }
+)
+# A group whose members every measure can list, by the side a role word names.
+_SIDE_GROUPS: Mapping[RoleAxis, str] = {
+    "origin": "DAC countries",
+    "destination": "low income countries",
+}
+
+
+def role_sets_sentence(reason: NoDataReason, role_sets: Sequence[str]) -> str | None:
+    """The sentence a refusal closes on for the sets a typed question names by a role word
+    (``role_sets``: "all donors", "all recipient countries"): name the countries, or a group
+    the place names hold. `None` for a refusal such a set does not cause, or with none."""
+    if reason not in _ROLE_SET_REASONS:
+        return None
+    sentences = [
+        f'Name the countries in place of "{text}", or a group such as "{_SIDE_GROUPS[axis]}".'
+        for text in dict.fromkeys(role_sets)
+        if (named := whole_set(text)) is not None
+        and (axis := role_axis_for_text(named.role)) is not None
+    ]
+    return " ".join(sentences) or None
 
 
 def denominator_sentence(denominator: NoDataDenominator) -> str:
@@ -1005,6 +1048,7 @@ def no_data_sentence_plan(
     departures: Sequence[Departure] = (),
     source_code_refusal: SourceCodeRefusal | None = None,
     members_in_words: bool = False,
+    role_sets: Sequence[str] = (),
 ) -> list[SentenceToken]:
     """Build a no-data plan: a verdict, a near-match's sentence when one is available,
     then the part's departures.
@@ -1055,7 +1099,8 @@ def no_data_sentence_plan(
     qualifier_not_bound, ``source_terms`` to the two source reasons, whose
     ``ambiguous_candidates`` are source labels, and ``source_code_refusal`` to the source-code
     reasons (`no_data_phrase`). ``members_in_words`` words the bare entity_not_resolved verdict for
-    an asker who typed the question. A role_incompatible verdict naming ``entity_terms`` says what they
+    an asker who typed the question, whose sets named by a role word (``role_sets``) close the
+    verdict on what to name instead (`role_sets_sentence`). A role_incompatible verdict naming ``entity_terms`` says what they
     name and the side they cannot be (`misdirected_sentence`), as its token, so a composed
     envelope keeps it. A part read under a source ``scope`` closes its verdict on the sources it was
     read under (`scope_sentence`). The part's ``departures`` follow as departure-segment tokens. On
@@ -1093,6 +1138,7 @@ def no_data_sentence_plan(
         )
     for closing in (
         misdirected_sentence(reason, entity_terms, role_axis),
+        role_sets_sentence(reason, role_sets),
         scope_sentence(reason, scope, qualifier_terms),
     ):
         if closing:

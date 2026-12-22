@@ -211,10 +211,9 @@ def test_no_data_phrase_variable_term_strips_surrounding_whitespace():
         ),
         pytest.param(
             ["countries"],
-            '"countries" asks for a whole set of places. Leave it out of entities and add '
-            'the role it plays to open_roles, such as "donor" or "recipient".',
+            'Could not use "countries" as a place for this query. Try a different place name.',
             None,
-            id="nouns-for-places-are-a-set-alone",
+            id="a-noun-alone-is-a-place-name",
         ),
     ],
 )

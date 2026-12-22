@@ -483,8 +483,8 @@ def _resolve_query(
 
 @pytest.mark.parametrize(
     "words",
-    [["all regions"], ["Kenya", "all countries"]],
-    ids=["narrowed", "beside-a-place"],
+    [["all regions"], ["Kenya", "all countries"], ["all donor countries"]],
+    ids=["narrowed", "beside-a-place", "a-role-word"],
 )
 def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, words) -> None:
     """The same unread set refuses on both doors, and only the caller who posts the parsed
@@ -510,6 +510,38 @@ def test_a_typed_whole_set_refuses_without_naming_request_fields(monkeypatch, wo
         assert part.no_data.entity_terms == words[-1:]
         assert ("open_roles" in part.no_data.message) is names_field
         assert ("open_roles" in (part.rendered_sentence or "")) is names_field
+
+
+@pytest.mark.parametrize(
+    ("entity", "group"),
+    [
+        ({"text": "all donor countries"}, "DAC countries"),
+        ({"text": "all recipient countries"}, "low income countries"),
+        ({"text": "all donors", "role": "origin"}, "DAC countries"),
+    ],
+    ids=["donor-countries", "recipient-countries", "donors-on-a-side"],
+)
+def test_a_typed_set_named_by_a_role_word_refuses_with_a_group_to_name(
+    monkeypatch, entity, group
+) -> None:
+    """A measure that lists no donors or recipients refuses the set rather than answer for
+    every place, whatever the reason, and names a group the asker can type."""
+    axis = entity.get("role", "place")
+    response, _ = _resolve_query(
+        monkeypatch,
+        f"fertility rate of {entity['text']}",
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "fertility rate", "members": [axis]}],
+            "entities": [entity],
+        },
+    )
+    (part,) = response.parts
+    assert part.status == "no_data"
+    for said in (part.no_data.message, part.rendered_sentence or ""):
+        assert f'"{entity["text"]}"' in said
+        assert f'"{group}"' in said
+        assert "open_roles" not in said
 
 
 def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:

@@ -120,11 +120,35 @@ _SPARED = _entity("Kenya", "to", excluded=True)
             [_entity("all countries", "from", members=True)], None, [], ["origin"], id="from-each"
         ),
         pytest.param(
-            [_entity("every donor", "from", members=True), _entity("all countries", "to")],
+            [_entity("all countries", "to")], None, [], None, id="one-figure-opens-no-side"
+        ),
+        pytest.param(
+            [_entity("all donor countries", members=True)],
             None,
-            [],
-            ["origin"],
-            id="one-figure-opens-no-side",
+            ["all donor countries"],
+            None,
+            id="a-role-word-on-no-side",
+        ),
+        pytest.param(
+            [_entity("all donors", "from", members=True), _entity("all countries", "to")],
+            None,
+            ["all donors"],
+            None,
+            id="a-role-word-on-its-side",
+        ),
+        pytest.param(
+            [_entity("France", "from"), _entity("all donors", "to", members=True)],
+            None,
+            ["France", "all donors"],
+            None,
+            id="a-role-word-on-the-other-side",
+        ),
+        pytest.param(
+            [_entity("all donors", "from")],
+            None,
+            ["all donors"],
+            None,
+            id="a-role-word-for-one-figure",
         ),
         pytest.param([_entity("world")], ["destination"], [], ["destination"], id="world-sideless"),
         pytest.param([_entity("World", members=True)], None, [], None, id="world-by-country"),
@@ -158,7 +182,8 @@ _SPARED = _entity("Kenya", "to", excluded=True)
 def test_a_whole_set_posted_as_an_entity_opens_its_side(entities, open_roles, kept, opened) -> None:
     """The parser posts the words of a question about every country, or the World, as an
     entity on some wordings and only the part's members on others. Both read as the open
-    scope; the World of one figure, a narrowed set and a set beside a place stay."""
+    scope; the World of one figure, a narrowed set, a set named by a role word and a set
+    beside a place stay."""
     request = _request(
         "GDP", {"variable_text": "GDP", "entities": entities, "open_roles": open_roles}
     )
