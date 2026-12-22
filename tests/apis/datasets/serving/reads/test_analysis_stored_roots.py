@@ -45,6 +45,7 @@ from dfo_apis.datasets.serving.operations.renewal import RENEW_MARKER
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool
+from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.serving.reads.move_facts_refill import (
     RefillOutcome,
     RefillTarget,
@@ -62,6 +63,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
 from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.database.version_id import base_version_id
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -604,6 +606,86 @@ def test_a_stored_root_of_a_blocked_dataset_reads_its_head_until_a_rebuild_is_du
     else:
         assert response.json()["code"] == "snapshot_revoked"
     assert rig.tasks.enqueued == []
+
+
+def test_a_build_of_withdrawn_rows_runs_once_until_the_head_is_due_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the block lifted and the source as it was, one build finds the withdrawn rows. Later
+    reads refuse from the head, with no build and no queued job. The first build once the head is
+    past its maximum age stores the corrected rows, and every read serves them."""
+    rig = _Rig(monkeypatch)
+    builds: list[str] = []
+    build_version = serve.build_version
+
+    def counted(**kwargs: Any) -> Any:
+        builds.append(kwargs["stored"].spec_id)
+        return build_version(**kwargs)
+
+    monkeypatch.setattr(serve, "build_version", counted)
+    with rig.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT frame_sha256 FROM datasets.version_record WHERE content_version = %s",
+            (rig.raw,),
+        )
+        assert row is not None
+        rows = str(row["frame_sha256"])
+        tx.execute(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, withdrawn_at) "
+            "VALUES (%s, 'ops', 'licence', '2026-01-01')",
+            (base_version_id(dataset_id=rig.spec_id, rows_sha256=rows),),
+        )
+    ceiling = timedelta(seconds=DatasetsBuildSettings().head_serve_stale_max_age_seconds)
+    rig.heads.age_head(rig.spec_id, age=ceiling)
+    assert rig.stored(_UNSUMMED).status_code == 202
+    assert len(rig.tasks.enqueued) == 1
+    mint = {
+        "schema_version": 1,
+        "input": {
+            "kind": "spec_id",
+            "spec_id": rig.spec_id,
+            "definition": {
+                "schema_version": 1,
+                "spec_id": rig.spec_id,
+                "identity": _IDENTITY,
+            },
+        },
+        "options": _BARE,
+    }
+
+    def refused() -> list[tuple[int, str]]:
+        answers = (
+            rig.stored(_UNSUMMED),
+            rig.client.get(f"/api/datasets/{rig.spec_id}"),
+            rig.client.post("/api/datasets", json=mint),
+        )
+        return [(answer.status_code, answer.json()["code"]) for answer in answers]
+
+    # The worker's build and a caller's take the same path (`current.serve_current`).
+    first = rig.client.post("/api/datasets", json=mint)
+    assert (first.status_code, first.json()["code"]) == (410, "snapshot_revoked")
+    assert refused() == refused() == [(410, "snapshot_revoked")] * 3
+    rig.heads.age_head(rig.spec_id, age=_PAST_INTERVAL)
+    assert refused() == [(410, "snapshot_revoked")] * 3
+    assert (len(builds), len(rig.tasks.enqueued)) == (1, 1)
+
+    header, *lines = _CSV.splitlines()
+    value = header.split(",").index("OBS_VALUE")
+    corrected = [header]
+    for line in lines:
+        cells = line.split(",")
+        cells[value] = str(float(cells[value]) + 1)
+        corrected.append(",".join(cells))
+    monkeypatch.setitem(globals(), "_CSV", "\r\n".join([*corrected, ""]))
+    max_age = timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds)
+    rig.heads.age_head(rig.spec_id, age=max_age)
+    built = rig.client.post("/api/datasets", json=mint)
+
+    assert built.status_code == 200, built.text
+    assert built.json()["content_version"] != rig.raw
+    assert len(builds) == 2
+    assert rig.stored(_UNSUMMED).status_code == 200
+    assert rig.client.get(f"/api/datasets/{rig.spec_id}").status_code == 200
 
 
 @pytest.mark.parametrize("served", [True, False], ids=["served", "file-gone"])

@@ -27,6 +27,10 @@ one of the store's few connections while it waits, and then fails with a retryab
 withdrawn base or input, and the write refuses with `SnapshotRevoked`. One that comes second
 finds what the write recorded.
 
+A build after the lift can make the withdrawn rows again. `write_version` then stores the version
+with its revocation, and the caller moves the head to it, so later reads refuse from the store and
+build nothing until the head is due for a rebuild. `record_version` refuses such rows.
+
 `record_version` uses `RETURNING` to report whether its insert created the
 row. Concurrent first writes have one winner, without a racy existence read. It refuses a derived
 frame computed from a withdrawn version in the same transaction (`_refuse_withdrawn`).
@@ -492,14 +496,15 @@ def refuse_blocked_build(tx: Transaction, subject_id: str, *, read_at: datetime 
         )
 
 
-def _refuse_withdrawn_rows(tx: Transaction, record: VersionRecord) -> None:
-    """Raise `SnapshotRevoked` when a takedown withdrew the v2 version that holds the rows of
-    `record`, or of the version it groups or cuts, in the same dataset
+def _withdrawal_of_rows(tx: Transaction, record: VersionRecord) -> SnapshotRevoked | None:
+    """The refusal of `record` when a takedown withdrew the v2 version that holds its rows, or
+    those of the version it groups or cuts, in the same dataset
     (`withdrawals.withdrawal_of_rows`). A takedown can revoke only a v1 version that exists, and a
     lifted block refuses no build, so without this check a build after the lift would serve the
-    withdrawn rows again. Another dataset with equal rows is not refused."""
+    withdrawn rows again. Another dataset with equal rows is not refused, and neither is a new
+    grouping of a version recorded without a digest."""
     if not record.subject_id.startswith("spec_"):
-        return
+        return None
     rows, version = record.frame_sha256, record.content_version
     if record.base_content_version is not None:
         version = record.base_content_version
@@ -510,12 +515,11 @@ def _refuse_withdrawn_rows(tx: Transaction, record: VersionRecord) -> None:
         )
         rows = None if base is None else cast("str | None", base["frame_sha256"])
     if rows is None:
-        return
+        return None
     withdrawal = withdrawals.withdrawal_of_rows(tx, record.subject_id, rows)
-    if withdrawal is not None:
-        raise SnapshotRevoked(
-            id=record.subject_id, content_version=version, reason=withdrawal.reason
-        )
+    if withdrawal is None:
+        return None
+    return SnapshotRevoked(id=record.subject_id, content_version=version, reason=withdrawal.reason)
 
 
 def _refuse_withdrawn_base(tx: Transaction, record: VersionRecord, base: str) -> None:
@@ -542,18 +546,22 @@ def _insert_version(
     trace_id: str | None,
     now: datetime,
     judged_built_at: datetime | None = None,
+    revoke_withdrawn: bool = False,
 ) -> bool:
     """Insert `record` and link its artefacts, each under the head a derived record was
     rendered from (`base_content_version`). `True` when this call created the row. It refuses
-    rows that a takedown withdrew (`_refuse_withdrawn_rows`), so the caller holds the retention
-    lock.
+    rows that a takedown withdrew (`_withdrawal_of_rows`), so the caller holds the retention
+    lock. With `revoke_withdrawn` it stores a version with such rows and its revocation
+    together, and still refuses a grouping or cut of one.
     `judged_built_at` is the build that judged this write's record (`VersionWrite`), which
     orders the reads a rebuild stores on a version already on record
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
     whose reporter verdict was counted under another overlap policy, or none, takes
     `record`'s verdict and policy stamp (`refresh_reporter_verdict`)."""
-    _refuse_withdrawn_rows(tx, record)
+    withdrawn = _withdrawal_of_rows(tx, record)
+    if withdrawn is not None and not (revoke_withdrawn and record.base_content_version is None):
+        raise withdrawn
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -591,6 +599,13 @@ def _insert_version(
         refresh_reporter_verdict(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
+    if withdrawn is not None:
+        tx.execute(
+            "INSERT INTO datasets.version_revocation "
+            "(subject_id, content_version, reason, trace_id, revoked_at) "
+            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (subject_id, content_version) DO NOTHING",
+            (record.subject_id, record.content_version, withdrawn.reason, trace_id, now),
+        )
     return created
 
 
@@ -1088,6 +1103,7 @@ class LiveVersionRecordWriter:
                     trace_id=trace_id,
                     now=now,
                     judged_built_at=write.judged_built_at,
+                    revoke_withdrawn=True,
                 )
                 if created and record.base_content_version is not None:
                     _refuse_withdrawn_base(tx, record, record.base_content_version)

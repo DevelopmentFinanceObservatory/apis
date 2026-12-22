@@ -967,7 +967,7 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
         )
         assert reclaimed is not None
         reclaimed_box["op"] = reclaimed
-        return _stub_manifest()
+        return _stub_manifest(), True, None
 
     monkeypatch.setattr(
         worker_module,

@@ -151,7 +151,11 @@ The first command writes nothing. Its `datasets_block_lift_planned` line lists e
 | `source_changed` | reads another revision of a source. This does not prove that the figures are gone, so check the graph |
 | `not_known` | cannot be predicted: a source has no release revision, the version's row is gone, the dataset is derived, or no release could be read (`release_unread`) |
 
-`still_refused_by` names a block on a dataset this one is derived from, which needs its own lift. After `--apply` the next request builds the dataset. Through `/api`, a dataset whose newest version was taken down answers 410 until its source changes or that version is a day old. After a lift made once the corrected source is served, the source has already changed, so the next request builds. The withdrawn versions keep answering 410. The command exits 1 when the dataset has no block.
+`still_refused_by` names a block on a dataset this one is derived from, which needs its own lift. After `--apply` the next request builds the dataset. The withdrawn versions keep answering 410. The command exits 1 when the dataset has no block.
+
+Through `/api`, a build after the lift that finds the withdrawn rows again stores them as revoked, and the dataset answers 410 from the store without another build. Three events build it again. After a new graph release, the next request does. After a change in another source, the next `POST /api/datasets` of the dataset does, once 15 minutes have passed since the last check. With no change seen, that request builds when the last build is a day old, or seven days for data that comes with the graph release. A read by the dataset's id and an analysis with `latest: "stored"` do not check the source of a revoked version, so without such a request they can answer 410 for up to 14 days after its build. After you correct a source outside the graph release, post the dataset once and confirm that it answers 200.
+
+A `/v2` grouping or analysis that was itself taken down, while the version it was computed from stands, can come back behind `/api` as an analysis (`ops_`, `ocv_`) after the lift, so take down the version it was computed from as well when its figures must stay closed.
 
 A version withdrawn with no block on its dataset gets one when its takedown is run again.
 

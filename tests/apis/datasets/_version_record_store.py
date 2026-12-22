@@ -385,6 +385,7 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
     sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
+    sql = sql.replace(" = ANY(%s)", " IN (SELECT value FROM json_each(%s))")
     # SQLite's `json_each` yields the same `key` and `value` columns as `jsonb_each`.
     sql = sql.replace("jsonb_each(", "json_each(")
     # A JSONB comparison compares values; `json` minifies both texts alike.
@@ -549,8 +550,11 @@ def lift_blocks(store: FakeVersionRecordDatasetStore) -> None:
 
 
 def own_blocks_only(sql: str, params: Sequence[object]) -> tuple[str, Sequence[object]]:
-    """`dataset_blocks.refusing_block`'s statement over the dataset's own rows, any other
-    statement as it is. SQLite has no lateral join to walk the definitions with."""
+    """`dataset_blocks.refusing_block`'s statement over the dataset's own rows, and
+    `dataset_blocks.ids_of`'s over the ids it is given, any other statement as it is. SQLite has
+    no lateral join to walk the definitions and the id maps with."""
+    if sql.startswith("WITH RECURSIVE own(") and sql.endswith("SELECT named, dataset_id FROM own"):
+        return "SELECT value AS named, value AS dataset_id FROM json_each(%s)", params
     if not sql.lstrip().startswith("WITH RECURSIVE tree("):
         return sql, params
     dataset_id, read_at, _ = params

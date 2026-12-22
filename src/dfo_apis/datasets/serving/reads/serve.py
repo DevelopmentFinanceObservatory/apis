@@ -50,7 +50,10 @@ fingerprint for `current.serve_current`'s freshness check. A worker run's operat
 (`ServeDeps.head_fence`) is checked under a row lock in that transaction, and a claim another
 attempt has taken raises `HeadFenceLost` with neither row written. The version write and this one
 each refuse with `SnapshotRevoked` while a takedown blocks the dataset
-(`version_store.refuse_blocked_build`), so a build a takedown overtakes records nothing after it. The caller reads the head before
+(`version_store.refuse_blocked_build`), so a build a takedown overtakes records nothing after it.
+A build that makes withdrawn rows again, after the block is lifted, is stored revoked. The head
+advances to it and the serve then refuses with `SnapshotRevoked`, so the next reads refuse from
+the head and build nothing. The caller reads the head before
 materialising and passes its `content_version`, or `None`, for compare-and-set, and
 `serve_definition` returns the head it wrote (`ServedDefinition`).
 
@@ -152,6 +155,8 @@ from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
+    Revocation,
+    SnapshotRevoked,
     VersionState,
 )
 from dfo_apis.stores.specs.reader import StoredDefinition
@@ -1084,11 +1089,7 @@ def serve_definition(
         head_content_version=expected_head.content_version if expected_head is not None else None,
     )
     metrics = current_metrics.get()
-    if metrics is None:
-        manifest = record_version(described, deps=deps, trace_id=trace_id)
-        created = False
-    else:
-        manifest, created = _record_version_outcome(described, deps=deps, trace_id=trace_id)
+    manifest, created, revocation = record_version(described, deps=deps, trace_id=trace_id)
     head = _record_run(
         described,
         deps=deps,
@@ -1099,6 +1100,10 @@ def serve_definition(
             expected_head.materialisation_id if expected_head is not None else None
         ),
     )
+    if revocation is not None:
+        raise SnapshotRevoked(
+            id=stored.spec_id, content_version=built.content_version, reason=revocation.reason
+        )
     if metrics is not None and created and head is not None:
         metrics.fields.update(built_subject=stored.spec_id, built_version=built.content_version)
     return ServedDefinition(
@@ -1222,20 +1227,13 @@ def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) ->
 
 def record_version(
     described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
-) -> Manifest:
-    """Return the canonical manifest for the version this request recorded or reused."""
-    manifest, _ = _record_version_outcome(described, deps=deps, trace_id=trace_id)
-    return manifest
-
-
-def _record_version_outcome(
-    described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
-) -> tuple[Manifest, bool]:
+) -> tuple[Manifest, bool, Revocation | None]:
     """Write the version record of `described` and its canonical frame and statistics links in
-    one transaction (`VersionRecordWriter.write_version`). Return the manifest and whether
-    this call inserted the version. An insert returns the described manifest. If the version
-    was already on record or a concurrent mint inserted it, return the stored body
-    (`persisted_manifest`) with the options its stored profile offers (`recorded_output_options`)."""
+    one transaction (`VersionRecordWriter.write_version`). Return the manifest, whether this
+    call inserted the version, and the version's revocation. An insert returns the described
+    manifest. If the version was already on record or a concurrent mint inserted it, return the
+    stored body (`persisted_manifest`) with the options its stored profile offers
+    (`recorded_output_options`)."""
     built = described.built
     check_work_deadline(deps, "recording the version")
     with phase("record"):
@@ -1252,7 +1250,7 @@ def _record_version_outcome(
             trace_id=trace_id,
         )
     if written.created:
-        return described.manifest, True
+        return described.manifest, True, written.state.revocation
     stored = written.state.version
     served = described.manifest.model_copy(
         update={
@@ -1266,7 +1264,7 @@ def _record_version_outcome(
             )
         }
     )
-    return persisted_manifest(stored=stored, served=served), False
+    return persisted_manifest(stored=stored, served=served), False, written.state.revocation
 
 
 def _option_free(

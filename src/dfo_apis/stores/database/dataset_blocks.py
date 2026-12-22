@@ -22,7 +22,7 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -146,17 +146,32 @@ _OTHER_IDS = """
 """
 
 
+# Every id of each dataset an array names.
+_EACH_ID = (
+    "own(named, dataset_id) AS (SELECT id, id FROM unnest(%s::text[]) AS given(id) "
+    "UNION SELECT own.named, other.id FROM own CROSS JOIN LATERAL "
+    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id))"
+)
+
+
+def ids_of(tx: Transaction, dataset_ids: Collection[str]) -> dict[str, set[str]]:
+    """Every id of each dataset of `dataset_ids`, itself among them."""
+    found: dict[str, set[str]] = {each: {each} for each in dataset_ids}
+    if found:
+        for row in tx.fetch_all(
+            f"WITH RECURSIVE {_EACH_ID} SELECT named, dataset_id FROM own", (sorted(found),)
+        ):
+            found[cast(str, row["named"])].add(cast(str, row["dataset_id"]))
+    return found
+
+
 def blocked_datasets(tx: Transaction, dataset_ids: Sequence[str]) -> frozenset[str]:
     """Those of `dataset_ids` that are blocked, in one statement by index. A dataset is blocked
     under each of its ids (`_OTHER_IDS`) while one of them is."""
     if not dataset_ids:
         return frozenset()
     rows = tx.fetch_all(
-        "WITH RECURSIVE own(named, dataset_id) AS ("
-        "SELECT id, id FROM unnest(%s::text[]) AS given(id) "
-        "UNION SELECT own.named, other.id FROM own CROSS JOIN LATERAL "
-        f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id)) "
-        "SELECT DISTINCT own.named FROM own "
+        f"WITH RECURSIVE {_EACH_ID} SELECT DISTINCT own.named FROM own "
         "JOIN datasets.dataset_block b ON b.dataset_id = own.dataset_id "
         "WHERE b.lifted_at IS NULL",
         (sorted(set(dataset_ids)),),
@@ -227,27 +242,15 @@ def import_blocks(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
     return [_block(row) for row in rows]
 
 
-# Every id of the dataset.
-_IDS = (
-    "WITH RECURSIVE own(dataset_id) AS (SELECT %s::text UNION "
-    "SELECT other.id FROM own CROSS JOIN LATERAL "
-    f"({_OTHER_IDS.format(of='own.dataset_id')}) AS other(id)) SELECT dataset_id FROM own"
-)
-
 # The dataset's rows under every one of its ids.
-_OWN = f"dataset_id IN ({_IDS})"
-
-
-def dataset_ids(tx: Transaction, dataset_id: str) -> list[str]:
-    """Every id of the dataset, `dataset_id` among them, sorted."""
-    return sorted(cast(str, row["dataset_id"]) for row in tx.fetch_all(_IDS, (dataset_id,)))
+_OWN = f"dataset_id IN (WITH RECURSIVE {_EACH_ID} SELECT dataset_id FROM own)"
 
 
 def blocks_of(tx: Transaction, dataset_id: str) -> list[DatasetBlock]:
     """Every block of the dataset, lifted ones included, oldest first."""
     rows = tx.fetch_all(
         f"SELECT {_COLUMNS} FROM datasets.dataset_block WHERE {_OWN} ORDER BY set_at, version_id",
-        (dataset_id,),
+        ([dataset_id],),
     )
     return [_block(row) for row in rows]
 
@@ -263,7 +266,7 @@ def lift(
         f"UPDATE datasets.dataset_block SET lifted_at = clock_timestamp(), lifted_by = %s, "
         f"lift_reason = %s WHERE lifted_at IS NULL AND {{}} RETURNING {_COLUMNS}"
     )
-    own = tx.fetch_all(returning.format(_OWN), (lifted_by, reason, dataset_id))
+    own = tx.fetch_all(returning.format(_OWN), (lifted_by, reason, [dataset_id]))
     derived = tx.fetch_all(
         returning.format(
             "version_id IN (SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = ANY(%s))"
@@ -289,7 +292,7 @@ __all__ = [
     "DatasetBlock",
     "blocked_datasets",
     "blocks_of",
-    "dataset_ids",
+    "ids_of",
     "import_blocks",
     "lift",
     "refusing_block",

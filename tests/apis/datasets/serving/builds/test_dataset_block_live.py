@@ -385,7 +385,7 @@ def test_the_live_refresh_builds_no_blocked_dataset(store, jobs, buckets):
 
 
 # v1 versions, whose ids are digests of their rows alone.
-_V1, _V1_NEXT, _V1_GROUPED = ("cv_" + digit * 32 for digit in "456")
+_V1, _V1_NEXT, _V1_GROUPED, _V1_BUILT = ("cv_" + digit * 32 for digit in "4567")
 
 
 def _v1_record(dataset: str, version: str, *, base: str | None = None) -> VersionRecord:
@@ -530,10 +530,11 @@ def test_a_blocked_dataset_keeps_the_v1_versions_that_stand(store, jobs, buckets
 
 
 @pytest.mark.parametrize("binding", ["same", "alias", "posted", "map"])
-def test_rows_of_a_withdrawn_version_are_refused_with_no_block_and_no_version_row(store, binding):
+def test_rows_of_a_withdrawn_version_are_refused_or_stored_revoked_with_no_block(store, binding):
     """The withdrawal names the v2 dataset's version by its id alone, as after a lift and the
-    daily delete. Its rows, and a new grouping of a version that holds them, are refused under
-    each id of the dataset. Other rows, and equal rows of another dataset, are not."""
+    daily delete. Under each id of the dataset, a build of its rows is stored revoked, and any
+    other write of them or of a new grouping of them is refused. Other rows, and equal rows of
+    another dataset, are written as usual."""
     deps = build_deps(store)
     dataset = register_definition(deps)
     subject = dataset if binding == "same" else register_definition(deps, window={"kind": "latest"})
@@ -561,18 +562,22 @@ def test_rows_of_a_withdrawn_version_are_refused_with_no_block_and_no_version_ro
         base_version_id(dataset_id=dataset, rows_sha256="a" * 64),
     )
 
-    for refused in (
-        replace(withdrawn, content_version=_V1_NEXT),
-        _v1_record(subject, _V1_GROUPED, base=_V1),
+    grouping = _v1_record(subject, _V1_GROUPED, base=_V1)
+    for write in (
+        lambda: writer.record_version(replace(withdrawn, content_version=_V1_NEXT)),
+        lambda: writer.record_version(grouping),
+        lambda: writer.write_version(VersionWrite(record=grouping)),
     ):
-        for write in (
-            writer.record_version,
-            lambda record: writer.write_version(VersionWrite(record=record)),
-        ):
-            with pytest.raises(SnapshotRevoked) as error:
-                write(refused)
-            assert error.value.reason == "licence"
+        with pytest.raises(SnapshotRevoked) as error:
+            write()
+        assert error.value.reason == "licence"
     assert _v1_written(subject) == ([_V1], [])
+
+    # A build stores such rows with their revocation, for the head to move to.
+    built = writer.write_version(VersionWrite(record=replace(withdrawn, content_version=_V1_BUILT)))
+    assert built.created
+    assert built.state.revocation is not None
+    assert built.state.revocation.reason == "licence"
 
     assert writer.record_version(
         replace(withdrawn, content_version=_V1_NEXT, frame_sha256="b" * 64)
