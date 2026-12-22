@@ -143,25 +143,38 @@ def trace_frames(
     return computed & frames, (reading(unread) - computed) & frames
 
 
-def recipe_roots_of(tx: Transaction, frame: tuple[str, str]) -> set[tuple[str, str]]:
-    """Every version the recipe of the analysis `frame`, an `ops_` id with its `ocv_`, reads, and
-    those the recipes of its analysis roots read, at any depth. A recipe that is not stored, or
-    a root that names no version, adds none."""
+def recipe_roots_of(
+    tx: Transaction, frames: Set[tuple[str, str]]
+) -> dict[tuple[str, str], set[tuple[str, str]]]:
+    """For each of the analysis `frames`, an `ops_` id with its `ocv_`, every version its recipe
+    reads and those the recipes of its analysis roots read, at any depth. A recipe that is not
+    stored, or a root that names no version, adds none. One statement reads them all."""
+    roots: dict[tuple[str, str], set[tuple[str, str]]] = {frame: set() for frame in frames}
+    if not frames:
+        return roots
+    datasets, versions = zip(*sorted(frames), strict=True)
     rows = tx.fetch_all(
         """
-        WITH RECURSIVE root(dataset, version) AS (
-            SELECT %s::text, %s::text
+        WITH RECURSIVE root(frame_dataset, frame_version, dataset, version) AS (
+            SELECT dataset, version, dataset, version
+            FROM unnest(%s::text[], %s::text[]) AS frame(dataset, version)
             UNION
-            SELECT read -> 'dataset' ->> 'spec_id', read -> 'dataset' ->> 'content_version'
+            SELECT frame_dataset, frame_version,
+                read -> 'dataset' ->> 'spec_id', read -> 'dataset' ->> 'content_version'
             FROM root JOIN datasets.frame_recipe r
                 ON r.subject_id = root.dataset AND r.content_version = root.version,
             jsonb_path_query(r.recipe, '$.roots[*]') AS read
         )
-        SELECT dataset, version FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
+        SELECT * FROM root WHERE dataset IS NOT NULL AND version IS NOT NULL
         """,
-        frame,
+        (list(datasets), list(versions)),
     )
-    return {(cast(str, row["dataset"]), cast(str, row["version"])) for row in rows} - {frame}
+    for row in rows:
+        frame = (cast(str, row["frame_dataset"]), cast(str, row["frame_version"]))
+        root = (cast(str, row["dataset"]), cast(str, row["version"]))
+        if root != frame:
+            roots[frame].add(root)
+    return roots
 
 
 def insert_proven_mapping(

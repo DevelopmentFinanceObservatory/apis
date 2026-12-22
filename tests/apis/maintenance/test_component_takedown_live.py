@@ -758,12 +758,12 @@ def test_the_printed_command_gives_the_parser_the_same_arguments(monkeypatch, re
 
     from dfo_apis.maintenance import cli, upkeep
 
-    given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_computed": 2}
+    given = {"reason": reason, "by": "-operator", "replaced_by": _OTHER, "accept_unnamed": 2}
     command = upkeep._command_line("admin", "takedown", _INPUT, **given)
     parsed = {}
     monkeypatch.setattr(cli, "takedown_command", lambda **options: parsed.update(options) or 0)
     assert cli.main(shlex.split(command)[1:]) == 0
-    assert parsed == {**given, "version": _INPUT, "dry_run": False, "accept_unnamed": 0}
+    assert parsed == {**given, "version": _INPUT, "dry_run": False}
 
 
 def _serve(presentation, version, minute):
@@ -784,7 +784,9 @@ def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     """The slot served `_DERIVED` once and shows `_OTHER` now. It is mapped before or after the
     takedown runs with components off, or mapped on `_DERIVED` and edited since. The repeat with
     components on leaves it up, and a slot that still shows `_DERIVED` goes. The revision that
-    drew `_DERIVED` gives no rows."""
+    drew `_DERIVED` gives no rows. A slot mapped `before` or `edited` has `_DERIVED` among its
+    versions, so `STILL_DRAWS` alone keeps it up. One mapped `after` has no withdrawn version in
+    its history (`slot_history`)."""
     from dfo_apis.maintenance import upkeep
 
     run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
@@ -839,6 +841,43 @@ def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
         assert writer_fixtures._component(presentation, gone)["withdrawn_at"] is not None
 
 
+def test_a_live_slot_that_moves_while_the_takedown_runs_stays_up(
+    presentation, store, copies, monkeypatch, capsys
+):
+    """The slot shows `_DERIVED` when the run lists what draws on it, and `_OTHER` by the time the
+    run locks its component."""
+    from dfo_apis.presentation.components import withdraw
+
+    run = _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    for share_id in ("liveOneA", "liveTwoA"):
+        map_fixtures._share(presentation, share_id, version=_DERIVED, mode="live")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    moving, still = (
+        mapping.mapped_component_id(presentation, f"{share_id}:1")
+        for share_id in ("liveOneA", "liveTwoA")
+    )
+
+    def moved_first(**options):
+        if options["component_id"] == moving:
+            with presentation.transaction() as tx:
+                tx.execute(
+                    "UPDATE presentation.v2_component SET drawn_on = %s WHERE id = %s",
+                    (_OTHER, moving),
+                )
+        return withdraw_component(**options)
+
+    monkeypatch.setattr(withdraw, "withdraw_component", moved_first)
+    status, lines = run()
+
+    assert status == 0
+    [line] = [line for line in lines if line["event"] == "datasets_version_taken_down"]
+    assert still in line["components_withdrawn"]
+    assert moving not in line["components_withdrawn"]
+    assert writer_fixtures._component(presentation, moving)["withdrawn_at"] is None
+    assert writer_fixtures._component(presentation, still)["withdrawn_at"] is not None
+
+
 _OLD_CARDS_LEFT = "old cards (cmp_) that draw on these versions are not withdrawn"
 _COMPONENTS_LEFT = "components and pages that draw on these versions are not withdrawn"
 
@@ -870,6 +909,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
         presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
     ).component_id
     analysis = ("ops_" + "c" * 32, "ocv_" + "c" * 32)
+    untraced = ("ops_" + "d" * 32, "ocv_" + "d" * 32)
     with store.transaction() as tx:
         _hold_v1_version(tx, *analysis, roots=[(_DATASET, _INPUT)])
 
@@ -899,6 +939,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
             for name, frame in (
                 ("stored", (_DATASET, _INPUT)),
                 ("computed", analysis),
+                ("untraced", untraced),
                 ("unnamed", None),
             )
         }
@@ -911,15 +952,17 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
             withheld = _claimed(
                 last, "done", "shares that show these versions withhold them when read"
             )
-            assert withheld == [rows_of(shares["stored"], "stored")].count(False)
-            still = [
-                _claimed(last, "not_done", f"shares that {what} are still public")
-                for what in (
-                    "show an analysis computed from these versions",
-                    "have a card whose version is not recorded",
-                )
-            ]
-            assert still == [rows_of(shares[name], name) for name in ("computed", "unnamed")]
+            assert withheld == [
+                rows_of(shares[name], name) for name in ("stored", "computed")
+            ].count(False)
+            still = _claimed(
+                last,
+                "not_done",
+                "shares that have a card no takedown can withhold are still public",
+            )
+            assert still == [rows_of(shares[name], name) for name in ("untraced", "unnamed")].count(
+                True
+            )
             assert still == public
             assert components() == {True: withdrawn, False: left}
             named = [line for line in lines if line["event"] == "datasets_takedown_old_cards"]
@@ -932,21 +975,21 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
 
         monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "false")
         status, lines = run()
-        last = check(lines, public=[1, 1], withdrawn=set(), left={drawn})
+        last = check(lines, public=2, withdrawn=set(), left={drawn})
         assert status == 4
         assert _claimed(last, "not_done", _COMPONENTS_LEFT) == 1
 
         monkeypatch.setenv("DFO_TAKEDOWN_COMPONENTS", "true")
         status, lines = run()
-        last = check(lines, public=[1, 1], withdrawn={drawn}, left=set())
+        last = check(lines, public=2, withdrawn={drawn}, left=set())
         assert status == 4
         assert _claimed(last, "done", "components that draw on these versions are withdrawn") == 1
 
         [loud] = [line for line in lines if line["event"] == "datasets_takedown_share_still_public"]
-        assert (loud["share_id"], loud["state"]) == (shares["computed"], "still public")
-        assert loud["frames"] == ["@".join(analysis)]
+        assert (loud["share_id"], loud["state"]) == (shares["untraced"], "still public")
+        assert loud["frames"] == ["@".join(untraced)]
         assert cli.main(shlex.split(loud["command"])[1:]) == 0
-        assert not rows_of(shares["computed"], "computed")
+        assert not rows_of(shares["untraced"], "untraced")
         status, lines = run(accept_unnamed=1)
         last = lines[-1]
         # The accepted share is still public, as the line says, and the old card is left.
@@ -955,7 +998,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
             _claimed(
                 last,
                 "done",
-                "shares that have a card whose version is not recorded are still public, as accepted",
+                "shares that have a card no takedown can withhold are still public, as accepted",
             )
             == 1
         )
@@ -973,7 +1016,7 @@ def test_the_last_line_claims_what_the_stores_and_routes_hold(
         assert client.get(f"/api/presentation/components/{old}").status_code == 404
         status, lines = run(accept_unnamed=1)
         assert (status, lines[-1]["event"]) == (0, "datasets_version_taken_down")
-        assert (lines[-1]["old_cards"], lines[-1]["shares_computed"]) == (0, 0)
+        assert lines[-1]["old_cards"] == 0
 
 
 def _publish_head(store, copies):
@@ -1340,10 +1383,44 @@ def _stored_card(presentation, store, frames, monkeypatch, version):
     return card
 
 
+def _set_payload(presentation, share_id, payload):
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share SET payload = %s WHERE id = %s",
+            (json.dumps(payload), share_id),
+        )
+
+
+# A card in the first slot, and what a person called it and another card.
+_HELD = {
+    "widgets": [{"id": "held", "kind": "chart", "turn": 1, "slot": 0}],
+    "titles": {"held": "55.3 million", "typed": "Mine"},
+    "notes": {"held": "It rose to 55.3 million", "typed": "Mine"},
+}
+_HELD_UNNAMED = _HELD | {"titles": {"typed": "Mine"}, "notes": {"typed": "Mine"}}
+
+
+def _withdraw_lines(capsys, component):
+    from dfo_apis.maintenance import upkeep
+
+    capsys.readouterr()
+    status = upkeep.withdraw_component_command(
+        component_id=component, reason="the title is wrong", by="operator"
+    )
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    named = {}
+    for line in lines:
+        if line["event"] == "datasets_component_withdrawal_shares":
+            named[line["shown_in"], line["state"]] = set(line["share_ids"])
+    return status, lines[-1], named
+
+
 @pytest.mark.parametrize("target", ["card", "slot"])
 def test_a_v1_share_stops_showing_what_an_operator_withdrew(
-    presentation, store, copies, monkeypatch, target
+    presentation, store, copies, monkeypatch, capsys, target
 ):
+    """An operator withdraws the component of a card, or of one slot that shows it."""
+    _takedown_lines(monkeypatch, capsys, store, copies, presentation)
     frames = FakeFrameStore()
     card = _stored_card(presentation, store, frames, monkeypatch, _OTHER)
     live, fixed, turned = "liveOneA", "oldOneAb", "oldTwoAb"
@@ -1364,6 +1441,11 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
             "UPDATE presentation.share SET write_token_sha256 = %s WHERE id = %s",
             (write_token_digest(token), live),
         )
+    for share in (live, fixed, turned):
+        _set_payload(presentation, share, _HELD)
+    old_id = card.component_id if target == "card" else f"{live}:1"
+    component = mapping.mapped_component_id(presentation, old_id)
+    assert component is not None
 
     def read(client, headers=None):
         return {
@@ -1375,30 +1457,47 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
             for route in ("", "/data")
         }
 
+    def page(client, share_id):
+        return client.get(f"/api/presentation/shares/{share_id}").json()["payload"]
+
+    clean = _chat_card("clean", (_DATASET, _OTHER))
+    stored = _conversation(
+        _chat_card("by-component", (_DATASET, _OTHER), ref={"component_id": component}),
+        _chat_card(
+            "by-card", (_DATASET, _OTHER), ref={"component_id": card.component_id, "revision": 1}
+        ),
+        clean,
+    )
+    made = _conversation(clean, made=component)
     with _shares_client(presentation, store, frames) as client:
         before = read(client)
         assert {reply.status_code for reply in before.values()} == {200}, before
-        old_id = card.component_id if target == "card" else f"{live}:1"
-        component = mapping.mapped_component_id(presentation, old_id)
-        assert component is not None
-        assert withdraw_component(
-            presentation=presentation,
-            datasets=store,
-            component_id=component,
-            cause="admin:the title is wrong",
-            by="operator",
-        )
+        ids = {name: _create_share(client, each) for name, each in (("s", stored), ("m", made))}
+        assert [page(client, each) for each in ids.values()] == [stored, made]
+
+        reached = {live, fixed, turned} if target == "card" else {live}
+        named = {
+            ("cards", "withheld"): {ids["s"]},
+            ("slots", "withheld"): reached,
+            ("text", "withheld"): {*ids.values(), *reached},
+        }
+        for changed in (True, False):
+            status, line, shares = _withdraw_lines(capsys, component)
+            assert (status, line["changed"], shares) == (0, changed, named)
+            assert line["shares_affected"] == len(named["text", "withheld"])
         # A client that kept the card from before the withdrawal gets no 304 either.
         kept = {key: {"if-none-match": reply.headers["etag"]} for key, reply in before.items()}
         for headers in (None, kept):
             for (share, route), reply in read(client, headers).items():
-                if target == "card" or share == live:
+                if share in reached:
                     assert (reply.status_code, reply.json()["code"]) == (404, "not_found"), (
                         share,
                         route,
                     )
                 else:
                     assert reply.status_code == (200 if headers is None else 304)
+        for share in (live, fixed, turned):
+            assert page(client, share) == (_HELD_UNNAMED if share in reached else _HELD)
         replaced = client.put(
             f"/api/presentation/shares/{live}",
             json={"cards": [{"component_id": card.component_id, "revision": 1}]},
@@ -1406,17 +1505,47 @@ def test_a_v1_share_stops_showing_what_an_operator_withdrew(
         )
         assert replaced.status_code == (404 if target == "card" else 200), replaced.text
 
-        # A stored card of the withdrawn component is served while its version stands, so it is
-        # stored too.
-        ref = {"component_id": component, "revision": 1}
-        widgets = [_chat_card("w1", (_DATASET, _OTHER), ref=ref)]
-        made = client.post(
-            "/api/presentation/shares",
-            json={"cards": [], "latest": False, "kind": "canvas", "payload": {"widgets": widgets}},
+        lost = ["by-component", "by-card"][: 2 if target == "card" else 1]
+        shown = page(client, ids["s"])
+        _withheld_words(shown)
+        texts = [widget["id"] for widget in shown["widgets"] if widget["kind"] == "text"]
+        assert texts == lost
+        assert not any(f"rows of {each}" in json.dumps(shown) for each in lost)
+        assert shown["titles"].keys() == shown["notes"].keys() == stored["titles"].keys() - {*lost}
+        _withheld_words(page(client, ids["m"]))
+        for payload, issues in (
+            (stored, [(f"/payload/widgets/{n}", each) for n, each in enumerate(lost)]),
+            (made, [("/payload", None)]),
+        ):
+            refused = client.post(
+                "/api/presentation/shares",
+                json={"cards": [], "latest": False, "kind": "conversation", "payload": payload},
+            )
+            assert (refused.status_code, refused.json()["code"]) == (404, "frame_unavailable")
+            assert [
+                (issue["pointer"], issue.get("member")) for issue in refused.json()["issues"]
+            ] == issues
+
+
+@pytest.mark.parametrize("cause", ["owner_withdrawn", f"takedown:{_INPUT}"])
+def test_a_share_keeps_a_card_withdrawn_by_its_owner_and_the_command_says_so(
+    presentation, store, copies, monkeypatch, capsys, cause
+):
+    """A withdrawal is kept as first made, so an operator cannot extend one to stored shares."""
+    _takedown_lines(monkeypatch, capsys, store, copies, presentation)
+    drawn = _write(
+        presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
+    ).component_id
+    payload = _conversation(_chat_card("w1", (_DATASET, _OTHER), ref={"component_id": drawn}))
+    with _shares_client(presentation, store, FakeFrameStore()) as client:
+        share_id = _create_share(client, payload)
+        assert withdraw_component(
+            presentation=presentation, datasets=store, component_id=drawn, cause=cause, by="someone"
         )
-        assert made.status_code == 201, made.text
-        shown = client.get(f"/api/presentation/shares/{made.json()['id']}")
-        assert shown.json()["payload"] == {"widgets": widgets}
+        status, line, named = _withdraw_lines(capsys, drawn)
+        assert (status, line["changed"], line["shares_still_public"]) == (4, False, 1)
+        assert named == {(each, "still public"): {share_id} for each in ("cards", "text")}
+        assert client.get(f"/api/presentation/shares/{share_id}").json()["payload"] == payload
 
 
 @pytest.mark.parametrize("gone", ["withdrawn", "withdrawn-and-deleted", "expired", "deleted"])
@@ -1821,6 +1950,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
     )
     ref_v1 = {"component_id": map_fixtures._CARD, "revision": 1}
     ref_v2 = {"component_id": drawn.component_id, "revision": drawn.revision}
+    zero = {"id": "zero", "kind": "key_number", "turn": 1, "value": 0}
     withdrawn = [
         _chat_card("named", (_DATASET, _INPUT)),
         _chat_card("derived", (_DATASET, _DERIVED)),
@@ -1832,12 +1962,17 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         # A v1 version in a link has no dataset beside it, so the component revision decides.
         _chat_card("ref-linked", ref=ref_v1, info={"url": f"https://x.test/{_OLD_VERSION}"}),
         _chat_card("ref-v2", ref=ref_v2),
+        # A card that shows a 0 names its version as any other does.
+        {**zero, "ref": ref_v1},
+        _chat_card("computed", computed),
     ]
     clean = [
         _chat_card("clean", (_DATASET, _OTHER)),
         # An old version id names a version only beside its dataset.
         _chat_card("same-id", ("spec_" + "c" * 32, _OLD_VERSION)),
         _chat_card("elsewhere", elsewhere),
+        # One with no value shows nothing.
+        {"id": "empty", "kind": "table", "turn": 1, "rows": [], "value": None},
         {"id": "note", "kind": "text", "turn": 1, "title": "Note", "body": "assistant: 55.3"},
     ]
     payloads = {
@@ -1846,7 +1981,10 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         "no-widgets": [{"frame": withdrawn[2]["frame"], "rows": [1]}],
         "clean": _conversation(*clean),
         "unnamed": _conversation(_chat_card("unnamed")),
-        "computed": _conversation(_chat_card("computed", computed)),
+        "zero": _conversation({**zero, "frame": {"spec_id": None, "content_version": None}}),
+        "computed-loose": _conversation(
+            clean[0], drafts=[{"id": computed[0], "content_version": computed[1], "rows": [1]}]
+        ),
         "untraced": _conversation(_chat_card("untraced", untraced)),
         "no-recipe": _conversation(_chat_card("no-recipe", lost_step)),
         # The card shown drew on a clean version, and one the page once showed on a withdrawn one.
@@ -1881,20 +2019,28 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         map_fixtures._share(presentation, talked, version=_DERIVED, kind="conversation")
         payloads["talked"] = _conversation({"id": "held", "kind": "chart", "turn": 1, "slot": 0})
         ids["talked"] = talked
-        with presentation.transaction() as tx:
-            tx.execute(
-                "UPDATE presentation.share SET payload = %s WHERE id = %s",
-                (json.dumps(payloads["talked"]), talked),
-            )
+        _set_payload(presentation, talked, payloads["talked"])
+        # A live slot named while it showed a withdrawn version, which shows a clean one now.
+        moved, steady = "liveOneA", "liveTwoA"
+        # Its slot shows an analysis computed from a withdrawn version.
+        analysed = "oldTwoAc"
+        with pytest.MonkeyPatch.context() as other:
+            other.setattr(map_fixtures, "_DATASET", computed[0])
+            map_fixtures._share(presentation, analysed, version=computed[1], kind="canvas")
+        for share_id in (moved, steady):
+            map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="canvas")
+            _set_payload(presentation, share_id, _HELD)
+        _serve(presentation, _DERIVED, 1)
+        _serve(presentation, _OTHER, 2)
         expected = (
-            7,
+            10,
             {
                 "cards": {ids["cards"]},
-                "whole": {ids["loose"], ids["no-widgets"]},
-                "slots": {slotted, talked},
-                "text": {ids["cards"], talked, ids["replaced"], ids["remade"]},
-                "unnamed": {ids["unnamed"], ids["untraced"], ids["no-recipe"]},
-                "computed": {ids["computed"]},
+                "whole": {ids["loose"], ids["no-widgets"], ids["computed-loose"]},
+                "slots": {slotted, talked, analysed},
+                "text": {ids["cards"], talked, ids["replaced"], ids["remade"], moved},
+                "unnamed": {ids[each] for each in ("unnamed", "zero", "untraced", "no-recipe")},
+                "computed": {ids["cards"], ids["computed-loose"], analysed},
             },
         )
 
@@ -1910,12 +2056,20 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         for accepted, exit_code in (
             ({}, 4),
             ({"accept_unnamed": 3}, 4),
-            ({"accept_unnamed": 3, "accept_computed": 2}, 4),
-            ({"accept_unnamed": 3, "accept_computed": 1}, 0),
+            ({"accept_unnamed": 4}, 0),
         ):
             status, lines = run(**accepted)
             assert status == exit_code
             assert _reported(lines, "datasets_version_taken_down") == expected
+            loud = {
+                each["share_id"]: each["frames"]
+                for each in lines
+                if each["event"] == "datasets_takedown_share_still_public"
+            }
+            assert loud == {
+                ids["untraced"]: ["@".join(untraced)],
+                ids["no-recipe"]: ["@".join(lost_step)],
+            }
 
         # A create refuses what a read withholds, by the same rule, and names the cards.
         lost = [widget["id"] for widget in withdrawn]
@@ -1925,6 +2079,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             ("cards", [(f"/payload/widgets/{n}", card) for n, card in enumerate(lost)]),
             ("loose", elsewhere),
             ("no-widgets", elsewhere),
+            ("computed-loose", elsewhere),
             ("replaced", elsewhere),
             ("remade", elsewhere),
         ):
@@ -1947,7 +2102,7 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         assert page["widgets"][len(lost) : -1] == clean[:-1]
         _withheld_words(page)
         assert set(page["titles"]) == set(page["notes"]) == set(kept)
-        for share_id in (ids["loose"], ids["no-widgets"]):
+        for share_id in (ids["loose"], ids["no-widgets"], ids["computed-loose"]):
             refused = read(share_id)
             assert (refused.status_code, refused.json()["code"]) == (404, "frame_unavailable")
             assert refused.json()["cause"]["code"] == "revoked"
@@ -1958,20 +2113,10 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
             page = read(ids[name]).json()["payload"]
             _withheld_words(page)
             assert page["widgets"] == payloads[name]["widgets"]
-        for name in ("clean", "unnamed", "computed", "untraced", "no-recipe"):
+        for name in ("clean", "unnamed", "zero", "untraced", "no-recipe"):
             assert read(ids[name]).json()["payload"] == payloads[name]
-
-        # Revoking the analysis frame withholds its card, which settles its share.
-        with store.transaction() as tx:
-            tx.execute(
-                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-                "revoked_at) VALUES (%s, %s, 'computed from a withdrawn version', now())",
-                computed,
-            )
-        assert "rows of computed" not in read(ids["computed"]).text
-        status, lines = run(accept_unnamed=3)
-        assert status == 0
-        assert "computed" not in _reported(lines, "datasets_version_taken_down")[1]
+        assert read(moved).json()["payload"] == _HELD_UNNAMED
+        assert read(steady).json()["payload"] == _HELD
 
 
 def test_a_takedown_that_cannot_read_the_shares_exits_1_and_a_rerun_names_them(

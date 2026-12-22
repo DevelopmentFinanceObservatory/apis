@@ -32,7 +32,7 @@ Search memo rows across versions. Only the count is logged. The daily
 `age-operations` task removes expired rows even with memo lookup disabled.
 
 `admin takedown cv_... --reason TEXT [--replaced-by cv_...] [--by NAME] [--dry-run]
-[--accept-unnamed N] [--accept-computed N]` runs by hand. It withdraws the v2 version and every
+[--accept-unnamed N]` runs by hand. It withdraws the v2 version and every
 version derived from it, recursively, one transaction per version, with `replaced_by` on the
 named version alone, marks stale each dataset whose latest version it withdrew, ends the
 versions' unkept `hold` rows, and, for a version `admin migrate-pins` kept from a frame v1
@@ -84,14 +84,15 @@ of a share leaves out what the payload shows of that version
 counts the shares that show the versions it reached as `shares_affected`, and names them on
 `datasets_takedown_shares` lines, each with `shown_in`: `cards` lose stored cards, `whole` answer
 as withdrawn, `slots` show the version in a slot, and `text` show a notice in place of the
-assistant's words, since they lost or replaced a card those words may quote (`shares_text_withheld`). Two
-lists are served as before and left to a person: `unnamed` (`shares_unnamed`), with a card
-that names no version or an `ocv_` frame with no stored recipe, and `computed` (`shares_computed`), which show an `ocv_` frame an analysis
-computed from the version. Each `computed` share is still public, and has a
-`datasets_takedown_share_still_public` line with its frames and the command that removes it. An
-operator reads each, and runs `take-down-share` on it or revokes the
-`ocv_` frame. The run exits 4 until none is left, or `--accept-unnamed` and `--accept-computed`
-name the exact counts left as they are. When the shares cannot be read, the run exits 1 with
+assistant's words, since they lost or replaced a card those words may quote, or lose the title
+or note a person gave a card (`shares_text_withheld`). A card on an `ocv_` frame an analysis
+computed from the version is withheld as one on the version is, and `computed`
+(`shares_computed`) names the shares that show one. One list is served as before and left to a
+person: `unnamed` (`shares_unnamed`), with a card that names no version or an `ocv_` frame whose
+inputs are not recorded. A share with such a frame has a `datasets_takedown_share_still_public`
+line with its frames and the command that removes it. An operator reads each `unnamed` share,
+and runs `take-down-share` on it. The run exits 4 until none is left, or `--accept-unnamed`
+names the exact count left as they are. When the shares cannot be read, the run exits 1 with
 `shares_unread` naming the error, and a second run reads them again. `--dry-run` writes nothing,
 makes the same checks and writes one `datasets_takedown_planned` line with the versions the run
 would withdraw, the same counts and lines, and exits as the run would for those shares and versions.
@@ -1273,8 +1274,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.add_argument("--dry-run", action="store_true")
-    for shares in ("unnamed", "computed"):
-        takedown.add_argument(f"--accept-{shares}", type=_count, default=0, metavar="N")
+    takedown.add_argument("--accept-unnamed", type=_count, default=0, metavar="N")
     takedown.set_defaults(run=takedown_command)
     withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
     withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")

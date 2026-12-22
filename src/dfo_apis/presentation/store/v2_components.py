@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from datetime import datetime
 from typing import Literal, cast
 
@@ -337,6 +337,51 @@ STILL_DRAWS = """(
 """Whether a takedown of the version of the `v2_component_version` row `v` withdraws its component
 `c`. A live share slot counts by the version it shows now: one that showed `v` before and shows
 another version stays up. Every other component counts by every version it ever drew."""
+
+
+OPERATOR_CAUSE = "admin:"
+"""What the cause of a withdrawal by an operator (`admin withdraw`) starts with."""
+
+
+def removed_by_operator(
+    tx: Transaction, component_ids: Set[str], *, share_id: str | None = None
+) -> set[str]:
+    """The `component_ids`, each a v2 component or a v1 card, that an operator withdrew. With
+    `share_id`, also the cards the slots of the share show now whose own component, the one the
+    slot maps to, an operator withdrew."""
+    if (
+        tx.fetch_one("SELECT 1 WHERE to_regclass('presentation.component_withdrawal') IS NOT NULL")
+        is None
+    ):
+        return set()
+    rows = tx.fetch_all(
+        """
+        SELECT named.id FROM unnest(%s::text[]) AS named(id)
+        JOIN presentation.component_withdrawal w ON w.component_id = named.id
+        WHERE starts_with(w.cause, %s)
+        UNION
+        SELECT m.old_id FROM presentation.v2_component_map m
+        JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
+        WHERE m.old_id = ANY(%s) AND m.kind = 'component' AND starts_with(w.cause, %s)
+        UNION
+        SELECT sl.component_id FROM presentation.share_slot sl
+        JOIN presentation.v2_component_map m
+            ON m.old_id = sl.share_id || ':' || sl.slot AND m.kind = 'slot'
+        JOIN presentation.component_withdrawal w ON w.component_id = m.comp_id
+        WHERE sl.share_id = %s AND sl.component_id IS NOT NULL AND starts_with(w.cause, %s)
+        AND sl.revision = (SELECT max(r.revision) FROM presentation.share_revision r
+                           WHERE r.share_id = sl.share_id)
+        """,
+        (
+            sorted(component_ids),
+            OPERATOR_CAUSE,
+            sorted(component_ids),
+            OPERATOR_CAUSE,
+            share_id,
+            OPERATOR_CAUSE,
+        ),
+    )
+    return {cast(str, row["id"]) for row in rows}
 
 
 def hides_v1_drawing(cause: str) -> bool:

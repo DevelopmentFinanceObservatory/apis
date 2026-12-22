@@ -112,11 +112,12 @@ from dfo_apis.presentation.shares.withdrawn_cards import (
     find_drawings,
     old_cards,
     public_versions,
+    shares_with_component,
 )
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
 from dfo_apis.presentation.store.shares import LiveShareStore
-from dfo_apis.presentation.store.v2_components import STILL_DRAWS
+from dfo_apis.presentation.store.v2_components import OPERATOR_CAUSE, STILL_DRAWS, hides_v1_drawing
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -446,8 +447,8 @@ def run_recover(
             ],
             action=(
                 "with DFO_TAKEDOWN_COMPONENTS on, run each `command`, which withdraws the "
-                "components and purges the cached copies. No store keeps the counts given to "
-                "--accept-unnamed and --accept-computed, so the run asks for them again"
+                "components and purges the cached copies. No store keeps the count given to "
+                "--accept-unnamed, so the run asks for it again"
             ),
         )
     if unpaired:
@@ -1162,8 +1163,7 @@ def shares_showing(store: DatasetStore, versions: Sequence[str]) -> AffectedShar
         with store.transaction() as tx:
             computed, untraced = ops_proofs.trace_frames(tx, frames, references)
             # A frame an operator revoked is refused, so its shares need nothing more.
-            refused = pinned_map.withdrawn_references(tx, computed | untraced)
-            return computed - refused, untraced - refused
+            return computed, untraced - pinned_map.withdrawn_references(tx, untraced)
 
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     try:
@@ -1175,14 +1175,6 @@ def shares_showing(store: DatasetStore, versions: Sequence[str]) -> AffectedShar
 # How many share ids one `datasets_takedown_shares` line names, which keeps it far below Cloud
 # Logging's 256 KiB entry limit.
 _SHARE_IDS_PER_LINE = 1_000
-
-
-@dataclass(frozen=True)
-class _Accepted:
-    """How many shares an operator has read and leaves as they are, by the list naming them."""
-
-    unnamed: int = 0
-    computed: int = 0
 
 
 @dataclass(frozen=True)
@@ -1227,13 +1219,14 @@ def _report_old_cards(store: DatasetStore, version: str, reached: Sequence[str])
 
 
 def _report_shares(
-    store: DatasetStore, version: str, reached: Sequence[str], accepted: _Accepted
+    store: DatasetStore, version: str, reached: Sequence[str], accept_unnamed: int
 ) -> _SharesReport:
     """Name the shares that show the versions in `reached` on `datasets_takedown_shares` lines.
-    Each `computed` share has a `datasets_takedown_share_still_public` line too, with the frames it
-    shows and the command that removes it, since a read of it still answers with its rows.
-    `unnamed` and `computed` shares are owed a decision unless `accepted` has their exact count:
-    no run can clear them, and another count means the operator has not read them all."""
+    A share that shows an analysis frame whose inputs are not recorded has a
+    `datasets_takedown_share_still_public` line too, with those frames and the command that
+    removes it. `unnamed` shares, those among them, are owed a decision unless `accept_unnamed`
+    is their exact count: no run can clear them, and another count means the operator has not
+    read them all."""
     try:
         found = shares_showing(store, reached)
     except _NoPresentationUser as exc:
@@ -1254,12 +1247,12 @@ def _report_shares(
         for start in range(0, len(share_ids), _SHARE_IDS_PER_LINE):
             emit(
                 "datasets_takedown_shares",
-                severity="WARNING" if shown_in in ("unnamed", "computed") else "INFO",
+                severity="WARNING" if shown_in == "unnamed" else "INFO",
                 version=version,
                 shown_in=shown_in,
                 share_ids=share_ids[start : start + _SHARE_IDS_PER_LINE],
             )
-    for share_id, frames in sorted(found.computed_frames.items()):
+    for share_id, frames in sorted(found.untraced_frames.items()):
         emit(
             "datasets_takedown_share_still_public",
             severity="WARNING",
@@ -1267,28 +1260,25 @@ def _report_shares(
             share_id=share_id,
             frames=[f"{dataset}@{frame}" for dataset, frame in frames],
             state="still public",
-            why="the share shows an analysis computed from this data, which can repeat its numbers",
+            why="the share shows an analysis whose inputs are not recorded, so it may repeat this data",
             command=_command_line("take-down-share", share_id),
         )
-    unnamed, computed = len(found.unnamed), len(found.computed)
+    unnamed = len(found.unnamed)
     done = [f"{len(found.affected)} shares that show these versions withhold them when read"]
     not_done = []
-    for count, agreed, what in (
-        (computed, accepted.computed, "show an analysis computed from these versions"),
-        (unnamed, accepted.unnamed, "have a card whose version is not recorded"),
-    ):
-        if count and count == agreed:
-            done.append(f"{count} shares that {what} are still public, as accepted")
-        elif count:
-            not_done.append(f"{count} shares that {what} are still public")
+    still_public = f"{unnamed} shares that have a card no takedown can withhold are still public"
+    if unnamed and unnamed == accept_unnamed:
+        done.append(f"{still_public}, as accepted")
+    elif unnamed:
+        not_done.append(still_public)
     return _SharesReport(
         {
             "shares_affected": len(found.affected),
             "shares_text_withheld": len(found.text),
             "shares_unnamed": unnamed,
-            "shares_computed": computed,
+            "shares_computed": len(found.computed),
         },
-        owed=unnamed not in (0, accepted.unnamed) or computed not in (0, accepted.computed),
+        owed=unnamed not in (0, accept_unnamed),
         done=done,
         not_done=not_done,
     )
@@ -1624,7 +1614,7 @@ def _named_by_shares(
     ]
 
 
-def _plan_takedown(*, version: str, replaced_by: str | None, accepted: _Accepted) -> int:
+def _plan_takedown(*, version: str, replaced_by: str | None, accept_unnamed: int) -> int:
     """Write what a takedown of `version` would withdraw, the shares it would reach and the
     other versions that may hold the same data, on one `datasets_takedown_planned` line, and
     write nothing to a store. It exits as the takedown would for those shares and versions."""
@@ -1634,7 +1624,7 @@ def _plan_takedown(*, version: str, replaced_by: str | None, accepted: _Accepted
         reached = _reached_versions(store, version, closure)
         artifacts, withdrawn = _withdrawn_rows(store, version, replaced_by)
         cards = _report_old_cards(store, version, reached)
-        shares = _report_shares(store, version, reached, accepted)
+        shares = _report_shares(store, version, reached, accept_unnamed)
         others = _report_other_versions(store, version, reached, artifacts, withdrawn)
     except TakedownRefused as exc:
         emit(
@@ -1719,7 +1709,6 @@ def takedown_command(
     by: str,
     dry_run: bool = False,
     accept_unnamed: int = 0,
-    accept_computed: int = 0,
 ) -> int:
     """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
@@ -1730,8 +1719,7 @@ def takedown_command(
     version is `withdrawing`, `TAKEDOWN_AFTERMATH_NOT_RUN` once all are `purged` while
     component takedown is off and a component or page not yet withdrawn draws on the versions
     it reached, or that count could not be read, or while shares are left that only a person can
-    settle (`unnamed` and `computed`) and `accept_unnamed` and `accept_computed` do not name
-    their exact counts, and 0 once all are `purged` otherwise. With
+    settle (`unnamed`) and `accept_unnamed` does not name their exact count, and 0 once all are `purged` otherwise. With
     component takedown off, the run counts those components and pages (`drawn_components`) and
     writes the count as `drawn_components` on the line, or `drawn_components_unread` with the
     error when it could not be read. Every run also counts and names the shares that show the
@@ -1748,9 +1736,10 @@ def takedown_command(
     that leaves anything undone, as every run with component takedown off does, writes
     `datasets_takedown_unfinished` last: what it did, what it did not, and the command to
     repeat."""
-    accepted = _Accepted(unnamed=accept_unnamed, computed=accept_computed)
     if dry_run:
-        return _plan_takedown(version=version, replaced_by=replaced_by, accepted=accepted)
+        return _plan_takedown(
+            version=version, replaced_by=replaced_by, accept_unnamed=accept_unnamed
+        )
     try:
         settings = MaintenanceSettings()
         components_on = _ComponentTakedownSettings().dfo_takedown_components
@@ -1801,7 +1790,7 @@ def takedown_command(
             }
         # Last, so a run cut short while it reads them has withdrawn everything it withdraws.
         cards = _report_old_cards(store, version, reached)
-        shares = _report_shares(store, version, reached, accepted)
+        shares = _report_shares(store, version, reached, accept_unnamed)
         others = _report_other_versions(store, version, reached, readable, withdrawn)
     except TakedownLockTimeout as exc:
         emit(
@@ -1890,9 +1879,9 @@ def takedown_command(
             )
         if shares.owed:
             steps.append(
-                "read each share named under `unnamed` and `computed`, take it down with "
-                "`datasets-maintenance take-down-share`, or accept their exact counts with "
-                "--accept-unnamed and --accept-computed"
+                "read each share named under `unnamed`, take it down with "
+                "`datasets-maintenance take-down-share`, or accept their exact count with "
+                "--accept-unnamed"
             )
         emit(
             "datasets_takedown_unfinished",
@@ -1910,7 +1899,6 @@ def takedown_command(
                 by=by,
                 replaced_by=replaced_by,
                 accept_unnamed=accept_unnamed,
-                accept_computed=accept_computed,
             ),
         )
     if failed:
@@ -1920,8 +1908,19 @@ def takedown_command(
     return TAKEDOWN_AFTERMATH_NOT_RUN if aftermath_owed or shares.owed else 0
 
 
+_WITHDRAWN_BEFORE = (
+    "the component was withdrawn before by its owner or a takedown, which leaves stored shares as "
+    "they were; read each share named and remove it with `datasets-maintenance take-down-share`"
+)
+
+
 def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
-    """Withdraw one component and report the origin tags that could expand it."""
+    """Withdraw one component, report the origin tags that could expand it, and name the shares
+    that withhold it from then on, on `datasets_component_withdrawal_shares` lines. A share
+    withholds a component an operator withdrew. One that its owner or a takedown withdrew first
+    keeps that cause for good, so the shares that show it are served as before: the run names
+    them as `still public` and exits `TAKEDOWN_AFTERMATH_NOT_RUN` while there are any. It exits 1
+    when the shares could not be read, with the component withdrawn."""
     if not _ComponentTakedownSettings().dfo_takedown_components:
         emit(
             "datasets_maintenance_failed",
@@ -1961,17 +1960,61 @@ def withdraw_component_command(*, component_id: str, reason: str, by: str) -> in
                 presentation=presentation,
                 datasets=store,
                 component_id=component_id,
-                cause=f"admin:{reason}",
+                cause=f"{OPERATOR_CAUSE}{reason}",
                 by=by,
                 tags=tags,
             )
+            try:
+                with presentation.transaction() as tx:
+                    row = tx.fetch_one(
+                        "SELECT cause FROM presentation.component_withdrawal "
+                        "WHERE component_id = %s",
+                        (component_id,),
+                    )
+                shares = shares_with_component(presentation, component_id)
+            except Exception as exc:
+                emit(
+                    "datasets_component_withdrawn",
+                    severity="ERROR",
+                    component_id=component_id,
+                    changed=changed,
+                    purge_tags=tags,
+                    shares_affected=None,
+                    # A driver's message can quote a row, so the line has the error's type alone.
+                    shares_unread=type(exc).__name__,
+                )
+                return 1
+            assert row is not None
+            cause = cast(str, row["cause"])
+            by_operator = cause.startswith(OPERATOR_CAUSE)
+            public: set[str] = set()
+            for shown_in, share_ids, withheld in (
+                ("cards", shares.cards, by_operator),
+                ("slots", shares.slots, hides_v1_drawing(cause)),
+                ("text", shares.text, by_operator),
+            ):
+                if not withheld:
+                    public.update(share_ids)
+                for start in range(0, len(share_ids), _SHARE_IDS_PER_LINE):
+                    emit(
+                        "datasets_component_withdrawal_shares",
+                        severity="INFO" if withheld else "WARNING",
+                        component_id=component_id,
+                        shown_in=shown_in,
+                        state="withheld" if withheld else "still public",
+                        share_ids=share_ids[start : start + _SHARE_IDS_PER_LINE],
+                    )
             emit(
                 "datasets_component_withdrawn",
+                severity="WARNING" if public else "INFO",
                 component_id=component_id,
                 changed=changed,
                 purge_tags=tags,
+                shares_affected=len(shares.affected),
+                shares_still_public=len(public),
+                **({"next": _WITHDRAWN_BEFORE} if public else {}),
             )
-            return 0
+            return TAKEDOWN_AFTERMATH_NOT_RUN if public else 0
         finally:
             close_presentation_pool()
     finally:

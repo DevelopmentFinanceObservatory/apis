@@ -84,7 +84,7 @@ accepted frame, and for `datasets-maintenance list-frame-references`.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast
@@ -102,6 +102,7 @@ from dfo_apis.presentation.store.v2_components import (
     legacy_withdrawals,
     record_legacy_share_withdrawal,
     record_legacy_snapshot_slots,
+    removed_by_operator,
 )
 from dfo_apis.stores.database.pinned_map import VersionReference
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -135,8 +136,10 @@ __all__ = [
     "SlotCheck",
     "SlotStanding",
     "card_versions",
+    "frame_references",
     "live_share_frames",
     "payload_refusal",
+    "slot_versions",
 ]
 
 type ShareKind = Literal["card", "canvas", "search", "conversation"]
@@ -616,6 +619,24 @@ class ShareStore(Protocol):
         """
         ...
 
+    def removed_components(
+        self, component_ids: Set[str], *, share_id: str | None = None
+    ) -> set[str]:
+        """The `component_ids` an operator withdrew (`v2_components.removed_by_operator`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
+    def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
+        """The versions each of `slots` has shown since the share was made (`slot_versions`).
+
+        Raises:
+            PresentationStoreUnavailable: The store failed.
+        """
+        ...
+
     def served_frames(
         self, *, share_id: str, limit: int, before: ServedPosition | None = None
     ) -> ServedPage:
@@ -874,6 +895,20 @@ class LiveShareStore:
     ) -> dict[CardRevision, set[VersionReference]]:
         return self._in_transaction(
             "reading the versions of a share's cards", lambda tx: card_versions(tx, cards)
+        )
+
+    def removed_components(
+        self, component_ids: Set[str], *, share_id: str | None = None
+    ) -> set[str]:
+        return self._in_transaction(
+            "reading which of a share's cards an operator withdrew",
+            lambda tx: removed_by_operator(tx, component_ids, share_id=share_id),
+        )
+
+    def slot_versions(self, slots: Set[int], *, share_id: str) -> dict[int, set[VersionReference]]:
+        return self._in_transaction(
+            f"reading the versions the slots of share {share_id!r} have shown",
+            lambda tx: slot_versions(tx, slots, share_id=share_id),
         )
 
     def slot_withdrawals(self, *, share_id: str, slot: int, card: ShareCard) -> tuple[str, ...]:
@@ -1244,6 +1279,33 @@ def card_versions(
         if dataset is not None:
             named.add((dataset, version))
     return drawn
+
+
+def frame_references(dataset: object, version: object) -> set[VersionReference]:
+    """The references of the frame a slot records: the version alone, as a v2 one is named, and
+    the pair."""
+    if not isinstance(dataset, str) or not isinstance(version, str):
+        return set()
+    return {version, (dataset, version)}
+
+
+def slot_versions(
+    tx: Transaction, slots: Set[int], *, share_id: str
+) -> dict[int, set[VersionReference]]:
+    """The versions each of `slots` of the share has recorded or served, at any revision."""
+    rows = tx.fetch_all(
+        "SELECT slot, frame_spec_id AS dataset, frame_content_version AS version "
+        "FROM presentation.served_frame WHERE share_id = %s AND slot = ANY(%s) "
+        "UNION SELECT slot, frame_spec_id, frame_content_version "
+        "FROM presentation.share_slot WHERE share_id = %s AND slot = ANY(%s)",
+        (share_id, sorted(slots), share_id, sorted(slots)),
+    )
+    shown: dict[int, set[VersionReference]] = {}
+    for row in rows:
+        shown.setdefault(cast(int, row["slot"]), set()).update(
+            frame_references(row["dataset"], row["version"])
+        )
+    return shown
 
 
 @dataclass(frozen=True)

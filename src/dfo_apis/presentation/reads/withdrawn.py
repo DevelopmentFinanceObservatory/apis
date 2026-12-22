@@ -1,10 +1,11 @@
 """Whether the frame a stored card revision draws was taken down, for every reader that gives out
-what the revision stores.
+what the revision stores, and which of the frames a share's payload names were.
 
 A card revision keeps the numbers, the title and the text it was drawn with, so a takedown of its
 version leaves them in the row. `LivePresentationStore` asks here after it loads a revision, and
 the legacy drawing of a mapped component (`v2/component_compatibility.py`) asks in the transaction
-it already has. A frame counts as withdrawn when its version is, when a v1 pair it names is
+it already has. A share read asks for every frame its payload names at once
+(`withdrawn_among`). A frame counts as withdrawn when its version is, when a v1 pair it names is
 revoked or mapped to a withdrawn version (`pinned_map.withdrawn_references`), and, for an
 analysis frame, when any version its recipe reads at any depth is.
 """
@@ -12,7 +13,7 @@ analysis frame, when any version its recipe reads at any depth is.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from typing import cast
 
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
@@ -30,6 +31,22 @@ HONOURS = "withdrawn_versions_in_components"
 _WITHDRAWALS_WAIT_SECONDS = 2.0
 
 
+def withdrawn_among(tx: Transaction, references: Set[VersionReference]) -> set[VersionReference]:
+    """The `references` that name a withdrawn version, or an analysis frame, as a pair, computed
+    at any depth from one. References with no such frame cost no read of the recipes."""
+    analysed = {ref for ref in references if not isinstance(ref, str) and ref[1].startswith("ocv_")}
+    named: dict[tuple[str, str], set[VersionReference]] = {
+        frame: {*roots, *(version for _, version in roots)}
+        for frame, roots in recipe_roots_of(tx, analysed).items()
+    }
+    gone = withdrawn_references(tx, set(references).union(*named.values()))
+    return {
+        reference
+        for reference in references
+        if reference in gone or named.get(cast("tuple[str, str]", reference), set()) & gone
+    }
+
+
 def draws_withdrawn(tx: Transaction, record: RevisionRecord) -> bool:
     """Whether the frame `record` draws is withdrawn, read in a datasets transaction. A note
     draws none."""
@@ -37,11 +54,7 @@ def draws_withdrawn(tx: Transaction, record: RevisionRecord) -> bool:
     if body is None:
         return False
     frame = (body["spec_id"], body["content_version"])
-    pairs = {frame}
-    if frame[1].startswith("ocv_"):
-        pairs |= recipe_roots_of(tx, frame)
-    references: set[VersionReference] = {*pairs, *(version for _, version in pairs)}
-    return bool(withdrawn_references(tx, references))
+    return bool(withdrawn_among(tx, {frame, frame[1]}))
 
 
 def refusing_withdrawn(datasets: DatasetStore) -> Callable[[RevisionRecord], None]:
@@ -76,4 +89,4 @@ def refusing_withdrawn(datasets: DatasetStore) -> Callable[[RevisionRecord], Non
     return check
 
 
-__all__ = ["HONOURS", "draws_withdrawn", "refusing_withdrawn"]
+__all__ = ["HONOURS", "draws_withdrawn", "refusing_withdrawn", "withdrawn_among"]

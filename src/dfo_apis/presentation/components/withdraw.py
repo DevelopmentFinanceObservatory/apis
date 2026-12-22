@@ -85,6 +85,10 @@ def release_withdrawal(
     return True
 
 
+class NoLongerDrawn(Exception):
+    """The component left the versions a takedown withdraws it for."""
+
+
 def withdraw_component(
     *,
     presentation: DatasetStore,
@@ -95,11 +99,16 @@ def withdraw_component(
     tags: Sequence[str] = (),
     expected_state_seq: int | None = None,
     expected_empty_slot: tuple[str, int] | None = None,
+    drawing: Sequence[str] | None = None,
     deadline: float | None = None,
 ) -> bool:
-    """Withdraw one component, optionally only at the sequence read by the caller.
+    """Withdraw one component, optionally only at the sequence read by the caller, or only while
+    it counts as drawing on one of the versions `drawing` (`v2_components.STILL_DRAWS`).
 
     Every connection borrow ends by `deadline`, a `time.monotonic` instant, when one is given.
+
+    Raises:
+        NoLongerDrawn: The component draws on none of `drawing`.
     """
     with presentation.transaction(deadline=deadline) as tx:
         if expected_empty_slot is None:
@@ -127,6 +136,9 @@ def withdraw_component(
         ):
             return False
         changed = component["withdrawn_at"] is None
+        # Under the lock, since a live slot can move after the caller read what draws.
+        if changed and drawing is not None and not _still_draws(tx, component_id, drawing):
+            raise NoLongerDrawn(component_id)
         if changed:
             v2_components.record_withdrawal(
                 tx,
@@ -140,6 +152,16 @@ def withdraw_component(
         presentation=presentation, datasets=datasets, component_id=component_id, deadline=deadline
     )
     return changed
+
+
+def _still_draws(tx: Transaction, component_id: str, versions: Sequence[str]) -> bool:
+    row = tx.fetch_one(
+        "SELECT 1 FROM presentation.v2_component_version v "
+        "JOIN presentation.v2_component c ON c.id = v.comp_id "
+        f"WHERE c.id = %s AND v.version_id = ANY(%s) AND {v2_components.STILL_DRAWS} LIMIT 1",
+        (component_id, list(versions)),
+    )
+    return row is not None
 
 
 def purge_tags(
@@ -198,7 +220,8 @@ def withdraw_drawn_on(
 
     Pages stay readable. Their withdrawn items stay as ids in every saved revision.
     The immutable index covers prior drawings and components that never wrote a `hold` row. A
-    live share slot that shows another version now stays up (`v2_components.STILL_DRAWS`).
+    live share slot that shows another version by the time it is locked stays up
+    (`v2_components.STILL_DRAWS`).
     """
     withdrawn_versions = tuple(sorted(set(versions)))
     if not withdrawn_versions:
@@ -236,7 +259,7 @@ def withdraw_drawn_on(
             else []
         )
 
-    failed = []
+    failed, moved = [], set()
     for component_id, displayed_versions in sorted(components.items()):
         tags = purge_tags(
             versions=displayed_versions,
@@ -251,8 +274,11 @@ def withdraw_drawn_on(
                 cause=cause,
                 by=by,
                 tags=tags,
+                drawing=withdrawn_versions,
                 deadline=deadline,
             )
+        except NoLongerDrawn:
+            moved.add(component_id)
         except Exception:
             failed.append(component_id)
             logger.exception("component takedown failed for %s", component_id)
@@ -275,7 +301,7 @@ def withdraw_drawn_on(
         pages.update(linked)
     return TakedownImpact(
         versions=withdrawn_versions,
-        components=tuple(sorted(components)),
+        components=tuple(sorted(components.keys() - moved)),
         pages=tuple(sorted(pages)),
         failed=tuple(sorted(failed)),
     )

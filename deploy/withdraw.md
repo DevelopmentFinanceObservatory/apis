@@ -10,6 +10,18 @@ datasets-maintenance admin withdraw "$COMPONENT" --by "$OPERATOR" --reason "$REA
 
 Record `datasets_component_withdrawn`, including `changed` and `purge_tags`. The tags identify the component and the pages that name it. Keep this list for [purge verification](purge.md). Withdrawing a component does not revoke a permanent citation's data.
 
+## Check the shares
+
+A chat share keeps its own copy of a card. From the moment of the withdrawal, a read of a share leaves out each stored card that names the component, or the old card (`cmp_`) it was made from, and shows a text card that says it was withdrawn. The title and note a person gave the card go too, and a notice replaces the assistant's words, as after a [takedown](takedown.md#preview-the-shares). A new share with such a card is refused. A slot that shows the card answers 404. When the component belongs to one slot, only that slot closes, with its title, its note and the assistant's words, and other shares of the same card stay.
+
+The run names these shares on `datasets_component_withdrawal_shares` lines, with `shown_in` as `cards`, `slots` or `text`, and counts them in `shares_affected`. It writes nothing to a share. Text that a person typed, such as the page's title and their own text cards, stays, so read it in the named shares. A stored card that names neither a component nor its card cannot be found this way. Check the website by hand for each share named, as [after a takedown](takedown.md#run-and-verify), because it keeps an older copy for a while.
+
+Only an operator's withdrawal reaches stored shares. When an owner removes their own component, its address, its drawing, its downloads and the share slots that show it close. A card stored in a share that somebody holds stays as it was, with its rows, title and words.
+
+The first withdrawal of a component is kept for good. If its owner or a takedown withdrew it before you did, `changed` is false and the stored shares are served as before. The run then marks them `still public`, counts them in `shares_still_public` and exits 4. Read each one, and remove it with `datasets-maintenance take-down-share SHARE_ID` if it must go. If the shares cannot be read, `shares_unread` names the error and the run exits 1 with the component withdrawn, so rerun it.
+
+## Verify and recover
+
 Check the current component, a saved revision, its drawing and its CSV through the origin. Public components and owner requests should return 410. Other readers receive 404 for private components. Confirm the component ID, cause, and release time in `presentation.component_withdrawal` before treating a 404 as evidence of withdrawal. A containing page should open without the withdrawn drawing. Check any published alias and the website separately.
 
 If delivery to Datasets failed, rerun with the same id and reason. A repeat can report `changed=false`. Confirm `presentation.component_withdrawal.released_at` is set and the corresponding holds have ended. The scheduled `recover` task retries outstanding releases when its Presentation database identity is configured. Investigate any nonzero `failed_component_repair`. Never delete a withdrawal marker to restore a page.
