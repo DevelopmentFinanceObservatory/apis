@@ -809,8 +809,9 @@ def _row_groups(
     headers: Sequence[str],
     field_types: Sequence[str],
     schema: pa.Schema,
+    row_group_rows: int,
 ) -> Iterator[pa.Table]:
-    """The Arrow table of each `PARQUET_ROW_GROUP_ROWS`-row group of `chunks`' rows, in
+    """The Arrow table of each `row_group_rows`-row group of `chunks`' rows, in
     order, with one group's rows at a time. All-empty chunks do not give any group.
 
     A `Frame` or `ArrowRows` chunk converts in Arrow (`frame_to_arrow_table`), one group's
@@ -841,7 +842,7 @@ def _row_groups(
             table = arrow.table.select(list(arrow.columns))
             start = 0
             while start < table.num_rows:
-                take = min(table.num_rows - start, PARQUET_ROW_GROUP_ROWS - pending_rows)
+                take = min(table.num_rows - start, row_group_rows - pending_rows)
                 pending.append(
                     frame_to_arrow_table(
                         table.slice(start, take), field_types=field_types, schema=schema
@@ -849,13 +850,13 @@ def _row_groups(
                 )
                 pending_rows += take
                 start += take
-                if pending_rows >= PARQUET_ROW_GROUP_ROWS:
+                if pending_rows >= row_group_rows:
                     yield group()
             continue
         for row in iter_rows(chunk):
             buffered_rows.append(row)
             pending_rows += 1
-            if pending_rows >= PARQUET_ROW_GROUP_ROWS:
+            if pending_rows >= row_group_rows:
                 yield group()
     if pending_rows:
         yield group()
@@ -869,16 +870,23 @@ def _write_parquet_stream(
     schema: pa.Schema,
     size_bound: int | None,
     sink: _HashingWriteWrapper,
+    row_group_rows: int,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> None:
-    """Coalesces validated rows into `PARQUET_ROW_GROUP_ROWS` groups (`_row_groups`),
+    """Coalesces validated rows into `row_group_rows` groups (`_row_groups`),
     bounding buffered memory to one group. Uses headers and types from the first chunk.
     Checks `size_bound` after each group and after `writer.close()` to include footer bytes.
     All-empty chunks produce zero row groups. `observe` is called with each group's Arrow
     table before it is written."""
     # Stubs require nominal `IO`. Runtime accepts this `RawIOBase` write/flush/tell/closed shape.
     writer = pq.ParquetWriter(cast("IO[bytes]", sink), schema)
-    for group in _row_groups(chunks, headers=headers, field_types=field_types, schema=schema):
+    for group in _row_groups(
+        chunks,
+        headers=headers,
+        field_types=field_types,
+        schema=schema,
+        row_group_rows=row_group_rows,
+    ):
         if observe is not None:
             observe(group)
         writer.write_table(group)
@@ -901,13 +909,16 @@ def write_parquet(
     *,
     rendering: Rendering,
     sink: Sink,
-    size_bound: int = PARQUET_MAX_BYTES,
+    size_bound: int | None = PARQUET_MAX_BYTES,
+    row_group_rows: int | None = None,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
     """Streams Parquet rows into `sink` using first-chunk names and types, matching
     `table_schema_for`. `_write_parquet_stream` enforces row-group and size limits.
-    `size_bound` defaults to `PARQUET_MAX_BYTES` and can be overridden. Output is deterministic
-    for the same input and PyArrow version because Parquet embeds no wall-clock timestamp.
+    `size_bound` defaults to `PARQUET_MAX_BYTES`, and `None` sets no bound. `row_group_rows` is
+    the rows in each row group but the last (`PARQUET_ROW_GROUP_ROWS` when `None`). Output is
+    deterministic for the same input and PyArrow version because Parquet embeds no wall-clock
+    timestamp.
     `observe` is called with the Arrow table of each row group, as the file has it, before
     it is written."""
     first, stream = _prepare_stream(chunks)
@@ -922,6 +933,7 @@ def write_parquet(
         schema=schema,
         size_bound=size_bound,
         sink=hashing,
+        row_group_rows=PARQUET_ROW_GROUP_ROWS if row_group_rows is None else row_group_rows,
         observe=observe,
     )
     return WrittenArtifact(

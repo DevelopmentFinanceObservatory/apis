@@ -1,6 +1,6 @@
-"""The `/v2` reads of the JSON rows a version serves (`row_projection`): route 11's page
-enrichment and a component's rows, with a failed label read a retryable `503` and projected
-rows past the component bound `select_limit_exceeded`."""
+"""The `/v2` read of a component's rows (`row_projection`), whose names are read from the graph as
+they are served, with a failed label read a retryable `503` and projected rows past the component
+bound `select_limit_exceeded`."""
 
 from __future__ import annotations
 
@@ -8,10 +8,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-import pyarrow as pa
-
 from dfo_apis.datasets.doors.minting.definition import sdmx_deadline
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment
 from dfo_apis.presentation.components import row_projection
 from dfo_apis.presentation.components.selection import (
     ROW_ENVELOPE_BYTES,
@@ -35,23 +32,6 @@ def _labels_unavailable() -> ProblemError:
     )
 
 
-def page_enrichment(runtime: DatasetsRuntime, table: pa.Table, *, deadline: float) -> CsvEnrichment:
-    """The enrichment of route 11's page `table` (`row_projection.read_enrichment`), read
-    through the runtime's lookup and code index until `deadline`.
-
-    Raises:
-        ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
-            read fails.
-    """
-    deps = runtime.definition_deps()
-    try:
-        return row_projection.read_enrichment(
-            deps.enrichment, deps.code_index, table, deadline=deadline
-        )
-    except GraphReadError:
-        raise _labels_unavailable() from None
-
-
 def served_rows(
     runtime: DatasetsRuntime,
     rows: Sequence[Mapping[str, object]],
@@ -59,13 +39,15 @@ def served_rows(
     component: str | None = None,
 ) -> list[dict[str, Any]]:
     """A component's `payload.rows` (`row_projection.served_rows`), with the label read
-    stopping at the deadline route 11's page read takes (`definition.sdmx_deadline`). A read
+    stopping at the deadline the definition and options routes take
+    (`definition.sdmx_deadline`). A read
     of `component` refused for the bound logs `component_rows_over_bound` at warning with
     the component, its projected rows and their bytes (`selection.envelope_bytes`), so a card
     whose labels outgrew the bound is found.
 
     Raises:
-        ProblemError: `503 service_unavailable` as `page_enrichment`, and
+        ProblemError: a retryable `503 service_unavailable` with `Retry-After` when the graph
+            read fails, and
             `select_limit_exceeded` for projected rows past the component bound.
     """
     if not rows:
@@ -92,4 +74,4 @@ def served_rows(
         raise ProblemError("select_limit_exceeded", detail=exc.detail, pointer="/select") from None
 
 
-__all__ = ["page_enrichment", "served_rows"]
+__all__ = ["served_rows"]

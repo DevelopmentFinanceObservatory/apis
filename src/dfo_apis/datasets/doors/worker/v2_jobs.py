@@ -74,13 +74,15 @@ facts record no row count, leaves the tree `uncounted`, which route 8 never runs
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`) from
 the version's recorded files alone, with the same progress writes, so the lease renews while it
 renders. A job whose version cannot make its file (`v2_versions.can_make`), such as a bundle of a
-version with no codebook, fails with `404 not_found`. A bundle of a version one of whose sources
+version with no codebook, fails with `404 not_found`. An xlsx job whose version has no named
+Parquet yet fails with the retryable `503 service_unavailable`, cause `file_pending`. A bundle of a version one of whose sources
 is on the licence deny-list (`export_files.restricted_sources`) fails with `403
 licence_not_redistributable` before anything is read. An xlsx of more than
-`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the Parquet footer
+`later_files.XLSX_MAX_ROWS` rows, counted from the version's facts, or from the canonical
+Parquet's footer
 when they record none, fails with `422 too_many_rows`, its `next` the Parquet file, before
 anything is downloaded, and so does one whose charge (`pricing.xlsx_file`, by the recorded
-Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
+named Parquet and CSV bytes) is past the ledger's class cap. Under one ledger reservation, the xlsx
 charge or the build charge (`pricing.build`) for a bundle, it reads the version's files from the
 bucket `keeping.file_location` names and writes the file, then records it
 (`later_files.record_later_file`). An xlsx the writer refuses fails with its v1 code
@@ -1189,6 +1191,9 @@ def run_file_job(
     if not v2_versions.can_make(version.files, kind):
         job_store.fail(job.id, attempt=job.attempt_count, problem=_cannot_make(version, kind))
         return
+    if set(_KIND_INPUTS[kind]) - set(version.files):
+        job_store.fail(job.id, attempt=job.attempt_count, problem=_inputs_pending(version, kind))
+        return
     if kind == "bundle" and (
         listed := restricted_version_sources(services.store, version.version_id)
     ):
@@ -1204,7 +1209,7 @@ def run_file_job(
             try:
                 charge = pricing.xlsx_file(
                     deps.settings.materialise_build_charge_bytes,
-                    parquet_bytes=version.files["parquet"].bytes,
+                    parquet_bytes=version.files["data"].bytes,
                     csv_bytes=version.files["csv"].bytes,
                     ledger=deps.materialise_ledger,
                 )
@@ -1278,8 +1283,21 @@ def _cannot_make(version: v2_versions.Version, kind: FileKind) -> Mapping[str, o
     }
 
 
+def _inputs_pending(version: v2_versions.Version, kind: FileKind) -> Mapping[str, object]:
+    """The problem of a file job whose version can make its `kind` once a file it reads is
+    written, such as the xlsx of a version with no named Parquet yet."""
+    return {
+        "status": 503,
+        "code": "service_unavailable",
+        "action": "retry",
+        "cause": "file_pending",
+        "detail": f"The files the {kind} of version {version.version_id} is written from are not "
+        "written yet.",
+    }
+
+
 _KIND_INPUTS: Mapping[FileKind, tuple[FileFormat, ...]] = {
-    "xlsx": ("csv",),
+    "xlsx": ("data",),
     "bundle": ("csv", "codes"),
 }
 

@@ -43,10 +43,10 @@ from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 def _roles(*, columns: Sequence[str]) -> tuple[str, ...]:
     """The entity-role columns of a component's served rows (`role_columns`), leaving out every
-    enrichment column route 11's JSON rows add beside `stat_var` and the roles, named as the
+    enrichment column the rows add beside `stat_var`, the roles and the facets, named as the
     rows' writer names them (`files.enrichment_requests`)."""
     roles = role_columns(columns=columns)
-    beside = {f"{column}_{field}" for column, field in enrichment_requests(roles)}
+    beside = {f"{column}_{field}" for column, field in enrichment_requests(columns)}
     return tuple(role for role in roles if role not in beside)
 
 

@@ -1,46 +1,52 @@
-"""The files a v2 build writes: the canonical Parquet, the CSV of the same rows and the
-codebook a bundle reads.
+"""The files a v2 build writes: the canonical Parquet, the named Parquet and the CSV of the
+same rows, and the codebook a bundle reads.
 
 Each attempt writes under `{cv}/{job_id}.{attempt}/`, create-only (`NamedObjects.create`), the
 names `attempt_names` gives, which the build registers first (`write_grants.register`), so
 no attempt overwrites another's bytes and a losing attempt's objects are orphans the working
 bucket's lifecycle rule removes. The canonical Parquet is the frame as v1 stores its canonical
 frame (`formats.write_canonical_frame`): one column per axis, node ids and codes, no label
-column, in row groups of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page of route 11
-decodes at most two small groups. The canonical Parquet is the frame grammar's, so its
-`stat_var` cells keep the `dcid:` prefix, and a derived build reads it back as its input's
-frame. The CSV has the same columns in the same order (`formats.write_csv`), with each
-`stat_var` cell the bare dcid (`served_ids`) and a unit cell as its text with any `stat_var`
-in it bare (`served_unit_text`), then `stat_var_label`, the variable's graph name, and the
-enrichment columns of every role in column order (`enriched_chunks`): `<role>_label`,
-`<role>_code`, `<role>_code_system` (`CODE_SYSTEMS`), for a role on a flow axis
-`<role>_party_kind`, and the
+column. It is the frame grammar's, so its `stat_var` cells keep the `dcid:` prefix, a derived
+build reads it back as its input's frame, and the version id is computed from its rows.
+
+The named Parquet (`NAMED_FILE`, stored under the key `data`) and the CSV have the same columns,
+rows and cells, from one writer (`enriched_chunks`): the canonical columns in their order, with
+each `stat_var` cell the bare dcid (`served_ids`) and a unit cell as its text with any
+`stat_var` in it bare (`served_unit_text`), then `stat_var_label`, the variable's graph name, the
+enrichment columns of every role in column order, and `unit_label`, `measurementMethod_label` and
+`provenance_label`. A role's columns are `<role>_label`, `<role>_code`, `<role>_code_system`
+(`CODE_SYSTEMS`), for a role on a flow axis `<role>_party_kind`, and the
 columns v1's default enrichment (`default_enrichment.enrichment_columns`) gives the role's
 graph property (`graph_role`), such as `<role>_type`, `<role>_party_class` and
-`<role>_party_whole`, with v1's cells. Every file's
-size and SHA-256 come from the bytes written.
+`<role>_party_whole`, with v1's cells. An empty cell is null in the named Parquet, whose `value`
+is a number and every other column text, and the CSV escapes a text a spreadsheet would run as a
+formula (`formats.sanitize_csv_cell`). Route 11's JSON rows and the xlsx read the named Parquet,
+so every format of a version states the names its build read. Both Parquet files have row groups
+of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page decodes at most two small groups. Every
+file's size and SHA-256 come from the bytes written.
 
 The codebook (`codebook`, `codes.json`) is internal: no route serves it. It has every code the
-rows use with its label and kind, from the same graph read that fills the CSV's enrichment
+rows use with its label and kind, from the same graph read that fills the enrichment
 columns (`bundle_columns.bundle_codes`), and the scan of the frame the bundle documents its
 columns and coverage from (`TableScan.record`), so a bundle reads no graph and no Parquet rows
 and its bytes are a function of the version's row and its recorded files.
 
-A version `admin migrate-pins` keeps from a frame v1 pinned has the Parquet and the CSV,
-written by the same writers from the pinned rows under `{cv}/kept/{sha}/`, named by each
-file's content hash (`kept_prefix`, `encode_version_files`), staged in the working bucket and
-copied to the pinned bucket. It reads no graph and no code index, so its CSV's
-enrichment columns are empty, and it has no codebook, so it has no bundle until a build
-completes its row.
+A version `admin migrate-pins` keeps from a frame v1 pinned has the canonical Parquet and the CSV
+`encode_version_files` encodes from the pinned rows, under `{cv}/kept/{sha}/`, named by each
+file's content hash (`kept_prefix`), staged in the working bucket and copied to the pinned
+bucket. It reads no graph and no code index, so its CSV's enrichment columns are empty. It has no
+named Parquet, so its `parquet` and `json` data and its xlsx are not ready until a file with the
+names is recorded, and with no codebook it has no bundle until a build completes its row.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import itertools
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -51,6 +57,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX, UnitCell
 
 from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
 from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
+from dfo_apis.datasets.render.unit_labels import unit_currency, unit_label
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
@@ -65,9 +72,12 @@ from dfo_data_tools.materialise.output.formats import (
     WrittenArtifact,
     write_canonical_frame,
     write_csv,
+    write_parquet,
 )
 from dfo_data_tools.materialise.output.pivot import parse_column_tokens
+from dfo_data_tools.materialise.output.projection import PriceBasis, split_unit
 from dfo_data_tools.materialise.output.reshape import (
+    MEASUREMENT_METHOD_COLUMN,
     SUPPORTED_ENRICHMENTS,
     Table,
     fill_lookup_columns,
@@ -75,15 +85,18 @@ from dfo_data_tools.materialise.output.reshape import (
 from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 PARQUET_FILE = "canonical.parquet"
 PARQUET_ROW_GROUP_ROWS = 10_000
-"""Rows in each row group of a v2 build's canonical Parquet but the last."""
+"""Rows in each row group of a v2 build's Parquet files but the last."""
+NAMED_FILE = "data.parquet"
+NAMED_MEDIA_TYPE = "application/vnd.apache.parquet"
 CSV_FILE = "data.csv"
 CODES_FILE = "codes.json"
 ENRICHMENT_SLICE_ROWS = 8_000
-"""Rows of a chunk the CSV's enrichment builds as Python objects at once."""
+"""Rows of a chunk the enrichment builds as Python objects at once."""
 KEPT_DIRECTORY = "kept"
 """The directory under a version's `cv_` that holds the files `admin migrate-pins` writes."""
 
@@ -93,6 +106,8 @@ CODE_FIELD = "code"
 CODE_SYSTEM_FIELD = "code_system"
 TYPE_FIELD = "type"
 STAT_VAR_COLUMN = "stat_var"
+NAMED_FACETS = (UNIT_COLUMN, MEASUREMENT_METHOD_COLUMN, PROVENANCE_COLUMN)
+"""The facet columns whose nodes the named files name, in the order of their label columns."""
 
 type CodeSystem = Literal["iso3166-1-alpha3", "oecd-dac", "iati"]
 
@@ -105,17 +120,20 @@ types, aid types, donor and recipient codes), so its codes are `oecd-dac`."""
 
 @dataclass(frozen=True)
 class CsvEnrichment:
-    """What the CSV's enrichment columns read: the graph fields of each node the frame names
-    (`facts.read_entity_fields`) and the code index, whose code rows give a code's
-    publisher code and whose party rows give a party's kind. With no code index a code is a
+    """What the enrichment columns read: the graph fields of each node the frame names
+    (`facts.read_entity_fields`), the code index, whose code rows give a code's
+    publisher code and whose party rows give a party's kind, and the price basis of a `StatVar`
+    whose native currency unit states none (`bundle.native_price_basis`), which completes that
+    unit's label as the facts' `series` state it. With no code index a code is a
     node's ISO3 code alone and no party has a kind."""
 
     fields: Mapping[str, Mapping[str, str]]
     code_index: CodeIndex | None
+    price_basis: Callable[[object], PriceBasis | None] = lambda _stat_var: None
 
 
 NO_ENRICHMENT = CsvEnrichment(fields={}, code_index=None)
-"""The enrichment of a CSV written with no graph read and no code index: every enrichment cell
+"""The enrichment of files written with no graph read and no code index: every enrichment cell
 is empty but a node's ISO3 code, which no field gives either."""
 
 
@@ -162,8 +180,8 @@ def served_ids(table: pa.Table) -> pa.Table:
     return table.set_column(index, STAT_VAR_COLUMN, stripped)
 
 
-def enrichment_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
-    """The `(column, field)` enrichment columns of a frame with `roles`: first the `stat_var`
+def role_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
+    """The `(column, field)` enrichment columns of `stat_var` and `roles`: first the `stat_var`
     label, then each role's columns, grouped by role in column order. A role's columns are its
     label, its standard code and that code's system, its party kind on a flow axis. Then come
     the columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
@@ -186,6 +204,15 @@ def enrichment_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
     return requests
 
 
+def enrichment_requests(columns: Sequence[str]) -> list[tuple[str, str]]:
+    """The `(column, field)` enrichment columns of a frame with `columns`, in the order the
+    named files write them: those of `stat_var` and the roles (`role_requests`), then the label
+    of each of `NAMED_FACETS` the frame has."""
+    roles = [column for column in columns if column not in FIXED_COLUMNS]
+    facets = [(column, LABEL_FIELD) for column in NAMED_FACETS if column in columns]
+    return [*role_requests(roles), *facets]
+
+
 def graph_role(role: str) -> str:
     """The graph property v1's default enrichment keys `role` on: a typed role
     (`TYPED_ROLES`) as it is, a role on a flow axis (`role_key_axis`, such as `recipient`)
@@ -196,26 +223,27 @@ def graph_role(role: str) -> str:
 
 
 def csv_column_types(columns: Sequence[str]) -> dict[str, str]:
-    """The CSV type of every column of a frame with `columns` and of its enrichment columns
-    (`enrichment_requests`), from the canonical frame schema: `value` a number, every other
+    """The type the named files give every column of a frame with `columns` and its enrichment
+    columns (`enrichment_requests`), from the canonical frame schema: `value` a number, every other
     column text. A slice whose cells are all empty types its columns as every other slice does."""
-    roles = [column for column in columns if column not in FIXED_COLUMNS]
-    names = [*columns, *(f"{role}_{field}" for role, field in enrichment_requests(roles))]
+    names = [*columns, *(f"{column}_{field}" for column, field in enrichment_requests(columns))]
     return {name: "number" if name == VALUE_COLUMN else "string" for name in names}
 
 
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
     """Each chunk in slices of at most `ENRICHMENT_SLICE_ROWS` rows, each `stat_var` cell the
     bare dcid (`served_ids`), with the `stat_var` label and the enrichment columns of every
-    role appended (`enrichment_requests`): a role's label, its standard code and its system
+    role and facet appended (`enrichment_requests`): a role's label, its standard code and its system
     (`standard_code`), its place type as the graph reads it, and the party fields for the row's
-    dataset and year (`fill_lookup_columns`), as a v1 mint fills them. A cell the reads do not
-    give is empty, and so is the label of a variable whose only graph name is its id. Only one slice's rows are Python objects at a time."""
+    dataset and year (`fill_lookup_columns`), as a v1 mint fills them, and each facet's label
+    (`_FacetLabels`). A cell the reads do not give is `None`, and so is the label of a variable
+    or facet whose only graph name is its id. Only one slice's rows are Python objects at a time."""
     lookup: dict[str, dict[str, str]] = {}
     parties = {} if enrichment.code_index is None else enrichment.code_index.parties
+    labels = _FacetLabels(enrichment)
     for chunk in chunks:
         roles = [column for column in chunk.columns if column not in FIXED_COLUMNS]
-        requests = enrichment_requests(roles)
+        requests = role_requests(roles)
         for column in (STAT_VAR_COLUMN, *roles):
             for cell in chunk.table.column(column).unique().to_pylist():
                 # The lookup is keyed as the served slice states each cell (`served_ids`).
@@ -242,21 +270,58 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
                 table=served_ids(chunk.table.slice(start, ENRICHMENT_SLICE_ROWS)),
             )
             table, _ = fill_lookup_columns(piece, requests=requests, lookup=lookup, parties=parties)
-            yield _served_units(table)
+            yield labels.served(table)
 
 
-def _served_units(table: Table) -> Table:
-    """`table` with each `unit` cell its served text (`served_unit_text`)."""
-    if UNIT_COLUMN not in table.columns:
-        return table
-    index = table.columns.index(UNIT_COLUMN)
-    return Table(
-        columns=table.columns,
-        rows=tuple(
-            (*row[:index], served_unit_text(cast("UnitCell | None", row[index])), *row[index + 1 :])
-            for row in table.rows
-        ),
-    )
+class _FacetLabels:
+    """The labels of the facet cells (`NAMED_FACETS`) of the slices of one frame, each distinct
+    cell's label built once."""
+
+    def __init__(self, enrichment: CsvEnrichment) -> None:
+        self._fields = enrichment.fields
+        self._price_basis = functools.cache(enrichment.price_basis)
+        # Keyed by the cell's served text, since a converted or composed cell is a mapping.
+        self._unit_labels: dict[tuple[str | None, PriceBasis | None], str | None] = {}
+
+    def served(self, table: Table) -> Table:
+        """`table`, a slice with its role columns filled, with the label column of each facet it
+        has appended, each `unit` cell its served text (`served_unit_text`) and each empty cell
+        `None`."""
+        facets = [column for column in NAMED_FACETS if column in table.columns]
+        at = {column: table.columns.index(column) for column in (STAT_VAR_COLUMN, *facets)}
+        rows: list[tuple[object, ...]] = []
+        for row in table.rows:
+            cells = [None if cell == "" else cell for cell in row]
+            for column in facets:
+                cell = cells[at[column]]
+                if column == UNIT_COLUMN:
+                    unit = cast("UnitCell | None", cell)
+                    text = served_unit_text(unit)
+                    cells[at[column]] = text
+                    # The basis is keyed by the frame's own cell, which has the prefix.
+                    basis = self._price_basis(f"{STAT_VAR_REF_PREFIX}{cells[at[STAT_VAR_COLUMN]]}")
+                    if (text, basis) not in self._unit_labels:
+                        self._unit_labels[text, basis] = self._unit_label(unit, basis)
+                    cells.append(self._unit_labels[text, basis])
+                else:
+                    cells.append(self._name(cell))
+            rows.append(tuple(cells))
+        return Table(
+            columns=(*table.columns, *(f"{column}_{LABEL_FIELD}" for column in facets)),
+            rows=tuple(rows),
+        )
+
+    def _name(self, ref: object) -> str | None:
+        """The graph name of the node `ref`, `None` for one named only by its id."""
+        name = self._fields.get(ref, {}).get(LABEL_FIELD) if isinstance(ref, str) else None
+        return None if name == ref else name
+
+    def _unit_label(self, unit: UnitCell | None, price_basis: PriceBasis | None) -> str | None:
+        """The label of a `unit` cell, as v1's long download names it (`unit_label`): a currency
+        by its price basis and noun, any other native unit by its graph name. A composed unit has
+        none, since its cell already states both sides."""
+        parts = split_unit(unit, currency_of=unit_currency, native_price_basis=price_basis)
+        return None if parts is None else unit_label(parts, self._name(unit)) or None
 
 
 @dataclass(frozen=True)
@@ -270,7 +335,7 @@ class Codebook:
 
 def codebook(frame_chunks: Iterator[Frame], fields: Mapping[str, Mapping[str, str]]) -> bytes:
     """The codebook of the frame `frame_chunks` yields, as `codes.json`'s bytes: each code
-    labelled and kinded from `fields`, the graph fields the build read for the CSV
+    labelled and kinded from `fields`, the graph fields the build read for the named files
     (`facts.read_entity_fields`), as `bundle_codes` reads a lookup's, and the scan the bundle
     documents the frame from. A source code is labelled with itself."""
     scan: TableScan | None = None
@@ -313,7 +378,7 @@ def attempt_prefix(*, version_id: str, job_id: str, attempt: int) -> str:
 def attempt_names(*, version_id: str, job_id: str, attempt: int) -> tuple[str, ...]:
     """The object names `write_version_files` writes for one build attempt."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
-    return tuple(prefix + name for name in (PARQUET_FILE, CSV_FILE, CODES_FILE))
+    return tuple(prefix + name for name in FILE_NAMES.values())
 
 
 def kept_prefix(version_id: str) -> str:
@@ -323,32 +388,96 @@ def kept_prefix(version_id: str) -> str:
     return f"{version_id}/{KEPT_DIRECTORY}/"
 
 
-def _write_parquet(frame_chunks: Iterator[Frame], sink: Sink) -> WrittenArtifact:
+def _write_canonical(
+    frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
+) -> WrittenArtifact:
     return write_canonical_frame(frame_chunks, sink=sink, row_group_rows=PARQUET_ROW_GROUP_ROWS)
+
+
+def _named_chunks(
+    frame_chunks: Iterator[Frame], enrichment: CsvEnrichment
+) -> tuple[Iterator[Table], Rendering]:
+    """The enriched slices of the frame `frame_chunks` yields (`enriched_chunks`) and the
+    rendering that types their columns (`csv_column_types`)."""
+    first = next(frame_chunks, None)
+    if first is None:
+        return iter(()), Rendering()
+    return (
+        enriched_chunks(itertools.chain([first], frame_chunks), enrichment),
+        Rendering(column_types=csv_column_types(first.columns)),
+    )
+
+
+def _write_named(
+    frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
+) -> WrittenArtifact:
+    chunks, rendering = _named_chunks(frame_chunks, enrichment)
+    return write_parquet(
+        chunks,
+        rendering=rendering,
+        sink=sink,
+        size_bound=None,
+        row_group_rows=PARQUET_ROW_GROUP_ROWS,
+    )
 
 
 def _write_csv(
     frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
 ) -> WrittenArtifact:
-    first = next(frame_chunks, None)
-    if first is None:
-        return write_csv((), rendering=Rendering(), sink=sink)
-    return write_csv(
-        enriched_chunks(itertools.chain([first], frame_chunks), enrichment),
-        rendering=Rendering(column_types=csv_column_types(first.columns)),
-        sink=sink,
+    chunks, rendering = _named_chunks(frame_chunks, enrichment)
+    return write_csv(chunks, rendering=rendering, sink=sink)
+
+
+def _write_codes(
+    frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
+) -> WrittenArtifact:
+    data = codebook(frame_chunks, enrichment.fields)
+    sink.write(data)
+    return WrittenArtifact(
+        media_type=MEDIA_TYPES["codes"],
+        digest="sha256:" + hashlib.sha256(data).hexdigest(),
+        size_bytes=len(data),
     )
 
 
+FILE_NAMES: Mapping[FileFormat, str] = {
+    "parquet": PARQUET_FILE,
+    "data": NAMED_FILE,
+    "csv": CSV_FILE,
+    "codes": CODES_FILE,
+}
+"""The file name of each file a build writes, under its prefix, in the order it writes them."""
+
+MEDIA_TYPES: Mapping[FileFormat, str] = {
+    "parquet": CANONICAL_FRAME_MEDIA_TYPE,
+    "data": NAMED_MEDIA_TYPE,
+    "csv": "text/csv",
+    "codes": "application/json",
+}
+"""The media type each file a build writes is stored with."""
+
+_WRITERS: Mapping[FileFormat, Callable[[Iterator[Frame], CsvEnrichment, Sink], WrittenArtifact]] = {
+    "parquet": _write_canonical,
+    "data": _write_named,
+    "csv": _write_csv,
+    "codes": _write_codes,
+}
+
+
 def encode_version_files(
-    frame_chunks: Callable[[], Iterator[Frame]], *, enrichment: CsvEnrichment
+    frame_chunks: Callable[[], Iterator[Frame]],
+    *,
+    enrichment: CsvEnrichment,
+    formats: Collection[FileFormat],
 ) -> dict[FileFormat, bytes]:
-    """The canonical Parquet and the CSV of the frame `frame_chunks` yields, in memory, as
+    """The `formats` files of the frame `frame_chunks` yields, in memory, as
     `write_version_files` writes them."""
-    parquet, csv = io.BytesIO(), io.BytesIO()
-    _write_parquet(frame_chunks(), parquet)
-    _write_csv(frame_chunks(), enrichment, csv)
-    return {"parquet": parquet.getvalue(), "csv": csv.getvalue()}
+    encoded: dict[FileFormat, bytes] = {}
+    for file_format in formats:
+        sink = io.BytesIO()
+        _WRITERS[file_format](frame_chunks(), enrichment, sink)
+        encoded[file_format] = sink.getvalue()
+    return encoded
 
 
 def recorded_file(object_name: str, data: bytes) -> RecordedFile:
@@ -356,21 +485,6 @@ def recorded_file(object_name: str, data: bytes) -> RecordedFile:
     return RecordedFile(
         object_name=object_name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
     )
-
-
-FILE_NAMES: Mapping[FileFormat, str] = {
-    "parquet": PARQUET_FILE,
-    "csv": CSV_FILE,
-    "codes": CODES_FILE,
-}
-"""The file name of each file a build writes, under its prefix."""
-
-MEDIA_TYPES: Mapping[FileFormat, str] = {
-    "parquet": CANONICAL_FRAME_MEDIA_TYPE,
-    "csv": "text/csv",
-    "codes": "application/json",
-}
-"""The media type each file a build writes is stored with."""
 
 
 def write_version_files(
@@ -384,30 +498,19 @@ def write_version_files(
     enrichment: CsvEnrichment,
     progress: RowProgress | None = None,
 ) -> Mapping[FileFormat, RecordedFile]:
-    """Write the canonical Parquet, the CSV with its enrichment columns (`enriched_chunks`)
-    and the codebook (`codebook`) of the frame `frame_chunks` yields, under the attempt's
+    """Write every file of the frame `frame_chunks` yields (`FILE_NAMES`) under the attempt's
     prefix, through `grant`, which registered `attempt_names`, and return each file's object
     name, size and SHA-256. A cancelled `progress` stops the writes between files
     (`MaterialisationCancelled`)."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
-    name = prefix + PARQUET_FILE
-    with objects.create(name, grant=grant, content_type=MEDIA_TYPES["parquet"]) as sink:
-        written = _write_parquet(frame_chunks(), sink)
-    files["parquet"] = _recorded(name, written)
-    if progress is not None:
-        progress.raise_if_cancelled()
-    name = prefix + CSV_FILE
-    with objects.create(name, grant=grant, content_type=MEDIA_TYPES["csv"]) as sink:
-        written = _write_csv(frame_chunks(), enrichment, sink)
-    files["csv"] = _recorded(name, written)
-    if progress is not None:
-        progress.raise_if_cancelled()
-    data = codebook(frame_chunks(), enrichment.fields)
-    name = prefix + CODES_FILE
-    with objects.create(name, grant=grant, content_type=MEDIA_TYPES["codes"]) as sink:
-        sink.write(data)
-    files["codes"] = recorded_file(name, data)
+    for file_format, write in _WRITERS.items():
+        if files and progress is not None:
+            progress.raise_if_cancelled()
+        name = prefix + FILE_NAMES[file_format]
+        with objects.create(name, grant=grant, content_type=MEDIA_TYPES[file_format]) as sink:
+            written = write(frame_chunks(), enrichment, sink)
+        files[file_format] = _recorded(name, written)
     return files
 
 
@@ -427,6 +530,8 @@ __all__ = [
     "FILE_NAMES",
     "KEPT_DIRECTORY",
     "MEDIA_TYPES",
+    "NAMED_FILE",
+    "NAMED_MEDIA_TYPE",
     "NO_ENRICHMENT",
     "PARQUET_FILE",
     "Codebook",

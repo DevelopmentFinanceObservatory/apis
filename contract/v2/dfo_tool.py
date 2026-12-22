@@ -725,6 +725,9 @@ def render_facts(
         lines.append(f"series_total {total}.")
     lines.append("Files (a link is the whole file: give it to the user, you do not download it):")
     for fmt, f in body.get("files", {}).items():
+        # The frame is for checking the version id, which a reader of the data has no need of.
+        if fmt == "frame":
+            continue
         size = f" ({f['bytes']} bytes)" if f.get("bytes") else ""
         lines.append(f"- {fmt} {api.absolute(f['href'])}{size}{file_note(f)}")
     for w in body.get("warnings") or []:

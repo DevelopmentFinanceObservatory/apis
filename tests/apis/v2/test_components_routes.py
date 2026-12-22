@@ -478,6 +478,7 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
             "value": 2.0,
             "unit": "USD",
             "stat_var_label": None,
+            "unit_label": "US dollars",
         }
     ]
 
@@ -892,7 +893,9 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
 
 
 @pytest.mark.parametrize(
-    ("column", "status"), [("stat_var_label", 200), ("note", 422)], ids=["variable-name", "cell"]
+    ("column", "status"),
+    [("stat_var_label", 200), ("provenance_label", 200), ("note", 422)],
+    ids=["variable-name", "source-name", "cell"],
 )
 def test_an_expanded_page_is_bounded_without_its_items_variable_names(monkeypatch, column, status):
     """Two items that together pass 2 MiB by `column` alone."""

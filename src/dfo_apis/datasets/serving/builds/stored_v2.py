@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, FRAME_LAYOUT, LAYOUT_KEY
 from dfo_apis.datasets.serving.builds import frame_record, keeping
+from dfo_apis.datasets.serving.builds.files import NAMED_MEDIA_TYPE
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
@@ -52,6 +53,7 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 
 __all__ = [
     "CSV_RENDERING",
+    "NAMED_RENDERING",
     "V2FileLocation",
     "V2Files",
     "read_v2_file",
@@ -66,9 +68,18 @@ _V2_SCHEMA_VERSION = 1
 CSV_RENDERING: Mapping[str, object] = {"format": "csv", "bundle": False, LAYOUT_KEY: FRAME_LAYOUT}
 """The rendering a v2 version's CSV is listed under."""
 
+NAMED_RENDERING: Mapping[str, object] = {
+    "format": "parquet",
+    "bundle": False,
+    LAYOUT_KEY: "named",
+}
+"""The rendering a v2 version's named Parquet is listed under. No mint option states its layout, so
+no v1 file request matches it, and no reader of frame-layout files takes it for a frame."""
+
 _RENDERINGS: Mapping[v2_versions.FileFormat, tuple[Mapping[str, object], str]] = {
-    "parquet": (CANONICAL_FRAME_RENDERING, CANONICAL_FRAME_MEDIA_TYPE),
-    "csv": (CSV_RENDERING, "text/csv"),
+    v2_versions.STORED_KEYS["frame"]: (CANONICAL_FRAME_RENDERING, CANONICAL_FRAME_MEDIA_TYPE),
+    v2_versions.STORED_KEYS["csv"]: (CSV_RENDERING, "text/csv"),
+    v2_versions.STORED_KEYS["parquet"]: (NAMED_RENDERING, NAMED_MEDIA_TYPE),
 }
 
 

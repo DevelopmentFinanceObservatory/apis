@@ -83,7 +83,9 @@ def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
     `ai` writes a frame, less the last `drop_rows` rows."""
     # A migration's staged copy under `{cv}/kept/{sha}/` has the same rows; the build's is read.
     (built,) = [
-        path for path in rig.files.objects.root.rglob("*.parquet") if "kept" not in path.parts
+        path
+        for path in rig.files.objects.root.rglob("canonical.parquet")
+        if "kept" not in path.parts
     ]
     table = read_canonical_frame(built.read_bytes()).table
     table = table.slice(0, table.num_rows - drop_rows)
@@ -177,10 +179,13 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
         assert (recorded.bytes, recorded.sha256) == (len(data), hashlib.sha256(data).hexdigest())
     data = (rig.files.pinned.root / version.files["parquet"].object_name).read_bytes()
     assert frame_sha256(read_canonical_frame(data)) == version.facts["rows_sha256"]
-    # A kept row with no release makes an xlsx and no bundle until a build completes it.
-    assert _sql(
-        "SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1", kept + ":%"
-    ) == [("xlsx",)]
+    # A kept row has no named Parquet and no codebook, so it has no file job.
+    assert (
+        _sql(
+            "SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1", kept + ":%"
+        )
+        == []
+    )
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
@@ -192,8 +197,9 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
     assert redirect.status_code == 308, redirect.text
     location = f"/v2/datasets/{target}/versions/{kept}"
     assert redirect.headers["location"] == location
+    assert rig.client.get(f"{location}/data?format=frame").status_code == 302
     rows = rig.client.get(f"{location}/data?format=json&page_size=2")
-    assert rows.status_code == 200, rows.text
+    assert (rows.status_code, rows.json()["cause"]) == (503, "file_pending")
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
@@ -737,8 +743,8 @@ def test_a_conversation_only_pair_is_imported_then_kept_and_passes(store, tmp_pa
         assert hashlib.sha256(data).hexdigest() == recorded.sha256
     redirect = rig.client.get(f"/v2/datasets/{_OLD}/versions/{old}")
     assert redirect.status_code == 308, redirect.text
-    rows = rig.client.get(f"{redirect.headers['location']}/data?format=json&page_size=2")
-    assert rows.status_code == 200, rows.text
+    frame = rig.client.get(f"{redirect.headers['location']}/data?format=frame")
+    assert frame.status_code == 302, frame.text
     assert _gate_classes(store, rig, export) == {"kept": 1}
     assert _done(_backfill(store, rig, ai, export=export)) == [("none", "kept")]
 

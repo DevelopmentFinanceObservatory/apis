@@ -119,6 +119,7 @@ from dfo_apis.datasets.serving.builds.facts import (
     frame_refs,
     preview_facts,
     preview_rows,
+    read_build_fields,
     read_entity_fields,
     series_entries,
 )
@@ -693,7 +694,7 @@ def build_derived(
             )
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
-        fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
+        fields = read_build_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
         try:
             files = write_version_files(
                 chunks,

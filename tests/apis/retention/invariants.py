@@ -41,6 +41,7 @@ from dfo_apis.maintenance.conversation_export import ConversationExport
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import STORED_KEYS
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -322,7 +323,8 @@ def gate_sound(
                     f"inv12: gate passed {judged.spec_id}@{judged.content_version}, route 9 "
                     f"answers {facts.status_code} for {version_id}"
                 )
-            for file_format in sorted(READ_FORMATS & set(files)):
+            recorded = READ_FORMATS & set(files)
+            for file_format in (public for public, key in STORED_KEYS.items() if key in recorded):
                 data = client.get(f"{base}/data", params={"format": file_format})
                 if data.status_code != 302:
                     violations.append(

@@ -1128,15 +1128,23 @@ def _deliver(rig, job_id: str):
 
 
 class _FailingLookup:
-    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream."""
+    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream: its first
+    read, or, with `second`, its read by name alone of the nodes the first left unnamed."""
 
-    def __init__(self, error: Exception) -> None:
+    def __init__(self, error: Exception, *, second: bool) -> None:
         self.error = error
+        self.second = second
 
     def lookup(self, refs, *, deadline=None):
+        if self.second:
+            return {ref: {} for ref in refs}
+        raise self.error
+
+    def names(self, refs, *, deadline=None):
         raise self.error
 
 
+@pytest.mark.parametrize("second", [False, True], ids=["first-read", "second-read"])
 @pytest.mark.parametrize(
     "error",
     [
@@ -1148,13 +1156,13 @@ class _FailingLookup:
     ],
 )
 def test_a_derived_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
-    rig, monkeypatch: pytest.MonkeyPatch, error
+    rig, monkeypatch: pytest.MonkeyPatch, error, second
 ):
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
     job = _queued(rig, following, "user:" + "c" * 32)
-    monkeypatch.setattr(rig.deps, "enrichment", _FailingLookup(error))
+    monkeypatch.setattr(rig.deps, "enrichment", _FailingLookup(error, second=second))
 
     final = _deliver(rig, job.id)
 

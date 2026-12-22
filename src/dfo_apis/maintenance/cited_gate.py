@@ -29,8 +29,8 @@ holder no door releases: neither a conversation nor a slot the slot pass does no
 lifecycle that would end a hold, since a settle of such a slot ends every hold of its holder. A
 kept version needs every object its `files` record in the pinned bucket, the xlsx and the bundle
 included, and the gate fails it by naming each one gone. An unkept version needs the objects a
-read needs in the working bucket: the canonical Parquet, the CSV and the codebook
-(`READ_FORMATS`). A recorded xlsx or bundle of an unkept version whose object has gone is not
+read needs in the working bucket: those of the canonical Parquet, the named Parquet, the CSV and
+the codebook its `files` record (`READ_FORMATS`). A recorded xlsx or bundle of an unkept version whose object has gone is not
 one of them, since the keep drops it from `files` and writes its file job again
 (`keeping.keep`).
 
@@ -162,9 +162,9 @@ type FramePair = tuple[str, str]
 AI_FRAME_PREFIX = "frames/v5"
 """The prefix under which `ai`'s frame bucket keeps a frame, as `{spec_id}/{content_version}.parquet`."""
 
-READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "csv", "codes"})
-"""The recorded files a read of a cited frame needs: the canonical Parquet, the CSV and the
-codebook. The prepared xlsx and bundle are left out."""
+READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "data", "csv", "codes"})
+"""The recorded files a read of a cited frame needs: the canonical Parquet, the named Parquet, the
+CSV and the codebook. The prepared xlsx and bundle are left out."""
 
 
 def ai_frame_object_name(spec_id: str, content_version: str) -> str:

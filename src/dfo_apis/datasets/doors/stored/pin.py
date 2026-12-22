@@ -81,8 +81,8 @@ spends above (`retention_admission.spend_keep_units`) and refuses as that copy r
 `hold` placed and nothing copied. A repeat pin by the same holder, or a keep of a version kept
 already, spends nothing, as a Presentation pin's keep does (`dfo_apis.presentation.frames.pins`).
 A keep writes no artefact reference and walks no serving frame, since it copies every file the
-version records. The body's digest must be the SHA-256 of the version's `parquet` or `csv` file, else
-the pin refuses `ArtifactNotFound`, checked against the row the keep locks, so a build that
+version records. The body's digest must be the SHA-256 of the version's canonical Parquet, named
+Parquet or CSV (`_PINNABLE_FORMATS`), else the pin refuses `ArtifactNotFound`, checked against the row the keep locks, so a build that
 rewrites the version between the check and the `hold` is checked again. A withdrawn version refuses `SnapshotRevoked`, a version past
 its expiry or whose objects have gone refuses `ArtifactExpired`, and a keep whose copy did not
 finish refuses the retryable `CopyClaimUnsettled`, which a retry or the `recover` task finishes.
@@ -345,8 +345,11 @@ def pin_artifact(
     return pinned_at
 
 
-# The files whose digest a pin of a v2 version may name, the formats a v1 pin names.
-_PINNABLE_FORMATS: tuple[v2_versions.FileFormat, ...] = ("parquet", "csv")
+_PINNABLE_FORMATS: frozenset[v2_versions.FileFormat] = frozenset(
+    v2_versions.STORED_KEYS[public] for public in ("parquet", "frame", "csv")
+)
+"""The stored files whose digest a pin of a v2 version may name, the ones the v1 version page lists
+(`stored_v2`)."""
 
 
 # How many times a pin checks a v2 version again after a build rewrote it between the check
@@ -387,7 +390,7 @@ def keep_v2_version(
         PinBudgetExhausted, OpenPinBudgetExhausted, AllowanceExhausted, PinUnitHeld: As
             `copy_to_pinned`. Nothing is kept.
         SnapshotRevoked: The version is withdrawn.
-        ArtifactNotFound: `artifact_digest` is neither the version's `parquet` nor `csv` file.
+        ArtifactNotFound: `artifact_digest` is none of the version's `_PINNABLE_FORMATS` files.
         ArtifactExpired: The version is past its expiry, or an object it names has gone.
         CopyClaimUnsettled: The keep's copy did not finish, or builds kept rewriting the
             version. A retry or `recover` finishes it.

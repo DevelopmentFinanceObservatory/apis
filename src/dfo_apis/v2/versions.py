@@ -158,13 +158,15 @@ def rebuild_request(dataset_id: str, version_id: str) -> dict[str, Any]:
 
 
 def version_files(version: Version, *, later: Mapping[FileKind, Job]) -> dict[str, dict[str, Any]]:
-    """The body's `files`: every format the version can make (`v2_versions.can_make`) but the
-    internal ones. A recorded file is `stored`. One whose newest job is queued or running is
-    `pending` with its `ready_in`. Any other is `pending` with no `ready_in`."""
+    """The body's `files`: every public format (`v2_versions.STORED_KEYS`) the version can make
+    (`v2_versions.can_make`). A recorded file is `stored`. One whose newest job is queued or
+    running is `pending` with its `ready_in`. Any other is `pending` with no `ready_in`, as the
+    `parquet` of a version with no named Parquet is."""
     files: dict[str, dict[str, Any]] = {}
-    prepared = [kind for kind in FILE_KINDS if v2_versions.can_make(version.files, kind)]
-    for file_format in sorted({*version.files, *prepared} - v2_versions.INTERNAL_FORMATS):
-        recorded = version.files.get(file_format)
+    for file_format, stored_key in sorted(v2_versions.STORED_KEYS.items()):
+        if not v2_versions.can_make(version.files, stored_key):
+            continue
+        recorded = version.files.get(stored_key)
         job = later.get(file_format)
         entry: dict[str, Any] = {
             "href": data_href(version.dataset_id, version.version_id, file_format)

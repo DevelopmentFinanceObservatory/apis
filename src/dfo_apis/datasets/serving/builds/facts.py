@@ -30,9 +30,9 @@ read once:
 - `party_totals_left_out`, on a version of a definition that leaves party totals out, names each
   party the build's cut left out of some rows, with its label, empty when it left none out.
 
-Labels and units are read once, by `read_entity_fields`, in the build, and stored with the
-facts, so the facts never change after the build. The CSV's enrichment columns read the same
-fields (`files.enriched_chunks`).
+Labels and units are read once, by `read_build_fields`, in the build, and stored with the
+facts, so the facts never change after the build. The named files' enrichment columns read the
+same fields (`files.enriched_chunks`).
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def read_entity_fields(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
-    one batched read bounded by `deadline`, which the CSV, the codebook and the facts read.
+    one batched read bounded by `deadline`.
 
     Raises:
         GraphReadError: the read failed, one past its byte cap included, so the build's attempt
@@ -173,6 +173,27 @@ def read_entity_fields(
         return enrichment.lookup(requested, deadline=deadline)
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
+
+
+def read_build_fields(
+    enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
+) -> EntityFields:
+    """The graph fields a build stores with its version, which the named files, the codebook and
+    the facts read: those of `read_entity_fields`, with the label of each ref that read left
+    without one asked for a second time by name alone (`EnrichmentLookup.names`). A ref neither
+    read names has no `label`, and its version is built without one.
+
+    Raises:
+        GraphReadError: either read failed, as `read_entity_fields` raises it."""
+    fields = read_entity_fields(enrichment, refs, deadline=deadline)
+    unnamed = [ref for ref, read in fields.items() if not read.get("label")]
+    if not unnamed:
+        return fields
+    try:
+        names = enrichment.names(unnamed, deadline=deadline)
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the name read of {len(unnamed)} refs: {exc}") from exc
+    return {**fields, **{ref: {**fields[ref], "label": name} for ref, name in names.items()}}
 
 
 def preview_rows(
@@ -739,6 +760,7 @@ __all__ = [
     "folded_series",
     "frame_refs",
     "preview_rows",
+    "read_build_fields",
     "read_entity_fields",
     "role_columns",
     "series_entries",

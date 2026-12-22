@@ -476,8 +476,12 @@ def _plan(
 
 def kept_files(frame: Frame) -> dict[FileFormat, bytes]:
     """The canonical Parquet and the CSV of `frame`'s rows, as a v2 build writes them
-    (`files.encode_version_files`), with no graph read or code index (`files.NO_ENRICHMENT`)."""
-    return encode_version_files(lambda: iter((frame,)), enrichment=NO_ENRICHMENT)
+    (`files.encode_version_files`), with no graph read or code index (`files.NO_ENRICHMENT`).
+    The named Parquet is left out, since it states the names a graph read gives, so the version
+    answers its `parquet` data as not ready (`v2_versions.can_make`)."""
+    return encode_version_files(
+        lambda: iter((frame,)), enrichment=NO_ENRICHMENT, formats=("parquet", "csv")
+    )
 
 
 def recorded_kept_files(

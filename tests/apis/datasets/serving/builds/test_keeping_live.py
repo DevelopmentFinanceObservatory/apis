@@ -1886,6 +1886,12 @@ def test_the_v1_version_door_lists_a_v2_version_s_files_under_their_digests(stor
             version.files["csv"].bytes,
         ),
         (
+            {"format": "parquet", "bundle": False, "layout": "named"},
+            _digest(version, "data"),
+            f"{base}/{_digest(version, 'data')}",
+            version.files["data"].bytes,
+        ),
+        (
             {"format": "frame"},
             _digest(version, "parquet"),
             f"{base}/{_digest(version, 'parquet')}",

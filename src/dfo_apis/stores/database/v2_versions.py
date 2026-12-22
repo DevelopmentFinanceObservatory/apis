@@ -27,39 +27,59 @@ from dfo_apis.stores.database import component_live
 from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
-type FileFormat = Literal["parquet", "csv", "codes", "xlsx", "bundle"]
+type FileFormat = Literal["parquet", "data", "csv", "codes", "xlsx", "bundle"]
+"""The key a version records a file under. `parquet` is the canonical frame and `data` the named
+Parquet of the same rows (`files.write_version_files`)."""
+type PublicFormat = Literal["parquet", "frame", "csv", "xlsx", "bundle"]
+"""The format a caller names a version's file by."""
 type HolderKind = Literal["component", "component_attempt", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]
 
-# The recorded files each format is written from. A build writes the canonical Parquet, the CSV
-# and the codebook (`files.write_version_files`). A file job writes the xlsx from the CSV and the
-# bundle from the CSV and the codebook (`later_files.write_later_file`).
+STORED_KEYS: Mapping[PublicFormat, FileFormat] = {
+    "parquet": "data",
+    "frame": "parquet",
+    "csv": "csv",
+    "xlsx": "xlsx",
+    "bundle": "bundle",
+}
+"""The recorded file each public format serves: the named Parquet for `parquet` and the canonical
+frame for `frame`. Every reader that takes or answers a public format goes through it. A recorded
+key with no public format here (`codes`) is internal."""
+
+# The recorded files each file is written from. A build writes the canonical Parquet, the named
+# Parquet, the CSV and the codebook (`files.write_version_files`), and the named Parquet of a
+# version that lacks one can be written from its canonical Parquet. A file job writes the xlsx
+# from the named Parquet and the bundle from the CSV and the codebook
+# (`later_files.write_later_file`).
 _WRITTEN_FROM: Mapping[FileFormat, tuple[FileFormat, ...]] = {
     "parquet": ("parquet",),
+    "data": ("parquet",),
     "csv": ("csv",),
     "codes": ("codes",),
-    "xlsx": ("csv",),
+    "xlsx": ("data",),
     "bundle": ("csv", "codes"),
 }
 
-INTERNAL_FORMATS: frozenset[FileFormat] = frozenset({"codes"})
-"""The recorded files no route serves or lists: the codebook a bundle reads."""
-
 
 def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> bool:
-    """Whether a version that records `files` can make `file_format`: it records the file, or
-    every file it is written from. Route 10 lists a link for each served format a version can
-    make, route 11 answers `404 not_found` for any other, and the publication and the `recover`
-    task write a file job for no other (`can_make_sql`)."""
-    return file_format in files or all(made in files for made in _WRITTEN_FROM[file_format])
+    """Whether a version that records `files` can make `file_format`: it records the file, or can
+    make every file it is written from. Route 10 lists a link for each public format a version can
+    make, and route 11 answers `404 not_found` for any other. A version with no named Parquet can
+    make one, and so its xlsx, while `can_make_sql` waits for the file itself."""
+    return file_format in files or all(
+        source != file_format and can_make(files, source) for source in _WRITTEN_FROM[file_format]
+    )
 
 
 def can_make_sql(files: str, file_format: str) -> str:
-    """`can_make` as an SQL condition over the `jsonb` expression `files`, a version's recorded
-    files, and the text expression `file_format`."""
+    """Whether a file job can write the file the text expression `file_format` names now, as an
+    SQL condition over the `jsonb` expression `files`, a version's recorded files: the version
+    records the file, or records every file it is written from. The publication and the `recover`
+    task write a file job for no other, so a version with no named Parquet has no xlsx job until
+    it records one."""
     written_from = " ".join(
         f"WHEN '{made}' THEN ARRAY[{', '.join(f"'{source}'" for source in sources)}]"
         for made, sources in _WRITTEN_FROM.items()

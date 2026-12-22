@@ -131,6 +131,26 @@ class EnrichmentLookup:
             hits.update(resolved)
         return {ref: hits[ref] for ref in requested}
 
+    def names(self, refs: Iterable[str], *, deadline: float | None = None) -> Mapping[str, str]:
+        """The `label` of each of `refs` the graph names, from a read of `name` alone, apart
+        from the cache `lookup` fills. A graph read of several properties can leave out a name
+        it holds, so a reader that stores a label asks here before it takes a node as unnamed."""
+        requested = list(dict.fromkeys(refs))
+        if not requested:
+            return {}
+        fetched = self._graph.node_arcs_many(
+            requested,
+            properties=(_NAME_PROPERTY,),
+            individual_probe_budget=INDIVIDUAL_PROBE_BUDGET,
+            deadline=deadline,
+        )
+        return {
+            ref: label
+            for ref in requested
+            if (node := fetched.get(ref)) is not None
+            and (label := label_or_self_name(node.get(_NAME_PROPERTY, ()), ref))
+        }
+
     def _scope(self) -> tuple[str, str]:
         """The graph's generation stamp key and the bound release's content key, read once per
         lookup so its hits and its stores key alike."""
