@@ -492,6 +492,9 @@ def to_materialisation_request(
                 f"{axis} facet binding requires 'ref', 'request' or 'national_currency'",
             )
     window = identity_requested_window(identity)
+    # The trace states these arcs for a pinned `StatVar` alone. A described identity names them
+    # itself, with an unresolved denominator a shape cannot state.
+    pinned = cast("Mapping[str, object]", identity.get("shape", {})).get("kind") == "stat_var"
     return MaterialisationRequest(
         stat_var=shape.stat_var,
         role_bindings=role_bindings,
@@ -504,8 +507,8 @@ def to_materialisation_request(
         stub_candidates=shape.stub_candidates,
         multi_valued_candidates=shape.multi_valued_candidates,
         component=component.role if component is not None else None,
-        stat_type=shape.stat_type,
-        measurement_denominator=shape.measurement_denominator,
+        stat_type=shape.stat_type if pinned else None,
+        measurement_denominator=shape.measurement_denominator if pinned else None,
         stated_unit=stated_unit_of(shape.stat_type),
     )
 
@@ -893,6 +896,8 @@ def _resolve_index_members(
             slots=tuple(sorted(row.constraint_properties.items())),
             measured_property=five_tuple.measured_property,
             population_type=five_tuple.population_type,
+            stat_type=five_tuple.stat_type,
+            measurement_denominator=five_tuple.measurement_denominator,
             # A family with a row has an elected provenance.
             dataset=ElectedDataset.of(
                 cast(str, elected.provenance),
@@ -1135,6 +1140,8 @@ def resolve_definition_members(
             slots=tuple(sorted(member.constraints.items())),
             measured_property=five_tuple.measured_property,
             population_type=five_tuple.population_type,
+            stat_type=five_tuple.stat_type,
+            measurement_denominator=five_tuple.measurement_denominator,
             family=stated,
             stub_candidates=stubs,
             multi_valued_candidates=multi_valued,
