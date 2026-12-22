@@ -94,7 +94,8 @@ class _Waiter:
 class ResponseCache:
     """Byte-bounded, single-flight cache with per-entry lifetimes.
 
-    Size limits default to `SEARCH_RESPONSE_CACHE_*` settings. `ttl_s` defaults
+    Size limits default to `SEARCH_RESPONSE_CACHE_*` settings and count the bytes as
+    published: the search cache publishes compressed answers, the LLM memo plain ones. `ttl_s` defaults
     to the unknown-generation lifetime and applies when `publish()` omits
     `max_age_s`. The search cache passes its generation lifetime. The LLM memo
     supplies its `ttl_s` and does not use `max_age_s`.
@@ -258,11 +259,13 @@ class ResponseCache:
         *,
         also: Sequence[str] = (),
         storable: bool = True,
+        oversized: bool = False,
         timed_out: bool = False,
         degraded_leg: bool = False,
         max_age_s: float | None = None,
-    ) -> None:
-        """Wake followers and optionally store `value` under this and `also` keys.
+    ) -> bool:
+        """Wake followers and optionally store `value` under this and `also` keys. Return
+        whether the cache keeps it.
 
         A detached lease may still store its correct result, but wakes no
         waiters. Any in-flight entry then belongs to a newer leader. `max_age_s`
@@ -271,7 +274,8 @@ class ResponseCache:
         `storable=False` still publishes the value to followers. They also
         receive the leader's `timed_out`, `degraded_leg` and `storable` verdicts, which
         the response bytes cannot show. Oversized storable values are not stored
-        and increment `oversized`. Non-storable values do not.
+        and increment the `oversized` count. Non-storable values do not. A value is oversized
+        when `size` is over the entry cap or the caller's own bound refuses it (`oversized`).
 
         Retained bytes count each stored bytes object once, however many keys
         contain it: the `also` keys, and a second lease published with the same
@@ -284,11 +288,13 @@ class ResponseCache:
                 "owns the fetch may publish its result"
             )
         now = time.monotonic()
+        stored = False
         async with self._lock:
             if storable:
-                if size <= self._max_entry_bytes:
+                if size <= self._max_entry_bytes and not oversized:
                     for k in (lease.key, *also):
                         self._set_locked(k, value, size, now, max_age_s)
+                    stored = lease.key in self._store
                 else:
                     self._oversized += 1
             waiter = lease._waiter
@@ -299,6 +305,7 @@ class ResponseCache:
                 waiter.degraded_leg = degraded_leg
                 waiter.storable = storable
                 waiter.event.set()
+        return stored
 
     async def abandon(self, lease: Lease, *, rejoin: bool = False) -> None:
         """Wake followers with `None` and end this flight without storing. With `rejoin`

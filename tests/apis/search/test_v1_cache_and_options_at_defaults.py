@@ -6,6 +6,7 @@ both versions, whose entries then hold what route 4 reads."""
 from __future__ import annotations
 
 import asyncio
+import zlib
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -104,7 +105,7 @@ def test_a_cached_v1_answer_stores_the_bytes_of_its_wire_response():
     _oda_to_kenya(cache)
     stored = {entry.value for entry in cache._store.values()}
     assert len(stored) == 1
-    restored = RESOLVE_RESPONSE_ADAPTER.validate_json(stored.pop())
+    restored = RESOLVE_RESPONSE_ADAPTER.validate_json(zlib.decompress(stored.pop()))
     assert not any(_row_identities(restored))
 
 

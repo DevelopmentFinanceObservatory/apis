@@ -397,12 +397,12 @@ def part_memo_key(
 
 
 def to_entry(response: ResolveResponse, *, row_identities: bool = False) -> tuple[bytes, int]:
-    """Encode a finished response of any kind and return its retained byte length.
+    """Encode a finished response of any kind and return its byte length.
 
     The bytes include `kind`, so `from_entry` restores the same kind. With `row_identities`
     they also include every source row's `identity` (`ROW_IDENTITY_CONTEXT`), which the `/v2`
-    projection of a restored row reads. The store keeps these bytes. A parsed-dict size estimate would undercount
-    memory by 2.65 to 2.75 times on recorded responses.
+    projection of a restored row reads. The durable memo stores these bytes, and the response
+    cache compresses them (`response_cache_flow._Final`).
     """
     context = ROW_IDENTITY_CONTEXT if row_identities else None
     encoded = response.model_dump_json(context=context).encode("utf-8")
@@ -423,7 +423,7 @@ def from_entry(
     Replace `query_echo` and `diagnostics` so wording, trace id, timing, and
     usage describe this hit. Stored warnings retain unchanged. A `None`
     query keeps the stored echo, which a parsed request's key covers whole. JSON
-    validation reads the retained bytes directly. `timing_by_step` is omitted
+    validation reads the plain bytes directly. `timing_by_step` is omitted
     when the hit has no named cache step.
     """
     return refresh_response(
