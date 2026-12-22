@@ -5718,7 +5718,7 @@
           "Presentation"
         ],
         "summary": "Create Share",
-        "description": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+        "description": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share. A payload that shows withdrawn data refuses frame_unavailable with cause revoked, and stores, pins and spends nothing. Its issues point at each stored card at fault, with the card's id as member, and at /payload when something outside those cards is at fault.",
         "operationId": "presentation_create_share",
         "requestBody": {
           "content": {
@@ -5752,6 +5752,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SharedResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: a card or revision that does not exist or was withdrawn, or a write_token whose share was taken down. frame_unavailable: with cause revoked and issues, a payload that shows withdrawn data; otherwise a card's frame, or an answer's dataset or version, that cannot be served or kept, with the reason as its cause.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }

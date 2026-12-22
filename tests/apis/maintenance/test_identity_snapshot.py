@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
+from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from unittest.mock import MagicMock
@@ -12,7 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from dfo_apis.maintenance import identity_snapshot
-from dfo_apis.maintenance.identity_parts import SOURCES, read_part
+from dfo_apis.maintenance.identity_parts import EXPECTED_TABLES, SOURCES, read_part
 from dfo_apis.maintenance.identity_snapshot import (
     DATASETS_SOURCES,
     PRESENTATION_SOURCES,
@@ -27,7 +28,8 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 _SPEC = "spec_" + "1" * 32
 _OTHER = "spec_" + "3" * 32
 _NESTED = "spec_" + "4" * 32
-_CV = "cv_" + "2" * 32
+_GONE = "spec_" + "6" * 32
+_CV, _HELD = "cv_" + "2" * 32, "cv_" + "5" * 32
 
 _PERSONAL = {
     "actor",
@@ -65,15 +67,19 @@ class _EmptyStore:
         sources = DATASETS_SOURCES if schema == "datasets" else PRESENTATION_SOURCES
         names = {f"{schema}.{column}" for source in sources for column in source.columns}
         names |= {name for name in UNREAD if name.startswith(f"{schema}.")}
+        types = dict.fromkeys(names, "text")
+        types |= {f"{table}.n": "bigint" for table in EXPECTED_TABLES if table.startswith(schema)}
         self.columns: list[Mapping[str, object]] = [
             {
                 "schema_name": schema,
                 "table_name": table,
                 "column_name": column,
-                "type_name": "text",
+                "type_name": type_name,
                 "granted": True,
             }
-            for _, table, column in (name.split(".") for name in sorted(names))
+            for (_, table, column), type_name in (
+                (name.split("."), type_name) for name, type_name in sorted(types.items())
+            )
         ]
 
     @contextmanager
@@ -135,6 +141,9 @@ def test_no_statement_names_a_personal_column_and_each_database_is_read_in_one_s
             # A selected column is a bare word: string literals hold JSON keys, and an alias
             # follows AS. A search returns the ids it matches and no other text.
             bare = re.sub(_SEARCHED, "", sql)
+            if "FROM datasets.v2_version v" in sql:
+                # `id` is a share's address, and here a version's.
+                bare = bare.replace("v.id", "")
             words = set(re.findall(r"\w+", re.sub(r"'[^']*'|\bAS \w+", "", bare)))
             assert not words & _PERSONAL, sql
             assert "*" not in re.sub(r"'[^']*'|\(\*\)|2 \* count", "", bare), sql
@@ -144,16 +153,18 @@ def _json(value: object) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode()
 
 
-def test_bucket_records_of_every_layout_are_read_and_an_expired_object_is_not_counted():
+def test_bucket_records_of_every_layout_are_read_and_a_deleted_one_keeps_the_ids_of_its_name():
     pair = {"spec_id": _SPEC, "content_version": _CV}
-    mint = {"frame": pair, "dataset": pair, "scope": {f"source_{_NESTED}": "free text"}}
+    mint = {"frame": pair, "dataset": pair, "scope": {f"source_{_NESTED}": f"/{_OTHER}/{_HELD}"}}
     grouped = {"format": "parquet", "groupby": {"by": ["time_period"]}}
     part, _, _ = _collect(
         {
             "mints/v4/a.json": _json({**mint, "options": {"format": "parquet"}}),
             "mints/v5/b.json": _json({**mint, "options": grouped}),
-            "mints/v5/expired.json": None,
+            f"mints/v5/{_GONE}/{_CV}.json": None,
+            "exports/conversation-frames/v1/a.jsonl": None,
             f"frames/v5/{_OTHER}/{_CV}.parquet": None,
+            f"frames/v5/{_OTHER}/{_HELD}.parquet": None,
             "anchors/v5/c.json": _json(
                 {
                     "populations": [
@@ -168,11 +179,51 @@ def test_bucket_records_of_every_layout_are_read_and_an_expired_object_is_not_co
     )
 
     assert (part.trailer.counts["mint_records"], part.trailer.counts["anchors"]) == (4, 3)
-    assert part.trailer.objects["mints/"].model_dump() == {"listed": 3, "gone": 1}
+    assert part.trailer.objects["mints/"].model_dump() == {
+        "listed": 3,
+        "gone": 1,
+        "gone_ids": (_GONE,),
+        "gone_versions": (f"{_GONE}@{_CV}",),
+    }
     options = [line.options for line in part.references if line.source == "mint_records"]
     assert options == [None, None, *[{"groupby": {"by": ["time_period"]}}] * 2]
-    assert part.trailer.text_ids["ai_bucket.mints/"].unextracted == (_NESTED,)
-    assert part.trailer.text_ids["ai_bucket.frames/"].unextracted == (_OTHER,)
+    assert part.trailer.text_ids["ai_bucket.mints/"].unextracted == (_OTHER, _NESTED, _GONE)
+    # No record names the pair of the frame object. A record also holds one version of the two.
+    frames = part.trailer.unnamed_frames
+    assert frames is not None
+    assert (frames.ids, frames.versions) == ((_OTHER,), (f"{_OTHER}@{_CV}", f"{_OTHER}@{_HELD}"))
+    assert part.trailer.text_ids["ai_bucket.frames/"].unextracted == ()
+    assert part.trailer.unextracted_versions == (f"{_OTHER}@{_HELD}", f"{_GONE}@{_CV}")
+
+
+def test_a_mint_record_with_a_damaged_pair_is_counted_and_the_run_goes_on():
+    pair = {"spec_id": _SPEC, "content_version": _CV}
+    options = {"columns": ["party_kind"]}
+    part, _, _ = _collect(
+        {
+            f"mints/v5/{at}.json": _json(
+                {"frame": pair, "dataset": pair | damaged, "options": options}
+            )
+            for at, damaged in enumerate(({"spec_id": [_SPEC]}, {"content_version": {"v": _CV}}))
+        }
+    )
+
+    assert part.trailer.other_ids == {"mint_records": 1}
+    assert part.trailer.counts["mint_records"] == 4
+    assert Counter((line.content_version, line.version_dropped) for line in part.references) == {
+        (_CV, None): 2,
+        (None, True): 1,
+    }
+
+
+def test_an_object_outside_the_declared_prefixes_stops_the_run_by_prefix():
+    objects = dict.fromkeys(
+        ("exports/other/v1/a", "exports/other/b", "plans/v1/a", "Private words", "frames/v5/a")
+    )
+    with pytest.raises(CollectionRefused) as refused:
+        _collect(objects)
+    stated = "{'': 1, 'exports/other/': 2, 'plans/': 1}"
+    assert str(refused.value).endswith(stated)
 
 
 @pytest.mark.parametrize("data", [b"not json", b"[]", b'{"dataset":{}}'])
