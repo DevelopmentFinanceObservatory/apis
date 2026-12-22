@@ -20,8 +20,8 @@ The run accounts for every column of both databases (`_treatments`). It lists th
 database's catalogue, and each one is read by a source (`TableSource.columns`), named in `UNREAD`
 with a reason, or of a type that cannot hold an id. Any other column stops the run, and so does a
 table outside the `datasets` and `presentation` schemas. Every read and unread column is then
-searched whole for ids, inside the database, which returns the ids alone (`search_sql`). The run
-leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
+searched whole for ids and versions, inside the database, which returns those alone (`search_sql`).
+The run leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
 cached answers are counted apart (`identity_parts.CACHED_COLUMNS`).
 """
 
@@ -47,8 +47,10 @@ from dfo_apis.datasets.frames.frame_name import complete_rendering, frame_versio
 from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, recorded_mintings
 from dfo_apis.maintenance.identity_parts import (
     CACHED_COLUMNS,
+    CAN_BE_ABSENT,
     COLLECTION_ID_PATTERN,
-    ID_IN_TEXT,
+    FRAME_OBJECTS,
+    IN_TEXT,
     UNGRANTED,
     CachedIds,
     Column,
@@ -60,9 +62,11 @@ from dfo_apis.maintenance.identity_parts import (
     RenderedLine,
     TextIds,
     Trailer,
+    UnnamedFrames,
     cannot_hold_id,
     encode,
     options_of,
+    split_match,
 )
 from dfo_apis.maintenance.references import references_out, storage_client, upload_references
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing
@@ -78,9 +82,9 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 FETCH_ROWS = 200
 """The rows one `FETCH` of a cursor reads."""
 
-SEARCH_ROWS = 50
-"""The rows one `FETCH` searches as text. Postgres takes about 20 microseconds for each id it
-finds, so 50 rows with 8,000 ids each take some 10 seconds."""
+SEARCH_ROWS = 20
+"""The rows one `FETCH` searches as text. Postgres takes about 70 microseconds for each id it
+finds with a version, so 20 rows with 8,000 of them each take some 12 seconds."""
 
 BUCKET_READS = 16
 """The bucket objects read at a time."""
@@ -119,7 +123,7 @@ def _version(row: Mapping[str, object]) -> Options:
     its files record, as the frame refresh reads it, or unknown when they record none."""
     if row["derived"] is not True:
         return {} if row["derived"] is False else None
-    links = cast("list[Mapping[str, object]] | None", row["links"]) or []
+    links = cast("list[Mapping[str, object]] | None", row.get("links")) or []
     mintings = ordered_mintings(recorded_mintings(links))
     if not mintings:
         return None
@@ -241,6 +245,16 @@ DATASETS_SOURCES = (
         ),
         options=_version,
     ),
+    # `/v2` builds datasets of both identity versions, so this table holds versions of both. Those
+    # of version 1 are plain. Only a version 2 dataset is built from the versions in `inputs`.
+    TableSource(
+        "v2_version",
+        _row("v.dataset_id", "v.id", "jsonb_build_object('derived', v.inputs <> '{}')")
+        + "FROM datasets.v2_version v",
+        "SELECT count(*) AS n FROM datasets.v2_version",
+        columns=("v2_version.id", "v2_version.dataset_id", "v2_version.inputs"),
+        options=_version,
+    ),
     # A reference to a rendering names it by `frame_version`, so that is the pair's version.
     TableSource(
         "rendering_name",
@@ -297,10 +311,7 @@ DATASETS_SOURCES = (
 )
 
 ABSENT = MappingProxyType(
-    {
-        "collection_member": "0021_drop_collections.sql drops datasets.collection_member",
-        "collection_registry": "0021_drop_collections.sql drops datasets.collection_registry",
-    }
+    {source: CAN_BE_ABSENT[source][1] for source in ("collection_member", "collection_registry")}
 )
 """The Datasets sources whose table a migration dropped, by the evidence. No column of either is
 declared, so a database that has the table after all stops the run."""
@@ -362,12 +373,38 @@ PRESENTATION_SOURCES = (
         _json_count("presentation.share", "payload"),
         columns=("share.payload",),
     ),
+    # A component names its dataset beside the version it is pinned to, or the one it is drawn on.
+    # The `legacy_` members of an editing state copy component_revision and share_slot rows.
+    TableSource(
+        "v2_component",
+        _row("c.source_dataset", "coalesce(c.source_version, c.drawn_on)")
+        + "FROM presentation.v2_component c WHERE c.source_dataset IS NOT NULL UNION ALL "
+        + _row(
+            "r.editing_state -> 'source' ->> 'dataset'",
+            "coalesce(r.editing_state -> 'source' ->> 'version', r.drawn_version)",
+        )
+        + "FROM presentation.v2_component_revision r "
+        + "WHERE jsonb_typeof(r.editing_state -> 'source' -> 'dataset') = 'string'",
+        "SELECT (SELECT count(source_dataset) FROM presentation.v2_component) + (SELECT count(*) "
+        "FROM presentation.v2_component_revision WHERE jsonb_path_exists(editing_state, "
+        "'$.source.dataset ? (@.type() == \"string\")')) AS n",
+        columns=(
+            "v2_component.source_dataset",
+            "v2_component.source_version",
+            "v2_component.drawn_on",
+            "v2_component_revision.editing_state",
+            "v2_component_revision.drawn_version",
+        ),
+    ),
 )
 
 _KEY = "the key of a version_record row, which is read"
 _COPY = "it repeats facts of the version its row is keyed by"
 _OWN = "a name, state, stamp or digest of the service's own"
-_V2 = "it states identity version 2 datasets and versions"
+_PROOF = "a proof that a recipe computes an identity version 2 dataset"
+_DATASET = "the id of a spec_registry row, which is read"
+_VERSION = "it names a version without its dataset. The v2_version row that states both is read"
+_OPERATOR = "who withdrew or checked a version, and why"
 _LOAD = "an identity load wrote it"
 _PIN = "admin migrate-pins and the cited-frame backfill write it from pins and citations"
 _COMPONENT = "it names components, shares or people, whose own rows are read"
@@ -404,12 +441,17 @@ UNREAD = _declared(
     ("datasets.artifact_reference", "principal artifact_digest reference_kind", _OWN),
     ("datasets.caller_allowance", "kind", _OWN),
     ("datasets.caller_allowance", "caller_key", _CALLER),
-    ("datasets.component_hold", "component_id drawn", _V2),
-    ("datasets.component_live_subscription", "component_id dataset_id drawn_on checked_on", _V2),
+    ("datasets.component_hold", "component_id", _COMPONENT),
+    ("datasets.component_hold", "drawn", _VERSION),
+    ("datasets.component_live_subscription", "component_id dataset_id", _COMPONENT),
+    ("datasets.component_live_subscription", "drawn_on checked_on", _VERSION),
+    ("datasets.component_settlement", "intent_key state", _OWN),
+    ("datasets.component_settlement", "component_id live_dataset_id", _COMPONENT),
+    ("datasets.component_settlement", "counts", _CALLER),
     (
         "datasets.component_settlement",
-        "intent_key component_id state versions kept_versions cited_versions counts withdrawn_version live_dataset_id live_drawn_on live_checked_on",
-        _V2,
+        "versions kept_versions cited_versions withdrawn_version live_drawn_on live_checked_on",
+        _VERSION,
     ),
     ("datasets.copy_claim", "claim_key generation state spends artifact_digest", _OWN),
     ("datasets.daily_count", "class", _OWN),
@@ -441,9 +483,12 @@ UNREAD = _declared(
         "policy_key overlapping_reporters summed_reporters warnings reporting_organisation_count_of",
         _COPY,
     ),
-    ("datasets.head_source", "dataset_id source revision known_by", _V2),
+    ("datasets.head_source", "dataset_id", _DATASET),
+    ("datasets.head_source", "source revision known_by", _OWN),
     ("datasets.held_id", "old_id reason taxonomy_digest", _LOAD),
-    ("datasets.hold", "version_id holder_kind holder_id charge", _V2),
+    ("datasets.hold", "version_id", _VERSION),
+    ("datasets.hold", "holder_kind holder_id", _COMPONENT),
+    ("datasets.hold", "charge", _CALLER),
     ("datasets.id_map", "old_id new_id kind support", _LOAD),
     ("datasets.identity_quarantine", "id_kind trace_id", _OWN),
     (
@@ -474,8 +519,9 @@ UNREAD = _declared(
         "id coverage_stamp state refusal_code execution_coverage_stamp origin_catalogue_build_id refusal family resume_state kind fingerprint priority problem waiting_on",
         _OWN,
     ),
-    ("datasets.operation", "dataset result_version", _V2),
-    ("datasets.ops_proof", "normal_form_hash release out_digest input_versions dataset_id", _V2),
+    ("datasets.operation", "dataset", _DATASET),
+    ("datasets.operation", "result_version", _VERSION),
+    ("datasets.ops_proof", "normal_form_hash release out_digest input_versions dataset_id", _PROOF),
     ("datasets.pinned_version_map", "old_dataset old_version dataset_id new_version support", _PIN),
     ("datasets.rendering_name", "enrichment_stamp", _OWN),
     (
@@ -486,11 +532,13 @@ UNREAD = _declared(
     ("datasets.spec_registry", "identity_digest trace_id", _OWN),
     ("datasets.subject_head", "subject_id content_version", _KEY),
     ("datasets.subject_head", "signal dependencies family", _COPY),
-    ("datasets.v2_dataset", "dataset_id identity_version latest_version", _V2),
+    ("datasets.v2_dataset", "dataset_id", _DATASET),
+    ("datasets.v2_dataset", "identity_version", _OWN),
+    ("datasets.v2_dataset", "latest_version", _VERSION),
     (
         "datasets.v2_version",
-        "id dataset_id release facts files window_end resolved_periods inputs manifest",
-        _V2,
+        "release facts files window_end resolved_periods manifest",
+        _COPY,
     ),
     ("datasets.version_artifact", "rendering_key media_type", _OWN),
     ("datasets.version_artifact", "move_facts", _COPY),
@@ -508,7 +556,8 @@ UNREAD = _declared(
     ),
     ("datasets.version_revocation", "subject_id content_version", _KEY),
     ("datasets.version_revocation", "reason trace_id", _OWN),
-    ("datasets.version_source", "version_id source revision known_by", _V2),
+    ("datasets.version_source", "version_id", _VERSION),
+    ("datasets.version_source", "source revision known_by", _OWN),
     ("datasets.version_stat_vars", "subject_id content_version", _KEY),
     ("datasets.version_stat_vars", "stat_vars", _COPY),
     ("datasets.version_sum_refusal", "subject_id content_version", _KEY),
@@ -517,9 +566,12 @@ UNREAD = _declared(
         "options_sha256 rendered_under method_status axis precondition",
         _OWN,
     ),
-    ("datasets.version_write", "version_id tier object_name inputs", _V2),
-    ("datasets.withdrawal", "version_id withdrawn_by reason replaced_by", _V2),
-    ("datasets.withdrawal_purge", "version_id verified_by", _V2),
+    ("datasets.version_write", "version_id object_name inputs", _VERSION),
+    ("datasets.version_write", "tier", _OWN),
+    ("datasets.withdrawal", "version_id replaced_by", _VERSION),
+    ("datasets.withdrawal", "withdrawn_by reason", _OPERATOR),
+    ("datasets.withdrawal_purge", "version_id", _VERSION),
+    ("datasets.withdrawal_purge", "verified_by", _OPERATOR),
     ("presentation.component", "component_id composition_id", _COMPONENT),
     ("presentation.component", "write_token_sha256 create_request_sha256", _TOKEN),
     ("presentation.component_mapping_cursor", "resume_after", _COMPONENT),
@@ -549,11 +601,11 @@ UNREAD = _declared(
     ("presentation.share_slot", "share_id component_id", _COMPONENT),
     ("presentation.share_slot_check", "share_id component_id freshness", _COMPONENT),
     ("presentation.v2_component", "id kind owner_kind owner address_key", _COMPONENT),
-    ("presentation.v2_component", "source_dataset source_version drawn_on fallback history", _V2),
+    ("presentation.v2_component", "fallback history", _VERSION),
     ("presentation.v2_component_map", "old_id comp_id kind authority legacy_owner", _COMPONENT),
     ("presentation.v2_component_revision", "component_id intent_key", _COMPONENT),
-    ("presentation.v2_component_revision", "editing_state drawn_version", _V2),
-    ("presentation.v2_component_version", "version_id comp_id role", _V2),
+    ("presentation.v2_component_version", "version_id", _VERSION),
+    ("presentation.v2_component_version", "comp_id role", _COMPONENT),
     ("presentation.v2_page_item", "page_id item_id", _COMPONENT),
 )
 """Why no reference is taken from each of these columns. The reason excuses none of them from the
@@ -561,18 +613,28 @@ search for ids. The live test compares the declared columns with a migrated data
 migration that adds a column fails it until the column is declared."""
 
 _MINTS, _ANCHORS, _FRAMES = "mints/", "anchors/", "frames/"
+_EXPORTS = ("exports/conversation-frames/", "exports/identity-references/")
 BUCKET_COLUMNS = MappingProxyType(
     {
         f"ai_bucket.{_MINTS}": Column(treatment="read", sources=("mint_records",)),
         f"ai_bucket.{_ANCHORS}": Column(treatment="read", sources=("anchors",)),
-        f"ai_bucket.{_FRAMES}": Column(
+        FRAME_OBJECTS: Column(
             treatment="unread",
-            reason="the names of frame objects, each the pair a stored reference gives. The "
+            reason="the names of frame objects, which are no record that apis serves an id from. The "
             "names are searched, and no frame is read",
         ),
+        **{
+            f"ai_bucket.{prefix}": Column(
+                treatment="unread",
+                reason="files an export of ai's database wrote, whose rows ai's part reads. The "
+                "names are searched, and no file is read",
+            )
+            for prefix in _EXPORTS
+        },
     }
 )
-"""The prefixes of `ai`'s frame bucket, accounted for as columns."""
+"""The prefixes of `ai`'s frame bucket, accounted for as columns. An object under any other stops
+the run."""
 
 
 class RecordObjects(Protocol):
@@ -585,19 +647,28 @@ class RecordObjects(Protocol):
 
 @dataclass
 class _Found:
-    """The ids one column's text holds."""
+    """The ids and versions one column's text holds."""
 
     ids: set[str] = field(default_factory=set)
     occurrences: int = 0
-
+    versions: set[str] = field(default_factory=set)
+    """Each version, as `<id>@<version>` where it follows its id."""
     expires: dict[str, datetime] = field(default_factory=dict)
-    """When the last row holding each id expires, for the rows of a cache."""
+    """When the last row holding each id and version expires, for the rows of a cache."""
 
-    def add(self, ids: Sequence[str], *, expires: datetime | None = None) -> None:
-        self.ids.update(ids)
-        self.occurrences += len(ids)
-        if expires is not None:
-            self.expires |= {i: max(expires, self.expires.get(i, expires)) for i in ids}
+    def add(self, matches: Sequence[str], *, expires: datetime | None = None) -> None:
+        """Add matches of `IN_TEXT`."""
+        for match in matches:
+            spec_id, version = split_match(match)
+            named = [entry := "@".join(filter(None, (spec_id, version)))]
+            if version is not None:
+                self.versions.add(entry)
+            if spec_id is not None:
+                self.ids.add(spec_id)
+                self.occurrences += 1
+                named.append(spec_id)
+            if expires is not None:
+                self.expires |= {i: max(expires, self.expires.get(i, expires)) for i in named}
 
 
 @dataclass
@@ -610,7 +681,11 @@ class _Collected:
     other_ids: Counter[str] = field(default_factory=Counter)
     written: Counter[str] = field(default_factory=Counter)
     named: set[str] = field(default_factory=set)
+    """The ids lines name, the versions they name, and each id and version of one line as
+    `<id>@<version>`."""
     identity_v2: set[str] = field(default_factory=set)
+    v2_versions: dict[str, str] = field(default_factory=dict)
+    """The dataset of each version of an identity version 2 dataset (`_V2_VERSIONS_SQL`)."""
     rendered: int = 0
     schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
@@ -648,6 +723,9 @@ class _Collected:
         self.out.write(encode(line))
         self.written[source] += 1
         self.named.add(spec_id)
+        for version in (content_version, dataset_version):
+            if version is not None:
+                self.named |= {version, f"{spec_id}@{version}"}
 
     def note_v2(self, spec_id: str) -> None:
         if spec_id not in self.identity_v2:
@@ -664,8 +742,19 @@ class _Collected:
         yield
         self.read_at[store] = (started, datetime.now(UTC))
 
+    def unnamed_versions(self, found: _Found) -> list[str]:
+        """The versions of `found` that no line names."""
+        return sorted(found.versions - self.named)
+
     def trailer(self) -> Trailer:
         accounted = self.named | self.identity_v2
+        frames = self.found.get(FRAME_OBJECTS, _Found())
+        in_columns: dict[str, list[str]] = {}
+        for column, found in sorted(self.found.items()):
+            for entry in self.unnamed_versions(found) if column != FRAME_OBJECTS else ():
+                in_columns.setdefault(entry, []).append(column)
+        misplaced = {e for e in in_columns if e.rpartition("@")[2] in self.v2_versions}
+        unextracted = sorted(in_columns.keys() - misplaced)
         return Trailer(
             counts=self.counts,
             collections=dict(self.collections),
@@ -679,16 +768,27 @@ class _Collected:
                 column: TextIds(
                     found=len(found.ids),
                     occurrences=found.occurrences,
-                    unextracted=tuple(sorted(found.ids - accounted)),
+                    unextracted=(
+                        () if column == FRAME_OBJECTS else tuple(sorted(found.ids - accounted))
+                    ),
                 )
                 for column, found in self.found.items()
             },
+            unextracted_versions=tuple(unextracted),
+            version_columns={entry: tuple(in_columns[entry]) for entry in unextracted},
+            identity_v2_versions=tuple(sorted(misplaced)),
+            definitions_withheld=(),
+            unnamed_frames=UnnamedFrames(
+                ids=tuple(sorted(frames.ids - accounted)),
+                versions=tuple(self.unnamed_versions(frames)),
+            ),
             cached_ids={
                 column: CachedIds(
                     found=len(found.ids),
                     occurrences=found.occurrences,
-                    unextracted=tuple(left := sorted(found.ids - accounted)),
-                    latest_expiry=max((found.expires[i] for i in left), default=None),
+                    unextracted=tuple(ids := sorted(found.ids - accounted)),
+                    unextracted_versions=tuple(versions := self.unnamed_versions(found)),
+                    latest_expiry=max((found.expires[i] for i in ids + versions), default=None),
                 )
                 for column, found in self.cached.items()
             },
@@ -709,14 +809,14 @@ def _listed_sql(rows: str) -> str:
 
 
 def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) -> str:
-    """One row per row of `table`: for each of `columns`, the ids in the text of the whole value,
-    repeats included, as `c0`, `c1` and so on, then the columns `also` as they are. No other text
-    is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
+    """One row per row of `table`: for each of `columns`, the ids and versions in the text of the
+    whole value (`IN_TEXT`), repeats included, as `c0`, `c1` and so on,
+    then the columns `also` as they are. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
     also inside an array, a domain or a row."""
     return (
         "SELECT "
         + ", ".join(
-            f"ARRAY(SELECT m[1] FROM regexp_matches(t.\"{name}\"::text, '{ID_IN_TEXT}', 'g') "
+            f"ARRAY(SELECT m[1] FROM regexp_matches(t.\"{name}\"::text, '{IN_TEXT}', 'g') "
             f"AS m) AS c{i}"
             for i, name in enumerate(columns)
         )
@@ -759,6 +859,13 @@ _IDENTITY_V2_SQL = (
     "THEN convert_from(payload, 'UTF8')::jsonb END AS body FROM datasets.memo) m "
     "WHERE m.body ->> 'identity_version' = '2'"
 )
+
+_V2_VERSIONS_SQL = (
+    "SELECT v.id, v.dataset_id FROM datasets.v2_version v JOIN datasets.v2_dataset d "
+    "ON d.dataset_id = v.dataset_id WHERE d.identity_version = '2'"
+)
+"""The versions of identity version 2 datasets. `datasets.v2_version` holds those of version 1
+datasets too, and one whose dataset has no row counts as version 1."""
 
 
 @contextmanager
@@ -824,7 +931,7 @@ def _treatments(
             undeclared.append(name)
             continue
         if treated.searched and row["granted"] is not True:
-            if name not in UNGRANTED:
+            if name not in UNGRANTED["apis"]:
                 ungranted.append(name)
                 continue
             treated = Column(treatment="ungranted", reason=UNREAD[name])
@@ -870,7 +977,7 @@ def _collect_schema(
 
 
 def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequence[str]) -> None:
-    """Count the ids in the text of `columns`, those of cached answers apart."""
+    """Count the ids and versions in the text of `columns`, those of cached answers apart."""
     names = [f"{table}.{column}" for column in columns]
     found = [collected.found.setdefault(name, _Found()) for name in names]
     cached = [
@@ -881,11 +988,11 @@ def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequenc
     for row in _stream(tx, search_sql(table, columns, also=also), rows=SEARCH_ROWS):
         expiring = row.get("kind") in _CACHED_KINDS
         for i, (kept, cache) in enumerate(zip(found, cached, strict=True)):
-            ids = cast("list[str]", row[f"c{i}"])
+            matches = cast("list[str]", row[f"c{i}"])
             if expiring and cache is not None:
-                cache.add(ids, expires=cast(datetime, row["expires_at"]))
+                cache.add(matches, expires=cast(datetime, row["expires_at"]))
             else:
-                kept.add(ids)
+                kept.add(matches)
 
 
 def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
@@ -933,6 +1040,8 @@ def collect_databases(
     with collected.timed("datasets"), _snapshot(datasets) as tx:
         for row in _stream(tx, _IDENTITY_V2_SQL, rows=FETCH_ROWS):
             collected.note_v2(cast(str, row["id"]))
+        for row in _stream(tx, _V2_VERSIONS_SQL, rows=FETCH_ROWS):
+            collected.v2_versions[cast(str, row["id"])] = cast(str, row["dataset_id"])
         _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
         _collect_rendered(tx, collected)
         collected.counts.update(dict.fromkeys(ABSENT, 0))
@@ -941,7 +1050,7 @@ def collect_databases(
 _VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
 _COLLECTION_ID = re.compile(COLLECTION_ID_PATTERN)
-_ID_IN_TEXT = re.compile(ID_IN_TEXT)
+_IN_TEXT = re.compile(IN_TEXT)
 _NAMED_IN_RECORD = re.compile(rb'"spec_id"\s*:\s*"')
 
 
@@ -981,16 +1090,23 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
     A mint record is two references, each with the record's options: the dataset pair it was
     minted from, and the frame pair it names. An anchor record is one per root and per population.
     The count of mint references is two for each object listed and not gone, and that of anchors is
-    of the `spec_id` members in the bytes read. An object the bucket's lifecycle rule deletes
-    between the listing and its read is counted as gone (`Objects`).
+    of the `spec_id` members in the bytes read. No lifecycle rule deletes from this bucket, so a
+    record missing at its read was deleted by hand or replaced by a tombstone after the listing.
+    It is counted as gone (`Objects`), and the ids and versions in its name are kept. The name of
+    an anchor record holds none.
 
     Raises:
-        CollectionRefused: An object is not a record of its kind. The message names the object.
+        CollectionRefused: The bucket has an object outside the prefixes of `BUCKET_COLUMNS`, or an
+            object is not a record of its kind. The message names the prefix or the object.
     """
     collected.columns |= BUCKET_COLUMNS
     with collected.timed("ai_bucket"), ThreadPoolExecutor(BUCKET_READS) as reads:
+        listed = objects.names("")
+        if undeclared := _undeclared(listed):
+            raise CollectionRefused(f"bucket prefixes no source reads or excuses: {undeclared}")
         for source, prefix in (("mint_records", _MINTS), ("anchors", _ANCHORS)):
-            names = objects.names(prefix)
+            names = [name for name in listed if name.startswith(prefix)]
+            missing = _Found()
             found = collected.found.setdefault(f"ai_bucket.{prefix}", _Found())
             gone = members = 0
             for name, data in zip(
@@ -998,9 +1114,11 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
             ):
                 if data is None:
                     gone += 1
+                    for searched in (found, missing):
+                        searched.add(_IN_TEXT.findall(name))
                     continue
                 record = _record(name, data)
-                found.add(_ID_IN_TEXT.findall(data.decode(errors="replace")))
+                found.add(_IN_TEXT.findall(data.decode(errors="replace")))
                 members += len(_NAMED_IN_RECORD.findall(data))
                 options: Options = None
                 pairs: Iterable[Mapping[str, object]] = _pairs(record)
@@ -1016,15 +1134,43 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
                     options = _stated(stated)
                 for pair in pairs:
                     _note_pair(collected, source, pair, options)
-            collected.objects[prefix] = Objects(listed=len(names), gone=gone)
+            collected.objects[prefix] = Objects(
+                listed=len(names),
+                gone=gone,
+                gone_ids=tuple(sorted(missing.ids)),
+                gone_versions=tuple(sorted(missing.versions)),
+            )
             collected.counts[source] = (
                 2 * (len(names) - gone) if source == "mint_records" else members
             )
-        frames = objects.names(_FRAMES)
-        collected.objects[_FRAMES] = Objects(listed=len(frames), gone=0)
-        found = collected.found.setdefault(f"ai_bucket.{_FRAMES}", _Found())
-        for name in frames:
-            found.add(_ID_IN_TEXT.findall(name))
+        for prefix in (_FRAMES, *_EXPORTS):
+            names = [name for name in listed if name.startswith(prefix)]
+            collected.objects[prefix] = Objects(listed=len(names), gone=0)
+            found = collected.found.setdefault(f"ai_bucket.{prefix}", _Found())
+            for name in names:
+                found.add(_IN_TEXT.findall(name))
+
+
+def _undeclared(names: Iterable[str]) -> dict[str, int]:
+    """How many of the objects `names` are outside every prefix of `BUCKET_COLUMNS`, by the
+    shortest prefix that no declared one is under. An object with no such prefix counts under an
+    empty one, since its name could hold any text."""
+    declared = tuple(column.removeprefix("ai_bucket.") for column in BUCKET_COLUMNS)
+    outside: Counter[str] = Counter()
+    for name in names:
+        if not name.startswith(declared):
+            ends = (match.end() for match in re.finditer("/", name))
+            outside[
+                next(
+                    (
+                        name[:end]
+                        for end in ends
+                        if not any(prefix.startswith(name[:end]) for prefix in declared)
+                    ),
+                    "",
+                )
+            ] += 1
+    return dict(sorted(outside.items()))
 
 
 def _read(objects: RecordObjects, name: str) -> bytes | None:
@@ -1084,7 +1230,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     """Write the part to the new local file or new `gs://` object `out`. The part is written to a
     scratch file first, so a failed run leaves nothing at `out`. It writes one
     `datasets_identity_references_collected` line with the counts, a `WARNING` when a column's
-    text holds an id no line names or a row's id is damaged, and exits 0. Any failure exits 1 with one
+    text holds an id or a version no line names or a row's id is damaged, and exits 0. Any failure exits 1 with one
     `datasets_maintenance_failed` line. Once the run reads, an error of the database or a parser
     can quote a stored value, so the line has the message of a
     `CollectionRefused` or a failed connection alone, and the SQLSTATE."""
@@ -1147,7 +1293,11 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     emit(
         "datasets_identity_references_collected",
         sys.stderr,
-        severity="WARNING" if unextracted or trailer.other_ids else "INFO",
+        severity=(
+            "WARNING"
+            if unextracted or trailer.unextracted_versions or trailer.other_ids
+            else "INFO"
+        ),
         release=release,
         counts=trailer.counts,
         collections=trailer.collections,
@@ -1155,6 +1305,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},
         identity_v2=trailer.identity_v2,
         unextracted=unextracted,
+        unextracted_versions=len(trailer.unextracted_versions),
         cached_unextracted={
             column: len(ids.unextracted) for column, ids in trailer.cached_ids.items()
         },

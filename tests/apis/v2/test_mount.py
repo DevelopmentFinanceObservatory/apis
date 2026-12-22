@@ -345,7 +345,12 @@ def test_every_other_internal_path_reaches_what_it_reaches_today() -> None:
     client = _stand_in([RouteGroup.SERVICE, RouteGroup.GRAPH])
     assert client.post("/internal/datasets/operations/op_1/run").json() == {"by": "outer"}
     assert client.get("/internal/components/sample").json() == {"by": "v2"}
-    for path in ("/internal/components/other", "/internal/presentationx", "/internal/graph"):
+    for path in (
+        "/internal/components/other",
+        "/internal/presentationx",
+        "/internal/graph",
+        "/internal/refresh",
+    ):
         assert client.get(path).json() == {"by": "outer"}, path
 
 

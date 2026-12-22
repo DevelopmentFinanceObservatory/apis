@@ -741,6 +741,27 @@
    "base": "website-owned JSON stored with the share as given, null when there is none",
    "head": "website-owned JSON stored with the share, null when there is none. A stored card on a withdrawn version is a text card that says so. A share that lost a card, or whose conversation once showed a card on a withdrawn version, has a notice in place of each text the assistant wrote",
    "why": "The description states what a takedown leaves of a stored payload. `payload` keeps its type, and a share that shows no withdrawn version is served as stored."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares/post/description",
+   "base": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share.",
+   "head": "Publish cards as a share: one slot per card, a live link (latest=true) that follows new data or a snapshot (latest=false) that keeps the versions its cards draw now. Every card's frame is pinned. Spends one unit of the caller's daily share allowance, and one unit of its daily pin allowance and of the shared pin budgets for each new pinned copy. The reply's write_token grants replacing and deleting the share. A payload that shows withdrawn data refuses frame_unavailable with cause revoked, and stores, pins and spends nothing. Its issues point at each stored card at fault, with the card's id as member, and at /payload when something outside those cards is at fault.",
+   "why": "The description names the refusal of a payload that shows withdrawn data. A create over a store with no withdrawal answers as before."
+  },
+  {
+   "pointer": "/static/deployed/openapi/paths/~1api~1presentation~1shares/post/responses/404",
+   "base": "<absent>",
+   "head": {
+    "description": "not_found: a card or revision that does not exist or was withdrawn, or a write_token whose share was taken down. frame_unavailable: with cause revoked and issues, a payload that shows withdrawn data; otherwise a card's frame, or an answer's dataset or version, that cannot be served or kept, with the reason as its cause.",
+    "content": {
+     "application/problem+json": {
+      "schema": {
+       "$ref": "#/components/schemas/ProblemDetails"
+      }
+     }
+    }
+   },
+   "why": "The create documents the 404s it answers, under the shared `ProblemDetails` schema."
   }
  ],
  "pending": []

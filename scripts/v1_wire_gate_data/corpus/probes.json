@@ -169,6 +169,14 @@
   "path": "/readyz"
  },
  {
+  "id": "serving-refresh",
+  "expect": [
+   200
+  ],
+  "method": "GET",
+  "path": "/internal/refresh"
+ },
+ {
   "id": "stated-scope-read",
   "expect": [
    404
