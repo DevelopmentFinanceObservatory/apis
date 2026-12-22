@@ -499,10 +499,10 @@ def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
 ):
     """Three rows of `cell_bytes` each, whose node `labelled` has a label of `label_bytes`: the
     pass's check of a mapped v1 card refuses it past the 2 MiB row envelope exactly when the
-    `/v2` read of its rows does, measured on the rows the read sends, every member but the variable's name included, so no
-    JSON, CSV or Studio read of a card is refused for that name. A card
-    it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with labels.
-    The component's read refused for the bound logs the card and the projected size."""
+    `/v2` read of its rows does, measured on the rows the read sends, every member but the
+    variable's name included, so no JSON, CSV or Studio read of a card is refused for that name.
+    A card it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with
+    labels. The component's read refused for the bound logs the card and the projected size."""
     from dfo_apis.presentation.components import component_pass
     from dfo_apis.presentation.components.row_projection import projected_rows
     from dfo_apis.presentation.components.selection import (

@@ -605,8 +605,9 @@ def replace_build(
     wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
     from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
     `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
-    `files` moved since stays as it was, and so does an expired one. The caller locks the row first (`lock_version`) and replaces the version's sources with the same
-    build's (`record_version_sources`)."""
+    `files` moved since stays as it was, and so does an expired one. The caller locks the row
+    first (`lock_version`) and replaces the version's sources with the same build's
+    (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
     row = tx.fetch_one(
