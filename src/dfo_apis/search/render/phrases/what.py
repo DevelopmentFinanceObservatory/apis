@@ -475,8 +475,8 @@ def unit_heading_phrase(
     (``per_series``) reads per head when every unit does (`_per_head`), and its unit has no
     other class.
     A ratio whose dataset declares whose total it divides by (`_ratio_base_owner`) names
-    that party in ``wording``'s noun: DAC2a's "as a share of the recipient's GNI", DAC1's
-    "as a share of the provider's GNI".
+    that party in ``wording``'s noun: DAC2a's "as a share of the recipient's GNI" and "per
+    head of the recipient's population", DAC1's "as a share of the provider's GNI".
 
     The phrase names the unit (`UnitPhrase.names_unit`) when it states a per cent (`"in percent"`, "as a share of ..."), a rate's base, or a purchasing-power unit. "per capita"
     and "relative to ..." name only the denominator.
@@ -495,7 +495,12 @@ def unit_heading_phrase(
         unit, unit_class, denominator=denominator.ref if denominator is not None else None
     )
     phrases: list[str] = []
-    if per_head and not stated_bases:
+    owner = _ratio_base_owner(facets, wording)
+    if per_head and owner is not None:
+        # A graph name that states the base leaves its owner to say.
+        lead = "of" if stated_bases else "per head of"
+        phrases.append(f"{lead} the {owner}'s population")
+    elif per_head and not stated_bases:
         phrases.append("per capita")
     if not unit_class.changes_magnitude:
         return UnitPhrase(" ".join(phrases), names_unit=False)
@@ -509,7 +514,7 @@ def unit_heading_phrase(
         base = denominator_noun(denominator.ref) or _recase_words(
             normalize_what_label(humanize(denominator))
         )
-        if (owner := _ratio_base_owner(facets, wording)) is not None:
+        if owner is not None:
             base = f"the {owner}'s {base}"
         is_percent = unit_class.kind == "percent"
         phrases.append(f"{'as a share of' if is_percent else 'relative to'} {base}")

@@ -15,7 +15,7 @@ at the first that refuses it, so a shape refused on a pinned part passed every o
    divides by the other party's total, as DAC2a's ODA per capita of the recipient for
    "ODA per capita from Norway" (``role_incompatible``. `place_roles.lacks_query_axis`). A
    part left with no reading and such a ratio of the measure it names refuses
-   ``denominator_not_available`` and says what is held (`phase_rank_bind._other_party_refusal`).
+   ``denominator_not_available`` and says what is held (`phase_rank_bind._held_instead_refusal`).
 3. form: every normalisation form the question names must be honoured, a form a wording
    pattern names or, where none does, the one the part's posted quantity states
    (`phase_rank_bind._read_stated_quantity`; `quantity.serves_every_form`;

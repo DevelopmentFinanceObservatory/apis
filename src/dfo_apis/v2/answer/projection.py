@@ -290,20 +290,20 @@ def _part(
     status = "candidates" if readings and readings.definite else p["status"]
     partial = partial or bool(readings and readings.partial)
     nd = p.get("no_data") or {}
-    # The Spec the part reads: a definite part's, else a no_data part's elected reading.
-    spec = p.get("spec") or nd.get("flagged_match") or {}
-    res = spec.get("resolved") or {}
-    base_id = spec.get("spec_id")
-    document = _named(spec)[1] if base_id else None
-    base = edits.public_of(document, dataset_id=base_id) if document is not None else None
-    # A no_data part that flagged its elected reading states that reading, and its
-    # refusal states why the reading serves nothing. A reading flagged as the nearest one
-    # with none elected is no reading of the part, which states its refusal.
+    # A no_data part that flags the reading it elected states that reading, and its refusal
+    # states why the reading serves nothing. A reading flagged as the nearest one, with none
+    # elected, is no reading of the part, which states its refusal alone.
     flagged = (
         status == "no_data"
         and bool(nd.get("flagged_match"))
         and nd.get("elected_count") is not None
     )
+    # The Spec the part reads: a definite part's, else a no_data part's elected reading.
+    spec = p.get("spec") or (nd["flagged_match"] if flagged else {})
+    res = spec.get("resolved") or {}
+    base_id = spec.get("spec_id")
+    document = _named(spec)[1] if base_id else None
+    base = edits.public_of(document, dataset_id=base_id) if document is not None else None
     own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
     if flagged:
         own_plan, own_sentence = None, None

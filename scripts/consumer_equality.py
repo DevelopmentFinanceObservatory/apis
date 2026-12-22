@@ -11,7 +11,8 @@ A consumer's mirror implements:
 
 - the path walker: `[]` and `{}` walk a list or a map, `[k=v,...]` keeps the items whose
   members equal those values, `[k!=v]` keeps the items whose member is not `v` (an absent
-  member reads as empty, so `[k!=]` keeps the items that have `k`), and `a | b` reads both;
+  member reads as empty, so `[k!=]` keeps the items that have `k`), a filter on an object
+  keeps or drops that object, and `a | b` reads both;
 - `id`: an object's id is its first string member among `_ID_KEYS` (`ref`, `node`, `id`,
   `spec_id`, `dcid`, `key`, `measured_property`), followed into a nested object; a label
   or text leaf stands for its object's id, or its `entity_refs`;
@@ -102,6 +103,8 @@ def _walk(value: Any, segments: Sequence[str], parent: Any, key: str) -> Iterato
     if many is None:
         yield from _walk(child, rest, value, name)
         return
+    if where and isinstance(child, Mapping):
+        child = [child]
     items = child.values() if many == "{}" and isinstance(child, Mapping) else child
     if not isinstance(items, list | tuple) and not (many == "{}" and isinstance(child, Mapping)):
         return

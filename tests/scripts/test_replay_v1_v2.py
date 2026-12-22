@@ -349,16 +349,17 @@ _REFUSED_WITH_A_CUT_PERIOD = [
 ]
 
 
-def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
+def _heading_slot(*, in_tokens: bool, elected_count: int | None = 1) -> tuple[dict, dict]:
     """A one-part no_data answer whose elected reading v1 heads "Aid to France" with the
-    slot "aid per person". v2 names the reading and states the slot in its tokens, or only
+    slot "aid per person", or whose nearest reading it does with none elected. v2 names the reading and states the slot in its tokens, or only
     in the refusal detail."""
     measure = {"kind": "measure", "segment": "heading", "text": "Aid to France"}
     slot = {"kind": "slot", "segment": "heading", "text": " aid per person"}
     elected = {"spec_id": "DAC1", "resolved": {"sentence_plan": [measure, slot]}}
+    nd = {"flagged_match": elected, "elected_count": elected_count}
     v1 = {
         "sentence_plan": [],
-        "parts": [{"status": "no_data", "no_data": {"flagged_match": elected}}],
+        "parts": [{"status": "no_data", "no_data": nd}],
     }
     part = {
         "index": 0,
@@ -375,6 +376,12 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
     [
         ("tokens", "SentenceToken.text", _heading_slot(in_tokens=True), True),
         ("tokens", "SentenceToken.text", _heading_slot(in_tokens=False), False),
+        (
+            "tokens",
+            "SentenceToken.text",
+            _heading_slot(in_tokens=True, elected_count=None),
+            False,
+        ),
         ("capped", "Part.sources", _sources(8, CAPS["scope"]), True),
         ("capped", "Part.sources", _sources(8, CAPS["scope"] - 1), False),
         ("axis_capped", "OpenAxisValueCount.value", _axis(["a", "b", "c"], ["a", "b", "c"]), True),
@@ -455,6 +462,7 @@ def _heading_slot(*, in_tokens: bool) -> tuple[dict, dict]:
     ids=[
         "elected-reading-states-its-slot",
         "elected-reading-slot-only-in-detail",
+        "nearest-reading-is-no-heading-of-the-part",
         "capped-first-six",
         "capped-short",
         "axis-in-order",

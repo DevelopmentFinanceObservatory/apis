@@ -73,7 +73,11 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.reading.words.role_text import every_member_axis, every_member_breakdown
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDirection
 from dfo_apis.search.render.parts.assumptions import NameCorrection
-from dfo_apis.search.render.parts.no_data import OtherPartyRatio, UnlistedPopulation
+from dfo_apis.search.render.parts.no_data import (
+    OtherPartyRatio,
+    UnfilteredRatio,
+    UnlistedPopulation,
+)
 from dfo_apis.search.retrieval.materialise.results import MemberPopulation
 from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,
@@ -327,9 +331,9 @@ class RegionResult:
     denominator: NoDataDenominator | None = None
     # What is held in place of the ratio the question asks for, on a
     # `denominator_not_available` refusal before election whose measure is held only over the
-    # other party's total (`phase_rank_bind._other_party_refusal`). `None` on every other
-    # outcome.
-    other_party_ratio: OtherPartyRatio | None = None
+    # other party's total, or whose filter no such ratio carries
+    # (`phase_rank_bind._held_instead_refusal`). `None` on every other outcome.
+    held_instead: OtherPartyRatio | UnfilteredRatio | None = None
     # The `year_unavailable` fact for data available at the place outside the requested
     # years (`departures.window_gap_fact`). It records the requested and available spans.
     # It sits outside `departure_facts` because it has no associated warning.

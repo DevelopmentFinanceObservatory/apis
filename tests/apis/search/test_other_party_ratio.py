@@ -1,6 +1,6 @@
 """A ratio asked over one party's total where every reading held divides by the other's.
 
-DAC2a states ODA per person in the recipient country (`DatasetDeclaration.ratio_base_axis`),
+DAC2a states ODA per head of the recipient's population (`DatasetDeclaration.ratio_base_axis`),
 so it holds no ODA per person in Sweden. The part refuses, says what is held, and offers it
 as requests that answer. Each case posts a parsed part to the composed search app over
 offline doubles and reads the answer route 4 projects from it.
@@ -9,7 +9,6 @@ offline doubles and reads the answer route 4 projects from it.
 from __future__ import annotations
 
 import dataclasses
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,11 +16,12 @@ from fastapi.testclient import TestClient
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.reading.matches.quantity import without_ratio
 from dfo_apis.search.render.parts.no_data import OtherPartyRatio, other_party_sentence
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError
 from dfo_apis.v2.answer import request_map
 from dfo_apis.v2.answer.projection import project
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region import phase_rank_bind
+from search.engine.region import phase_rank_bind, pipeline
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._search_app import search_app
@@ -40,7 +40,11 @@ pytestmark = pytest.mark.usefixtures(
 
 _TOTAL = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 _PER_CAPITA = f"{_TOTAL}_AsAFractionOf_Count_Person"
-_SWE, _KEN = "country/SWE", "country/KEN"
+_HEALTH = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance110_"
+    "CRSPurposeCode120_Nominal"
+)
+_SWE, _KEN, _KOR = "country/SWE", "country/KEN", "country/KOR"
 _YEARS = [2020, 2021, 2022]
 _FLOW = RoleNames(donor="financingProvider", recipient="financingRecipient")
 _PER_PERSON = {"form": "per_person"}
@@ -49,36 +53,57 @@ _PER_PERSON = {"form": "per_person"}
 def _node(series: str) -> dict:
     """The graph node of the index row `series`, with no denominator arc on a total."""
     node = _index_row_node(series)
-    if series == _TOTAL:
+    if series != _PER_CAPITA:
         del node["arcs"]["measurementDenominator"]
     return node
 
 
+class _NearestLLM:
+    """Declines every reading of the menu and names the first refused one as nearest."""
+
+    async def generate_structured(self, *, prompt, system, schema):
+        reply = schema(
+            chosen_shape_index=0, ask="no reading is per person", nearest_refused_index=0
+        )
+        return reply, None
+
+
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """Sweden gives to Kenya and receives nothing, in DAC2a's total and per-person ODA."""
+    """Sweden gives to Kenya and South Korea and receives nothing, and South Korea gives to
+    Kenya, in DAC2a's total and per-person ODA."""
     series = (_PER_CAPITA, _TOTAL)
-    patch_coverage(
-        monkeypatch,
-        [(sv, f"f_{i}", _SWE, _KEN, _YEARS) for i, sv in enumerate(series)],
-        role_names=dict.fromkeys(series, _FLOW),
+    flows = [(_SWE, _KEN), (_SWE, _KOR), (_KOR, _KEN)]
+    rows = [(sv, f"f_{sv}", *flow, _YEARS) for sv in series for flow in flows]
+    return _client(monkeypatch, series, rows, ShapeZeroLLM())
+
+
+@pytest.fixture
+def health_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """CRS holds Sweden's health flows to Kenya, and no dataset holds them per person."""
+    return _client(
+        monkeypatch, (_HEALTH,), [(_HEALTH, "f_health", _SWE, _KEN, _YEARS)], _NearestLLM()
     )
+
+
+def _client(monkeypatch, series, rows, llm) -> TestClient:
+    patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(series, _FLOW))
+    texts = ("ODA per capita", "ODA", "aid per person", "health aid per person", "health aid")
     graph = FakeGraph(
         nodes={
             _SWE: {"label": "Sweden", "type": "Country"},
             _KEN: {"label": "Kenya", "type": "Country"},
+            _KOR: {"label": "South Korea", "type": "Country"},
             **{sv: _node(sv) for sv in series},
         },
         detect={
-            text: {"svs": list(series), "cosine_scores": [0.9, 0.85]}
-            for text in ("ODA per capita", "ODA", "aid per person")
+            text: {"svs": list(series), "cosine_scores": [0.9, 0.85][: len(series)]}
+            for text in texts
         },
-        resolve={"Sweden": _SWE, "Kenya": _KEN},
+        resolve={"Sweden": _SWE, "Kenya": _KEN, "South Korea": _KOR},
         obs={},
     )
-    app = search_app(
-        graph=graph, resolver=make_resolver(graph), llm=ShapeZeroLLM(), sdmx=FakeSdmxClient()
-    )
+    app = search_app(graph=graph, resolver=make_resolver(graph), llm=llm, sdmx=FakeSdmxClient())
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -110,7 +135,7 @@ def test_a_ratio_over_the_provider_refuses_and_offers_what_is_held(client, role)
     assert refusal["code"] == "denominator_not_available"
     assert "dataset" not in part
     held = (
-        "The data held is per person in the recipient country, not per person in Sweden. "
+        "The data held is per head of the recipient's population, not Sweden's. "
         'Each provider\'s total "ODA" is held too.'
     )
     assert held in part["sentence"]
@@ -126,14 +151,106 @@ def test_a_ratio_over_the_provider_refuses_and_offers_what_is_held(client, role)
     assert _served(client, total["ask"])[:2] == (None, sweden)
 
 
-def _served(client: TestClient, body: dict) -> tuple[str | None, dict, list[str] | None]:
-    """The denominator the definite engine answer to `body` divides by, the entities it
-    binds, and the sides it lists member by member."""
+def test_the_ratio_offered_names_whose_population_it_divides_by(client) -> None:
+    refused = _answer(client, _ask("ODA per capita", {"text": "Sweden", "role": "provider"}))
+    offered = refused["refusal"]["alternatives"][0]
+    assert (
+        "per head of the recipient's population"
+        in _part(client, offered["ask"])["spec"]["resolved"]["rendered_sentence"]
+    )
+
+
+def test_a_step_with_no_figures_in_the_years_asked_is_not_offered(client) -> None:
+    asked = _ask("ODA per capita", {"text": "Sweden", "role": "provider"})
+    asked["parts"][0]["time"] = "1975"
+    part = _answer(client, asked)
+    assert part["refusal"]["code"] == "denominator_not_available"
+    assert "alternatives" not in part["refusal"]
+    assert "is held too" not in part["sentence"]
+
+
+def test_a_unit_that_repeats_the_ratio_keeps_its_currency_in_each_step(client) -> None:
+    asked = _ask("ODA per capita", {"text": "Sweden", "role": "provider"})
+    asked["parts"][0]["unit"] = "USD per person"
+    offered = _answer(client, asked)["refusal"]["alternatives"]
+    assert [step["ask"]["parts"][0]["unit"] for step in offered] == ["USD", "USD"]
+
+
+@pytest.mark.parametrize("stated", [False, True], ids=["bare", "from-south-korea"])
+def test_a_party_on_both_sides_is_offered_as_the_recipient_too(client, monkeypatch, stated) -> None:
+    """The reader reads bare "South Korea" as the provider, no word of the question saying so.
+    A question that says "from" is offered no other side."""
+    read = phase_rank_bind._other_party_ratio
+
+    def inferred(state, shape):
+        for name, roles in state.entity_roles.items():
+            state.entity_roles[name] = [dataclasses.replace(r, stated=stated) for r in roles]
+        return read(state, shape)
+
+    monkeypatch.setattr(phase_rank_bind, "_other_party_ratio", inferred)
+    asked = _ask("ODA per capita", {"text": "South Korea", "role": "provider"})
+    part = _answer(client, asked)
+    steps = {a["label"]: a["ask"] for a in part["refusal"]["alternatives"]}
+    received = steps.pop("ODA per capita to South Korea", None)
+    assert list(steps) == [
+        "ODA per capita from South Korea, for each recipient",
+        "Total ODA from South Korea",
+    ]
+    assert (received is None) is stated
+    assert ("it covers South Korea as a recipient" in part["sentence"]) is not stated
+    if received is not None:
+        assert _served(client, received)[:2] == ("Count_Person", {"destination": [_KOR]})
+
+
+def test_a_filter_no_ratio_carries_offers_the_total_that_does(health_client) -> None:
+    """DAC2a, the one dataset with ODA per person, has no sector, so the health question is
+    offered health aid, and no nearest series is named."""
+    part = _answer(
+        health_client, _ask("health aid per person", {"text": "Sweden", "role": "provider"})
+    )
+    assert part["refusal"]["code"] == "denominator_not_available"
+    assert "dataset" not in part
+    assert part["sentence"].endswith(
+        'No figure per person is held by sector. Total "health aid" from Sweden is held.'
+    )
+    (total,) = part["refusal"]["alternatives"]
+    assert total["label"] == "Total health aid from Sweden"
+    assert total["ask"]["parts"][0]["text"] == "health aid"
+    assert "quantity" not in total["ask"]["parts"][0]
+
+
+def test_a_refusal_of_an_elected_reading_keeps_its_dataset(client, monkeypatch) -> None:
+    """A read that refuses the whole request once the bindings are final leaves the part an
+    elected reading, unlike a refusal that names the nearest one."""
+
+    async def refusing(state):
+        raise DefaultScopeIndexSourcedError("scope")
+
+    phases = [
+        refusing if phase.__name__ == "_phase_materialise" else phase for phase in pipeline._PHASES
+    ]
+    monkeypatch.setattr(pipeline, "_PHASES", tuple(phases))
+    monkeypatch.setattr(pipeline, "refusal_terms", lambda *_: ("unmet",))
+    asked = _ask("ODA per capita", {"text": "Kenya", "role": "recipient"})
+    engine = _part(client, asked)["no_data"]
+    assert (engine["reason"], engine["elected_count"]) == ("qualifier_not_bound", 1)
+    assert _answer(client, asked)["dataset"]["id"] == engine["flagged_match"]["spec_id"]
+
+
+def _part(client: TestClient, body: dict) -> dict:
+    """The one engine part `body` is answered with."""
     request = request_map.to_resolve_request(body)
     response = client.post(
         "/api/search/resolve", json={"input": request.input.model_dump(mode="json")}
     )
     (part,) = response.json()["parts"]
+    return part
+
+
+def _served(client: TestClient, body: dict) -> tuple[str | None, dict, list[str] | None]:
+    """The denominator the definite engine answer to `body` divides by, the entities it
+    binds, and the sides it lists member by member."""
+    part = _part(client, body)
     assert part["status"] == "definite", part
     identity = part["spec"]["definition"]["identity"]
     denominator = part["spec"]["resolved"]["shape"].get("measurement_denominator") or {}
@@ -171,16 +288,17 @@ def test_the_refusal_rests_on_the_declared_base(client, monkeypatch) -> None:
     ("ratio", "places", "sentence"),
     [
         (
-            OtherPartyRatio("origin", "other", "Gross national income", total_held=False),
+            OtherPartyRatio(
+                "origin", "other", "Gross national income", ratio_held=True, total_held=False
+            ),
             ["Kenya", "Uganda"],
-            "The data held is a share of the gross national income of the provider country, "
-            "not of Kenya and Uganda.",
+            "The data held is a share of the provider's gross national income, not Kenya and "
+            "Uganda's.",
         ),
         (
-            OtherPartyRatio("destination", "area", None, total_held=False),
+            OtherPartyRatio("destination", "area", None, ratio_held=True, total_held=False),
             [],
-            "The data held is per unit of land area in the recipient country, not in the "
-            "provider country.",
+            "The data held is per unit of the recipient's land area, not the provider's.",
         ),
     ],
 )
@@ -196,6 +314,7 @@ def test_the_sentence_names_the_total_held(ratio, places, sentence) -> None:
         ("humanitarian aid (per person)", "humanitarian aid"),
         ("ODA as a share of GNI", "ODA"),
         ("ODA as % of GNI", "ODA"),
+        ("ODA as a share of GNI for health", None),
         ("share of GNI", None),
         ("share of ODA per capita", None),
         ("ODA", None),
@@ -203,40 +322,3 @@ def test_the_sentence_names_the_total_held(ratio, places, sentence) -> None:
 )
 def test_the_measure_without_its_ratio(text: str, measure: str | None) -> None:
     assert without_ratio(text) == measure
-
-
-@pytest.mark.parametrize(
-    ("ratio_reads", "flow_reads", "nearest_is_flow", "asked"),
-    [
-        ({"oda"}, {"oda"}, False, True),
-        # "health ODA per capita": the flow reads a word the ratio leaves unread.
-        ({"oda"}, {"oda", "health"}, False, False),
-        # "aid per person" names no code, so the nearest reading says which measure it is.
-        (set(), set(), True, True),
-        (set(), set(), False, False),
-    ],
-)
-def test_a_ratio_is_the_measure_asked_for(
-    monkeypatch: pytest.MonkeyPatch,
-    ratio_reads: set[str],
-    flow_reads: set[str],
-    nearest_is_flow: bool,
-    asked: bool,
-) -> None:
-    def shape(reads: set[str]) -> SimpleNamespace:
-        return SimpleNamespace(pop_type_dcid="FinancialFlow", meas_prop_dcid="amount", reads=reads)
-
-    ratio, flow = (SimpleNamespace(shape=shape(reads)) for reads in (ratio_reads, flow_reads))
-    monkeypatch.setattr(phase_rank_bind, "shape_vocabulary", lambda _shape: frozenset({"codes"}))
-    monkeypatch.setattr(
-        phase_rank_bind,
-        "for_shape",
-        lambda _matches, one: [
-            SimpleNamespace(code_system="codes", phrase=phrase) for phrase in one.reads
-        ],
-    )
-    state = SimpleNamespace(
-        pinned_part_matches=(), interpretations=SimpleNamespace(interpretations=(ratio, flow))
-    )
-    nearest = flow if nearest_is_flow else None
-    assert phase_rank_bind._asked_ratio(state, ratio.shape, nearest) is asked

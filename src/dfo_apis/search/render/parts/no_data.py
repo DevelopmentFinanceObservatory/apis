@@ -33,7 +33,7 @@ from dfo_apis.search.render.heading import Heading, heading_for, sibling_how_pro
 from dfo_apis.search.render.parts.departures import departure_tokens
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.render.phrases.what import lower_first_word
-from dfo_apis.search.render.tokens import SENTENCE_ENDS, heading_tokens
+from dfo_apis.search.render.tokens import SENTENCE_ENDS, heading_tokens, possessive_suffix
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
@@ -75,12 +75,30 @@ class ScopeSources:
 class OtherPartyRatio:
     """What is held for a ratio asked over one party's total where every reading divides by
     the total of the party on the other flow axis, `base_axis`: `per` is the kind of that
-    total (`quantity.DenominatorKind`), `base_label` its name where it is a named measure, and `total_held` whether the
-    measure is also held undivided for the party the question names."""
+    total (`quantity.DenominatorKind`) and `base_label` its name where it is a named measure.
+    The three flags say what has figures for the party the question names, in the years it
+    asks: `ratio_held` the ratio for each member of the other party, `total_held` the measure
+    undivided, and `named_as_base_held` the ratio with the named party on the base's side,
+    where the question's words give it no direction."""
 
     base_axis: RoleAxis
     per: str
     base_label: str | None
+    ratio_held: bool
+    total_held: bool
+    named_as_base_held: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class UnfilteredRatio:
+    """What is held for a ratio asked over a filter no such ratio carries: `per` is the kind
+    of total it divides by, `dimensions` the plain names of the slots the filter reads on
+    ("sector") where the ratios have no code for it, `phrases` the question's words for it, and `total_held` whether the measure undivided has figures under the filter,
+    at the places and in the years asked."""
+
+    per: str
+    dimensions: tuple[str, ...]
+    phrases: tuple[str, ...]
     total_held: bool
 
 
@@ -751,7 +769,7 @@ def no_data_message(
     """The bare no-data sentence: `no_data_phrase` with every term given, plus the guidance
     a bare no_observations sentence adds, the denominators a denominator_not_available
     refusal compared (`denominator_sentence`), what is ``held`` in place of the ratio asked
-    (`other_party_sentence`), the side a role_incompatible refusal's
+    (`other_party_sentence`, `unfiltered_sentence`), the side a role_incompatible refusal's
     terms cannot be (`misdirected_sentence`), and the sources a scoped part was read
     under (`scope_sentence`), as `no_data_sentence_plan` renders it when it names no near
     match."""
@@ -821,21 +839,44 @@ def other_party_sentence(
     ratio: OtherPartyRatio, *, places: Sequence[str], measure: str | None
 ) -> str:
     """What is held in place of a ratio over the total of `places`, the party the question
-    names: 'The data held is per person in the recipient country, not per person in Sweden.
-    Each provider's total "ODA" is held too.' `measure` is the question's measure without its
-    ratio, and the total goes unsaid where it is `None` or not held."""
+    names: "The data held is per head of the recipient's population, not Sweden's. Each
+    provider's total "ODA" is held too." `measure` is the question's measure without its
+    ratio, and the total goes unsaid where it is `None` or not held. A party the ratio is
+    also held for as the base's own reads "so it covers South Korea as a recipient, not as a
+    provider"."""
     other: RoleAxis = "origin" if ratio.base_axis == "destination" else "destination"
-    holder, named = f"the {axis_noun(ratio.base_axis)} country", join_labels(list(places))
-    asked = named or f"the {axis_noun(other)} country"
+    holder, asker = axis_noun(ratio.base_axis), axis_noun(other)
     if ratio.per == "person":
-        said = f"The data held is per person in {holder}, not per person in {asked}."
+        base = f"per head of the {holder}'s population"
     elif ratio.per == "area":
-        said = f"The data held is per unit of land area in {holder}, not in {asked}."
+        base = f"per unit of the {holder}'s land area"
     else:
-        base = lower_first_word(ratio.base_label) if ratio.base_label else "total"
-        said = f"The data held is a share of the {base} of {holder}, not of {asked}."
+        total = lower_first_word(ratio.base_label) if ratio.base_label else "total"
+        base = f"a share of the {holder}'s {total}"
+    named = join_labels(list(places))
+    if ratio.named_as_base_held:
+        said = f"The data held is {base}, so it covers {named} as a {holder}, not as a {asker}."
+    else:
+        owner = f"{named}{possessive_suffix(named)}" if named else f"the {asker}'s"
+        said = f"The data held is {base}, not {owner}."
     if ratio.total_held and measure:
-        said += f' Each {axis_noun(other)}\'s total "{measure}" is held too.'
+        said += f' Each {asker}\'s total "{measure}" is held too.'
+    return said
+
+
+def unfiltered_sentence(ratio: UnfilteredRatio, *, parties: str, measure: str | None) -> str:
+    """What is held in place of a ratio asked over a filter no such ratio carries: 'No figure
+    per person is held by sector. Total "health ODA" from Sweden is held.' `parties` is the
+    question's places with their directions, and the total goes unsaid where `measure` is
+    `None` or it is not held."""
+    figure = "figure per person" if ratio.per == "person" else "figure per unit of land area"
+    if ratio.dimensions:
+        said = f"No {figure} is held by {join_labels(list(ratio.dimensions))}."
+    else:
+        quoted = join_labels([f'"{phrase}"' for phrase in ratio.phrases])
+        said = f"No {figure} is held for {quoted}."
+    if ratio.total_held and measure:
+        said += f' Total "{measure}"{parties} is held.'
     return said
 
 
@@ -1088,7 +1129,7 @@ def no_data_sentence_plan(
       variable (`composed_variable_outcome`), whose phrase the envelope reframes.
       Other flagged matches and a ``nearest_real`` entry say that data exists for the reading.
     - With no match, return the bare phrase, then what is ``held`` in place of the ratio
-      asked (`other_party_sentence`). The bare entity_ambiguous phrase
+      asked (`other_party_sentence`, `unfiltered_sentence`). The bare entity_ambiguous phrase
       marks each ambiguous wording as a slot token, so a client can hang the
       candidate menu on it.
 

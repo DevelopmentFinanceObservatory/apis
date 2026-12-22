@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from scripts.consumer_equality import outcome
+from scripts.consumer_equality import load_register, outcome
 
 _ROW = {
     "member": "ResolvedEntity.ref",
@@ -42,3 +42,20 @@ def test_a_part_row_differs_when_the_sides_have_different_numbers_of_parts(v2: d
 def test_a_part_row_the_v1_side_does_not_hold_is_not_evidenced_on_unpaired_parts() -> None:
     v1 = {"parts": [{"status": "definite", "spec": {"resolved": {}}}]}
     assert outcome(_ROW, v1, _v2(["country/KEN"], ["country/UGA"])) == ("not_evidenced", False)
+
+
+@pytest.mark.parametrize(
+    ("elected", "dataset", "verdict"),
+    [
+        (1, {"id": "spec_a"}, "equal"),
+        (1, None, "different"),
+        # A nearest reading, with none elected, is no reading of the v2 part.
+        (None, None, "not_evidenced"),
+    ],
+)
+def test_a_refused_part_owes_only_the_dataset_it_elected(elected, dataset, verdict) -> None:
+    (row,) = [r for r in load_register() if r["member"] == "Spec.spec_id"]
+    refusal = {"flagged_match": {"spec_id": "spec_a"}, "elected_count": elected}
+    v1 = {"parts": [{"status": "no_data", "no_data": refusal}]}
+    v2 = {"parts": [{"status": "no_data"} | ({"dataset": dataset} if dataset else {})]}
+    assert outcome(row, v1, v2)[0] == verdict
