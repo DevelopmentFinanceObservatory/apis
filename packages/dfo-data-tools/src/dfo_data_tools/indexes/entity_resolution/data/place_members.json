@@ -5,6 +5,11 @@
       "url": null,
       "read": "2026-12-22"
     },
+    "iso_3166_3": {
+      "name": "ISO 3166-3, codes for formerly used names of countries, as Wikipedia lists them",
+      "url": "https://en.wikipedia.org/wiki/ISO_3166-3",
+      "read": "2026-12-22"
+    },
     "m49": {
       "name": "United Nations M49, countries or areas",
       "url": "https://unstats.un.org/unsd/methodology/m49/overview/",
@@ -28,6 +33,11 @@
     "world_bank": {
       "name": "World Bank country API",
       "url": "https://api.worldbank.org/v2/country",
+      "read": "2026-12-22"
+    },
+    "world_bank_history": {
+      "name": "World Bank historical classification by income, fiscal years 1989 to 2027 (OGHIST)",
+      "url": "https://ddh-openapi.worldbank.org/resources/DR0095334/download",
       "read": "2026-12-22"
     }
   },
@@ -59,8 +69,9 @@
     },
     "EastAsiaAndPacificExcludingHighIncome": {
       "name": "East Asia And Pacific Excluding High Income",
-      "sources": ["world_bank"],
-      "members": ["country/CHN", "country/FJI", "country/FSM", "country/IDN", "country/KHM", "country/KIR", "country/LAO", "country/MHL", "country/MMR", "country/MNG", "country/MYS", "country/PHL", "country/PNG", "country/PRK", "country/SLB", "country/THA", "country/TLS", "country/TON", "country/TUV", "country/VNM", "country/VUT", "country/WSM"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ASM", "country/CHN", "country/FJI", "country/FSM", "country/GUM", "country/IDN", "country/KHM", "country/KIR", "country/KOR", "country/LAO", "country/MAC", "country/MHL", "country/MMR", "country/MNG", "country/MNP", "country/MYS", "country/NCL", "country/NRU", "country/PHL", "country/PLW", "country/PNG", "country/PRK", "country/SLB", "country/THA", "country/TLS", "country/TON", "country/TUV", "country/VNM", "country/VUT", "country/WSM"]
     },
     "EasternAfrica": {
       "name": "Eastern Africa",
@@ -79,8 +90,9 @@
     },
     "EuropeAndCentralAsiaExcludingHighIncome": {
       "name": "Europe And Central Asia Excluding High Income",
-      "sources": ["world_bank"],
-      "members": ["country/ALB", "country/ARM", "country/AZE", "country/BIH", "country/BLR", "country/GEO", "country/KAZ", "country/KGZ", "country/MDA", "country/MKD", "country/MNE", "country/SRB", "country/TJK", "country/TKM", "country/TUR", "country/UKR", "country/UZB", "country/XKS"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ALB", "country/ARM", "country/AZE", "country/BGR", "country/BIH", "country/BLR", "country/CYP", "country/CZE", "country/EST", "country/GEO", "country/GIB", "country/GRC", "country/HRV", "country/HUN", "country/IMN", "country/KAZ", "country/KGZ", "country/LTU", "country/LVA", "country/MDA", "country/MKD", "country/MNE", "country/POL", "country/PRT", "country/ROU", "country/RUS", "country/SRB", "country/SVK", "country/SVN", "country/TJK", "country/TKM", "country/TUR", "country/UKR", "country/UZB", "country/XKS"]
     },
     "LatinAmericaAndCaribbean": {
       "name": "Latin America and the Caribbean",
@@ -89,8 +101,9 @@
     },
     "LatinAmericaAndCaribbeanExcludingHighIncome": {
       "name": "Latin America And Caribbean Excluding High Income",
-      "sources": ["world_bank"],
-      "members": ["country/ARG", "country/BLZ", "country/BOL", "country/BRA", "country/COL", "country/CUB", "country/DMA", "country/DOM", "country/ECU", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/JAM", "country/LCA", "country/MEX", "country/NIC", "country/PER", "country/PRY", "country/SLV", "country/SUR", "country/VCT", "country/VEN"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/ANT", "country/ARG", "country/ATG", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/CHL", "country/COL", "country/CRI", "country/CUB", "country/DMA", "country/DOM", "country/ECU", "country/GRD", "country/GTM", "country/GUY", "country/HND", "country/HTI", "country/JAM", "country/KNA", "country/LCA", "country/MEX", "country/NIC", "country/PAN", "country/PER", "country/PRI", "country/PRY", "country/SLV", "country/SUR", "country/TTO", "country/URY", "country/VCT", "country/VEN"]
     },
     "Melanesia": {
       "name": "Melanesia",
@@ -109,8 +122,9 @@
     },
     "MiddleEastNorthAfricaAfghanistanAndPakistanExcludingHighIncome": {
       "name": "Middle East, North Africa, Afghanistan & Pakistan (excluding high income)",
-      "sources": ["world_bank"],
-      "members": ["country/AFG", "country/DJI", "country/DZA", "country/EGY", "country/IRN", "country/IRQ", "country/JOR", "country/LBN", "country/LBY", "country/MAR", "country/PAK", "country/PSE", "country/SYR", "country/TUN", "country/YEM"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/AFG", "country/BHR", "country/DJI", "country/DZA", "country/EGY", "country/IRN", "country/IRQ", "country/JOR", "country/LBN", "country/LBY", "country/MAR", "country/MLT", "country/OMN", "country/PAK", "country/PSE", "country/SAU", "country/SYR", "country/TUN", "country/YEM"]
     },
     "NorthernAfrica": {
       "name": "Northern Africa",
@@ -154,8 +168,9 @@
     },
     "SubSaharanAfricaExcludingHighIncome": {
       "name": "Sub Saharan Africa Excluding High Income",
-      "sources": ["world_bank"],
-      "members": ["country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BWA", "country/CAF", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/CPV", "country/ERI", "country/ETH", "country/GAB", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/KEN", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/NAM", "country/NER", "country/NGA", "country/RWA", "country/SDN", "country/SEN", "country/SLE", "country/SOM", "country/SSD", "country/STP", "country/SWZ", "country/TCD", "country/TGO", "country/TZA", "country/UGA", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BWA", "country/CAF", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/CPV", "country/ERI", "country/ETH", "country/GAB", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/KEN", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYT", "country/NAM", "country/NER", "country/NGA", "country/RWA", "country/SDN", "country/SEN", "country/SLE", "country/SOM", "country/SSD", "country/STP", "country/SWZ", "country/SYC", "country/TCD", "country/TGO", "country/TZA", "country/UGA", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "WesternAfrica": {
       "name": "Western Africa",
@@ -174,18 +189,21 @@
     },
     "WorldBankEastAsiaAndPacificExcludingHighIncome": {
       "name": "East Asia and Pacific, excluding high income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/CHN", "country/FJI", "country/FSM", "country/IDN", "country/KHM", "country/KIR", "country/LAO", "country/MHL", "country/MMR", "country/MNG", "country/MYS", "country/PHL", "country/PNG", "country/PRK", "country/SLB", "country/THA", "country/TLS", "country/TON", "country/TUV", "country/VNM", "country/VUT", "country/WSM"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ASM", "country/CHN", "country/FJI", "country/FSM", "country/GUM", "country/IDN", "country/KHM", "country/KIR", "country/KOR", "country/LAO", "country/MAC", "country/MHL", "country/MMR", "country/MNG", "country/MNP", "country/MYS", "country/NCL", "country/NRU", "country/PHL", "country/PLW", "country/PNG", "country/PRK", "country/SLB", "country/THA", "country/TLS", "country/TON", "country/TUV", "country/VNM", "country/VUT", "country/WSM"]
     },
     "WorldBankEuropeAndCentralAsiaExcludingHighIncome": {
       "name": "Europe and Central Asia, excluding high income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/ALB", "country/ARM", "country/AZE", "country/BIH", "country/BLR", "country/GEO", "country/KAZ", "country/KGZ", "country/MDA", "country/MKD", "country/MNE", "country/SRB", "country/TJK", "country/TKM", "country/TUR", "country/UKR", "country/UZB", "country/XKS"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ALB", "country/ARM", "country/AZE", "country/BGR", "country/BIH", "country/BLR", "country/CYP", "country/CZE", "country/EST", "country/GEO", "country/GIB", "country/GRC", "country/HRV", "country/HUN", "country/IMN", "country/KAZ", "country/KGZ", "country/LTU", "country/LVA", "country/MDA", "country/MKD", "country/MNE", "country/POL", "country/PRT", "country/ROU", "country/RUS", "country/SRB", "country/SVK", "country/SVN", "country/TJK", "country/TKM", "country/TUR", "country/UKR", "country/UZB", "country/XKS"]
     },
     "WorldBankHighIncome": {
       "name": "high income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/ABW", "country/AND", "country/ARE", "country/ASM", "country/ATG", "country/AUS", "country/AUT", "country/BEL", "country/BGR", "country/BHR", "country/BHS", "country/BMU", "country/BRB", "country/BRN", "country/CAN", "country/CHE", "country/CHL", "country/CRI", "country/CUW", "country/CYM", "country/CYP", "country/CZE", "country/DEU", "country/DNK", "country/ESP", "country/EST", "country/FIN", "country/FRA", "country/FRO", "country/GBR", "country/GGY", "country/GIB", "country/GRC", "country/GRL", "country/GUM", "country/GUY", "country/HKG", "country/HRV", "country/HUN", "country/IMN", "country/IRL", "country/ISL", "country/ISR", "country/ITA", "country/JEY", "country/JPN", "country/KNA", "country/KOR", "country/KWT", "country/LIE", "country/LTU", "country/LUX", "country/LVA", "country/MAC", "country/MAF", "country/MCO", "country/MLT", "country/MNP", "country/NCL", "country/NLD", "country/NOR", "country/NRU", "country/NZL", "country/OMN", "country/PAN", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PYF", "country/QAT", "country/ROU", "country/RUS", "country/SAU", "country/SGP", "country/SMR", "country/SVK", "country/SVN", "country/SWE", "country/SXM", "country/SYC", "country/TCA", "country/TTO", "country/URY", "country/USA", "country/VGB", "country/VIR"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["high"],
+      "members": ["country/ABW", "country/AND", "country/ANT", "country/ARE", "country/ARG", "country/ASM", "country/ATG", "country/AUS", "country/AUT", "country/BEL", "country/BGR", "country/BHR", "country/BHS", "country/BMU", "country/BRB", "country/BRN", "country/CAN", "country/CHE", "country/CHL", "country/CRI", "country/CUW", "country/CYM", "country/CYP", "country/CZE", "country/DEU", "country/DNK", "country/ESP", "country/EST", "country/FIN", "country/FRA", "country/FRO", "country/GBR", "country/GGY", "country/GIB", "country/GNQ", "country/GRC", "country/GRL", "country/GUM", "country/GUY", "country/HKG", "country/HRV", "country/HUN", "country/IMN", "country/IRL", "country/ISL", "country/ISR", "country/ITA", "country/JEY", "country/JPN", "country/KNA", "country/KOR", "country/KWT", "country/LIE", "country/LTU", "country/LUX", "country/LVA", "country/MAC", "country/MAF", "country/MCO", "country/MLT", "country/MNP", "country/MUS", "country/MYT", "country/NCL", "country/NLD", "country/NOR", "country/NRU", "country/NZL", "country/OMN", "country/PAN", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PYF", "country/QAT", "country/ROU", "country/RUS", "country/SAU", "country/SGP", "country/SMR", "country/SVK", "country/SVN", "country/SWE", "country/SXM", "country/SYC", "country/TCA", "country/TTO", "country/TWN", "country/URY", "country/USA", "country/VEN", "country/VGB", "country/VIR"]
     },
     "WorldBankIDAOnly": {
       "name": "IDA only (World Bank)",
@@ -199,33 +217,39 @@
     },
     "WorldBankLatinAmericaAndCaribbeanExcludingHighIncome": {
       "name": "Latin America and Caribbean, excluding high income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/ARG", "country/BLZ", "country/BOL", "country/BRA", "country/COL", "country/CUB", "country/DMA", "country/DOM", "country/ECU", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/JAM", "country/LCA", "country/MEX", "country/NIC", "country/PER", "country/PRY", "country/SLV", "country/SUR", "country/VCT", "country/VEN"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/ANT", "country/ARG", "country/ATG", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/CHL", "country/COL", "country/CRI", "country/CUB", "country/DMA", "country/DOM", "country/ECU", "country/GRD", "country/GTM", "country/GUY", "country/HND", "country/HTI", "country/JAM", "country/KNA", "country/LCA", "country/MEX", "country/NIC", "country/PAN", "country/PER", "country/PRI", "country/PRY", "country/SLV", "country/SUR", "country/TTO", "country/URY", "country/VCT", "country/VEN"]
     },
     "WorldBankLowAndMiddleIncome": {
       "name": "low and middle income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/AFG", "country/AGO", "country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BTN", "country/BWA", "country/CAF", "country/CHN", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CUB", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/ERI", "country/ETH", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LBR", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/MAR", "country/MDA", "country/MDG", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLI", "country/MMR", "country/MNE", "country/MNG", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYS", "country/NAM", "country/NER", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PER", "country/PHL", "country/PNG", "country/PRK", "country/PRY", "country/PSE", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SLV", "country/SOM", "country/SRB", "country/SSD", "country/STP", "country/SUR", "country/SWZ", "country/SYR", "country/TCD", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UGA", "country/UKR", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/AFG", "country/AGO", "country/ALB", "country/ANT", "country/ARG", "country/ARM", "country/ASM", "country/ATG", "country/AZE", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/BGR", "country/BHR", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/BTN", "country/BWA", "country/CAF", "country/CHL", "country/CHN", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CRI", "country/CSK", "country/CUB", "country/CYP", "country/CZE", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/ERI", "country/EST", "country/ETH", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIB", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/GRC", "country/GRD", "country/GTM", "country/GUM", "country/GUY", "country/HND", "country/HRV", "country/HTI", "country/HUN", "country/IDN", "country/IMN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/KNA", "country/KOR", "country/LAO", "country/LBN", "country/LBR", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/LTU", "country/LVA", "country/MAC", "country/MAR", "country/MDA", "country/MDG", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLI", "country/MLT", "country/MMR", "country/MNE", "country/MNG", "country/MNP", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYS", "country/MYT", "country/NAM", "country/NCL", "country/NER", "country/NGA", "country/NIC", "country/NPL", "country/NRU", "country/OMN", "country/PAK", "country/PAN", "country/PER", "country/PHL", "country/PLW", "country/PNG", "country/POL", "country/PRI", "country/PRK", "country/PRT", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/RWA", "country/SAU", "country/SCG", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SLV", "country/SOM", "country/SRB", "country/SSD", "country/STP", "country/SUN", "country/SUR", "country/SVK", "country/SVN", "country/SWZ", "country/SYC", "country/SYR", "country/TCD", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TTO", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UGA", "country/UKR", "country/URY", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/YUG", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "WorldBankLowIncome": {
       "name": "low income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/AFG", "country/BDI", "country/BFA", "country/CAF", "country/COD", "country/ERI", "country/ETH", "country/GMB", "country/GNB", "country/LBR", "country/MDG", "country/MLI", "country/MOZ", "country/MWI", "country/NER", "country/PRK", "country/RWA", "country/SDN", "country/SLE", "country/SOM", "country/SSD", "country/SYR", "country/TCD", "country/UGA", "country/YEM"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low"],
+      "members": ["country/AFG", "country/AGO", "country/ALB", "country/ARM", "country/AZE", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/BIH", "country/BTN", "country/CAF", "country/CHN", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/EGY", "country/ERI", "country/ETH", "country/GEO", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/GUY", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/KEN", "country/KGZ", "country/KHM", "country/LAO", "country/LBR", "country/LKA", "country/LSO", "country/MDA", "country/MDG", "country/MDV", "country/MLI", "country/MMR", "country/MNG", "country/MOZ", "country/MRT", "country/MWI", "country/NER", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PNG", "country/PRK", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SOM", "country/SSD", "country/STP", "country/SYR", "country/TCD", "country/TGO", "country/TJK", "country/TKM", "country/TLS", "country/TZA", "country/UGA", "country/UKR", "country/UZB", "country/VNM", "country/YEM", "country/ZMB", "country/ZWE"]
     },
     "WorldBankLowerMiddleIncome": {
       "name": "lower middle income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/AGO", "country/BEN", "country/BGD", "country/BOL", "country/BTN", "country/CIV", "country/CMR", "country/COG", "country/COM", "country/DJI", "country/EGY", "country/GHA", "country/GIN", "country/HND", "country/HTI", "country/IND", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LSO", "country/MAR", "country/MMR", "country/MRT", "country/NAM", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PNG", "country/PSE", "country/SEN", "country/SLB", "country/STP", "country/SWZ", "country/TGO", "country/TJK", "country/TLS", "country/TUN", "country/TZA", "country/UZB", "country/VEN", "country/VUT", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["lower_middle"],
+      "members": ["country/AGO", "country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BEN", "country/BGD", "country/BGR", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BTN", "country/BWA", "country/CHL", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CRI", "country/CUB", "country/CZE", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/EST", "country/FJI", "country/FSM", "country/GEO", "country/GHA", "country/GIN", "country/GNQ", "country/GRD", "country/GTM", "country/GUY", "country/HND", "country/HRV", "country/HTI", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LCA", "country/LKA", "country/LSO", "country/LTU", "country/LVA", "country/MAR", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MMR", "country/MNG", "country/MNP", "country/MRT", "country/MUS", "country/MYS", "country/NAM", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PAN", "country/PER", "country/PHL", "country/PNG", "country/POL", "country/PRK", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/SCG", "country/SDN", "country/SEN", "country/SLB", "country/SLV", "country/SSD", "country/STP", "country/SUR", "country/SVK", "country/SWZ", "country/SYR", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UKR", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "WorldBankMiddleEastNorthAfricaAfghanistanAndPakistanExcludingHighIncome": {
       "name": "Middle East, North Africa, Afghanistan and Pakistan, excluding high income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/AFG", "country/DJI", "country/DZA", "country/EGY", "country/IRN", "country/IRQ", "country/JOR", "country/LBN", "country/LBY", "country/MAR", "country/PAK", "country/PSE", "country/SYR", "country/TUN", "country/YEM"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/AFG", "country/BHR", "country/DJI", "country/DZA", "country/EGY", "country/IRN", "country/IRQ", "country/JOR", "country/LBN", "country/LBY", "country/MAR", "country/MLT", "country/OMN", "country/PAK", "country/PSE", "country/SAU", "country/SYR", "country/TUN", "country/YEM"]
     },
     "WorldBankMiddleIncome": {
       "name": "middle income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/AGO", "country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BEN", "country/BGD", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BTN", "country/BWA", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CUB", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIN", "country/GNQ", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/MAR", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MMR", "country/MNE", "country/MNG", "country/MRT", "country/MUS", "country/MYS", "country/NAM", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PER", "country/PHL", "country/PNG", "country/PRY", "country/PSE", "country/SEN", "country/SLB", "country/SLV", "country/SRB", "country/STP", "country/SUR", "country/SWZ", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UKR", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/AGO", "country/ALB", "country/ANT", "country/ARG", "country/ARM", "country/ASM", "country/ATG", "country/AZE", "country/BEN", "country/BGD", "country/BGR", "country/BHR", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/BTN", "country/BWA", "country/CHL", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CRI", "country/CSK", "country/CUB", "country/CYP", "country/CZE", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/EST", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIB", "country/GIN", "country/GNQ", "country/GRC", "country/GRD", "country/GTM", "country/GUM", "country/GUY", "country/HND", "country/HRV", "country/HTI", "country/HUN", "country/IDN", "country/IMN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/KNA", "country/KOR", "country/LAO", "country/LBN", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/LTU", "country/LVA", "country/MAC", "country/MAR", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLT", "country/MMR", "country/MNE", "country/MNG", "country/MNP", "country/MRT", "country/MUS", "country/MYS", "country/MYT", "country/NAM", "country/NCL", "country/NGA", "country/NIC", "country/NPL", "country/NRU", "country/OMN", "country/PAK", "country/PAN", "country/PER", "country/PHL", "country/PLW", "country/PNG", "country/POL", "country/PRI", "country/PRK", "country/PRT", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/SAU", "country/SCG", "country/SDN", "country/SEN", "country/SLB", "country/SLV", "country/SRB", "country/SSD", "country/STP", "country/SUN", "country/SUR", "country/SVK", "country/SVN", "country/SWZ", "country/SYC", "country/SYR", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TTO", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UKR", "country/URY", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/YUG", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "WorldBankSouthAsia": {
       "name": "South Asia (World Bank)",
@@ -234,13 +258,15 @@
     },
     "WorldBankSubSaharanAfricaExcludingHighIncome": {
       "name": "Sub-Saharan Africa, excluding high income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BWA", "country/CAF", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/CPV", "country/ERI", "country/ETH", "country/GAB", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/KEN", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/NAM", "country/NER", "country/NGA", "country/RWA", "country/SDN", "country/SEN", "country/SLE", "country/SOM", "country/SSD", "country/STP", "country/SWZ", "country/TCD", "country/TGO", "country/TZA", "country/UGA", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BWA", "country/CAF", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/CPV", "country/ERI", "country/ETH", "country/GAB", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/KEN", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYT", "country/NAM", "country/NER", "country/NGA", "country/RWA", "country/SDN", "country/SEN", "country/SLE", "country/SOM", "country/SSD", "country/STP", "country/SWZ", "country/SYC", "country/TCD", "country/TGO", "country/TZA", "country/UGA", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "WorldBankUpperMiddleIncome": {
       "name": "upper middle income (World Bank)",
-      "sources": ["world_bank"],
-      "members": ["country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BIH", "country/BLR", "country/BLZ", "country/BRA", "country/BWA", "country/CHN", "country/COL", "country/CPV", "country/CUB", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GNQ", "country/GRD", "country/GTM", "country/IDN", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/LBY", "country/LCA", "country/LKA", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MNE", "country/MNG", "country/MUS", "country/MYS", "country/PER", "country/PHL", "country/PRY", "country/SLV", "country/SRB", "country/SUR", "country/THA", "country/TKM", "country/TON", "country/TUR", "country/TUV", "country/UKR", "country/VCT", "country/VNM", "country/WSM", "country/XKS", "country/ZAF"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["upper_middle"],
+      "members": ["country/ABW", "country/AGO", "country/ALB", "country/ANT", "country/ARG", "country/ARM", "country/ASM", "country/ATG", "country/AZE", "country/BGR", "country/BHR", "country/BIH", "country/BLR", "country/BLZ", "country/BRA", "country/BRB", "country/BWA", "country/CHL", "country/CHN", "country/COL", "country/CPV", "country/CRI", "country/CSK", "country/CUB", "country/CYP", "country/CZE", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EST", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GIB", "country/GNQ", "country/GRC", "country/GRD", "country/GTM", "country/GUM", "country/GUY", "country/HRV", "country/HUN", "country/IDN", "country/IMN", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KNA", "country/KOR", "country/LBN", "country/LBY", "country/LCA", "country/LKA", "country/LTU", "country/LVA", "country/MAC", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLT", "country/MNE", "country/MNG", "country/MNP", "country/MUS", "country/MYS", "country/MYT", "country/NAM", "country/NCL", "country/NRU", "country/OMN", "country/PAN", "country/PER", "country/PHL", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/SAU", "country/SLV", "country/SRB", "country/SUN", "country/SUR", "country/SVK", "country/SVN", "country/SYC", "country/THA", "country/TKM", "country/TON", "country/TTO", "country/TUN", "country/TUR", "country/TUV", "country/UKR", "country/URY", "country/VCT", "country/VEN", "country/VNM", "country/WSM", "country/XKS", "country/YUG", "country/ZAF"]
     },
     "africa": {
       "name": "Africa",
@@ -251,6 +277,86 @@
       "name": "Asia",
       "sources": ["m49", "resolvekit"],
       "members": ["country/AFG", "country/ARE", "country/ARM", "country/AZE", "country/BGD", "country/BHR", "country/BRN", "country/BTN", "country/CHN", "country/CYP", "country/GEO", "country/HKG", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/ISR", "country/JOR", "country/JPN", "country/KAZ", "country/KGZ", "country/KHM", "country/KOR", "country/KWT", "country/LAO", "country/LBN", "country/LKA", "country/MAC", "country/MDV", "country/MMR", "country/MNG", "country/MYS", "country/NPL", "country/OMN", "country/PAK", "country/PHL", "country/PRK", "country/PSE", "country/QAT", "country/SAU", "country/SGP", "country/SYR", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TUR", "country/TWN", "country/UZB", "country/VNM", "country/YEM"]
+    },
+    "country/AFI": {
+      "name": "French Afars and Issas",
+      "sources": ["iso_3166_3"],
+      "members": ["country/DJI"]
+    },
+    "country/ANT": {
+      "name": "Netherlands Antilles",
+      "sources": ["iso_3166_3"],
+      "members": ["country/BES", "country/CUW", "country/SXM"]
+    },
+    "country/BUR": {
+      "name": "Burma",
+      "sources": ["iso_3166_3"],
+      "members": ["country/MMR"]
+    },
+    "country/BYS": {
+      "name": "Byelorussian SSR",
+      "sources": ["iso_3166_3"],
+      "members": ["country/BLR"]
+    },
+    "country/CSK": {
+      "name": "Czechoslovakia",
+      "sources": ["iso_3166_3"],
+      "members": ["country/CZE", "country/SVK"]
+    },
+    "country/DHY": {
+      "name": "Dahomey",
+      "sources": ["iso_3166_3"],
+      "members": ["country/BEN"]
+    },
+    "country/GEL": {
+      "name": "Gilbert Islands",
+      "sources": ["iso_3166_3"],
+      "members": ["country/KIR"]
+    },
+    "country/HVO": {
+      "name": "Upper Volta",
+      "sources": ["iso_3166_3"],
+      "members": ["country/BFA"]
+    },
+    "country/NHB": {
+      "name": "New Hebrides",
+      "sources": ["iso_3166_3"],
+      "members": ["country/VUT"]
+    },
+    "country/NTZ": {
+      "name": "Neutral Zone",
+      "sources": ["iso_3166_3"],
+      "members": ["country/IRQ", "country/SAU"]
+    },
+    "country/PCI": {
+      "name": "Pacific Islands (Trust Territory)",
+      "sources": ["iso_3166_3"],
+      "members": ["country/FSM", "country/MHL", "country/MNP", "country/PLW"]
+    },
+    "country/RHO": {
+      "name": "Southern Rhodesia",
+      "sources": ["iso_3166_3"],
+      "members": ["country/ZWE"]
+    },
+    "country/SCG": {
+      "name": "Serbia and Montenegro",
+      "sources": ["iso_3166_3"],
+      "members": ["country/MNE", "country/SRB"]
+    },
+    "country/SUN": {
+      "name": "USSR",
+      "sources": ["iso_3166_3"],
+      "members": ["country/ARM", "country/AZE", "country/BLR", "country/EST", "country/GEO", "country/KAZ", "country/KGZ", "country/LTU", "country/LVA", "country/MDA", "country/RUS", "country/TJK", "country/TKM", "country/UKR", "country/UZB"]
+    },
+    "country/TMP": {
+      "name": "East Timor",
+      "sources": ["iso_3166_3"],
+      "members": ["country/TLS"]
+    },
+    "country/ZAR": {
+      "name": "Zaire",
+      "sources": ["iso_3166_3"],
+      "members": ["country/COD"]
     },
     "europe": {
       "name": "Europe",
@@ -309,38 +415,45 @@
     },
     "undata-geo/G00100100": {
       "name": "World: High income",
-      "sources": ["world_bank"],
-      "members": ["country/ABW", "country/AND", "country/ARE", "country/ASM", "country/ATG", "country/AUS", "country/AUT", "country/BEL", "country/BGR", "country/BHR", "country/BHS", "country/BMU", "country/BRB", "country/BRN", "country/CAN", "country/CHE", "country/CHL", "country/CRI", "country/CUW", "country/CYM", "country/CYP", "country/CZE", "country/DEU", "country/DNK", "country/ESP", "country/EST", "country/FIN", "country/FRA", "country/FRO", "country/GBR", "country/GGY", "country/GIB", "country/GRC", "country/GRL", "country/GUM", "country/GUY", "country/HKG", "country/HRV", "country/HUN", "country/IMN", "country/IRL", "country/ISL", "country/ISR", "country/ITA", "country/JEY", "country/JPN", "country/KNA", "country/KOR", "country/KWT", "country/LIE", "country/LTU", "country/LUX", "country/LVA", "country/MAC", "country/MAF", "country/MCO", "country/MLT", "country/MNP", "country/NCL", "country/NLD", "country/NOR", "country/NRU", "country/NZL", "country/OMN", "country/PAN", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PYF", "country/QAT", "country/ROU", "country/RUS", "country/SAU", "country/SGP", "country/SMR", "country/SVK", "country/SVN", "country/SWE", "country/SXM", "country/SYC", "country/TCA", "country/TTO", "country/URY", "country/USA", "country/VGB", "country/VIR"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["high"],
+      "members": ["country/ABW", "country/AND", "country/ANT", "country/ARE", "country/ARG", "country/ASM", "country/ATG", "country/AUS", "country/AUT", "country/BEL", "country/BGR", "country/BHR", "country/BHS", "country/BMU", "country/BRB", "country/BRN", "country/CAN", "country/CHE", "country/CHL", "country/CRI", "country/CUW", "country/CYM", "country/CYP", "country/CZE", "country/DEU", "country/DNK", "country/ESP", "country/EST", "country/FIN", "country/FRA", "country/FRO", "country/GBR", "country/GGY", "country/GIB", "country/GNQ", "country/GRC", "country/GRL", "country/GUM", "country/GUY", "country/HKG", "country/HRV", "country/HUN", "country/IMN", "country/IRL", "country/ISL", "country/ISR", "country/ITA", "country/JEY", "country/JPN", "country/KNA", "country/KOR", "country/KWT", "country/LIE", "country/LTU", "country/LUX", "country/LVA", "country/MAC", "country/MAF", "country/MCO", "country/MLT", "country/MNP", "country/MUS", "country/MYT", "country/NCL", "country/NLD", "country/NOR", "country/NRU", "country/NZL", "country/OMN", "country/PAN", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PYF", "country/QAT", "country/ROU", "country/RUS", "country/SAU", "country/SGP", "country/SMR", "country/SVK", "country/SVN", "country/SWE", "country/SXM", "country/SYC", "country/TCA", "country/TTO", "country/TWN", "country/URY", "country/USA", "country/VEN", "country/VGB", "country/VIR"]
     },
     "undata-geo/G00100200": {
       "name": "World: Low and middle income",
-      "sources": ["world_bank"],
-      "members": ["country/AFG", "country/AGO", "country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BTN", "country/BWA", "country/CAF", "country/CHN", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CUB", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/ERI", "country/ETH", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LBR", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/MAR", "country/MDA", "country/MDG", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLI", "country/MMR", "country/MNE", "country/MNG", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYS", "country/NAM", "country/NER", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PER", "country/PHL", "country/PNG", "country/PRK", "country/PRY", "country/PSE", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SLV", "country/SOM", "country/SRB", "country/SSD", "country/STP", "country/SUR", "country/SWZ", "country/SYR", "country/TCD", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UGA", "country/UKR", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/AFG", "country/AGO", "country/ALB", "country/ANT", "country/ARG", "country/ARM", "country/ASM", "country/ATG", "country/AZE", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/BGR", "country/BHR", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/BTN", "country/BWA", "country/CAF", "country/CHL", "country/CHN", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CRI", "country/CSK", "country/CUB", "country/CYP", "country/CZE", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/ERI", "country/EST", "country/ETH", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIB", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/GRC", "country/GRD", "country/GTM", "country/GUM", "country/GUY", "country/HND", "country/HRV", "country/HTI", "country/HUN", "country/IDN", "country/IMN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/KNA", "country/KOR", "country/LAO", "country/LBN", "country/LBR", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/LTU", "country/LVA", "country/MAC", "country/MAR", "country/MDA", "country/MDG", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLI", "country/MLT", "country/MMR", "country/MNE", "country/MNG", "country/MNP", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYS", "country/MYT", "country/NAM", "country/NCL", "country/NER", "country/NGA", "country/NIC", "country/NPL", "country/NRU", "country/OMN", "country/PAK", "country/PAN", "country/PER", "country/PHL", "country/PLW", "country/PNG", "country/POL", "country/PRI", "country/PRK", "country/PRT", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/RWA", "country/SAU", "country/SCG", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SLV", "country/SOM", "country/SRB", "country/SSD", "country/STP", "country/SUN", "country/SUR", "country/SVK", "country/SVN", "country/SWZ", "country/SYC", "country/SYR", "country/TCD", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TTO", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UGA", "country/UKR", "country/URY", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/YUG", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "undata-geo/G00100300": {
       "name": "World: Middle income",
-      "sources": ["world_bank"],
-      "members": ["country/AGO", "country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BEN", "country/BGD", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BTN", "country/BWA", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CUB", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIN", "country/GNQ", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/MAR", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MMR", "country/MNE", "country/MNG", "country/MRT", "country/MUS", "country/MYS", "country/NAM", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PER", "country/PHL", "country/PNG", "country/PRY", "country/PSE", "country/SEN", "country/SLB", "country/SLV", "country/SRB", "country/STP", "country/SUR", "country/SWZ", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UKR", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/AGO", "country/ALB", "country/ANT", "country/ARG", "country/ARM", "country/ASM", "country/ATG", "country/AZE", "country/BEN", "country/BGD", "country/BGR", "country/BHR", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/BTN", "country/BWA", "country/CHL", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CRI", "country/CSK", "country/CUB", "country/CYP", "country/CZE", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/EST", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GHA", "country/GIB", "country/GIN", "country/GNQ", "country/GRC", "country/GRD", "country/GTM", "country/GUM", "country/GUY", "country/HND", "country/HRV", "country/HTI", "country/HUN", "country/IDN", "country/IMN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/KNA", "country/KOR", "country/LAO", "country/LBN", "country/LBY", "country/LCA", "country/LKA", "country/LSO", "country/LTU", "country/LVA", "country/MAC", "country/MAR", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLT", "country/MMR", "country/MNE", "country/MNG", "country/MNP", "country/MRT", "country/MUS", "country/MYS", "country/MYT", "country/NAM", "country/NCL", "country/NGA", "country/NIC", "country/NPL", "country/NRU", "country/OMN", "country/PAK", "country/PAN", "country/PER", "country/PHL", "country/PLW", "country/PNG", "country/POL", "country/PRI", "country/PRK", "country/PRT", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/SAU", "country/SCG", "country/SDN", "country/SEN", "country/SLB", "country/SLV", "country/SRB", "country/SSD", "country/STP", "country/SUN", "country/SUR", "country/SVK", "country/SVN", "country/SWZ", "country/SYC", "country/SYR", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TTO", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UKR", "country/URY", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/YUG", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "undata-geo/G00100400": {
       "name": "World: Upper-middle income",
-      "sources": ["world_bank"],
-      "members": ["country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BIH", "country/BLR", "country/BLZ", "country/BRA", "country/BWA", "country/CHN", "country/COL", "country/CPV", "country/CUB", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GNQ", "country/GRD", "country/GTM", "country/IDN", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/LBY", "country/LCA", "country/LKA", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MNE", "country/MNG", "country/MUS", "country/MYS", "country/PER", "country/PHL", "country/PRY", "country/SLV", "country/SRB", "country/SUR", "country/THA", "country/TKM", "country/TON", "country/TUR", "country/TUV", "country/UKR", "country/VCT", "country/VNM", "country/WSM", "country/XKS", "country/ZAF"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["upper_middle"],
+      "members": ["country/ABW", "country/AGO", "country/ALB", "country/ANT", "country/ARG", "country/ARM", "country/ASM", "country/ATG", "country/AZE", "country/BGR", "country/BHR", "country/BIH", "country/BLR", "country/BLZ", "country/BRA", "country/BRB", "country/BWA", "country/CHL", "country/CHN", "country/COL", "country/CPV", "country/CRI", "country/CSK", "country/CUB", "country/CYP", "country/CZE", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EST", "country/FJI", "country/FSM", "country/GAB", "country/GEO", "country/GIB", "country/GNQ", "country/GRC", "country/GRD", "country/GTM", "country/GUM", "country/GUY", "country/HRV", "country/HUN", "country/IDN", "country/IMN", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KNA", "country/KOR", "country/LBN", "country/LBY", "country/LCA", "country/LKA", "country/LTU", "country/LVA", "country/MAC", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MLT", "country/MNE", "country/MNG", "country/MNP", "country/MUS", "country/MYS", "country/MYT", "country/NAM", "country/NCL", "country/NRU", "country/OMN", "country/PAN", "country/PER", "country/PHL", "country/PLW", "country/POL", "country/PRI", "country/PRT", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/SAU", "country/SLV", "country/SRB", "country/SUN", "country/SUR", "country/SVK", "country/SVN", "country/SYC", "country/THA", "country/TKM", "country/TON", "country/TTO", "country/TUN", "country/TUR", "country/TUV", "country/UKR", "country/URY", "country/VCT", "country/VEN", "country/VNM", "country/WSM", "country/XKS", "country/YUG", "country/ZAF"]
     },
     "undata-geo/G00100500": {
       "name": "World: Lower-middle income",
-      "sources": ["world_bank"],
-      "members": ["country/AGO", "country/BEN", "country/BGD", "country/BOL", "country/BTN", "country/CIV", "country/CMR", "country/COG", "country/COM", "country/DJI", "country/EGY", "country/GHA", "country/GIN", "country/HND", "country/HTI", "country/IND", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LSO", "country/MAR", "country/MMR", "country/MRT", "country/NAM", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PNG", "country/PSE", "country/SEN", "country/SLB", "country/STP", "country/SWZ", "country/TGO", "country/TJK", "country/TLS", "country/TUN", "country/TZA", "country/UZB", "country/VEN", "country/VUT", "country/ZMB", "country/ZWE"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["lower_middle"],
+      "members": ["country/AGO", "country/ALB", "country/ARG", "country/ARM", "country/AZE", "country/BEN", "country/BGD", "country/BGR", "country/BIH", "country/BLR", "country/BLZ", "country/BOL", "country/BRA", "country/BTN", "country/BWA", "country/CHL", "country/CHN", "country/CIV", "country/CMR", "country/COG", "country/COL", "country/COM", "country/CPV", "country/CRI", "country/CUB", "country/CZE", "country/DJI", "country/DMA", "country/DOM", "country/DZA", "country/ECU", "country/EGY", "country/EST", "country/FJI", "country/FSM", "country/GEO", "country/GHA", "country/GIN", "country/GNQ", "country/GRD", "country/GTM", "country/GUY", "country/HND", "country/HRV", "country/HTI", "country/IDN", "country/IND", "country/IRN", "country/IRQ", "country/JAM", "country/JOR", "country/KAZ", "country/KEN", "country/KGZ", "country/KHM", "country/KIR", "country/LAO", "country/LBN", "country/LCA", "country/LKA", "country/LSO", "country/LTU", "country/LVA", "country/MAR", "country/MDA", "country/MDV", "country/MEX", "country/MHL", "country/MKD", "country/MMR", "country/MNG", "country/MNP", "country/MRT", "country/MUS", "country/MYS", "country/NAM", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PAN", "country/PER", "country/PHL", "country/PNG", "country/POL", "country/PRK", "country/PRY", "country/PSE", "country/ROU", "country/RUS", "country/SCG", "country/SDN", "country/SEN", "country/SLB", "country/SLV", "country/SSD", "country/STP", "country/SUR", "country/SVK", "country/SWZ", "country/SYR", "country/TGO", "country/THA", "country/TJK", "country/TKM", "country/TLS", "country/TON", "country/TUN", "country/TUR", "country/TUV", "country/TZA", "country/UKR", "country/UZB", "country/VCT", "country/VEN", "country/VNM", "country/VUT", "country/WSM", "country/XKS", "country/YEM", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "undata-geo/G00100600": {
       "name": "World: Low income",
-      "sources": ["world_bank"],
-      "members": ["country/AFG", "country/BDI", "country/BFA", "country/CAF", "country/COD", "country/ERI", "country/ETH", "country/GMB", "country/GNB", "country/LBR", "country/MDG", "country/MLI", "country/MOZ", "country/MWI", "country/NER", "country/PRK", "country/RWA", "country/SDN", "country/SLE", "country/SOM", "country/SSD", "country/SYR", "country/TCD", "country/UGA", "country/YEM"]
+      "sources": ["world_bank", "world_bank_history"],
+      "income_levels": ["low"],
+      "members": ["country/AFG", "country/AGO", "country/ALB", "country/ARM", "country/AZE", "country/BDI", "country/BEN", "country/BFA", "country/BGD", "country/BIH", "country/BTN", "country/CAF", "country/CHN", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/EGY", "country/ERI", "country/ETH", "country/GEO", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/GUY", "country/HND", "country/HTI", "country/IDN", "country/IND", "country/KEN", "country/KGZ", "country/KHM", "country/LAO", "country/LBR", "country/LKA", "country/LSO", "country/MDA", "country/MDG", "country/MDV", "country/MLI", "country/MMR", "country/MNG", "country/MOZ", "country/MRT", "country/MWI", "country/NER", "country/NGA", "country/NIC", "country/NPL", "country/PAK", "country/PNG", "country/PRK", "country/RWA", "country/SDN", "country/SEN", "country/SLB", "country/SLE", "country/SOM", "country/SSD", "country/STP", "country/SYR", "country/TCD", "country/TGO", "country/TJK", "country/TKM", "country/TLS", "country/TZA", "country/UGA", "country/UKR", "country/UZB", "country/VNM", "country/YEM", "country/ZMB", "country/ZWE"]
     },
     "undata-geo/G00101200": {
       "name": "Africa: Low and middle income",
-      "sources": ["who", "world_bank"],
-      "members": ["country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BWA", "country/CAF", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/CPV", "country/DZA", "country/ERI", "country/ETH", "country/GAB", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/KEN", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/NAM", "country/NER", "country/NGA", "country/RWA", "country/SEN", "country/SLE", "country/SSD", "country/STP", "country/SWZ", "country/TCD", "country/TGO", "country/TZA", "country/UGA", "country/ZAF", "country/ZMB", "country/ZWE"]
+      "sources": ["who", "world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/AGO", "country/BDI", "country/BEN", "country/BFA", "country/BWA", "country/CAF", "country/CIV", "country/CMR", "country/COD", "country/COG", "country/COM", "country/CPV", "country/DZA", "country/ERI", "country/ETH", "country/GAB", "country/GHA", "country/GIN", "country/GMB", "country/GNB", "country/GNQ", "country/KEN", "country/LBR", "country/LSO", "country/MDG", "country/MLI", "country/MOZ", "country/MRT", "country/MUS", "country/MWI", "country/MYT", "country/NAM", "country/NER", "country/NGA", "country/RWA", "country/SEN", "country/SLE", "country/SSD", "country/STP", "country/SWZ", "country/SYC", "country/TCD", "country/TGO", "country/TZA", "country/UGA", "country/ZAF", "country/ZMB", "country/ZWE"]
     },
     "undata-geo/G00103000": {
       "name": "Northern Africa and Western Asia",
@@ -364,8 +477,9 @@
     },
     "undata-geo/G00121200": {
       "name": "Eastern Mediterranean: Low and middle income countries",
-      "sources": ["who", "world_bank"],
-      "members": ["country/AFG", "country/DJI", "country/EGY", "country/IRN", "country/IRQ", "country/JOR", "country/LBN", "country/LBY", "country/MAR", "country/PAK", "country/PSE", "country/SDN", "country/SOM", "country/SYR", "country/TUN", "country/YEM"]
+      "sources": ["who", "world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/AFG", "country/BHR", "country/DJI", "country/EGY", "country/IRN", "country/IRQ", "country/JOR", "country/LBN", "country/LBY", "country/MAR", "country/OMN", "country/PAK", "country/PSE", "country/SAU", "country/SDN", "country/SOM", "country/SYR", "country/TUN", "country/YEM"]
     },
     "undata-geo/G00122000": {
       "name": "Eastern and South-eastern Asia",
@@ -374,7 +488,8 @@
     },
     "undata-geo/G00124200": {
       "name": "South-eastern Asia: Low and middle income",
-      "sources": ["who", "world_bank"],
+      "sources": ["who", "world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
       "members": ["country/BGD", "country/BTN", "country/IND", "country/LKA", "country/MDV", "country/MMR", "country/NPL", "country/PRK", "country/THA", "country/TLS"]
     },
     "undata-geo/G00126000": {
@@ -389,8 +504,9 @@
     },
     "undata-geo/G00134200": {
       "name": "Americas: Low and middle income",
-      "sources": ["who", "world_bank"],
-      "members": ["country/ARG", "country/BLZ", "country/BOL", "country/BRA", "country/COL", "country/CUB", "country/DMA", "country/DOM", "country/ECU", "country/GRD", "country/GTM", "country/HND", "country/HTI", "country/JAM", "country/LCA", "country/MEX", "country/NIC", "country/PER", "country/PRY", "country/SLV", "country/SUR", "country/VCT", "country/VEN"]
+      "sources": ["who", "world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ABW", "country/ARG", "country/ATG", "country/BLZ", "country/BOL", "country/BRA", "country/BRB", "country/CHL", "country/COL", "country/CRI", "country/CUB", "country/DMA", "country/DOM", "country/ECU", "country/GRD", "country/GTM", "country/GUY", "country/HND", "country/HTI", "country/JAM", "country/KNA", "country/LCA", "country/MEX", "country/NIC", "country/PAN", "country/PER", "country/PRI", "country/PRY", "country/SLV", "country/SUR", "country/TTO", "country/URY", "country/VCT", "country/VEN"]
     },
     "undata-geo/G00136000": {
       "name": "Northern America",
@@ -409,8 +525,9 @@
     },
     "undata-geo/G00160200": {
       "name": "Western Pacific: Low and middle income",
-      "sources": ["who", "world_bank"],
-      "members": ["country/CHN", "country/FJI", "country/FSM", "country/IDN", "country/KHM", "country/KIR", "country/LAO", "country/MHL", "country/MNG", "country/MYS", "country/PHL", "country/PNG", "country/SLB", "country/TON", "country/TUV", "country/VNM", "country/VUT", "country/WSM"]
+      "sources": ["who", "world_bank", "world_bank_history"],
+      "income_levels": ["low", "lower_middle", "upper_middle"],
+      "members": ["country/ASM", "country/CHN", "country/FJI", "country/FSM", "country/GUM", "country/IDN", "country/KHM", "country/KIR", "country/KOR", "country/LAO", "country/MHL", "country/MNG", "country/MNP", "country/MYS", "country/NCL", "country/NRU", "country/PHL", "country/PLW", "country/PNG", "country/SLB", "country/TON", "country/TUV", "country/VNM", "country/VUT", "country/WSM"]
     },
     "undata-geo/G00163000": {
       "name": "Central Asia and Southern Asia",
@@ -530,7 +647,7 @@
     "undata-geo/G00500470": {
       "name": "Organization of the Petroleum Exporting Countries (OPEC)",
       "sources": ["resolvekit"],
-      "members": ["country/COG", "country/DZA", "country/GAB", "country/GNQ", "country/IRN", "country/IRQ", "country/KWT", "country/LBY", "country/NGA", "country/SAU", "country/VEN"]
+      "members": ["country/AGO", "country/ARE", "country/COG", "country/DZA", "country/GAB", "country/GNQ", "country/IRN", "country/IRQ", "country/KWT", "country/LBY", "country/NGA", "country/SAU", "country/VEN"]
     },
     "undata-geo/G00500540": {
       "name": "Southern Common Market (MERCOSUR)",
@@ -574,9 +691,53 @@
     }
   },
   "parts": {
+    "country/ATN": {
+      "name": "Dronning Maud Land",
+      "in": "country/ATA"
+    },
+    "country/CTE": {
+      "name": "Canton and Enderbury Islands",
+      "in": "country/KIR"
+    },
+    "country/DDR": {
+      "name": "German Democratic Republic",
+      "in": "country/DEU"
+    },
     "country/FXX": {
       "name": "Metropolitan France",
       "in": "country/FRA"
+    },
+    "country/JTN": {
+      "name": "Johnston Island",
+      "in": "country/UMI"
+    },
+    "country/MID": {
+      "name": "Midway Islands",
+      "in": "country/UMI"
+    },
+    "country/PCZ": {
+      "name": "Panama Canal Zone",
+      "in": "country/PAN"
+    },
+    "country/PUS": {
+      "name": "United States Miscellaneous Pacific Islands",
+      "in": "country/UMI"
+    },
+    "country/SKM": {
+      "name": "Sikkim",
+      "in": "country/IND"
+    },
+    "country/VDR": {
+      "name": "Democratic Republic of Viet-Nam",
+      "in": "country/VNM"
+    },
+    "country/WAK": {
+      "name": "Wake Island",
+      "in": "country/UMI"
+    },
+    "country/YMD": {
+      "name": "Democratic Yemen",
+      "in": "country/YEM"
     },
     "undata-geo/G00000160": {
       "name": "Ascension",
@@ -625,6 +786,12 @@
     "undata-geo/G00800420": {
       "name": "Iraq (Kurdistan Region)",
       "in": "country/IRQ"
+    }
+  },
+  "countries": {
+    "country/ATA": {
+      "name": "Antarctica",
+      "sources": ["m49"]
     }
   }
 }

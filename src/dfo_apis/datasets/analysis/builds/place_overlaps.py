@@ -4,17 +4,22 @@ Two places overlap when a country is inside both, or when one is inside the othe
 
 - A region or a group has the countries its list declares
   (`dfo_data_tools.indexes.entity_resolution.pack.place_members`), and Earth has every place.
-- A country is itself.
-- A place inside a country, such as a province, is inside every place its `containedInPlace` arcs
-  lead to, up to the country.
+  Two income groups with no level in common, such as low and high income, share no country.
+- A country is itself. Beside a region or a group that does not list it, it is also inside every
+  place its `containedInPlace` arcs lead to.
+- A place inside a country, such as a province, is inside every place its arcs lead to, up to the
+  country.
 
-A place none of these describes has no known members. It overlaps every place it shares no level
-with (`dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`), since nothing says otherwise.
+A place none of these describes has no known members, and nor does a `country/` code no continent
+lists, such as `country/SDN736`. Such a code overlaps every other place, and any other such place overlaps
+each one it shares no level with (`dfo_analysis_engine.vocabulary.place_type.PLACE_LEVELS`), since
+nothing says otherwise. Two places in one country with no shared level and no arc between them may
+overlap too.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 
 from dfo_analysis_engine.kernel.memberships import PlaceOverlap
@@ -36,49 +41,77 @@ class PlaceOverlaps:
     deadline: float | None = None
     _arcs: dict[str, tuple[str, ...]] = field(default_factory=dict, init=False)
 
-    def __call__(self, places: Collection[str]) -> PlaceOverlap | None:
-        """Two of `places` that overlap, a pair known to share a place before one that may.
+    def __call__(self, places: Collection[str]) -> Iterator[PlaceOverlap]:
+        """Every two of `places` that overlap, each pair known to share a place before any that
+        may.
 
         Raises:
             GraphReadError: The types or the containing places cannot be read.
         """
         refs = sorted(set(places))
         if len(refs) < 2:
-            return None
+            return
         if EARTH in refs:
-            inside = next(ref for ref in refs if ref != EARTH)
-            return PlaceOverlap(places=(EARTH, inside), shared=inside)
-        countries, parts = _declared(refs)
+            refs.remove(EARTH)
+            for ref in refs:
+                yield PlaceOverlap(places=(EARTH, ref), shared=ref)
+            if len(refs) < 2:
+                return
+        lists = _declared(refs)
         types = self._types(refs)
-        if not (countries or parts) and at_one_level(
+        if not (lists.regions or lists.parts or lists.unlisted) and at_one_level(
             set(types.values()), place_count=lambda: len(refs)
         ):
-            return None
-        holders: dict[str, str] = {}
+            return
+        met: set[tuple[str, str]] = set()
+
+        def new(one: str, other: str) -> bool:
+            pair = (one, other) if one < other else (other, one)
+            if one == other or pair in met:
+                return False
+            met.add(pair)
+            return True
+
+        holders: dict[str, list[str]] = {}
         for ref in refs:
             for country in sorted(
-                countries.get(ref) or ({ref} if _is_country(ref) and ref not in parts else ())
+                lists.regions.get(ref) or ({ref} & (lists.countries | lists.unlisted))
             ):
-                holder = holders.setdefault(country, ref)
-                if holder != ref:
-                    return PlaceOverlap(places=(holder, ref), shared=country)
-        rest = [
-            ref for ref in refs if ref not in countries and (ref in parts or not _is_country(ref))
-        ]
-        containers = self._containers(rest, parts)
+                for holder in holders.setdefault(country, []):
+                    if not lists.apart(holder, ref) and new(holder, ref):
+                        yield PlaceOverlap(places=(holder, ref), shared=country)
+                holders[country].append(ref)
+        rest = [ref for ref in refs if ref not in lists.regions and ref not in lists.countries]
+        containers = self._containers(rest, lists.parts)
+        named = set(refs)
         for ref in rest:
             for container in sorted(containers[ref]):
-                holder = container if container in refs else holders.get(container)
-                if holder is not None:
-                    return PlaceOverlap(places=(holder, ref), shared=ref)
+                direct = [container] if container in named else []
+                for holder in (*direct, *holders.get(container, ())):
+                    if new(holder, ref):
+                        yield PlaceOverlap(places=(holder, ref), shared=ref)
+        # A country's own arcs can put it in a group no list has, or one whose list lacks it.
+        groups = [ref for ref in rest if not any(map(_is_country, containers[ref]))]
+        unsure = [
+            ref
+            for ref in sorted(lists.countries)
+            if groups or any(ref not in held for held in lists.regions.values())
+        ]
+        for ref, above in self._containers(unsure, {}).items():
+            for container in sorted(above & named):
+                if new(container, ref):
+                    yield PlaceOverlap(places=(container, ref), shared=ref)
+        inside = {ref: set(filter(_is_country, containers[ref])) for ref in rest}
+        levels = {ref: levels_of(types[ref]) & PLACE_LEVELS for ref in refs}
         for ref in rest:
-            if any(map(_is_country, containers[ref])):
-                continue
-            levels = levels_of(types[ref]) & PLACE_LEVELS
+            unlisted = ref in lists.unlisted
             for other in refs:
-                if other != ref and not levels & levels_of(types[other]):
-                    return PlaceOverlap(places=(ref, other), shared=None)
-        return None
+                if levels[ref] & levels[other] and not unlisted:
+                    continue
+                if inside[ref] and not unlisted and not inside[ref] & inside.get(other, set()):
+                    continue
+                if new(ref, other):
+                    yield PlaceOverlap(places=(ref, other), shared=None)
 
     def _types(self, refs: list[str]) -> dict[str, str]:
         """The type cell of each of `refs`, as a `{role}_type` column has it."""
@@ -114,10 +147,22 @@ class PlaceOverlaps:
         return {ref: frozenset(_above(ref, self._arcs)) for ref in refs}
 
 
-def _declared(refs: Iterable[str]) -> tuple[dict[str, frozenset[str]], Mapping[str, str]]:
-    """The countries of each of `refs` a list declares, and the place each part of a country is
-    in, empty when `refs` have no part. The policy is imported here, since building it loads
-    resolvekit."""
+@dataclass(frozen=True, slots=True)
+class _Lists:
+    """What the declared lists say of some places: the countries of each region, the places that
+    are countries themselves, the `country/` codes no list has, the place each part of a country
+    is in, empty when the places have no part, and whether two regions are known to share none. A
+    former state is among its own countries, since a group can list it."""
+
+    regions: Mapping[str, frozenset[str]]
+    countries: frozenset[str]
+    unlisted: frozenset[str]
+    parts: Mapping[str, str]
+    apart: Callable[[str, str], bool]
+
+
+def _declared(refs: Collection[str]) -> _Lists:
+    """The policy is imported here, since building it loads resolvekit."""
     from dfo_data_tools.indexes.entity_resolution.pack.place_members import (
         declared_countries,
         place_members,
@@ -125,12 +170,22 @@ def _declared(refs: Iterable[str]) -> tuple[dict[str, frozenset[str]], Mapping[s
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     policy = shared_membership_policy()
-    refs = list(refs)
+    known = place_members()
     found = {ref: declared_countries(policy, ref) for ref in refs}
-    parts = place_members().parts
-    return (
-        {ref: countries for ref, countries in found.items() if countries is not None},
-        parts if any(ref in parts for ref in refs) else {},
+    regions = {
+        ref: countries | {ref} if _is_country(ref) else countries
+        for ref, countries in found.items()
+        if countries is not None
+    }
+    codes = {
+        ref for ref in refs if _is_country(ref) and ref not in regions and ref not in known.parts
+    }
+    return _Lists(
+        regions=regions,
+        countries=frozenset(codes & known.countries),
+        unlisted=frozenset(codes - known.countries),
+        parts=known.parts if any(ref in known.parts for ref in refs) else {},
+        apart=known.apart_by_income,
     )
 
 

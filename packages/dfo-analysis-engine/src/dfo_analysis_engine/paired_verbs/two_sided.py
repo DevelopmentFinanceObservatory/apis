@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, Self, cast
 
@@ -268,6 +268,10 @@ class SideSums:
         )
 
 
+type SummedRows = Callable[[Side, pa.Table, tuple[str, ...]], None]
+"""Told the rows one side sums and the columns it sums them by, before it does."""
+
+
 def sum_side(
     frame: Frame,
     *,
@@ -277,6 +281,7 @@ def sum_side(
     pinned_unit: UnitCell | None,
     numerator_by: Sequence[str] = (),
     memberships: Memberships | None = None,
+    summed: SummedRows | None = None,
 ) -> SideSums:
     """Narrow `frame` to `entity`'s rows, resolve unit/facets over
     exactly that slice, then sum (`sums.summed_total`) every remaining row sharing
@@ -328,6 +333,8 @@ def sum_side(
     exclusions = combine_exclusions(party_exclusions, exclusions)
     if memberships is not None:
         require_places_apart(table, keys=(*by, TIME_PERIOD_COLUMN), overlapping=memberships.places)
+    if summed is not None:
+        summed(side, table, (*by, TIME_PERIOD_COLUMN))
 
     # Groups come in order of their first row, so keys are numbered in order
     # of their first row and each key's periods follow in order of theirs.
@@ -556,6 +563,25 @@ def split_keys(
     for key in numerator_keys:
         (paired if pooled or key in held else unmatched).append(key)
     return paired, unmatched
+
+
+def totals_only_one_side_keeps(
+    keys: Iterable[Key],
+    by: Sequence[str],
+    exclusions: Exclusions,
+    columns: Sequence[str],
+) -> tuple[str, ...]:
+    """The group totals among the parties of `keys`, grouped by `by`, that the other side left
+    out of the role of `columns` in the same place, by the `exclusions` of that side."""
+    left_out = {
+        (column, party)
+        for record in exclusions.records
+        if record.reason == "party_total"
+        for column in record.entities
+        for party in record.parties or ()
+    }
+    held = {pair for key in keys for pair in zip(columns, key, strict=True)}
+    return tuple(sorted({party for _, party in left_out & held}))
 
 
 def key_sample(keys: Iterable[Key], columns: Sequence[str]) -> tuple[KeyPairs, ...]:

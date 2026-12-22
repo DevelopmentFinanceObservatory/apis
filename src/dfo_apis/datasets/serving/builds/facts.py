@@ -101,6 +101,7 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 PREVIEW_ROWS = 50
 
@@ -181,12 +182,15 @@ def read_containers(
     """The places each of `refs` is directly inside (`EnrichmentLookup.containers`).
 
     Raises:
-        GraphReadError: As `read_entity_fields`.
+        GraphReadError: As `read_entity_fields`, or a containing place has no id in the answer.
     """
     try:
-        return enrichment.containers(refs, deadline=deadline)
+        found = enrichment.containers(refs, deadline=deadline)
     except GraphCapExceededError as exc:
         raise GraphReadError(f"the containment read of {len(refs)} places: {exc}") from exc
+    if unresolved := sorted(ref for ref, held in found.items() if UNRESOLVED_NODE in held):
+        raise GraphReadError(f"a place that includes {unresolved[0]} came back with no id")
+    return found
 
 
 def preview_rows(

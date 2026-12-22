@@ -8,7 +8,8 @@ settles it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
@@ -145,18 +146,93 @@ _DETAILS: Mapping[RefusalCode, str] = {
 }
 
 
+type Labels = Callable[[Collection[str]], Mapping[str, str]]
+"""The name of each place or party asked for that has one, by its id."""
+
+# The entries of a refusal's `fix` that name places or parties.
+_REF_KEYS = (
+    "amounts_of",
+    "counted_beside",
+    "example_members",
+    "places",
+    "shared_member",
+    "total",
+    "totals_left_out",
+)
+# Encloses an id in a detail until its name is put beside it.
+_MARK = "\x00"
+
+
+def _no_labels(_refs: Collection[str]) -> Mapping[str, str]:
+    return {}
+
+
 def step_refusal_detail(
-    refused: AnalysisRefused, definition: Mapping[str, Any], *, lines: Mapping[str, Lines]
+    refused: AnalysisRefused,
+    definition: Mapping[str, Any],
+    *,
+    lines: Mapping[str, Lines],
+    labels: Labels = _no_labels,
 ) -> str:
     """What the step of `definition` that raised `refused` found, and a change to the definition
     that settles it. `lines` are the lines of the definition's inputs by name, which say the
-    columns a step can filter on."""
-    refusal = refused.refusal
-    step = _step_words(refused.verb, definition)
+    columns a step can filter on. A place or party has its name from `labels` with its id after
+    it, since a filter step reads the id, and its name alone from then on."""
+    refusal = _marked(refused.refusal)
+    return _named(_step_detail(refusal, refused.verb, definition, lines=lines), labels)
+
+
+def levels_mixed_detail(
+    refusal: Refusal,
+    *,
+    verb: str | None,
+    lines: Mapping[str, Lines],
+    labels: Labels = _no_labels,
+) -> str:
+    """What a `place_levels_mixed` refusal of `verb` found, and the change that settles it, with
+    names as `step_refusal_detail` gives them."""
+    return _named(_levels_mixed(_marked(refusal), verb=verb, lines=lines), labels)
+
+
+def _marked(refusal: Refusal) -> Refusal:
+    """`refusal` with a mark on each side of every id its `fix` names."""
+
+    def marked(value: Any) -> Any:
+        if isinstance(value, str):
+            return f"{_MARK}{value}{_MARK}"
+        return [marked(ref) for ref in value] if isinstance(value, Sequence) else value
+
+    fix = {key: marked(value) if key in _REF_KEYS else value for key, value in refusal.fix.items()}
+    return replace(refusal, fix=fix)
+
+
+def _named(detail: str, labels: Labels) -> str:
+    """`detail` with a name for each marked id that has one."""
+    pieces = detail.split(_MARK)
+    refs = set(pieces[1::2])
+    names = labels(sorted(refs)) if refs else {}
+    met: set[str] = set()
+    for at in range(1, len(pieces), 2):
+        ref = pieces[at]
+        name = names.get(ref)
+        if name and name != ref:
+            pieces[at] = name if ref in met else f"{name} ({ref})"
+        met.add(ref)
+    return "".join(pieces)
+
+
+def _step_detail(
+    refusal: Refusal, verb: str | None, definition: Mapping[str, Any], *, lines: Mapping[str, Lines]
+) -> str:
+    step = _step_words(verb, definition)
     if "places" in refusal.fix:
-        return _sentence(_overlapping_places(refusal.fix, step=step, verb=refused.verb))
+        return _sentence(_overlapping_places(refusal.fix, step=step, verb=verb))
+    if "amounts_of" in refusal.fix:
+        return _sentence(_shared_amounts(refusal.fix, step=step))
     if refusal.code is RefusalCode.PLACE_LEVELS_MIXED:
-        return levels_mixed_detail(refusal, verb=refused.verb, lines=lines)
+        return _levels_mixed(refusal, verb=verb, lines=lines)
+    if totals := refusal.fix.get("totals_left_out"):
+        return _sentence(_total_not_divided_by(totals, step=step))
     if refusal.code is RefusalCode.STAT_VAR_UNRESOLVED and not refusal.fix.get(
         "distinct_stat_vars"
     ):
@@ -183,8 +259,7 @@ def column_word(role: str | None) -> str:
     return _AXIS_WORDS.get(role_key_axis(role) or "", "place")
 
 
-def levels_mixed_detail(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lines]) -> str:
-    """What a `place_levels_mixed` refusal of `verb` found, and the change that settles it."""
+def _levels_mixed(refusal: Refusal, *, verb: str | None, lines: Mapping[str, Lines]) -> str:
     fix = refusal.fix
     role = enrichment_role(str(fix["column"]), roles=TYPED_ROLES)
     word = column_word(role)
@@ -229,6 +304,17 @@ def _inputs(names: Sequence[str]) -> str:
     return f"the {'input' if len(names) == 1 else 'inputs'} {_listed(names)}" if names else ""
 
 
+def _total_not_divided_by(totals: Sequence[str], *, step: str) -> str:
+    one = len(totals) == 1
+    return (
+        f"{step} divides {_listed(totals)}, left out of its of input as "
+        f"{'a group total' if one else 'group totals'}, because rows beside "
+        f"{'it' if one else 'them'} there can include the same amounts. Filter the of input to "
+        f"keep {'that total' if one else 'one of those totals'} alone"
+        f"{'' if one else ', and divide the same one by it'}."
+    )
+
+
 def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) -> str:
     first, second = fix["places"]
     shared = fix["shared_member"]
@@ -254,6 +340,36 @@ def _overlapping_places(fix: Mapping[str, Any], *, step: str, verb: str | None) 
         if verb == _AGGREGATE
         else f"{found} {fixes}."
     )
+
+
+def _shared_amounts(fix: Mapping[str, Any], *, step: str) -> str:
+    if not fix["amounts_of"]:
+        return (
+            f"{step} would add up values of an input that was itself computed, and what they add "
+            "up is not known, so it could count amounts twice. Read the inputs it was made from."
+        )
+    first, second = fix["amounts_of"]
+    shared = fix["shared_member"]
+    opening = f"{step} would add up two values for {fix['period']}"
+    if first == second:
+        found = f"{opening} that both include {first}, so amounts would count twice."
+    elif shared is None:
+        found = (
+            f"{opening}, one with {first} and one with {second}, and it is not known whether those "
+            "share members, so it could count amounts twice."
+        )
+    elif shared in (first, second):
+        whole = first if shared == second else second
+        found = (
+            f"{opening}, one with {first} and one with {second}, and {whole} includes {shared}, so "
+            "amounts would count twice."
+        )
+    else:
+        found = (
+            f"{opening}, one with {first} and one with {second}, which both include {shared}, so "
+            "amounts would count twice."
+        )
+    return f"{found} Leave one of the two out."
 
 
 def _unsettled_total(fix: Mapping[str, Any], *, word: str) -> str:
@@ -293,4 +409,4 @@ def _sentence(text: str) -> str:
     return text[0].upper() + text[1:]
 
 
-__all__ = ["column_word", "levels_mixed_detail", "step_refusal_detail"]
+__all__ = ["Labels", "column_word", "levels_mixed_detail", "step_refusal_detail"]

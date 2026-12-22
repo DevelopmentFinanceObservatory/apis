@@ -894,12 +894,14 @@ class Refusal:
         denominator_keys: list[dict[str, str]],
         numerator_key_count: int,
         denominator_key_count: int,
+        totals_left_out: Sequence[str] = (),
     ) -> Self:
         """No numerator key has a denominator group. `numerator_keys` and
         `denominator_keys` are a sorted sample of each side's keys, each a
         `{column: value}` object under that side's column names, and the
         two counts are how many keys each side has in all, as
-        `quotient_of_no_key_matched` reports them."""
+        `quotient_of_no_key_matched` reports them. `totals_left_out` are the
+        numerator's group totals that the denominator left out."""
         return cls(
             code=RefusalCode.SHARE_OF_KEY_UNMATCHED,
             message=(
@@ -917,6 +919,7 @@ class Refusal:
                 "denominator_keys": denominator_keys,
                 "numerator_key_count": numerator_key_count,
                 "denominator_key_count": denominator_key_count,
+                **({"totals_left_out": list(totals_left_out)} if totals_left_out else {}),
             },
         )
 
@@ -945,11 +948,13 @@ class Refusal:
         denominator_keys: list[dict[str, str]],
         numerator_key_count: int,
         denominator_key_count: int,
+        totals_left_out: Sequence[str] = (),
     ) -> Self:
         """No numerator key has a denominator group. `numerator_keys` and
         `denominator_keys` are a sorted sample of each side's keys, each a
         `{column: value}` object under that side's column names, and the
-        two counts are how many keys each side has in all."""
+        two counts are how many keys each side has in all. `totals_left_out` are the
+        numerator's group totals that the denominator left out."""
         return cls(
             code=RefusalCode.QUOTIENT_OF_NO_KEY_MATCHED,
             message=(
@@ -967,6 +972,7 @@ class Refusal:
                 "denominator_keys": denominator_keys,
                 "numerator_key_count": numerator_key_count,
                 "denominator_key_count": denominator_key_count,
+                **({"totals_left_out": list(totals_left_out)} if totals_left_out else {}),
             },
         )
 
@@ -1417,6 +1423,47 @@ class Refusal:
                 "places": list(places),
                 "shared_member": shared,
             },
+        )
+
+    @classmethod
+    def amounts_shared(cls, *, refs: tuple[str, str], member: str | None, period: str) -> Self:
+        """`place_levels_mixed` for a sum of two values that count one amount twice, though
+        neither names it (`dfo_analysis_engine.run.amounts`). `refs` are the place or party each
+        amount is of, which may be one, and `member` is one inside both, `None` where that is
+        not known."""
+        first, second = refs
+        if first == second:
+            found = f"both include {first}"
+        elif member is None:
+            found = f"one includes {first} and the other {second}, which may share amounts"
+        else:
+            found = f"one includes {first} and the other {second}, which share {member}"
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                f"Two values for {period} cannot be added up: {found}. Leave one of the two out "
+                "of the sum."
+            ),
+            fix={
+                "column": type_column(PLACE_ROLE),
+                "types": [],
+                "amounts_of": list(refs),
+                "shared_member": member,
+                "period": period,
+            },
+        )
+
+    @classmethod
+    def amounts_not_known(cls) -> Self:
+        """`place_levels_mixed` for a sum of values of a stored result whose own inputs cannot be
+        read again, so that nothing says what each value counts."""
+        return cls(
+            code=RefusalCode.PLACE_LEVELS_MIXED,
+            message=(
+                "What the values of an input add up is not known, so a sum of them could count "
+                "amounts twice. Sum the inputs it was made from."
+            ),
+            fix={"column": type_column(PLACE_ROLE), "types": [], "amounts_of": []},
         )
 
     @classmethod

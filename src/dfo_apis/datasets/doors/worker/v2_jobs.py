@@ -107,7 +107,7 @@ other failure leaves the lease to lapse, and the recovery runs the file again.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -132,7 +132,11 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.doors.minting.definition import classify_definition_exception
-from dfo_apis.datasets.doors.worker.step_refusals import levels_mixed_detail, step_refusal_detail
+from dfo_apis.datasets.doors.worker.step_refusals import (
+    Labels,
+    levels_mixed_detail,
+    step_refusal_detail,
+)
 from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.builds import later_files
@@ -148,6 +152,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     legacy_build_definition,
     scope_to_family,
 )
+from dfo_apis.datasets.serving.builds.facts import read_entity_fields
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.later_files import (
     BundleInputs,
@@ -186,6 +191,7 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
@@ -761,7 +767,9 @@ def _derived_outcome(
             lines = input_lines(tx, definition, versions=versions)
         if refused.code is RefusalCode.PLACE_LEVELS_MIXED and refused.verb == "rank":
             raise DefinitionNotBuildable(
-                levels_mixed_detail(refused.refusal, verb=refused.verb, lines=lines)
+                levels_mixed_detail(
+                    refused.refusal, verb=refused.verb, lines=lines, labels=_labels(deps)
+                )
             ) from refused
         logger.warning(
             "Datasets job %r of %s: a step refuses its data: %s", job.id, job.dataset, refused
@@ -769,7 +777,9 @@ def _derived_outcome(
         job_store.fail(
             job.id,
             attempt=job.attempt_count,
-            problem=step_refused_problem(refused, definition=definition, lines=lines),
+            problem=step_refused_problem(
+                refused, definition=definition, lines=lines, labels=_labels(deps)
+            ),
         )
         return None
     except InputUnreadable:
@@ -1477,13 +1487,33 @@ def not_buildable_problem(exc: DefinitionNotBuildable) -> dict[str, object]:
     }
 
 
+def _labels(deps: DefinitionDeps) -> Labels:
+    """The graph's name of each place or party a refusal names, none when the read fails: the
+    refusal stands with ids alone."""
+
+    def read(refs: Collection[str]) -> Mapping[str, str]:
+        try:
+            fields = read_entity_fields(deps.enrichment, refs, deadline=deps.deadline)
+        except GraphReadError:
+            logger.warning("Datasets: no names for the refs of a refusal", exc_info=True)
+            return {}
+        return {ref: held["label"] for ref, held in fields.items() if held.get("label")}
+
+    return read
+
+
 def step_refused_problem(
-    refused: AnalysisRefused, *, definition: Mapping[str, Any], lines: Mapping[str, Lines]
+    refused: AnalysisRefused,
+    *,
+    definition: Mapping[str, Any],
+    lines: Mapping[str, Lines],
+    labels: Labels,
 ) -> dict[str, object]:
     """The `/v2` problem for a derived build whose data one of its steps refuses. The engine's
     code is stored, which `v2.codes.stored_problem` answers as `derive_step_invalid` with that
     code as its cause, or as the v2 code of a size ceiling. Its detail is in the words of
-    `definition` and the `lines` of its inputs (`step_refusals.step_refusal_detail`)."""
+    `definition`, the `lines` of its inputs and the `labels` of what it names
+    (`step_refusals.step_refusal_detail`)."""
     code = refused.code
     ceiling = code is RefusalCode.FRAME_TOO_LARGE
     return {
@@ -1493,7 +1523,7 @@ def step_refused_problem(
         "detail": (
             "A step's result is too large to store. Narrow its inputs, or add a filter step."
             if ceiling
-            else step_refusal_detail(refused, definition, lines=lines)
+            else step_refusal_detail(refused, definition, lines=lines, labels=labels)
         ),
     }
 

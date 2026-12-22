@@ -517,6 +517,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 denominator_keys=[dict(key) for key in exc.denominator_keys],
                 numerator_key_count=exc.numerator_key_count,
                 denominator_key_count=exc.denominator_key_count,
+                totals_left_out=exc.totals_left_out,
             )
         case ShareOfNonFiniteResultError():
             # A zero denominator is retryable over another denominator. An
@@ -552,6 +553,7 @@ def _two_sided_refusal(exc: Exception) -> Refusal:
                 denominator_keys=[dict(key) for key in exc.denominator_keys],
                 numerator_key_count=exc.numerator_key_count,
                 denominator_key_count=exc.denominator_key_count,
+                totals_left_out=exc.totals_left_out,
             )
         case QuotientOfPeriodsDisjointError():
             return Refusal.comparison_periods_disjoint(

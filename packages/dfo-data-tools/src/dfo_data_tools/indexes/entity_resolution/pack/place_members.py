@@ -5,8 +5,12 @@ two places share one.
 policy would misplace a territory: UN M49 regions and continents, World Bank groups, UN data
 regions, and former states. Each list names its `sources`, and each source the day it was read. A
 region several agencies publish under has the union of the lists read, so a country any of them
-counts is inside it. `parts` names the place that includes a part of a country, such as England.
-Any other group takes the membership policy's members.
+counts is inside it. A group whose members change keeps those a source says have left, since a
+frame can hold years when they were in it. `income_levels` are the levels a World Bank income
+group covers. A country has one level a year, so two such groups with no level in common share no
+country in any year, whatever their lists have in common. `parts` names the place that includes a part of a
+country, such as England, or the country a former state merged into. `countries` are the ones no
+continent includes. Any other group takes the membership policy's members.
 
 The lists are for this comparison alone. They make no region known to the resolver, the graph's
 members route or Search, which read the policy."""
@@ -25,14 +29,25 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 )
 
 _MEMBERS_FILE = "place_members.json"
+_COUNTRY_PREFIX = "country/"
+_CONTINENTS = ("africa", "asia", "europe", "northamerica", "oceania", "southamerica")
 
 
 @dataclass(frozen=True, slots=True)
 class PlaceMembers:
-    """`regions` maps a region to its countries, and `parts` a part to the place it is in."""
+    """`regions` maps a region or a former state to its countries, `parts` a part to the place
+    it is in, `countries` are those a continent lists and those in none, and `income_levels` maps
+    an income group to the levels it covers."""
 
     regions: Mapping[str, frozenset[str]]
     parts: Mapping[str, str]
+    countries: frozenset[str]
+    income_levels: Mapping[str, frozenset[str]]
+
+    def apart_by_income(self, one: str, other: str) -> bool:
+        """Whether both are income groups and no country is in both in any one year."""
+        levels = self.income_levels
+        return one in levels and other in levels and levels[one].isdisjoint(levels[other])
 
 
 @cache
@@ -44,9 +59,16 @@ def place_members() -> PlaceMembers:
         / _MEMBERS_FILE
     )
     raw = json.loads(path.read_text(encoding="utf-8"))
+    regions = {ref: frozenset(row["members"]) for ref, row in raw["regions"].items()}
     return PlaceMembers(
-        regions={ref: frozenset(row["members"]) for ref, row in raw["regions"].items()},
+        regions=regions,
         parts={ref: row["in"] for ref, row in raw["parts"].items()},
+        countries=frozenset(raw["countries"]).union(*(regions[ref] for ref in _CONTINENTS)),
+        income_levels={
+            ref: frozenset(row["income_levels"])
+            for ref, row in raw["regions"].items()
+            if "income_levels" in row
+        },
     )
 
 
@@ -62,6 +84,16 @@ def countries_of(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
 
 
 def declared_countries(policy: MembershipPolicy, ref: str) -> frozenset[str] | None:
-    """The countries inside the region or group `ref`, `None` where no list declares them."""
+    """The countries inside the region or group `ref`, with those the policy says have left it,
+    `None` where no list declares them."""
     declared = place_members().regions.get(ref)
-    return declared if declared is not None else countries_of(policy, ref)
+    if declared is not None:
+        return declared
+    present = countries_of(policy, ref)
+    if present is None:
+        return None
+    return present.union(
+        row.member
+        for row in policy.get(ref).rows
+        if row.valid_until is not None and row.member.startswith(_COUNTRY_PREFIX)
+    )

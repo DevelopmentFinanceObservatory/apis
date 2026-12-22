@@ -57,3 +57,10 @@ def test_a_group_with_no_list_takes_the_policys_members():
         declared_countries(shared_membership_policy(), "groups/NATO") or frozenset()
     )
     assert declared_countries(shared_membership_policy(), "undata-geo/G00152000") is None
+
+
+def test_a_group_keeps_a_member_that_left():
+    policy = shared_membership_policy()
+    assert "country/GBR" in (declared_countries(policy, "EuropeanUnion") or frozenset())
+    for opec in ("groups/OPEC", "undata-geo/G00500470"):
+        assert "country/AGO" in (declared_countries(policy, opec) or frozenset())

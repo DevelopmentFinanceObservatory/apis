@@ -26,7 +26,7 @@ A mean, a maximum and a minimum count each party once, so a total beside any oth
 count as one of them. `refuse_totals_counted_as_parties` refuses it after the rule above, which
 leaves such a verb's unsettled totals in place for it.
 
-A sum over two party roles at once can also add a total on the one to a total on the other: all
+A sum over several party roles at once can also add a total on one to a total on another: all
 donors to Kenya, and Germany to Africa. `refuse_crossed_totals` refuses two such rows.
 
 A row with no measurement method or source is read beside those that state the frame's one
@@ -35,7 +35,7 @@ method or source (`_cells_with_totals`), as `kernel.common.resolve_facets` adds 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -68,6 +68,16 @@ from dfo_analysis_engine.vocabulary.place_type import (
 type PartyMembers = Callable[[str], frozenset[str] | None]
 """The parties and unallocated residuals inside the total named, as role cells name them, or
 `None` where none are declared."""
+
+
+@dataclass(frozen=True, slots=True)
+class PartyCells:
+    """What the party columns say of one party: its `kind` and `party_class`, `None` for each that
+    is not known."""
+
+    kind: str | None = None
+    party_class: str | None = None
+
 
 type Unsettled = Literal["refuse", "leave_out", "keep"]
 """What becomes of a total that parties of its cell may lie inside and do not add up to."""
@@ -158,6 +168,11 @@ class _Party:
     def apart_by_class(self, other: _Party) -> bool:
         return bool(self.classes and other.classes) and self.classes.isdisjoint(other.classes)
 
+    def shared_with(self, other: _Party) -> str | None:
+        """A party known to be inside both this total and `other`."""
+        inside = {other.ref} if not other.is_total else other.members or frozenset()
+        return min(inside & (self.members or frozenset()), default=None)
+
     def surely_holds(self, other: _Party) -> bool:
         """Whether `other` is known to lie inside this total."""
         if self.members is None:
@@ -165,6 +180,37 @@ class _Party:
         if other.is_total:
             return other.members is not None and other.members <= self.members
         return other.ref in self.members
+
+
+def party_overlaps(
+    parties: Mapping[str, PartyCells], *, members: PartyMembers
+) -> Iterator[tuple[str, str, str | None]]:
+    """Every two of `parties` that may include the same amounts, by the rule a sum over their
+    role follows (`_Party.can_overlap`), and a party inside both, `None` where none is known. A
+    party of no known kind may overlap any other."""
+    held = [
+        _Party(
+            ref=ref,
+            value=0.0,
+            is_total=cells.kind == TOTAL_KIND,
+            is_whole=False,
+            classes=_CLASSES & {cells.party_class},
+            members=members(ref) if cells.kind == TOTAL_KIND else None,
+        )
+        for ref, cells in sorted(parties.items())
+    ]
+    # Two parties that are no totals share nothing, so each pair has one of these.
+    groups = [one for one in held if one.is_total or parties[one.ref].kind is None]
+    met: set[str] = set()
+    for one in groups:
+        met.add(one.ref)
+        for other in held:
+            if other.ref in met:
+                continue
+            if parties[one.ref].kind is None or parties[other.ref].kind is None:
+                yield one.ref, other.ref, None
+            elif one.can_overlap(other):
+                yield one.ref, other.ref, one.shared_with(other)
 
 
 def _adds_up(parties: Iterable[_Party], total: _Party) -> bool:
@@ -302,53 +348,81 @@ def refuse_totals_counted_as_parties(
 
 
 def refuse_crossed_totals(table: pa.Table, roles: Sequence[str], *, members: PartyMembers) -> None:
-    """Refuse two rows of `table` that a sum over both of `roles` would add, whose parties
-    differ on each role and can overlap on each.
+    """Refuse two rows of `table` that a sum over all of `roles` would add, whose parties differ
+    on two of them or more and can overlap on each where they differ.
 
     Raises:
         PartyTotalsUnsettledError: Naming a total of one of the two rows.
     """
-    if len(roles) != 2 or any(count_distinct(table, role) < 2 for role in roles):
+    roles = [role for role in roles if count_distinct(table, role) > 1]
+    if len(roles) < 2:
         return
     members = cache(members)
     for rows in _cells_with_totals(table, roles):
         cell = table.take(rows)
-        first, last = (_parties(cell, role, members) for role in roles)
-        # The parties of the last role beside each of the first, so the check reads pairs of
-        # parties and not pairs of rows.
-        beside: dict[str, dict[str, _Party]] = {}
-        for one, other in zip(first, last, strict=True):
-            beside.setdefault(one.ref, {})[other.ref] = other
-        overlaps = _overlaps(last)
-        for one, other in _overlaps(first):
-            for left, right in overlaps:
-                if left.ref not in beside[one.ref] or right.ref not in beside[other.ref]:
-                    continue
-                role, total, inside = (
-                    (roles[0], one, other) if one.is_total else (roles[1], left, right)
-                )
-                raise PartyTotalsUnsettledError(
-                    role=role,
-                    total=total.ref,
-                    total_value=total.value,
-                    period=_period(cell),
-                    overlapping=(inside.ref,),
-                    parties_value=None,
-                    members_known=False,
-                )
+        parties = [_parties(cell, role, members) for role in roles]
+        crossed = _crossed(_nested(parties), _nested(parties), [_near(held) for held in parties])
+        if crossed is None:
+            continue
+        at = next(at for at, (one, other) in enumerate(crossed) if one != other)
+        one, other = crossed[at]
+        held = {party.ref: party for party in parties[at]}
+        total, inside = (one, other) if held[one].is_total else (other, one)
+        raise PartyTotalsUnsettledError(
+            role=roles[at],
+            total=total,
+            total_value=held[total].value,
+            period=_period(cell),
+            overlapping=(inside,),
+            parties_value=None,
+            members_known=False,
+        )
 
 
-def _overlaps(parties: Iterable[_Party]) -> list[tuple[_Party, _Party]]:
-    """Each two different parties that can overlap, in both orders."""
+type _Nested = dict[str, _Nested]
+"""The rows of a cell as their parties: those of the first role, and under each the parties of
+the next role beside it."""
+
+
+def _nested(parties: Sequence[Sequence[_Party]]) -> _Nested:
+    first: _Nested = {}
+    for row in zip(*parties, strict=True):
+        under = first
+        for party in row:
+            under = under.setdefault(party.ref, {})
+    return first
+
+
+def _near(parties: Iterable[_Party]) -> dict[str, set[str]]:
+    """The other parties each of `parties` can overlap."""
     distinct = {party.ref: party for party in parties}
-    return [
-        pair
-        for total in distinct.values()
-        if total.is_total
-        for party in distinct.values()
-        if party.ref != total.ref and total.can_overlap(party)
-        for pair in ((total, party), (party, total))
-    ]
+    near: dict[str, set[str]] = {ref: set() for ref in distinct}
+    for total in distinct.values():
+        if not total.is_total:
+            continue
+        for party in distinct.values():
+            if party.ref != total.ref and total.can_overlap(party):
+                near[total.ref].add(party.ref)
+                near[party.ref].add(total.ref)
+    return near
+
+
+def _crossed(
+    one: _Nested, other: _Nested, near: Sequence[Mapping[str, set[str]]], *, differing: int = 0
+) -> tuple[tuple[str, str], ...] | None:
+    """The parties of a row of `one` and a row of `other`, role by role, for the first two rows
+    that differ on two roles or more, counting the `differing` before these, and can overlap on
+    each. `near` has the parties each party can overlap, for each role."""
+    if differing + len(near) < 2:
+        return None
+    if not near:
+        return ()
+    for ref, under in one.items():
+        for match in (*sorted(near[0][ref] & other.keys()), *({ref} & other.keys())):
+            rest = _crossed(under, other[match], near[1:], differing=differing + (match != ref))
+            if rest is not None:
+                return ((ref, match), *rest)
+    return None
 
 
 def _cells_with_totals(table: pa.Table, roles: Sequence[str]) -> Iterable[pa.Array]:
@@ -425,9 +499,11 @@ def _together(rows: Sequence[_Party]) -> _Party:
 
 
 __all__ = [
+    "PartyCells",
     "PartyMembers",
     "PartyTotalsUnsettledError",
     "TotalCountedAsPartyError",
+    "party_overlaps",
     "refuse_crossed_totals",
     "refuse_totals_counted_as_parties",
     "totals_left_out",

@@ -5,18 +5,23 @@ A frame can list a place beside a place that includes it, such as World beside K
 regions that share a country. A sum or a mean over both counts the shared amounts twice, and no
 column of the frame says so. `require_places_apart` asks the caller's `Memberships.places` about
 the places of each result cell and refuses the first two that share one.
+
+A step that sums a place or a party away leaves no column to ask about. `Amounts` keeps what each
+value adds up, so that a later sum can tell whether two values share any
+(`dfo_analysis_engine.run.amounts`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 import pyarrow as pa
+from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.kernel.columnar import count_distinct, distinct
 from dfo_analysis_engine.kernel.common import partitions_holding_several
-from dfo_analysis_engine.kernel.party_totals import PartyMembers
+from dfo_analysis_engine.kernel.party_totals import PartyCells, PartyMembers
 from dfo_analysis_engine.vocabulary.place_type import PLACE_ROLE
 
 
@@ -30,18 +35,47 @@ class PlaceOverlap:
     shared: str | None
 
 
-type PlacesOverlapping = Callable[[Collection[str]], PlaceOverlap | None]
-"""Two of the places given that share a member, or of which one has no known members, and `None`
-where every two are known to be apart."""
+type PlacesOverlapping = Callable[[Collection[str]], Iterable[PlaceOverlap]]
+"""Every two of the places given that share a member, or of which one has no known members. The
+pairs known to share one come first."""
+
+
+@dataclass(frozen=True, slots=True)
+class Amounts:
+    """What the values of a frame add up. `cells` has a row for each amount a value counts: the
+    value's row number in the frame and the cells that identify the amount
+    (`dfo_analysis_engine.run.amounts`). A value with no row counts none, as a difference does.
+    `cells` is `None` where what the values add up is not known."""
+
+    cells: pa.Table | None
+
+
+type StoredAmounts = Callable[[str, Frame], Amounts | None]
+"""What the values of a root frame add up, given its content version, `None` where each row is an
+amount of its own."""
+
+type PartyDescribed = Callable[[str, str, str, str | None], PartyCells]
+"""What is known of a party, given its role column, its id, and the period and provenance of a row
+that names it."""
+
+
+def _own_amounts(content_version: str, frame: Frame) -> Amounts | None:
+    """Each row of a root is an amount of its own."""
+    return None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Memberships:
     """What lies inside the groups of a frame: the `parties` of each group total
-    (`dfo_analysis_engine.kernel.party_totals`), and which `places` overlap."""
+    (`dfo_analysis_engine.kernel.party_totals`), which `places` overlap, what is known of one
+    `party`, and what the values of a `stored` frame add up. `with_result` asks an evaluation to
+    state what its result adds up (`dfo_analysis_engine.run.evaluate.Evaluation.amounts`)."""
 
     parties: PartyMembers
     places: PlacesOverlapping
+    party: PartyDescribed = lambda role, ref, period, provenance: PartyCells()
+    stored: StoredAmounts = _own_amounts
+    with_result: bool = False
 
 
 def parties_of(memberships: Memberships | None) -> PartyMembers | None:
@@ -70,7 +104,7 @@ def require_places_apart(
     if PLACE_ROLE in keys or PLACE_ROLE not in table.column_names:
         return
     # Every cell's places are among the table's, so one reading settles most tables.
-    if count_distinct(table, PLACE_ROLE) < 2 or not overlapping(_places(table)):
+    if count_distinct(table, PLACE_ROLE) < 2 or not any(True for _ in overlapping(_places(table))):
         return
     cells = partitions_holding_several(table, keys, [PLACE_ROLE]) if keys else [None]
     read: set[frozenset[str]] = set()
@@ -79,17 +113,8 @@ def require_places_apart(
         if places in read:
             continue
         read.add(places)
-        refuse_overlap(places, overlapping=overlapping)
-
-
-def refuse_overlap(places: Collection[str], *, overlapping: PlacesOverlapping) -> None:
-    """Refuse to add up `places` where two of them overlap.
-
-    Raises:
-        PlacesOverlapError: Naming the two places.
-    """
-    if len(places) > 1 and (found := overlapping(places)) is not None:
-        raise PlacesOverlapError(found)
+        if (found := next(iter(overlapping(places)), None)) is not None:
+            raise PlacesOverlapError(found)
 
 
 def _places(table: pa.Table) -> frozenset[str]:
