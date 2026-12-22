@@ -129,6 +129,7 @@ from dfo_apis.v2.naming import Named, UnnamedDataset, write_named
 from dfo_apis.v2.problems import ProblemError, problem_body, problem_response
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.work import class_full
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
@@ -201,7 +202,7 @@ async def answer_events(
     definition rows go to `definitions`. Every edit the answer offers is checked by the checks
     `checks` returns, route 5's. The model calls reserve through `spend`, which counts every
     part of a question or parts body before its event leaves. The run settles the count
-    (`_Run`). Every stage after the engine is marked on `record` (`ResolveRecord.mark`).
+    (`_Run`). The engine's end and every stage after it are marked on `record` (`ResolveRecord.mark`).
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -227,6 +228,7 @@ async def answer_events(
                     named=named,
                     budget=budget,
                     checks=checks(),
+                    on_described=lambda: record.mark("engine"),
                 )
         record.mark("project_checked")
         early = None
@@ -476,6 +478,7 @@ async def _engine_answer(
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
+    record.mark("engine")
     # The edit checks read the graph, so their reads keep the request deadline.
     with request_deadline(budget.hard):
         projected = await _by_deadline(
@@ -484,6 +487,23 @@ async def _engine_answer(
         )
     record.mark("project_checked")
     return projected
+
+
+_PHASES = {None: "engine", "engine": "projection"}
+"""The phase of an answer that ends after each stage `ResolveRecord.stages` can end on, the
+rest being the writes of its rows."""
+
+
+def _log_timeout(record: ResolveRecord) -> None:
+    """Log the phase the deadline ended an answer in, the milliseconds from the request's
+    start to that end, and those of every stage before it."""
+    last = record.stages[-1][0] if record.stages else None
+    logger.warning(
+        "route 4's answer ran out of time in its %s phase after %d ms; stages ended: %s",
+        _PHASES.get(last, "delivery"),
+        round((time.monotonic() - record.started) * 1000),
+        ", ".join(f"{stage} at {ms} ms" for stage, ms in record.stages) or "none",
+    )
 
 
 def problem_of(exc: BaseException) -> ProblemError:
@@ -630,6 +650,8 @@ class _Run:
                     problem = problem_of(exc)
                     if problem.code == "internal_error":
                         logger.exception("route 4's answer failed")
+                    elif isinstance(exc, TimeoutError | GraphDeadlineExceededError):
+                        _log_timeout(self.record)
                     self.record.error_code = problem.code
                     self._note_metrics()
                     self._queue.put_nowait(_Failed(problem))
