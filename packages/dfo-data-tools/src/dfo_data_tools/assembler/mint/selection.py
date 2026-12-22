@@ -12,8 +12,8 @@ with bound observation group, and `selection_facts` refuses an empty draw.
 Each drawn observation group includes:
 
 - its coordinates in frame column order, without `unit` and `provenance`, which `unit` and
-  `source` include;
-- its source, the frame's `provenance` value;
+  `sources` include;
+- its sources, the refs its version cites its rows by (`BoundSeries.source_refs`);
 - its unit, read from the frame's `unit` cell so a unit keeps its ref, with the frame's label
   where it has one. A converted unit identifies its currency, and a composed unit's `StatVar` side
   is a variable.
@@ -229,7 +229,7 @@ def _drawn_series(
             )
             for column in columns
         ],
-        source=bound.source_ref,
+        sources=list(bound.source_refs),
         unit=_unit(cell=unit_cell, labels=labels),
         first_period=min(valued, default=None),
         last_period=max(valued, default=None),

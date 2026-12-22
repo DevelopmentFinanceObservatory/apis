@@ -271,7 +271,7 @@ def test_a_dashboard_from_analysis_to_share_to_unshare(journey: _Journey):
     # provenance keeps the frame it was drawn on alone.
     card = journey.card(frame)
     cited = journey.derived(frame).json()["citation"]["sources"]
-    assert cited
+    assert [source["label"] for source in cited] == ["OECD DAC2a"]
     payload = card["resolved_payload"]
     assert [(source["ref"], source["label"]) for source in payload["description"]["sources"]] == [
         (source["ref"], source["label"]) for source in cited

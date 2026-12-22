@@ -201,7 +201,7 @@
               "sources": [
                 {
                   "ref": "OECD_DAC2A",
-                  "label": "OECD_DAC2A",
+                  "label": "OECD DAC2a",
                   "publisher": null,
                   "licence": null,
                   "series": 2,
@@ -254,7 +254,7 @@
                 "component_id": "cmp_000000000000000000000001",
                 "revision": 1,
                 "title": "spec_176b1b132147fff98b37810b759f6f90",
-                "text": "OECD_DAC2A (2026), via the Development Finance Observatory",
+                "text": "OECD DAC2a (2026), via the Development Finance Observatory",
                 "id": "spec_176b1b132147fff98b37810b759f6f90",
                 "content_version": "cv_00000000000000000000000000000001",
                 "retrieved": "<date>",
@@ -264,7 +264,6 @@
                 "title",
                 "steps.source_pipeline",
                 "about.measure",
-                "sources.0.label",
                 "sources.0.publisher",
                 "sources.0.licence",
                 "freshness.estimated_values",
@@ -891,7 +890,7 @@
               "sources": [
                 {
                   "ref": "OECD_DAC2A",
-                  "label": "OECD_DAC2A",
+                  "label": "OECD DAC2a",
                   "publisher": null,
                   "licence": null,
                   "series": 2,
@@ -944,7 +943,7 @@
                 "component_id": "cmp_000000000000000000000001",
                 "revision": 1,
                 "title": "spec_176b1b132147fff98b37810b759f6f90",
-                "text": "OECD_DAC2A (2026), via the Development Finance Observatory",
+                "text": "OECD DAC2a (2026), via the Development Finance Observatory",
                 "id": "spec_176b1b132147fff98b37810b759f6f90",
                 "content_version": "cv_00000000000000000000000000000002",
                 "retrieved": "<date>",
@@ -954,7 +953,6 @@
                 "title",
                 "steps.source_pipeline",
                 "about.measure",
-                "sources.0.label",
                 "sources.0.publisher",
                 "sources.0.licence",
                 "freshness.estimated_values",
@@ -1033,7 +1031,7 @@
           "cache-control": "no-store",
           "content-disposition": "attachment; filename=\"dfo_grants_<date>_r1.csv\""
         },
-        "body_starts": "series,stat_var,stat_var_label,recipient,recipient_label,time_period,value,unit,measurementMethod,provenance,provenance_label,status\r\nGhana,dcid:LiveRefreshGrants,Grants,country/GHA,Ghana,2022,100.0,USD,GrantEquivalent,OECD_DAC2A,OECD_DAC2A"
+        "body_starts": "series,stat_var,stat_var_label,recipient,recipient_label,time_period,value,unit,measurementMethod,provenance,provenance_label,status\r\nGhana,dcid:LiveRefreshGrants,Grants,country/GHA,Ghana,2022,100.0,USD,GrantEquivalent,OECD_DAC2A,OECD DAC2a"
       }
     },
     "render_data.bundle": {
@@ -1348,7 +1346,7 @@
               "sources": [
                 {
                   "ref": "OECD_DAC2A",
-                  "label": "OECD_DAC2A",
+                  "label": "OECD DAC2a",
                   "publisher": null,
                   "licence": null,
                   "series": 3,
@@ -1414,7 +1412,7 @@
                 "component_id": "cmp_000000000000000000000002",
                 "revision": 1,
                 "title": "ops_00000000000000000000000000000002",
-                "text": "OECD_DAC2A (2026), processed by the Development Finance Observatory",
+                "text": "OECD DAC2a (2026), processed by the Development Finance Observatory",
                 "id": "ops_00000000000000000000000000000002",
                 "content_version": "ocv_00000000000000000000000000000002",
                 "retrieved": "<date>",
@@ -1431,7 +1429,6 @@
                 "title",
                 "steps.version",
                 "about.unit.label",
-                "sources.0.label",
                 "sources.0.publisher",
                 "sources.0.licence",
                 "lead",

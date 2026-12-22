@@ -47,7 +47,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleWording,
 )
 
-COMPOSER_VERSION: Final = "9"
+COMPOSER_VERSION: Final = "10"
 """The version of how the composer phrases sentences from the same words. Raising it moves
 every `voc_` revision. An edit to the packaged word tables moves the revision on its own
 (`vocabulary_revision`)."""
@@ -231,6 +231,15 @@ class Vocabulary:
         if facts is None or facts.publisher is None:
             return None
         return self.publishers.get(facts.publisher)
+
+
+def named_source(source: str, *names: str | None) -> str | None:
+    """The first of `names` that names `source`, a source's dcid, else `None`. A name equal to
+    the dcid names nothing: an import may give a node its own dcid as its name, and a mint
+    stores the dcid where it found no name. The comparison leaves out a `dcid:` prefix on
+    either side."""
+    bare = source.removeprefix("dcid:")
+    return next((name for name in names if name and name.removeprefix("dcid:") != bare), None)
 
 
 def vocabulary_revision(
