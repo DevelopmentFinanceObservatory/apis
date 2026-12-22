@@ -1,0 +1,346 @@
+"""The stored versions that may hold the same data as a version taken down.
+
+A takedown withdraws one version and those derived from it. `find_same_data` reads which other
+versions, neither withdrawn nor revoked, may hold the same values:
+
+- every other version of the same dataset, v2 or v1. A v1 record can sit under the v2 dataset's
+  own id, under a v1 id mapped to it, or under an id either was posted as or served under
+- every version of any dataset with equal rows: a v2 version by the `rows_sha256` of its facts, a
+  v1 version by the content version its rows digest mints, and an analysis frame by its
+  `frame_sha256`
+- every version derived from one of those, a v1 grouping or cut included
+- the inputs of the version taken down, which a takedown leaves served
+
+It compares what is recorded and reads no file. The searches by key run first, in one
+transaction, and an error there is the caller's. Each search that can read a whole table is a
+statement of its own (`SEARCHES`), stopped after `SEARCH_LIMIT`. One that fails loses its own
+versions alone and is named in `SameData.incomplete`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Literal, cast
+
+from dfo_frame_grammar import mint_content_version
+
+from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database.pinned_map import VersionReference
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
+
+type Why = Literal["input", "same_dataset", "equal_rows", "derived", "named_by_share"]
+type Search = Literal["equal_rows", "equal_frames", "derived"]
+type Row = Mapping[str, object]
+
+SEARCHES: tuple[Search, ...] = ("equal_rows", "equal_frames", "derived")
+"""The searches that can read a whole table: v2 versions by rows digest, v1 records and analysis
+frames by frame digest, and v2 versions by their inputs."""
+
+SEARCH_LIMIT = timedelta(seconds=20)
+"""How long each of `SEARCHES` runs before the server stops it, less than the time the client
+waits for a reply (`bounds.CONNECT_TIMEOUT_SECONDS`), so no query outlives its run."""
+
+_QUERY_CANCELED = "57014"
+
+
+@dataclass(frozen=True)
+class OtherVersion:
+    """A version that may hold the same data, and `why`. `same_rows` is whether its rows digest
+    equals one of the versions taken down, `None` where a digest is missing. An `input` of the
+    version taken down has `still_served`, false once its row expired or is gone. A version
+    `named_by_share` has no stored row: a share's payload or slot names it beside the dataset.
+    `references` are the forms stored content names it by."""
+
+    version: str
+    dataset: str | None
+    why: Why
+    same_rows: bool | None = None
+    references: Set[VersionReference] = field(default_factory=frozenset)
+    still_served: bool | None = None
+
+
+@dataclass(frozen=True)
+class SameData:
+    """`others`, v2 versions before v1 records. `datasets` are the ids, v2 and v1, of the
+    datasets searched. `taken` are the references of the versions taken down. `unsearched` are
+    those of them with no record of their dataset, and `without_digest` those with no rows
+    digest, for which equal rows under another dataset cannot be found. `incomplete` has each of
+    `SEARCHES` that did not run to its end, with the error."""
+
+    others: list[OtherVersion]
+    datasets: Set[str]
+    taken: Set[VersionReference]
+    unsearched: list[str]
+    without_digest: list[str]
+    incomplete: Mapping[str, str]
+
+
+def find_same_data(store: DatasetStore, root: str, versions: Sequence[str]) -> SameData:
+    """The versions that may hold the data of the v2 `versions`, which a takedown of `root`
+    reaches, by the module docstring.
+
+    Raises:
+        Exception: A search by key failed.
+    """
+    taken = list(versions)
+    incomplete: dict[str, str] = {}
+
+    def search(name: Search, run: Callable[[Transaction], list[Row]]) -> list[Row]:
+        try:
+            with store.transaction() as tx:
+                tx.execute(
+                    "SELECT set_config('statement_timeout', %s, true)",
+                    (f"{int(SEARCH_LIMIT.total_seconds() * 1000)}ms",),
+                )
+                return run(tx)
+        except Exception as exc:
+            canceled = extract_sqlstate(exc) == _QUERY_CANCELED
+            incomplete[name] = "timed_out" if canceled else type(exc).__name__
+            return []
+
+    with store.transaction() as tx:
+        rows_of, v2_datasets, placed = _taken(tx, taken)
+        digests = {rows for rows in rows_of.values() if rows}
+        datasets = v2_datasets | _v1_datasets(tx, v2_datasets)
+        inputs = _inputs(tx, root, excluded=taken)
+        same_dataset = tx.fetch_all(
+            f"SELECT {_VERSION} WHERE v.dataset_id = ANY(%s) AND v.id <> ALL(%s) AND {_STANDING} "
+            "ORDER BY v.built_at DESC, v.id",
+            (list(v2_datasets), taken),
+        )
+        records = _records(tx, datasets, digests)
+
+    equal_rows = search("equal_rows", lambda tx: _equal_rows(tx, digests, excluded=taken))
+    equal_frames = search("equal_frames", lambda tx: _equal_frames(tx, digests))
+    found: dict[str, tuple[Why, Row]] = {}
+    for why, rows in (
+        ("input", inputs),
+        ("same_dataset", same_dataset),
+        ("equal_rows", equal_rows),
+    ):
+        for row in rows:
+            found.setdefault(cast(str, row["id"]), (cast(Why, why), row))
+    # A version derived from an input is no sibling: the version taken down is one of them.
+    siblings = [cast(str, row["id"]) for row in (*same_dataset, *equal_rows)]
+    derived = search("derived", lambda tx: _derived_from(tx, siblings, excluded=taken))
+    for row in derived:
+        found.setdefault(cast(str, row["id"]), ("derived", row))
+
+    without_digest = [each for each in taken if not rows_of.get(each)]
+
+    def same_rows(rows: object) -> bool | None:
+        if rows in digests:
+            return True
+        return None if rows is None or without_digest else False
+
+    with store.transaction() as tx:
+        references = pinned_map.references_by_version(tx, [*taken, *found])
+        known = set().union(*references.values())
+        v1_versions = _v1_versions(tx, [*records, *equal_frames], datasets, known=known)
+    minted = _minted(digests)
+    others = [
+        OtherVersion(
+            version=version,
+            dataset=cast("str | None", row["dataset_id"]),
+            why=why,
+            same_rows=same_rows(row["rows"]),
+            references=references[version],
+            still_served=cast(bool, row["served"]) if why == "input" else None,
+        )
+        for version, (why, row) in found.items()
+    ]
+    others += [
+        OtherVersion(
+            version=version,
+            dataset=dataset,
+            why=why,
+            same_rows=version in minted or same_rows(rows),
+            references=named,
+        )
+        for (dataset, version), (why, rows, named) in v1_versions.items()
+    ]
+    return SameData(
+        others=others,
+        datasets=datasets,
+        taken=set().union(*(references[version] for version in taken)),
+        unsearched=[each for each in taken if each not in placed],
+        without_digest=without_digest,
+        incomplete=incomplete,
+    )
+
+
+_VERSION = "v.id, v.dataset_id, v.facts ->> 'rows_sha256' AS rows FROM datasets.v2_version v"
+_STANDING = "NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)"
+_RECORD = "r.subject_id, r.content_version, r.frame_sha256 AS rows FROM datasets.version_record r"
+
+
+def _taken(
+    tx: Transaction, versions: Sequence[str]
+) -> tuple[dict[str, str | None], set[str], set[str]]:
+    """The rows digest of each of `versions` with a row, their datasets, and those of them whose
+    dataset is recorded."""
+    rows = tx.fetch_all(f"SELECT {_VERSION} WHERE v.id = ANY(%s)", (list(versions),))
+    # The map keeps the dataset of a mapped version whose row is gone.
+    mapped = tx.fetch_all(
+        "SELECT DISTINCT new_version AS id, dataset_id FROM datasets.pinned_version_map "
+        "WHERE new_version = ANY(%s)",
+        (list(versions),),
+    )
+    return (
+        {cast(str, row["id"]): cast("str | None", row["rows"]) for row in rows},
+        {cast(str, row["dataset_id"]) for row in (*rows, *mapped)},
+        {cast(str, row["id"]) for row in (*rows, *mapped)},
+    )
+
+
+def _minted(digests: Iterable[str]) -> set[str]:
+    """The content version v1 gives rows with each of `digests`. A record made before versions
+    stored their digest has it too."""
+    return {mint_content_version(frame_sha256=digest) for digest in digests}
+
+
+def _v1_datasets(tx: Transaction, datasets: Set[str]) -> set[str]:
+    """The ids v1 content of the v2 `datasets` can sit under or be named by: the v1 ids mapped to
+    them, the ids any of these was served under, and every id posted for one of them."""
+    rows = tx.fetch_all(
+        """
+        WITH own AS (
+            SELECT unnest(%s::text[]) AS id
+            UNION SELECT old_id FROM datasets.id_map WHERE kind = 'spec_v1' AND new_id = ANY(%s)
+            UNION SELECT old_dataset FROM datasets.pinned_version_map WHERE dataset_id = ANY(%s)
+        ), served AS (
+            SELECT id FROM own
+            UNION SELECT a.served_spec_id FROM own JOIN datasets.spec_alias a
+                ON a.posted_spec_id = own.id
+        )
+        SELECT id FROM served
+        UNION SELECT a.posted_spec_id FROM served JOIN datasets.spec_alias a
+            ON a.served_spec_id = served.id
+        """,
+        (list(datasets), list(datasets), list(datasets)),
+    )
+    return {cast(str, row["id"]) for row in rows}
+
+
+def _inputs(tx: Transaction, root: str, *, excluded: Sequence[str]) -> list[Row]:
+    """The versions `root` was built from, at any depth, that are not withdrawn."""
+    return tx.fetch_all(
+        "SELECT i.id, v.dataset_id, v.facts ->> 'rows_sha256' AS rows, "
+        "v.id IS NOT NULL AND (v.expires_at IS NULL OR v.expires_at > now()) AS served "
+        "FROM unnest(%s::text[]) AS i(id) LEFT JOIN datasets.v2_version v ON v.id = i.id "
+        "WHERE i.id <> ALL(%s) "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = i.id) "
+        "ORDER BY i.id",
+        (v2_versions.input_closure(tx, [root]), list(excluded)),
+    )
+
+
+def _equal_rows(tx: Transaction, digests: Set[str], *, excluded: Sequence[str]) -> list[Row]:
+    if not digests:
+        return []
+    return tx.fetch_all(
+        f"SELECT {_VERSION} WHERE v.facts ->> 'rows_sha256' = ANY(%s) AND v.id <> ALL(%s) "
+        f"AND {_STANDING} ORDER BY v.built_at DESC, v.id",
+        (list(digests), list(excluded)),
+    )
+
+
+def _derived_from(
+    tx: Transaction, versions: Sequence[str], *, excluded: Sequence[str]
+) -> list[Row]:
+    """The versions derived from `versions` at any depth that are not withdrawn."""
+    if not versions:
+        return []
+    return tx.fetch_all(
+        f"""
+        WITH RECURSIVE edge AS MATERIALIZED (
+            SELECT v.id, i.value AS input
+            FROM datasets.v2_version v CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
+        ), closure(id) AS (
+            SELECT unnest(%s::text[])
+            UNION SELECT edge.id FROM closure JOIN edge ON edge.input = closure.id
+        )
+        SELECT {_VERSION} JOIN closure ON closure.id = v.id
+        WHERE v.id <> ALL(%s) AND {_STANDING}
+        ORDER BY v.built_at DESC, v.id
+        """,
+        (list(versions), list(excluded)),
+    )
+
+
+def _records(tx: Transaction, datasets: Set[str], digests: Set[str]) -> list[Row]:
+    """The v1 records under `datasets`, or at the content version one of `digests` mints."""
+    return tx.fetch_all(
+        f"SELECT {_RECORD} WHERE r.subject_id = ANY(%s) OR r.content_version = ANY(%s) "
+        "ORDER BY r.recorded_at DESC, r.subject_id, r.content_version",
+        (list(datasets), list(_minted(digests))),
+    )
+
+
+def _equal_frames(tx: Transaction, digests: Set[str]) -> list[Row]:
+    """The records with a frame digest in `digests`. Only an analysis frame needs it, whose id is
+    not minted from its rows."""
+    if not digests:
+        return []
+    return tx.fetch_all(
+        f"SELECT {_RECORD} WHERE r.frame_sha256 = ANY(%s) "
+        "ORDER BY r.recorded_at DESC, r.subject_id, r.content_version",
+        (list(digests),),
+    )
+
+
+def _v1_versions(
+    tx: Transaction,
+    records: Sequence[Row],
+    datasets: Set[str],
+    *,
+    known: Set[VersionReference],
+) -> dict[tuple[str, str], tuple[Why, str | None, set[VersionReference]]]:
+    """Each v1 pair of `records` and each grouping or cut of one, with why, its frame digest
+    and the pairs that name it. It leaves out a revoked pair and one that names a version in
+    `known`."""
+    found: dict[tuple[str, str], tuple[Why, str | None]] = {}
+
+    def add(rows: Sequence[Row], other: Why) -> None:
+        for row in rows:
+            pair = cast(str, row["subject_id"]), cast(str, row["content_version"])
+            why: Why = "same_dataset" if pair[0] in datasets else other
+            found.setdefault(pair, (why, cast("str | None", row["rows"])))
+
+    add(records, "equal_rows")
+    if found:
+        subjects, versions = zip(*found, strict=True)
+        cuts = tx.fetch_all(
+            f"SELECT {_RECORD} JOIN unnest(%s::text[], %s::text[]) AS base(subject, version) "
+            "ON r.subject_id = base.subject AND r.base_content_version = base.version "
+            "ORDER BY r.recorded_at DESC, r.subject_id, r.content_version",
+            (list(subjects), list(versions)),
+        )
+        add(cuts, "derived")
+    refused = pinned_map.withdrawn_references(tx, found.keys())
+    posted = _posted_ids(tx, {dataset for dataset, _ in found})
+    return {
+        pair: (why, rows, {(each, pair[1]) for each in (pair[0], *posted.get(pair[0], ()))})
+        for pair, (why, rows) in found.items()
+        if pair not in known and pair not in refused and pair[1] not in known
+    }
+
+
+def _posted_ids(tx: Transaction, datasets: Set[str]) -> dict[str, set[str]]:
+    rows = tx.fetch_all(
+        "SELECT posted_spec_id, served_spec_id FROM datasets.spec_alias "
+        "WHERE served_spec_id = ANY(%s)",
+        (list(datasets),),
+    )
+    posted: dict[str, set[str]] = {}
+    for row in rows:
+        posted.setdefault(cast(str, row["served_spec_id"]), set()).add(
+            cast(str, row["posted_spec_id"])
+        )
+    return posted
+
+
+__all__ = ["SEARCHES", "SEARCH_LIMIT", "OtherVersion", "SameData", "find_same_data"]

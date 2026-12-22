@@ -139,6 +139,23 @@ def edit_to(
     return _edit_to_target(base_id, base, target)
 
 
+def switched_nodes(base: Mapping[str, Any], identity_document: Mapping[str, Any]) -> list[str]:
+    """The graph nodes the check of `edit_to`'s edit of `base` into `identity_document` reads
+    (`edit_checks.check_graph_refs`): the members of every role and the values of every facet
+    the target binds otherwise than `base`. Empty where the identity rules or the importer
+    refuse the target, or it is a new question, since `edit_to` then checks no edit."""
+    target = public_of(identity_document)
+    if target is None or any(base.get(member) != target.get(member) for member in _KEPT):
+        return []
+    return [
+        ref
+        for member in _MERGED
+        for key, value in (target.get(member) or {}).items()
+        if value != (base.get(member) or {}).get(key)
+        for ref in edit_checks.bound_refs(value)
+    ]
+
+
 def unit_edit(
     base_id: str, base: Mapping[str, Any] | EditRefused, unit: Mapping[str, Any]
 ) -> dict[str, Any] | EditRefused:
