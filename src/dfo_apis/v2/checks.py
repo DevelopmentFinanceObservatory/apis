@@ -3,10 +3,10 @@
 `json_body` builds a FastAPI dependency that returns the parsed JSON body after these checks,
 in this order:
 
-- `Content-Type` is the route's media type, `application/json` for a `POST`, else
-  `415 unsupported_media_type` with `Accept-Post` (or `Accept-Patch` for a `PATCH`) naming it.
 - With `check_origin`, an `Origin` header, when present, is on the first-party allow-list,
   else `403 forbidden`. A caller outside a browser sends none and passes.
+- `Content-Type` is the route's media type, `application/json` for a `POST`, else
+  `415 unsupported_media_type` with `Accept-Post` (or `Accept-Patch` for a `PATCH`) naming it.
 - `Content-Encoding` is absent or `identity`, else `400 request_invalid`.
 - The body is at most `x-input-bounds.body_kib` KiB, else `413 payload_too_large`. The body is
   read no further than that bound.

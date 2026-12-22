@@ -20,13 +20,13 @@ servers:
 x-request-checks:
   description: Request checks. They run before the body is parsed. A route can admit the caller first, so a request that also lacks a valid credential answers 401.
   content-type: A POST to routes 4, 5, 8 or 16 or to /v2/mcp sends Content-Type application/json, and a plain version request sends the body {}. Another or a missing Content-Type answers 415 unsupported_media_type with Accept-Post application/json, checked before the body is read. A PATCH to route 19 sends application/merge-patch+json, and another answers 415 unsupported_media_type with Accept-Patch application/merge-patch+json. A page on another site cannot send JSON without a preflight and an Origin.
-  origin: A request to routes 4, 8, 16, 19 or 20 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the Content-Type check. A caller outside a browser sends no Origin and is unaffected.
+  origin: A request to routes 4, 8, 16, 19 or 20 or to /v2/mcp whose Origin header is present and outside the first-party allow-list answers 403 forbidden. The Origin check comes before the credential and Content-Type checks. A caller outside a browser sends no Origin and is unaffected.
   body: A request body over 64 KiB answers 413 payload_too_large. A Content-Encoding other than identity and JSON nested deeper than 32 levels answer 400 request_invalid.
   cors: Access-Control-Allow-Origin is * on every GET, the service and OpenAPI documents (routes 1 and 2) included, and a preflight for a GET answers any origin and allows If-None-Match. Route 4 and the writes answer only the first-party allow-list, and a preflight for a component write allows Authorization, If-Match and Idempotency-Key. Access-Control-Expose-Headers lists X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset beside x-dfo-trace-id, x-dfo-commit and Server-Timing.
-  credentials: A request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone. A repeated Authorization header answers 400 request_invalid.
+  credentials: On a route whose x-reads-headers lists Authorization, a request with an X-API-Key header answers 400 request_invalid, whatever Authorization holds, since /v2 reads its credential from Authorization alone, and a repeated Authorization header answers 400 request_invalid. Every other route reads neither header and answers the same whatever they hold.
   mcp: /v2/mcp takes one JSON-RPC message per POST with Content-Type application/json. A batch answers 400 request_invalid, another Content-Type 415 unsupported_media_type with Accept-Post application/json, and an Origin outside the first-party allow-list 403 forbidden.
 x-input-bounds:
-  description: Request checks. Over a bound answers 400 request_invalid with the pointer.
+  description: Request checks. Over a bound answers 400 request_invalid with the pointer, and so does an empty component title.
   question_characters: 2000
   parts: 6
   page_items: 24
@@ -65,8 +65,8 @@ x-limits:
   spend_share: The anonymous tier spends about 40% of the daily model ceiling, at most a sixth of that in any clock hour, and the signed-in and first-party tiers share the rest.
   spend: When a tier's share is spent, its new questions answer 503 model_unavailable until 00:00 UTC, or until the next hour for the anonymous hourly part. Memo hits serve every caller. Open reservations count toward the share. A question refused because reservations in flight fill the share, while the spent part leaves room, answers 503 model_unavailable with cause spend_in_flight and Retry-After 5.
 x-common-problem-codes:
-  description: Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row.
-  codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable]
+  description: Codes any route can raise. rate_limited is the edge flood guard's 429, with a problem body. upstream_unavailable is a Postgres fault on any route that needs a stored row. not_found answers an operation this deployment leaves out, and method_not_allowed a method the path does not serve.
+  codes: [internal_error, service_unavailable, rate_limited, upstream_unavailable, not_found, method_not_allowed]
 x-warning-codes:
   description: Warning codes of answers, parts and candidates. Warnings are separate from problems, and no warning code is also a problem code. A code listed with params has those members in the warning's params, and Warning requires them. A code listed with optional-params has them where the answer can state them.
   not_refreshed: { severity: warn }
@@ -356,7 +356,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AnswerRequest" }
-      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, unsupported_media_type]
+      x-problem-codes: [request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, dataset_unknown, dataset_not_carried_over, identity_quarantined, rate_limited, allowance_exhausted, capacity_exhausted, model_unavailable, upstream_unavailable, internal_error, service_unavailable, invalid_role_ref, role_incompatible, role_signature_incompatible, facet_not_available, unsupported_media_type]
       responses:
         "200":
           description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
@@ -384,7 +384,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaType" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
@@ -448,7 +448,7 @@ paths:
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaType" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
@@ -492,11 +492,13 @@ paths:
           description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to its identity version 2 dataset, for good.
           x-cache-class: short
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -531,7 +533,10 @@ paths:
         "200":
           description: A page of options.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            Cache-Control:
+              required: true
+              description: The short class, or no-store on a page with partial true.
+              schema: { type: string, enum: ["public, max-age=0, must-revalidate, s-maxage=60", no-store] }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
@@ -546,6 +551,7 @@ paths:
         "308":
           description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
@@ -644,6 +650,7 @@ paths:
         "303":
           description: With format=, the 200 and 201 outcomes redirect to the rows URL.
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
@@ -651,11 +658,12 @@ paths:
         "308":
           description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaType" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
@@ -701,10 +709,12 @@ paths:
         "308":
           description: An identity version 1 spec_ id or an ops_ id with a publishable mapping, to the same path on its identity version 2 dataset, for good. 308 keeps the method and the body.
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -745,10 +755,12 @@ paths:
         "308":
           description: A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -805,6 +817,7 @@ paths:
         "308":
           description: A version is read by its own row first, so a version stored under the path's dataset id is served there even when the id map has that dataset. Without one, a cv_ the id map has as a pinned version's answers 308 to its kept cv_ under that version's own dataset, with the rest of the path and the query kept, and an ocv_ under an ops_ id with a publishable mapping answers 308 to its identity version 2 dataset alone. Any other version of a dataset the id map has answers 404 not_found with next naming the identity version 2 dataset.
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
             Location: { $ref: "#/components/headers/Location" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
@@ -820,7 +833,7 @@ paths:
       operationId: getJob
       tags: [jobs]
       summary: Job state, progress, result or problem
-      description: The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never route 8 again. A failed job's problem depends on who reads it. For a build stopped at its starting caller's queue cap, that caller reads 429 rate_limited and any other reader reads 503 capacity_exhausted. Without Prefer wait, a credential that does not resolve reads as another reader, and the read answers the job.
+      description: The one named GET write. A job read re-dispatches a job whose dispatch was lost or whose lease lapsed. A succeeded job's result names the exact version, and every continuation reads that version, never route 8 again. A failed job's problem depends on who reads it. For a build stopped at its starting caller's queue cap, that caller reads 429 rate_limited and any other reader reads 503 capacity_exhausted. Without Prefer wait, a credential that does not resolve reads as another reader, and the read answers the job. An X-API-Key header or a repeated Authorization header answers 400 request_invalid on every read, with or without a wait.
       x-route: 12
       x-cache-class: no-store
       x-caller: any
@@ -890,7 +903,10 @@ paths:
         "200":
           description: One of three shapes, by mode.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            Cache-Control:
+              required: true
+              description: The short class, or no-store when built from a cut read.
+              schema: { type: string, enum: ["public, max-age=0, must-revalidate, s-maxage=60", no-store] }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
@@ -936,6 +952,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "502": { $ref: "#/components/responses/ProblemRetry" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         "504": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -965,7 +982,10 @@ paths:
         "200":
           description: The node. Any view= answers 400 request_invalid naming the parameter.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            Cache-Control:
+              required: true
+              description: The short class, or no-store when built from a cut read.
+              schema: { type: string, enum: ["public, max-age=0, must-revalidate, s-maxage=60", no-store] }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
@@ -979,6 +999,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "502": { $ref: "#/components/responses/ProblemRetry" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         "504": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1005,11 +1026,11 @@ paths:
             { type: string, enum: [includes, child, code, variable, dataset] }
         - name: as_of
           in: query
-          description: With relation=includes only. Membership on this date. A node whose authority records no membership dates refuses it with 400 request_invalid, pointer /as_of. It is in the URL, so the edge cache keys on it.
+          description: With relation=includes only. Membership on this date. A node whose authority records no membership dates refuses it with 400 request_invalid, parameter as_of. It is in the URL, so the edge cache keys on it.
           schema: { type: string, format: date }
         - name: projection
           in: query
-          description: With relation=includes only. Another relation refuses it with 400 request_invalid, pointer /projection.
+          description: With relation=includes only. Another relation refuses it with 400 request_invalid, parameter projection.
           schema:
             type: string
             enum:
@@ -1023,7 +1044,10 @@ paths:
         "200":
           description: A page of members.
           headers:
-            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            Cache-Control:
+              required: true
+              description: The short class, or no-store when built from a cut read.
+              schema: { type: string, enum: ["public, max-age=0, must-revalidate, s-maxage=60", no-store] }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
             x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
@@ -1040,6 +1064,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
         "502": { $ref: "#/components/responses/ProblemRetry" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         "504": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1049,7 +1074,7 @@ paths:
       operationId: createComponent
       tags: [components]
       summary: Create a component or page
-      description: A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts.
+      description: A citation is its own kind, {kind citation, source {dataset, version}}, and its 201 makes the version permanent. Its source names a version, and it is always published, so it takes no published member. A signed-in owner creates one under the daily citation count, and its 51st in a UTC day answers 429 allowance_exhausted. A first-party token with subject website and scope components creates one with no daily count. A guest or a caller without a token answers 401 unauthenticated with the insufficient_scope challenge. A citation is removed by DELETE, and its version stays permanent. Publishing another kind cites nothing. Idempotency-Key identifies the create. The same key with the same body returns the component the first request made, and a request that arrives while the first is running joins it. Bodies are compared by value. Member order does not matter, 10 equals 10.0, and published true and listed false equal leaving the member out. The same key with another body answers 422 idempotency_key_reused and writes nothing. A key is free for any body after 24 hours, once the component it made is withdrawn, or when its create was refused. A key whose create has not settled stays bound to its body until it does, even after 24 hours. A retry that overlaps the withdrawal of its component answers as if the withdrawal had finished, with 201 and a new component. A replay adds nothing to the daily counts. A create can be stored and then fail to be read back, which answers a problem although the component exists. The outcome of the commit can also be unknown, when the request deadline cuts it or a connection is lost before it is confirmed. That answers an error too, and the component may exist. Repeating the request with the same Idempotency-Key and body is safe in both cases. It returns the component if one was stored, and never makes a second one.
       x-route: 16
       x-cache-class: no-store
       x-caller: token with scope components, or MCP within its limit
@@ -1065,7 +1090,7 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ComponentCreateRequest" }
-      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
+      x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, subject_inactive, idempotency_key_reused, rate_limited, allowance_exhausted, select_limit_exceeded, not_found, dataset_unknown, dataset_not_carried_over, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
       responses:
         "200":
           description: The same caller sent this Idempotency-Key with the same body before, and the key is still bound to that create. The response is the component that request made, as it is now. Two creates with different keys make two components, whatever their bodies.
@@ -1093,14 +1118,14 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
-        "404": { $ref: "#/components/responses/Problem" }
-        "410": { $ref: "#/components/responses/Problem" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaType" }
+        "404": { $ref: "#/components/responses/ComponentReadProblem" }
+        "410": { $ref: "#/components/responses/ComponentReadProblem" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
-        "422": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/ComponentReadProblem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/Problem" }
-        "503": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ComponentReadRetry" }
         default: { $ref: "#/components/responses/Problem" }
     get:
       operationId: listComponents
@@ -1133,8 +1158,12 @@ paths:
           description: A page of components.
           headers:
             Cache-Control:
+              required: true
               description: "no-store for owner=me, short for listed=true"
               schema: { type: string }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             Link: { $ref: "#/components/headers/LinkNext" }
           content:
             application/json:
@@ -1155,9 +1184,9 @@ paths:
       description: A v1 component or share id answers 308 to the component mapped from it. A page mapped from a live v1 share follows the share's revisions. When a takedown withdraws an item, the item stays withdrawn on the page until the share's next revision, even after the share's v1 slot moves to a version that was not taken down.
       x-route: 18
       x-cache-class:
-        - { class: no-store, when: unpublished or an old alias }
-        - { class: stored, when: published and an older revision without expansion }
-        - { class: short, when: published and current or expanded }
+        - { class: no-store, when: "unpublished, an old alias, or read by the owner or a curator" }
+        - { class: stored, when: "published, read by anyone else, and an older revision without expansion that carries no rows" }
+        - { class: short, when: "published, read by anyone else, and current, expanded, or carrying rows, as an older revision's CSV or PNG of a chart or table does" }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
       x-metered: read-heavy
       x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
@@ -1173,6 +1202,7 @@ paths:
           schema: { type: integer, minimum: 1 }
         - name: expand
           in: query
+          description: With expand=items, an item whose own drawing exceeds the 2 MiB bound stays an id and the page answers 200. A second such item answers 422 select_limit_exceeded for the page, as drawn items that together exceed 2 MiB do.
           schema: { type: string, enum: [items] }
         - name: format
           in: query
@@ -1185,6 +1215,9 @@ paths:
           description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. Every JSON read has an ETag, an owner's read of an unpublished component included. Any view= answers 400 request_invalid naming the parameter.
           headers:
             Cache-Control: { $ref: "#/components/headers/ComponentReadCache" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             ETag: { $ref: "#/components/headers/ComponentETag" }
           content:
             application/json:
@@ -1208,21 +1241,22 @@ paths:
         "500": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/ComponentReadProblem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
-        "503": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ComponentReadRetry" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
       operationId: reviseComponent
       tags: [components]
       summary: Revise
-      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. A retry of a strict fix after a later page revision answers 412 edit_conflict. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match, by a patch that replaces source or select or sets published false; the new state is validated, and any other patch with that validator answers 412 edit_conflict. When the drawn version has itself expired or been withdrawn, the recoveries are a patch that replaces source, or DELETE; published false is validated against that version and answers 410.
+      description: application/merge-patch+json with If-Match. 200 with the component and its new ETag. A revise with fix true turns a live component into a fixed one on the version it draws, and on a page does the same to every item the caller owns, in one request and one transaction. require_snapshot true rejects a page fix with 400 request_invalid if any item, including one in a nested page, would remain live. A page fix that commits while an item is withdrawn still succeeds and leaves the item as an ID. The same request sent again within 24 hours, with the same caller, component, If-Match and body, is not stored twice. It answers as a fresh write does while the state the first one stored still stands, 412 edit_conflict with the current validator once another write has changed the component, and 410 component_withdrawn once it is withdrawn. A citation is not revised, and a patch of one answers 400 request_invalid, and DELETE removes it. An owner whose component can no longer be drawn revises it with the withdrawal validator of the failed read as If-Match. A patch that replaces source or select draws the new selection before it stores anything, and can answer 422 or 503 with nothing stored. A patch that changes neither reads no label from the graph before it stores, so with the graph unavailable it is stored, and answers 204 where the component's rows then cannot be read back. version_expired and version_withdrawn apply when the result is published, when the patch changes source or select, and when fix fixes the version drawn by a live component, or by a live item the caller owns on a page. An item that is already fixed is not checked, so a page whose own items are all fixed is unpublished with fix true whatever the state of their versions. A patch that sets published false, leaves source, select and items alone and fixes nothing live is stored and answers 204 whatever the state of the version. The daily component count leaves out one patch only, published false with no other member, sent to a published component. A patch with any member beside it, fix included, counts, and so does an unpublish of a component that is already private. An unpublish that also changes items keeps the versions of the items it adds, so it can answer 503 with nothing stored. A change of a page's items without fix is stored too. An expired or withdrawn drawing already saved on the page does not refuse it. When the drawn version has itself expired or been withdrawn, a published result needs a patch that replaces source. A 503 means this request stored nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the change may be stored. A 503 to the same request sent again says nothing of the first one, whose change may be stored too. Either way the same request is safe to send again. One error can follow a stored change. A takedown of the drawn version that arrives while the patch finishes withdraws the component and answers 410 version_withdrawn or version_replaced, and later reads answer 410 component_withdrawn. A 204 means the change is stored and no representation is sent; read the component to see it.
       x-route: 19
       x-cache-class: no-store
-      x-caller: owner
-      x-metered: write by minute and component by UTC day
-      x-component-rules: listed is changed only by a first-party token, and another token that sends it gets 403 forbidden.
+      x-caller: owner; a curator, whose token has the listed scope, on another owner's public component, for a patch of listed alone
+      x-metered: write by minute and component by UTC day, except that a patch of published false alone on a published component counts by minute alone, as DELETE does
+      x-component-rules: listed is changed only by a first-party token, and another token that sends it gets 403 forbidden. A curator's token has the listed scope, with or without components. A curator's patch that sends any other member answers 404 not_found, or 403 forbidden when the token lacks components, which DELETE and a create also answer. A curator's patch of a component that is not public, or that was unpublished while the patch ran, answers 404 not_found, and one of a withdrawn public component answers 410 component_withdrawn.
       x-reads-headers: [Authorization, If-Match, Content-Type, Origin]
       security:
         - bearerAuth: [components]
+        - bearerAuth: [listed]
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
@@ -1234,7 +1268,7 @@ paths:
       x-problem-codes: [capacity_exhausted, request_invalid, payload_too_large, unauthenticated, invalid_api_key, forbidden, not_found, dataset_unknown, component_withdrawn, subject_inactive, edit_conflict, precondition_required, select_limit_exceeded, rate_limited, allowance_exhausted, version_expired, version_replaced, version_withdrawn, dataset_not_carried_over, internal_error, service_unavailable, binding_invalid, constraint_violation, resource_exhausted, unsupported_media_type]
       responses:
         "200":
-          description: The revised component, with its new ETag. A write that commits while the owner read of the new state still cannot draw it, such as published false on a selection that no longer binds, answers that read's problem in place of the 200, 404 not_found, 410 version_expired, version_replaced or version_withdrawn, or 422 binding_invalid or select_limit_exceeded. Its ETag and current carry the withdrawal validator of the new state, which the next PATCH or DELETE sends as If-Match. A new state whose validation refuses the write, such as published false while the drawn version has expired, answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, or 422 binding_invalid, writes no revision, and carries no validator. The withdrawal validator sent with a patch that neither replaces source or select nor sets published false answers 412 edit_conflict, with that validator in ETag and current.
+          description: The revised component, with its new ETag. A published result, or a new source or selection, that cannot be drawn, such as one on a version that has expired, answers 410 version_expired, version_withdrawn or version_replaced, 404 dataset_unknown, 422 binding_invalid or select_limit_exceeded, or 503, writes no revision, and carries no validator.
           headers:
             Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
             x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
@@ -1244,15 +1278,24 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Component" }
+        "204":
+          description: The change is stored and no representation is sent; read the component to see it. A stored patch that sets published false always answers 204, whatever else it sets, and so does any other patch whose change is stored when the drawing of the new state then fails or runs out of time, or when another write has changed the component since. ETag is the withdrawal validator of the state this patch stored, which the next PATCH or DELETE sends as If-Match.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+            ETag:
+              $ref: "#/components/headers/ComponentETag"
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
-        "404": { $ref: "#/components/responses/ComponentReadProblem" }
-        "410": { $ref: "#/components/responses/ComponentReadProblem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/ComponentEditConflict" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaType" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePatch" }
         "413": { $ref: "#/components/responses/Problem" }
-        "422": { $ref: "#/components/responses/ComponentReadProblem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/Problem" }
@@ -1262,7 +1305,7 @@ paths:
       operationId: withdrawComponent
       tags: [components]
       summary: Withdraw
-      description: An owner withdraws a component whose drawing is unavailable with the validator its read's problem returns. Withdrawing a citation leaves its version permanent.
+      description: The owner withdraws a component with If-Match, which is compared by its stored-state part only, so a takedown never draws the component and never waits for the graph. A component whose drawing is unavailable is withdrawn with the validator its read's problem returns. Withdrawing a citation leaves its version permanent. The same request sent again within 24 hours, with the same If-Match, answers 204 again, and any other DELETE of a withdrawn component answers 410 component_withdrawn. A 503 withdraws nothing, except where the outcome of the commit is unknown. The request deadline can cut the commit, or a connection can be lost before it is confirmed. Such a request answers an error, and the component may be withdrawn. Either way the same request is safe to send again.
       x-route: 20
       x-cache-class: no-store
       x-caller: owner
@@ -1273,14 +1316,20 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ComponentIdPath"
         - $ref: "#/components/parameters/IfMatch"
-      x-problem-codes: [capacity_exhausted, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, subject_inactive, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, invalid_api_key, forbidden, not_found, component_withdrawn, subject_inactive, edit_conflict, precondition_required, rate_limited, internal_error, service_unavailable]
       responses:
         "204":
           description: Withdrawn.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+            x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+            Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+        "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
-        "404": { $ref: "#/components/responses/ComponentReadProblem" }
-        "410": { $ref: "#/components/responses/ComponentReadProblem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
         "412": { $ref: "#/components/responses/ComponentEditConflict" }
         "428": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
@@ -1356,7 +1405,7 @@ paths:
               schema: { type: string }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
-        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaType" }
+        "415": { $ref: "#/components/responses/ProblemUnsupportedMediaTypePost" }
         "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/ProblemRetry" }
         "500": { $ref: "#/components/responses/Problem" }
@@ -1371,7 +1420,7 @@ paths:
       description: The link cite_as prints, outside the API major. A request whose Accept prefers text/html gets the version's landing page. Any other request answers 303 to /v2/datasets/{id}/versions/{cv}. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.
       x-cache-class: short
       x-caller: any
-      x-reads-headers: [Accept, If-None-Match]
+      x-reads-headers: [Accept]
       parameters:
         - $ref: "#/components/parameters/VersionIdPath"
       x-problem-codes: [not_found, version_withdrawn, version_replaced, internal_error, service_unavailable]
@@ -1399,6 +1448,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1407,7 +1457,7 @@ paths:
       operationId: getCitationData
       tags: [versions]
       summary: The data link of a cited version
-      description: Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.
+      description: Answers 303 to the version's data link, GET /v2/datasets/{id}/versions/{cv}/data with the same format. Another format answers 400 request_invalid naming the parameter. A withdrawn version answers 410 version_withdrawn, a replaced one 410 version_replaced, and an unknown cv_ 404 not_found. Responses vary on Accept.
       x-cache-class: short
       x-caller: any
       parameters:
@@ -1415,7 +1465,7 @@ paths:
         - name: format
           in: query
           schema: { type: string, enum: [parquet, csv, xlsx, bundle, json], default: csv }
-      x-problem-codes: [not_found, version_withdrawn, version_replaced, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, not_found, version_withdrawn, version_replaced, internal_error, service_unavailable]
       responses:
         "303":
           description: To the version's data link.
@@ -1426,9 +1476,11 @@ paths:
             Server-Timing: { $ref: "#/components/headers/ServerTiming" }
             Location: { $ref: "#/components/headers/Location" }
             Vary: { $ref: "#/components/headers/VaryAccept" }
+        "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1458,6 +1510,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1488,11 +1541,17 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ComponentDrawing" }
+        "308":
+          description: A current old alias redirects to the drawing of its canonical component and maps any requested legacy revision.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1545,7 +1604,7 @@ paths:
       operationId: getVersionDrawing
       tags: [internal]
       summary: A version's frame for the chart selector
-      description: The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them.
+      description: The frame dimensions and their values. A first-party operation. It takes the Datasets principal proof DATASETS_PRINCIPAL_SOURCE selects, the x-dfo-principal secret or an x-dfo-service-token, holding the refresh grant. A request with no proof answers 401 unauthenticated and a proof without the grant 403 forbidden. No visitor token or relay header admits. It serves the website and the MCP servers, is outside the public API, and changes with them. A version is resolved as GET /v2/datasets/{id}/versions/{cv} resolves it, with its 410s. An old cv_ the pinned map has answers 308 to the drawing of its kept cv_, with the query kept. An ocv_ under an ops_ id with a publishable mapping has no version to draw, and answers 404 not_found with next naming its identity version 2 dataset. A dimension or q the frame cannot answer answers 400 request_invalid naming the parameter, and every frame reader busy 503 capacity_exhausted.
       x-internal: true
       x-cache-class: no-store
       x-caller: first-party principal proof with the refresh grant
@@ -1560,7 +1619,7 @@ paths:
           in: query
           description: Filter the values by substring.
           schema: { type: string, minLength: 1, maxLength: 200 }
-      x-problem-codes: [request_invalid, unauthenticated, forbidden, not_found, internal_error, service_unavailable]
+      x-problem-codes: [capacity_exhausted, request_invalid, unauthenticated, forbidden, not_found, version_expired, version_replaced, version_withdrawn, internal_error, service_unavailable]
       responses:
         "200":
           description: The frame view.
@@ -1572,11 +1631,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VersionDrawing" }
+        "308":
+          description: To the drawing of the kept cv_ an old cv_ the pinned map has names, under that version's own dataset, with the query kept.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/ProblemUnauthenticated" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1614,6 +1680,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1655,6 +1722,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1703,7 +1771,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Takes the ETag of the component's plain JSON representation, read without expand. A PATCH or DELETE without If-Match answers 428 precondition_required. When the owner's read cannot draw the component, its problem carries a withdrawal validator in ETag and current. DELETE accepts it, and PATCH accepts it for a patch that replaces source or select or sets published false; any other patch with it answers 412 edit_conflict. When the drawn version has itself expired or been withdrawn, only a patch that replaces source, or DELETE, recovers the component.
+      description: One strong tag from a response to a caller who may write the component, its owner or a curator of a public one. It is a read's ETag or a withdrawal validator. A write compares only its stored-state part with the stored component, so a change in labels or drawing alone never refuses a write, and no write draws the component to compare. A tag with no stored-state part, such as the ETag any other reader gets, a stale one, a weak tag, a list or *, answers 412 edit_conflict with the current withdrawal validator in ETag and current. A request identical to one already stored is answered before its tag is compared, as routes 19 and 20 state. A PATCH or DELETE without If-Match answers 428 precondition_required. When the drawn version has itself expired or been withdrawn, three writes still go through. They are DELETE, a patch that replaces source, and a patch that leaves source, select and items alone, fixes nothing live and leaves the component unpublished, whether it unpublishes it or it was unpublished already, such as a new title.
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1725,14 +1793,17 @@ components:
 
   headers:
     CacheStored:
+      required: true
       schema: { type: string, const: "public, max-age=86400" }
     CacheShort:
+      required: true
       schema:
         {
           type: string,
           const: "public, max-age=0, must-revalidate, s-maxage=60",
         }
     CacheNoStore:
+      required: true
       schema: { type: string, const: no-store }
     ETag:
       schema: { type: string }
@@ -1743,21 +1814,30 @@ components:
       description: The facts' entity tag. It is strong on an uncompressed body, and a gzip body carries the same tag weakened (W/"..."). If-None-Match takes either form.
       schema: { type: string, pattern: '^(W/)?"' }
     ComponentCacheNoStore:
+      required: true
       schema: { type: string, const: "no-store, no-transform" }
     ComponentCacheStored:
+      required: true
       schema: { type: string, const: "public, max-age=60, s-maxage=86400, no-transform" }
     ComponentReadCache:
-      description: A stored response uses a 60-second browser TTL and a one-day shared-cache TTL. A response with a strong validator includes no-transform.
+      required: true
+      description: A stored response uses a 60-second browser TTL and a one-day shared-cache TTL. A response with a strong validator includes no-transform. A response to the component's owner or a curator, whose ETag has a stored-state part, is no-store, no-transform whether or not the component is published.
       schema: { type: string }
     ComponentETag:
-      description: A strong validator computed from the representation, the quoted hex digest of the response body for that format. Anything that changes the body changes it, a fallback note included. A page read with expand=items has a separate ETag, the digest of the expanded body. Every component read returns it, an owner's read of an unpublished component included, so no-store component responses have it too. A 412 edit_conflict gives the current one. If-Match takes the ETag of the plain JSON representation, read without expand. When the owner's default GET cannot draw the component, its problem has an ETag for the current component state that DELETE accepts. Responses with this header use no-transform to keep the validator strong.
+      required: true
+      description: A strong entity tag, which clients treat as opaque. Two callers may write a component. They are its owner, and a curator, which is a caller whose token has the listed scope, on a public component. Both get a tag with two parts, the component's stored state and the digest of the response body. Any other reader gets the quoted digest of the body for that format, so a change the body does not show, such as an unpublish and a republish, leaves it as it was. Anything that changes the body changes the tag, a fallback note included. A page read with expand=items has a separate tag, from the expanded body. Every component read returns one, an owner's read of an unpublished component included, so no-store component responses have it too. If-None-Match compares the whole tag. The withdrawal validator is the stored-state part alone, as a tag of its own. A 412 edit_conflict and a PATCH's 204 carry it, and so does a problem of a read by the owner or a curator, as ComponentProblemETag states. A response whose tag has a stored-state part is no-store, no-transform on every status, so no shared cache holds one. Responses with this header use no-transform to keep the tag strong.
       schema: { type: string, pattern: '^"[0-9a-f]+"$' }
+    ComponentProblemETag:
+      description: The withdrawal validator of the component's stored state, the same as the problem's current. A read by the owner or a curator resolves who is asking before it draws, and every problem it then answers carries this header, whether the drawing failed, the read ran out of time or the store had no free connection. It does so on the plain read, with expand=items, with format=csv or png, and with revision. It is absent from a problem answered before that point or outside the read, which are 400 request_invalid, 401, 404 for a component the caller cannot read or a format it does not have, 410 component_withdrawn, a 429, a 503 raised before the read began, such as capacity_exhausted, and a 500 internal_error, and from every problem to any other reader.
+      schema: { type: string, pattern: '^"[0-9a-f]{16}"$' }
     Location:
+      required: true
       schema: { type: string }
     VaryAccept:
-      schema: { type: string, const: Accept }
+      description: The request headers the response varies on, a comma-separated list that names Accept. The list can name others, such as Origin where the deployment's CORS layer adds it.
+      schema: { type: string, pattern: "(^|,) *Accept *(,|$)" }
     DfoTraceId:
-      description: The trace id of the request, the same as a problem's trace_id. Every origin response has it.
+      description: The trace id of the request, the same as a problem's trace_id. Every origin response has it except one whose Cache-Control is public, which a shared cache can serve to many requests.
       schema: { type: string }
     ServerTiming:
       description: The W3C Server-Timing header, the timings of the request's phases as the service's request line records them.
@@ -1766,12 +1846,15 @@ components:
       description: The version's cv_ id, by which the edge purges the facts when the version is withdrawn, replaced or expires.
       schema: { $ref: "#/components/schemas/VersionId" }
     WwwAuthenticate:
+      required: true
       description: 'RFC 6750. Bearer realm="dfo" with error="invalid_token" for a credential that fails a check or is missing where one is needed, or error="insufficient_scope", scope="builds" (scope="components" on a component write) for a guest or a caller without a token over what it may do.'
       schema: { type: string }
     AcceptPost:
+      required: true
       description: The media types the route takes, on a 415 of a POST.
       schema: { type: string }
     AcceptPatch:
+      required: true
       description: The media types the route takes, on a 415 of a PATCH.
       schema: { type: string }
     Deprecation:
@@ -1781,6 +1864,7 @@ components:
       description: RFC 8594. When the operation stops answering, on every response of an operation the service document's deprecations lists.
       schema: { type: string }
     RetryAfter:
+      required: true
       schema: { type: integer, minimum: 0 }
     RateLimitLimit:
       description: On every response of api to a request a limit counts, in the no-store class, for any caller and on any status, 304, 401 and 429 included. The caller's per-minute limit of the request's metered class, or on a 429 allowance_exhausted the daily limit that refused it. An invalid credential reports the address bucket without charging it. A response the edge serves from its cache, and any response in the stored or short class, has none. Listed in Access-Control-Expose-Headers.
@@ -1802,6 +1886,7 @@ components:
       headers:
         ETag: { $ref: "#/components/headers/ETag" }
         Cache-Control:
+          required: true
           description: The cache class of the response the request would have had.
           schema: { type: string }
     Problem:
@@ -1819,11 +1904,12 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     ComponentReadProblem:
-      description: A component read problem. When an owner reads unavailable plain JSON, ETag and current carry the validator for withdrawing it.
+      description: A problem of a component read, or of a create whose component is stored and then cannot be read back. A problem to the owner or a curator, answered once the read has resolved who is asking, has the withdrawal validator in ETag and current and is no-store, no-transform, as ComponentProblemETag states. Every other problem has no ETag and is no-store.
       headers:
         Cache-Control:
+          required: true
           schema: { type: string, enum: [no-store, "no-store, no-transform"] }
-        ETag: { $ref: "#/components/headers/ComponentETag" }
+        ETag: { $ref: "#/components/headers/ComponentProblemETag" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
         x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
         Server-Timing: { $ref: "#/components/headers/ServerTiming" }
@@ -1834,8 +1920,26 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    ComponentReadRetry:
+      description: A 503 of a component read, or of a create whose component is stored and then cannot be read back. A 503 to the owner or a curator, answered once the read has resolved who is asking, has the withdrawal validator in ETag and current, which PATCH and DELETE accept as If-Match, and is no-store, no-transform, as ComponentProblemETag states. Every other 503 has no ETag and is no-store.
+      headers:
+        Cache-Control:
+          required: true
+          schema: { type: string, enum: [no-store, "no-store, no-transform"] }
+        ETag: { $ref: "#/components/headers/ComponentProblemETag" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+        Server-Timing: { $ref: "#/components/headers/ServerTiming" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+        X-RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        X-RateLimit-Remaining:
+          { $ref: "#/components/headers/RateLimitRemaining" }
+        X-RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     ComponentEditConflict:
-      description: The component changed. The ETag names the current plain JSON representation.
+      description: The component changed. ETag and current carry the withdrawal validator of the stored state.
       headers:
         Cache-Control: { $ref: "#/components/headers/ComponentCacheNoStore" }
         ETag: { $ref: "#/components/headers/ComponentETag" }
@@ -1864,14 +1968,24 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
-    ProblemUnsupportedMediaType:
-      description: RFC 9457 problem unsupported_media_type, with the media types the route takes.
+    ProblemUnsupportedMediaTypePost:
+      description: RFC 9457 problem unsupported_media_type on a POST, with the media types the route takes.
       headers:
         Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
         x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
         x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
         Server-Timing: { $ref: "#/components/headers/ServerTiming" }
         Accept-Post: { $ref: "#/components/headers/AcceptPost" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ProblemUnsupportedMediaTypePatch:
+      description: RFC 9457 problem unsupported_media_type on a PATCH, with the media types the route takes.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+        x-dfo-commit: { $ref: "#/components/headers/DfoCommit" }
+        x-dfo-trace-id: { $ref: "#/components/headers/DfoTraceId" }
+        Server-Timing: { $ref: "#/components/headers/ServerTiming" }
         Accept-Patch: { $ref: "#/components/headers/AcceptPatch" }
       content:
         application/problem+json:
@@ -2461,12 +2575,15 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        code: { type: string, pattern: "^[a-z][a-z0-9_]*$" }
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_]*$"
+          description: A code the client does not know is read by its action, and by its status where it has none.
         action: { $ref: "#/components/schemas/Action" }
         retry_after: { type: integer, minimum: 0 }
         cause:
           type: string
-          description: A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable; the reason of a derive_step_invalid; spend_share_spent or spend_in_flight under model_unavailable; and build_over_anonymous_cap under unauthenticated. x-problem-registry lists each code's causes, and a cause can be added to any code.
+          description: A sub-code that narrows a code, such as file_pending or build_interrupted under service_unavailable; the reason of a derive_step_invalid; spend_share_spent or spend_in_flight under model_unavailable; and build_over_anonymous_cap under unauthenticated. x-problem-registry lists each code's causes, and a cause can be added to any code. A client that does not know a cause ignores it and reads the code.
         params:
           type: object
           description: The values the problem names, read by the same parser as a refusal's params. unauthenticated with cause build_over_anonymous_cap carries rows_estimated and cap.
@@ -2487,7 +2604,7 @@ components:
           items: { $ref: "#/components/schemas/NextRequest" }
         current:
           type: string
-          description: The current ETag on 412, or the owner's withdrawal validator when a component drawing is unavailable, which DELETE and a repairing PATCH accept as If-Match.
+          description: The withdrawal validator of the component's stored state, the same as the response's ETag. It is on a 412 edit_conflict and on a problem of a component read by its owner or a curator, where ComponentProblemETag states it. PATCH and DELETE accept it as If-Match.
         trace_id: { type: string }
       if:
         required: [alternatives]
@@ -2524,7 +2641,7 @@ components:
     # ---------- answer ----------
     Answer:
       type: object
-      required: [release, question, status, parts]
+      required: [release, question, status, parts, as_of]
       description: The answer. A response omits a member that has no value.
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
@@ -2565,7 +2682,9 @@ components:
     Part:
       description: Split by status, each with the members it requires.
         A part of any status may have alternatives. Only a definite part has open_axes
-        and licence.
+        and licence. A part whose status the client does not know is one it cannot read,
+        and is not a part with no data. The client shows its sentence where it has one
+        and still reads the other parts.
       oneOf:
       - $ref: '#/components/schemas/PartDefinite'
       - $ref: '#/components/schemas/PartCandidates'
@@ -2662,6 +2781,7 @@ components:
       - index
       - status
       - candidates
+      - candidates_total
       anyOf:
         - required: [question]
           properties: { question: { type: string, minLength: 1 } }
@@ -2768,7 +2888,7 @@ components:
 
     OpenAxis:
       type: object
-      required: [axis, values, distinct, unstated]
+      required: [axis, values, distinct, unstated, summable]
       properties:
         axis: { type: string }
         values:
@@ -2811,7 +2931,7 @@ components:
 
     DatasetRef:
       type: object
-      required: [id]
+      required: [id, href]
       properties:
         id: { $ref: "#/components/schemas/SpecId" }
         href: { type: string }
@@ -2886,7 +3006,9 @@ components:
       type: object
       required: [code]
       properties:
-        code: { type: string }
+        code:
+          type: string
+          description: A client that does not know the code shows detail.
         about: { type: string }
         value:
           description: The value assumed, in the shape x-assumption-codes gives its code, else a string.
@@ -2911,7 +3033,9 @@ components:
       type: object
       required: [code]
       properties:
-        code: { type: string }
+        code:
+          type: string
+          description: A client that does not know the code shows detail.
         about: { type: string }
         asked:
           description: What the question asked, in the shape its code gives.
@@ -2972,6 +3096,7 @@ components:
 
     Members:
       type: object
+      required: [count]
       properties:
         count: { type: integer, minimum: 0 }
         items:
@@ -3047,6 +3172,7 @@ components:
     PartPreview:
       type: object
       description: The latest reading of a definite part, one object. It is read from the observations after the answer.
+      required: [period, value]
       properties:
         label: { type: string }
         period: { type: string }
@@ -3057,7 +3183,9 @@ components:
       type: object
       required: [code, action]
       properties:
-        code: { type: string }
+        code:
+          type: string
+          description: A code the client does not know is read by its action, and by its status where it has none.
         action: { $ref: "#/components/schemas/Action" }
         detail:
           type: string
@@ -3078,7 +3206,9 @@ components:
       type: object
       required: [code, severity]
       properties:
-        code: { type: string }
+        code:
+          type: string
+          description: A client that does not know the code shows detail.
         severity:
           description: How much the warning weighs. A severity the client does not know reads as warn.
           anyOf:
@@ -3125,7 +3255,7 @@ components:
                     items: { $ref: "#/components/schemas/LabelledNode" }
 
     Alternative:
-      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members, which its branch of this schema lists. Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base.
+      description: One object serves a part, a refusal and a 422 problem, split by relation. Every relation has a closed set of members, which its branch of this schema lists. Choosing an alternative with a dataset costs nothing more, as for a candidate. Every alternative that edits has its base. A client leaves out an alternative whose relation it does not know.
       oneOf:
         - $ref: "#/components/schemas/AlternativeMeasure"
         - $ref: "#/components/schemas/AlternativeRelated"
@@ -3182,7 +3312,7 @@ components:
 
     AlternativeScope:
       type: object
-      required: [relation, axis, label]
+      required: [relation, axis, label, active, available]
       description: An option on a scope axis, such as unit, provider level or source. At most 6 an axis on the unit and source axes. A rule axis (sector, region, measure_basis, provider, donor, recipient) lists every option it offers. The active option of every axis is listed with active true, and an option that cannot serve has available false and its reason. An available option that is not active has its edit. The unit axis lists the unit the part serves, active, then each other unit its binding can serve, in this order. They are the other price basis in the served currency where a conversion reaches it, each definition of the measure counted in another unit, and the national currency of each entity the part binds at each price basis that currency converts. A price or currency option's edit sets unit (currency, prices, and at constant prices the conversion's default base year inside the currency's base years), and its years are the years the conversion serves where they are fewer than the part's. A part with no other unit lists no unit option. The sources of a part are scope alternatives on the source axis. An available source that is not active has its edit, or its dataset where reading from it changes the family, measure or shape. The way back to the default source is the edit of the part's source departure.
       properties:
         relation: { const: scope }
@@ -3592,6 +3722,7 @@ components:
     # ---------- dataset ----------
     Dataset:
       type: object
+      required: [id, kind, latest_version, links]
       properties:
         id: { $ref: "#/components/schemas/SpecId" }
         kind:
@@ -3613,14 +3744,17 @@ components:
           description: When the definition expires, 12 months after its last_used_at, the latest of its creation, a version request, a component on it and the release of its last hold.
         links:
           type: object
+          required: [versions]
           properties:
             versions: { type: string }
             options: { type: string }
-        whole: { $ref: "#/components/schemas/DatasetWhole" }
+        whole:
+          $ref: "#/components/schemas/DatasetWhole"
+          description: The whole the dataset sums. Every answer to a whole create ({base, whole}) has it, whether the dataset is new or stored already, and no other answer does.
 
     VersionRef:
       type: object
-      required: [id, retention]
+      required: [id, retention, built_at, href]
       description: The dataset's latest_version, and one item of the versions list (route 9). retention and expires_at are as fresh as the short class makes them.
       properties:
         id: { $ref: "#/components/schemas/VersionId" }
@@ -5057,6 +5191,7 @@ components:
     OptionCoverage:
       type: object
       description: The first and last years the option has data for.
+      required: [from, to]
       properties:
         from: { type: integer }
         to: { type: integer }
@@ -5132,7 +5267,7 @@ components:
 
     OptionBaseYear:
       type: object
-      required: [kind, id, label]
+      required: [kind, id, label, active]
       properties:
         kind: { const: base_year }
         id: { type: string }
@@ -5147,6 +5282,7 @@ components:
     ConversionPrices:
       type: object
       required: [coverage, active]
+      dependentRequired: { base_years: [base_year], base_year: [base_years] }
       description: One price basis a currency converts the dataset at, on a currency item of route 7, whose id is the currency's ISO 4217 code and label its plural noun, such as euros.
       properties:
         coverage:
@@ -5179,7 +5315,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/VersionFactsBase"
         - $ref: "#/components/schemas/RetentionRule"
-      required: [rows_sha256, retention]
+      required: [rows_sha256, retention, facts_format, cite_as]
       properties:
         files: { $ref: "#/components/schemas/Files" }
         retention: { $ref: "#/components/schemas/Retention" }
@@ -5192,7 +5328,7 @@ components:
           description: On a rebuild that returns another cv_. true when the canonical rows differ, false when they match, and absent when the old digest is unknown. It does not say which figure moved, and an upstream identifier rename alone can make it true.
         changed:
           type: array
-          description: On a rebuild that returns another cv_. Names what moved, such as source_revision, build_rule or code_index.
+          description: On a rebuild that returns another cv_. Names what moved, such as source_revision, build_rule or code_index. A name the client does not know still means that thing moved, and the client shows it as written.
           items: { type: string }
 
     StoredVersionFacts:
@@ -5273,12 +5409,14 @@ components:
                 description: The side of the flow the dimension counts members on, origin or destination. Absent for a dimension on no flow side, such as years.
               noun:
                 type: object
+                required: [singular, plural]
                 description: The words a sentence names the dimension's members with, such as singular and plural.
                 properties:
                   singular: { type: string }
                   plural: { type: string }
         trace:
           type: object
+          required: [release, sources, facets]
           description: How a base version was built, rendered at read from the version's recorded manifest.
           properties:
             release: { $ref: "#/components/schemas/ReleaseId" }
@@ -5287,22 +5425,25 @@ components:
               description: The sources the build read.
               items:
                 type: object
+                required: [source, revision, known_by]
                 properties:
                   source: { $ref: "#/components/schemas/NodeId" }
                   revision: { type: string, description: The source revision the build read. }
                   known_by: { type: string, description: How the build knew the revision. }
             window_end:
               type: object
+              required: [window, origin]
               description: The end of the window the build read, and what set it.
               properties:
                 window:
                   type: object
-                  description: The window as the build recorded it, such as {kind all, origin default, start_year 2015, end_year 2016}.
+                  required: [start_year, end_year]
+                  description: The window as the build recorded it, such as {kind all, origin default, start_year 2015, end_year 2016}. A window whose end the clock set states its years alone, without kind and origin. end_year is null when the window is open and starts after the year the build ran in, so the build read every later year its sources have.
                   properties:
                     kind: { type: string }
                     origin: { type: string }
                     start_year: { type: integer }
-                    end_year: { type: integer }
+                    end_year: { type: [integer, "null"] }
                 origin: { type: string }
             facets: { type: array, items: { type: object }, description: The facet values the build bound. }
             conversions: { type: array, items: { type: object }, description: The unit conversions the build applied. }
@@ -5356,6 +5497,7 @@ components:
 
     Series:
       type: object
+      required: [label, first, latest, lowest, highest]
       properties:
         label: { type: string }
         unit: { type: string }
@@ -5376,6 +5518,7 @@ components:
     Citation:
       type: object
       description: One source the version reads, as a citation names it.
+      required: [source]
       properties:
         source: { type: string }
         level: { type: string, description: "How the source is cited, such as dataset or publisher." }
@@ -5412,17 +5555,22 @@ components:
 
     FileDigest:
       type: object
-      required: [href]
+      required: [href, state]
       properties:
         href: { type: string }
         bytes: { type: integer, minimum: 0 }
         sha256: { type: string }
         state: { $ref: "#/components/schemas/FileState" }
         ready_in: { $ref: "#/components/schemas/FileReadyIn" }
+      if:
+        properties: { state: { const: stored } }
+        required: [state]
+      then:
+        required: [bytes, sha256]
 
     FileLink:
       type: object
-      required: [href]
+      required: [href, state]
       properties:
         href: { type: string }
         state: { $ref: "#/components/schemas/FileState" }
@@ -5454,6 +5602,10 @@ components:
       - id
       - status
       - done
+      - kind
+      - dataset
+      - progress
+      - created_at
       properties:
         id: &job001
           $ref: '#/components/schemas/JobId'
@@ -5464,6 +5616,7 @@ components:
           $ref: '#/components/schemas/DatasetRef'
         progress: &job004
           type: object
+          required: [rows_written, rows_estimated]
           properties:
             rows_written:
               type: integer
@@ -5487,6 +5640,10 @@ components:
       - id
       - status
       - done
+      - kind
+      - dataset
+      - progress
+      - created_at
       properties:
         id: *job001
         kind: *job002
@@ -5505,6 +5662,10 @@ components:
       - status
       - done
       - result
+      - kind
+      - dataset
+      - progress
+      - created_at
       properties:
         id: *job001
         kind: *job002
@@ -5525,6 +5686,10 @@ components:
       - status
       - done
       - problem
+      - kind
+      - dataset
+      - progress
+      - created_at
       properties:
         id: *job001
         kind: *job002
@@ -5544,6 +5709,10 @@ components:
       - id
       - status
       - done
+      - kind
+      - dataset
+      - progress
+      - created_at
       description: A job in a status outside the four above, cancelled among them. done says whether it is final, and a final one has result or problem.
       properties:
         id: *job001
@@ -5574,6 +5743,7 @@ components:
         rows_changed: { type: boolean }
         changed:
           type: array
+          description: Names what moved, as the version request's changed does. A name the client does not know still means that thing moved, and the client shows it as written.
           items: { type: string }
 
     VersionRequest:
@@ -5662,10 +5832,10 @@ components:
                 datasets: { type: array, items: { type: object } }
                 exclusions: { type: array, items: { type: object } }
             - type: object
-              required: [details, license, scope_and_units, methodology, data_notes, usage, transformation_log, version_history, gaps, document_errors]
+              required: [details, licence, scope_and_units, methodology, data_notes, usage, transformation_log, version_history, gaps, document_errors]
               properties:
                 details: { type: object }
-                license: { type: object }
+                licence: { type: object }
                 scope_and_units: { type: object }
                 methodology: { type: object }
                 data_notes: { type: array, items: { type: string } }
@@ -5757,7 +5927,7 @@ components:
           type: array
           items:
             type: object
-            required: [name, status]
+            required: [name, status, resolution]
             properties:
               name: { type: string }
               status:
@@ -5903,7 +6073,7 @@ components:
 
     Component:
       type: object
-      required: [id, kind, revision]
+      required: [id, kind, revision, revisions, published, listed, created_at]
       description: A revision is the component's editing state, kind, title, text, source, select, items and published. A revision never changes. The JSON response includes drawn_on and payload only for a current drawing.
       properties:
         id: { $ref: "#/components/schemas/ComponentId" }
@@ -5913,8 +6083,12 @@ components:
             - { $ref: "#/components/schemas/ComponentKind" }
             - { type: string }
         revision: { type: integer, minimum: 1 }
-        title: { type: string, maxLength: 120 }
-        text: { type: string, maxLength: 1000 }
+        title:
+          type: string
+          description: The title as stored. A create or patch takes 1 to 120 characters. A component mapped from a v1 card or share keeps that card's or share's title whole, which can be longer.
+        text:
+          type: string
+          description: The text as stored. A create or patch takes at most 1000 characters. A component mapped from a v1 card keeps that card's text whole, which can be longer.
         source: { $ref: "#/components/schemas/ComponentSource" }
         select: { $ref: "#/components/schemas/ComponentSelect" }
         items:
@@ -5931,6 +6105,7 @@ components:
         drawn_on:
           type: object
           description: The current read's drawing, not part of a revision. A live component keeps the version it draws on until its dataset's latest_version moves. A component that fails the pass keeps its version and reports the reason in fallback.
+          required: [version]
           properties:
             version: { $ref: "#/components/schemas/VersionId" }
             retention: { $ref: "#/components/schemas/Retention" }
@@ -5949,7 +6124,8 @@ components:
                     wanted: { $ref: "#/components/schemas/VersionId" }
                     reason:
                       type: string
-                      enum: [value_unmatched, limit_exceeded, version_incompatible]
+                      description: labels_unreadable means the labels of the wanted version's rows could not be read, so the component keeps its old drawing, and the pass tries it again only after those rows change.
+                      enum: [value_unmatched, limit_exceeded, version_incompatible, labels_unreadable]
         history:
           type: array
           maxItems: 50
@@ -5966,6 +6142,7 @@ components:
           type: array
           items:
             type: object
+            required: [revision, created_at]
             properties:
               revision: { type: integer, minimum: 1 }
               created_at: { type: string, format: date-time }
@@ -5979,6 +6156,7 @@ components:
           description: A component made by a guest or without a token has the warning not_kept, whose params give the version and its expires_at.
         payload:
           type: object
+          required: [rows]
           properties:
             rows:
               type: array
@@ -5999,7 +6177,7 @@ components:
         properties: { kind: { const: page } }
         required: [kind]
       then:
-        required: [live]
+        required: [live, items]
       else:
         not: { required: [live] }
 
@@ -6010,7 +6188,7 @@ components:
       description: A revision's editing state. listed is set only by a first-party token.
       properties:
         kind: { $ref: "#/components/schemas/ComponentKind" }
-        title: { type: string, maxLength: 120 }
+        title: { type: string, minLength: 1, maxLength: 120 }
         text: { type: string, maxLength: 1000 }
         source: { $ref: "#/components/schemas/ComponentSourceRequest" }
         select: { $ref: "#/components/schemas/ComponentSelect" }
@@ -6069,7 +6247,11 @@ components:
         kind:
           $ref: "#/components/schemas/ComponentKind"
           description: The component's own kind only. A different kind answers 400 request_invalid.
-        title: { type: [string, "null"], maxLength: 120 }
+        title:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
+          description: The new title, or null to remove it. An empty title answers 400 request_invalid at /title.
         text: { type: ["string", "null"], maxLength: 1000 }
         source: { $ref: "#/components/schemas/ComponentSourceRequest" }
         select: { $ref: "#/components/schemas/ComponentSelect" }
@@ -6157,6 +6339,7 @@ components:
           items:
             type: object
             required: [id, label]
+            dependentRequired: { code: [parent], parent: [code] }
             properties:
               id: { $ref: "#/components/schemas/NodeId" }
               label: { type: string }
@@ -6180,7 +6363,7 @@ components:
     # ---------- service document ----------
     ServiceDocument:
       type: object
-      required: [stability, caps, limits, deprecations]
+      required: [stability, caps, limits, deprecations, formats]
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
         stability:
@@ -6188,11 +6371,6 @@ components:
           anyOf:
             - { type: string, enum: [preview, stable] }
             - { type: string }
-        counts:
-          type: object
-          description: How many indicators, places and sources the release holds, and how many datasets are stored.
-          additionalProperties: { type: integer, minimum: 0 }
-        examples: { type: array, items: { type: string } }
         formats: { type: array, items: { type: string } }
         caps:
           type: object
@@ -6201,6 +6379,7 @@ components:
         limits:
           type: object
           description: The limits per tier of x-limits, by tier, and the response caps a client can size against.
+          required: [answer_parts, series_page, scope_option_id]
           properties:
             answer_parts: { type: integer, minimum: 1, description: The most parts an answer has. }
             series_page: { type: integer, minimum: 1, description: The most series a version's facts list in one body. }
@@ -6308,6 +6487,7 @@ components:
       properties:
         payload:
           type: object
+          required: [rows]
           properties:
             chart: { $ref: "#/components/schemas/ChartDrawing" }
             rows:
@@ -6318,6 +6498,7 @@ components:
       description: Route 10's body with presentation, which GET /internal/presentation/datasets/{id}/versions/{cv}/drawing returns.
       allOf:
         - $ref: "#/components/schemas/VersionFacts"
+      required: [presentation]
       properties:
         presentation:
           type: object

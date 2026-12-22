@@ -2208,9 +2208,9 @@ async def _route_7_pages(
 ) -> list[dict[str, Any]]:
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
-    `part`, `role` and `currency` as called, `status`, and on a `200` the `items` of every
-    page in order with `partial`, true when route 7 marked any page of the walk partial, or
-    else the problem's `code`. A read that raises (an error the app does
+    `part`, `role` (sent as `axis`) and `currency` as called, `status`, and on a `200` the
+    `items` of every page in order with `partial`, true when route 7 marked any page of the
+    walk partial, or else the problem's `code`. A read that raises (an error the app does
     not answer as a problem) keeps `status` None and the `error`; a missed bank read
     raises."""
     from scripts import project_consumer_fixtures as fixtures
@@ -2218,7 +2218,7 @@ async def _route_7_pages(
     headers = {"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL}
     pages: list[dict[str, Any]] = []
     for call in fixtures.route_7_calls(v1, v2):
-        params = {"role": call.role, "page_size": ROUTE_7_PAGE_SIZE}
+        params = {"axis": call.role, "page_size": ROUTE_7_PAGE_SIZE}
         if call.currency is not None:
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}

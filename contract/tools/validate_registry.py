@@ -61,6 +61,9 @@ V2_ENDPOINT = "v2"
 # A `/v2` problem code the document lists on no route answers a request no route serves, such
 # as a path that has left `/v2`, so it maps where such requests do.
 V2_ROUTELESS_ENDPOINT = "platform.any"
+# Both the v1 documents and the `/v2` one map codes onto `V2_ROUTELESS_ENDPOINT`, so each
+# mapping there names its owners in `documents`.
+V1_OWNER, V2_OWNER = "v1", "v2"
 V2_METHODS = ("delete", "get", "patch", "post", "put")
 
 # One published operation a reviewed correction releases from a code's
@@ -919,22 +922,52 @@ def v2_causes(document: Any) -> dict[str, list[str]]:
     }
 
 
-def _is_v2_mapping(mapping: dict[str, Any], expected: dict[str, list[dict[str, Any]]]) -> bool:
-    """Whether `mapping` is one `v2_mappings` writes: on `V2_ENDPOINT`, or the routeless one of
-    a code `expected` maps there."""
-    return mapping.get("endpoint") == V2_ENDPOINT or any(
-        mapping == wanted
-        for wanted_list in expected.values()
-        for wanted in wanted_list
-        if wanted["endpoint"] == V2_ROUTELESS_ENDPOINT
-    )
+def _is_v2_mapping(mapping: dict[str, Any]) -> bool:
+    """Whether the `/v2` document owns `mapping`, alone or with v1: it is on `V2_ENDPOINT`, or
+    its `documents` name `V2_OWNER`."""
+    return mapping.get("endpoint") == V2_ENDPOINT or V2_OWNER in mapping.get("documents", ())
+
+
+def _unowned(mapping: dict[str, Any]) -> dict[str, Any]:
+    """`mapping` without its owners, the form `v2_mappings` gives."""
+    return {key: value for key, value in mapping.items() if key != "documents"}
+
+
+def _without_v2(mappings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`mappings` as v1 alone owns them: those `V2_OWNER` alone owns are left out, and it
+    leaves the `documents` of those v1 owns too."""
+    kept = []
+    for mapping in mappings:
+        if _is_v2_mapping(mapping):
+            owners = [owner for owner in mapping.get("documents", ()) if owner != V2_OWNER]
+            if not owners:
+                continue
+            mapping = {**mapping, "documents": owners}
+        kept.append(mapping)
+    return kept
+
+
+def _with_v2(mappings: list[dict[str, Any]], wanted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`mappings` with the `/v2` ones `wanted`. One v1 has too, the same but for its owners,
+    gains `V2_OWNER`."""
+    out = list(mappings)
+    for mapping in wanted:
+        if mapping["endpoint"] != V2_ROUTELESS_ENDPOINT:
+            out.append(mapping)
+            continue
+        shared = next((i for i, held in enumerate(out) if _unowned(held) == mapping), None)
+        if shared is None:
+            out.append({**mapping, "documents": [V2_OWNER]})
+        else:
+            out[shared] = {**mapping, "documents": [V1_OWNER, V2_OWNER]}
+    return out
 
 
 def check_v2_codes(entries: list[dict[str, Any]], document: Any, schema: Any) -> list[str]:
     """Every `/v2` code has an active entry whose `/v2` mappings are `v2_mappings`' for it and
-    whose causes are the document's (`v2_causes`), no
-    other entry maps onto `V2_ENDPOINT`, and the schema's operation rule for `V2_ENDPOINT`
-    lists every operation of the document."""
+    whose causes are the document's (`v2_causes`), no other entry has a mapping the document
+    owns (`_is_v2_mapping`), and the schema's operation rule for `V2_ENDPOINT` lists every
+    operation of the document."""
     expected = v2_mappings(document)
     by_code = {entry.get("code"): entry for entry in entries}
     problems: list[str] = []
@@ -945,8 +978,7 @@ def check_v2_codes(entries: list[dict[str, Any]], document: Any, schema: Any) ->
             continue
         if entry.get("lifecycle") != "active":
             problems.append(f"{code}: {V2_DOCUMENT_RELATIVE_PATH} registers it; it is retired")
-        have = [m for m in entry.get("mappings", []) if m.get("endpoint") == V2_ENDPOINT]
-        have += [m for m in entry.get("mappings", []) if m in wanted and m not in have]
+        have = [_unowned(m) for m in entry.get("mappings", []) if _is_v2_mapping(m)]
         if sorted(map(json.dumps, have)) != sorted(map(json.dumps, wanted)):
             problems.append(
                 f"{code}: its /v2 mappings are {have}, the document gives {wanted}; "
@@ -961,10 +993,12 @@ def check_v2_codes(entries: list[dict[str, Any]], document: Any, schema: Any) ->
                 f"{causes.get(code)}; run with --write-v2"
             )
     for code, entry in by_code.items():
-        if code not in expected and any(
-            m.get("endpoint") == V2_ENDPOINT for m in entry.get("mappings", [])
-        ):
-            problems.append(f"{code}: maps onto {V2_ENDPOINT}, which the document does not list")
+        owned = [m["endpoint"] for m in entry.get("mappings", []) if _is_v2_mapping(m)]
+        if code not in expected and owned:
+            problems.append(
+                f"{code}: has a /v2 mapping onto {owned}, which the document does not list; "
+                "run with --write-v2"
+            )
     allowed = schema_operation_rules(schema).get(V2_ENDPOINT) or frozenset()
     if allowed != set(_v2_operations(document)):
         problems.append(
@@ -976,13 +1010,14 @@ def check_v2_codes(entries: list[dict[str, Any]], document: Any, schema: Any) ->
 
 def write_v2_mappings(entries: list[dict[str, Any]], document: Any) -> list[str]:
     """Replace each entry's `/v2` mappings with `v2_mappings`' for it, and its causes with the
-    document's, in place. A code the
-    document registers with no entry is left for a hand-written entry and returned."""
+    document's, in place. A mapping v1 owns stays, and only its `V2_OWNER` mark follows the
+    document. A code the document registers with no entry is left for a hand-written entry and
+    returned."""
     expected = v2_mappings(document)
     causes = v2_causes(document)
     for entry in entries:
-        kept = [m for m in entry["mappings"] if not _is_v2_mapping(m, expected)]
-        entry["mappings"] = [*kept, *expected.get(entry["code"], [])]
+        wanted = expected.get(entry["code"], [])
+        entry["mappings"] = _with_v2(_without_v2(entry["mappings"]), wanted)
         entry.pop("causes", None)
         if entry["code"] in causes:
             entry["causes"] = causes[entry["code"]]

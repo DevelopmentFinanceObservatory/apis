@@ -858,6 +858,70 @@ def test_a_refused_settlement_is_retried_with_a_backoff_and_logged_when_it_never
     ] * len(logged)
 
 
+class _BlockingFirstSettle(_Ledger):
+    """A ledger double that holds its first settlement in its thread until `release` is set."""
+
+    def __init__(self, events: list) -> None:
+        super().__init__(events)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def settle(
+        self, reservation: Reservation, actual_cost_micros: int, *, release: bool = True
+    ) -> Settled:
+        if not self.releases:
+            self.entered.set()
+            assert self.release.wait(10)
+        super().settle(reservation, actual_cost_micros, release=release)
+        return Settled.WRITTEN
+
+
+def test_a_close_cancelled_in_its_first_settle_logs_each_settlement_it_leaves(caplog):
+    """A shutdown cancels the answer's close while its first settlement runs in its thread:
+    that one may still commit, and the second never starts, so each is logged once with
+    what the ledger may not record, and the close ends."""
+    events: list = []
+    ledger = _BlockingFirstSettle(events)
+    scope = _answer_scope(ledger)
+    each = cost_micros(PRICES[_MODEL], input_tokens=10, output_tokens=10)
+
+    async def run():
+        first = await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        large = await scope.reserve(model=_MODEL, input_tokens=10_000_000, capped=True)
+        await scope.settle(first, input_tokens=10, output_tokens=10, calls=1)
+        await scope.settle(large, input_tokens=10, output_tokens=10, calls=1)
+        closing = asyncio.ensure_future(scope.close())
+        try:
+            assert await asyncio.to_thread(ledger.entered.wait, 10)
+            # As `asyncio.run` cancels the tasks left at shutdown.
+            loop = asyncio.get_running_loop()
+            for task in [t for t in spend_module._RELEASING if t.get_loop() is loop]:
+                task.cancel()
+            await closing
+        finally:
+            ledger.release.set()
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(run())
+    reserved = [amount for kind, amount in events if kind == "reserve"]
+    cancelled = [r for r in caplog.records if getattr(r, "spend_event", None)]
+    assert [
+        (
+            r.levelname,
+            r.spend_event,
+            r.spend_unrecorded_micros,
+            r.spend_reserved_micros,
+            r.spend_maybe_recorded,
+        )
+        for r in cancelled
+    ] == [
+        ("ERROR", "settlement_cancelled", 2 * each, reserved[0], True),
+        ("ERROR", "settlement_cancelled", 0, reserved[1], False),
+    ]
+    # The second settlement never started.
+    assert [event for event in events if event[0] == "settle"] == [("settle", 2 * each)]
+
+
 class _BlockingThirdSettle(_RefusingSettlements):
     """A ledger double that refuses every settlement and holds its third in its thread until
     `release` is set."""

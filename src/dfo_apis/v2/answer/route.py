@@ -101,6 +101,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2.answer.base import base_answer, project_checked, withhold_quarantined
 from dfo_apis.v2.answer.expand import expand_candidates
 from dfo_apis.v2.answer.projection import (
@@ -494,6 +495,8 @@ def problem_of(exc: BaseException) -> ProblemError:
         if code is not None:
             return ProblemError(code, detail=str(exc), pointer=exc.pointer)
         return ProblemError("request_invalid", pointer=exc.pointer)
+    if isinstance(exc, FamilyUnplaced):
+        return ProblemError("facet_not_available", detail=exc.detail)
     if isinstance(exc, EngineInfraError | TimeoutError):
         return ProblemError("service_unavailable", detail="The answer could not be completed.")
     return ProblemError("internal_error")

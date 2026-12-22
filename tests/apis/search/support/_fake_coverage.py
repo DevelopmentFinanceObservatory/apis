@@ -9,8 +9,10 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.code_index.views.donor_classes import (
+    OfficialExclusions,
     exclusions_by_provenance,
     provenance_exclusions,
 )
@@ -22,6 +24,15 @@ from search.engine import app as search_app
 from search.engine import core as search_core
 from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.fixtures.provenance import index_provenance
+
+
+@per_index
+def _exclusions_by_provenance(index: CodeIndex) -> OfficialExclusions:
+    """`exclusions_by_provenance(provenance_exclusions(index))`, built once per code index.
+    The mapping is read-only, and `donor_classes._grouped` keeps its grouping for the last
+    mapping it saw, by identity."""
+    return exclusions_by_provenance(provenance_exclusions(index))
+
 
 # (variable, facet_id, donor, recipient, years)
 CoverageRow = tuple[str, str, str, str, Sequence[int]]
@@ -67,7 +78,7 @@ def build_coverage_index(
     table, withheld = withheld_rows(
         table,
         {facet: held.provenance_id for facet, held in metadata.items()},
-        exclusions_by_provenance(provenance_exclusions(index)),
+        _exclusions_by_provenance(index),
     )
     return CoverageIndex(
         table,

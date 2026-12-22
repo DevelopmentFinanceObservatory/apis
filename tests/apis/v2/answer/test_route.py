@@ -33,6 +33,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
@@ -1374,6 +1375,18 @@ def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as
     assert reply.status == 200
     assert len(days) > 1
     assert set(days) == {date.fromisoformat(reply.json()["as_of"])}
+
+
+def test_an_answer_no_family_holds_is_a_typed_problem():
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        raise FamilyUnplaced("Ambiguous family")
+
+    with patch.object(route, "resolve_async", engine):
+        buffered, streamed = _both(_app(_services(Definitions(), Ledger())), {"question": "q"})
+    assert (buffered.status, buffered.json()["code"]) == (422, "facet_not_available")
+    assert buffered.json()["detail"] == FamilyUnplaced.detail
+    kind, problem = streamed.events()[-1]
+    assert (kind, problem["code"]) == ("error", "facet_not_available")
 
 
 def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):

@@ -257,7 +257,7 @@ def test_a_catalogue_question_names_the_read_that_answers_it() -> None:
         {"method": "GET", "href": "/v2/graph/node/members?id=country%2FMWI&relation=variable"}
     ]
     assert project(unscoped, context=CONTEXT)["refusal"]["next"] == [
-        {"method": "GET", "href": "/v2"}
+        {"method": "GET", "href": "/v2/graph/node?kind=source"}
     ]
 
 

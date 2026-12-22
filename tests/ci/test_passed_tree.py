@@ -487,33 +487,46 @@ def test_the_record_names_the_success_of_every_suite_job():
 
 
 @pytest.mark.parametrize(
-    ("passed", "shards", "packages", "code"),
+    ("passed", "shards", "extras", "packages", "code"),
     [
-        ("true", "skipped", "skipped", 0),
-        ("false", "success", "success", 0),
-        ("false", "success", "failure", 1),
-        ("false", "success", "skipped", 1),
-        ("true", "skipped", "failure", 1),
-        ("false", "failure", "success", 1),
-        ("false", "cancelled", "success", 1),
-        ("", "skipped", "success", 1),
-        ("", "success", "success", 0),
-        ("true", "failure", "skipped", 1),
+        ("true", "skipped", "skipped", "skipped", 0),
+        ("false", "success", "success", "success", 0),
+        ("false", "success", "success", "failure", 1),
+        ("false", "success", "success", "skipped", 1),
+        ("true", "skipped", "skipped", "failure", 1),
+        ("false", "failure", "success", "success", 1),
+        ("false", "cancelled", "success", "success", 1),
+        ("", "skipped", "success", "success", 1),
+        ("", "success", "success", "success", 0),
+        ("true", "failure", "skipped", "skipped", 1),
+        ("false", "success", "failure", "success", 1),
+        ("false", "success", "cancelled", "success", 1),
+        ("false", "success", "skipped", "success", 1),
+        ("", "success", "skipped", "success", 1),
+        ("true", "skipped", "failure", "skipped", 1),
+        ("true", "skipped", "success", "skipped", 1),
     ],
 )
-def test_the_test_check_passes_on_passing_shards_or_a_record(
-    passed: str, shards: str, packages: str, code: int
+def test_the_test_check_passes_on_passing_jobs_or_a_record(
+    passed: str, shards: str, extras: str, packages: str, code: int
 ):
     step = _JOBS["test"]["steps"][0]
     assert step["env"] == {
         "PASSED": "${{ needs.passed-tree.outputs.passed }}",
         "SHARDS": "${{ needs.test-shard.result }}",
+        "EXTRAS": "${{ needs.test-extras.result }}",
         "PACKAGES": "${{ needs.package-install.result }}",
     }
 
     done = subprocess.run(
         ["bash", "-c", step["run"]],
-        env={**os.environ, "PASSED": passed, "SHARDS": shards, "PACKAGES": packages},
+        env={
+            **os.environ,
+            "PASSED": passed,
+            "SHARDS": shards,
+            "EXTRAS": extras,
+            "PACKAGES": packages,
+        },
         capture_output=True,
         text=True,
         check=False,
@@ -522,12 +535,21 @@ def test_the_test_check_passes_on_passing_shards_or_a_record(
     assert done.returncode == code, done.stdout
 
 
-def test_durations_are_saved_only_when_the_shards_ran():
-    """A push that passed on a record has no shard durations to merge."""
+def test_durations_are_saved_on_pushes_to_dev_and_v2_whose_shards_ran():
+    """A pull request into either branch splits by that branch's timings. A push that passed
+    on a record has no shard durations to merge."""
+    pushed = {
+        "github.event_name == 'push'",
+        "(github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/v2')",
+    }
+    (upload,) = [s for s in _JOBS["test-shard"]["steps"] if "upload-artifact@" in s.get("uses", "")]
+    assert _clauses(upload["if"]) == pushed
     steps = [s for s in _JOBS["test"]["steps"][1:] if "durations" in s["name"]]
     assert len(steps) == 3
     for step in steps:
-        assert "needs.test-shard.result == 'success'" in _clauses(step["if"]), step["name"]
+        assert _clauses(step["if"]) == pushed | {"needs.test-shard.result == 'success'"}, step[
+            "name"
+        ]
 
 
 def test_registry_is_rechecked_when_a_record_skips_the_shards():

@@ -27,8 +27,11 @@ from dfo_apis.v2.components import (
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2, public_read_paths
+from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import PageReads
 from dfo_apis.v2.versions import encode_page_token
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.pipeline.export_component import ShownRows
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.compression import BufferedGzipMiddleware
@@ -172,6 +175,7 @@ def _client(
     gzip=False,
     legacy_frames=None,
     raise_server_exceptions=True,
+    enrichment=None,
 ):
     principals = Principals(header="x-dfo-principal", secrets=((_REFRESH, Grant.refresh),))
     settings = CallerSettings()
@@ -180,6 +184,13 @@ def _client(
         principals=principals,
         page_reads=PageReads(),
         request_scope=request_scope,
+        settings=SimpleNamespace(definition_timeout_seconds=30),
+        # A component's rows read their labels from the graph, which knows no node here.
+        definition_deps=lambda: SimpleNamespace(
+            enrichment=enrichment
+            or SimpleNamespace(lookup=lambda refs, **_: {ref: {} for ref in refs}),
+            code_index=None,
+        ),
         admission=Admission(
             caller_of=lambda request: v2_caller(request, principals=principals, caller=settings),
             address_of=lambda request: address_caller(request, settings),
@@ -438,11 +449,7 @@ def mapped_component(monkeypatch):
         "read_revision",
         lambda *_args, **_kwargs: SimpleNamespace(stored_intent={"frame_ref": frame}),
     )
-    legacy = component_render.LegacyFrames(
-        store=SimpleNamespace(),
-        presentation=store,
-        site=SimpleNamespace(public_site_url="https://example.test"),
-    )
+    legacy = component_render.LegacyFrames(store=SimpleNamespace(), presentation=store)
     return store, legacy
 
 
@@ -451,21 +458,146 @@ def test_the_legacy_frame_export_reads_the_catalogue_in_the_worker(mapped_compon
 
     store, legacy = mapped_component
     catalogue = object()
-    parquet = pa.BufferOutputStream()
-    expected = [{"time_period": "2024", "value": 2}]
-    pq.write_table(pa.Table.from_pylist(expected), parquet)
-    data = parquet.getvalue().to_pybytes()
 
-    def export(**kwargs):
+    def shown(**kwargs):
         assert current_catalogue() is catalogue
         assert kwargs["component_id"] == OLD and kwargs["revision"] == 2
-        return SimpleNamespace(data=data)
+        return ShownRows(
+            columns=("stat_var", "time_period", "value", "unit"),
+            rows=(("dcid:Amount_ODA", "2024", 2.0, "USD"),),
+        )
 
-    monkeypatch.setattr(component_render, "export_component_data", export)
+    monkeypatch.setattr(component_render, "component_shown_rows", shown)
     client = _client(store, request_scope=lambda: bound_catalogue(catalogue), legacy_frames=legacy)
     response = client.get(f"/v2/components/{NOTE}")
     assert response.status_code == 200, response.text
-    assert response.json()["payload"]["rows"] == expected
+    assert response.json()["payload"]["rows"] == [
+        {"stat_var": "Amount_ODA", "time_period": "2024", "value": 2.0, "unit": "USD"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cell_bytes", "label_bytes", "refused", "near"),
+    [
+        (500_000, 0, False, False),
+        (500_000, 130_000, False, True),
+        (800_000, 0, True, False),
+        (500_000, 400_000, True, False),
+    ],
+    ids=["fits", "near-bound", "stored-over", "projected-over"],
+)
+def test_the_component_pass_bounds_a_saved_card_as_its_v2_read_does(
+    mapped_component, monkeypatch, caplog, cell_bytes, label_bytes, refused, near
+):
+    """Three rows of `cell_bytes` each, naming a recipient whose label has `label_bytes`: the
+    pass's check of a mapped v1 card refuses it past the 2 MiB row envelope exactly when the
+    `/v2` read of its rows does, measured on the rows the read sends, labels included. A card
+    it passes has the size of those rows, which passes `NEAR_BOUND_BYTES` only with labels.
+    The component's read refused for the bound logs the card and the projected size."""
+    from dfo_apis.presentation.components import component_pass
+    from dfo_apis.presentation.components.row_projection import projected_rows
+    from dfo_apis.presentation.components.selection import (
+        ROW_ENVELOPE_BYTES,
+        SelectionRejected,
+        envelope_bytes,
+    )
+    from dfo_apis.v2 import component_render
+    from dfo_apis.v2.frame_rows import served_rows
+
+    store, legacy = mapped_component
+    shown = ShownRows(
+        columns=("stat_var", "financingRecipient", "time_period", "value", "unit", "note"),
+        rows=tuple(
+            ("dcid:Amount_ODA", "country/KEN", str(year), 1.0, "USD", "x" * cell_bytes)
+            for year in (2022, 2023, 2024)
+        ),
+    )
+    labels = SimpleNamespace(
+        enrichment=SimpleNamespace(
+            lookup=lambda refs, **_: {
+                ref: {"label": "K" * label_bytes} if ref == "country/KEN" and label_bytes else {}
+                for ref in refs
+            }
+        ),
+        code_index=None,
+        deadline=None,
+    )
+    runtime = SimpleNamespace(
+        definition_deps=lambda: labels,
+        settings=SimpleNamespace(definition_timeout_seconds=30),
+    )
+    monkeypatch.setattr(component_render, "component_shown_rows", lambda **_: shown)
+    monkeypatch.setattr(component_pass, "component_shown_rows", lambda **_: shown)
+    checker = component_pass.LiveComponentPass()
+    monkeypatch.setattr(checker, "_presentation_store", lambda: None)
+    checker._legacy_frames = SimpleNamespace(frame_store=None)
+    state = {"legacy_component_id": OLD, "legacy_revision": 2}
+    deps = component_pass.PassDeps(
+        None, None, None, {}, legacy_draw=checker._draw_legacy, definition=labels
+    )
+
+    results: list[object] = []
+
+    def outcome(read) -> str | None:
+        try:
+            results.append(read())
+        except SelectionRejected as exc:
+            return exc.reason
+        except ProblemError as exc:
+            return exc.code
+        return None
+
+    passed = outcome(
+        lambda: component_pass._check_draw(
+            {"kind": "table", "editing_state": state},
+            SimpleNamespace(dataset_id="spec_example", version_id="version_next"),
+            deps,
+        )
+    )
+    served = outcome(
+        lambda: served_rows(
+            runtime,
+            legacy.rows(
+                SimpleNamespace(editing_state=state),
+                FrameRef(spec_id="spec_example", content_version="version_example"),
+            ),
+        )
+    )
+
+    assert (passed, served) == (
+        ("limit_exceeded", "select_limit_exceeded") if refused else (None, None)
+    )
+    if not refused:
+        size, rows = results
+        assert size == envelope_bytes(rows)
+        assert (size > component_pass.NEAR_BOUND_BYTES) == near
+
+    read = _client(store, legacy_frames=legacy, enrichment=labels.enrichment).get(
+        f"/v2/components/{NOTE}"
+    )
+    assert read.status_code == (422 if refused else 200), read.text
+    logged = [
+        record.args
+        for record in caplog.records
+        if record.getMessage().startswith("component_rows_over_bound ")
+    ]
+    if refused:
+        assert read.json()["code"] == "select_limit_exceeded"
+    if refused and label_bytes:
+        # Stored rows past the bound are refused before they are projected, without the log.
+        projected = projected_rows(
+            labels.enrichment,
+            None,
+            legacy.rows(
+                SimpleNamespace(editing_state=state),
+                FrameRef(spec_id="spec_example", content_version="version_example"),
+            ),
+            deadline=None,
+        )
+        assert logged == [(NOTE, 3, envelope_bytes(projected), ROW_ENVELOPE_BYTES)]
+        assert envelope_bytes(projected) > ROW_ENVELOPE_BYTES
+    else:
+        assert logged == []
 
 
 @pytest.mark.parametrize(
@@ -514,7 +646,7 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
     if failure.startswith("presentation_"):
         monkeypatch.setattr(LivePresentationStore, "read_revision", refuse)
     else:
-        monkeypatch.setattr(component_render, "export_component_data", refuse)
+        monkeypatch.setattr(component_render, "component_shown_rows", refuse)
     response = _client(store, legacy_frames=legacy, raise_server_exceptions=False).get(
         f"/v2/components/{NOTE}"
     )
@@ -524,10 +656,42 @@ def test_mapped_read_preserves_transient_and_permanent_refusals(
         assert response.headers["retry-after"] == "1"
 
 
+# The original card drawing the `legacy_card` projection gives, in the contract's shape.
+_LEGACY_DRAWING = {
+    "component_id": OLD,
+    "revision": 2,
+    "catalog_version": "catalogue_example",
+    "stored_intent": {"type": "note_narration"},
+    "resolved_payload": {
+        "component_id": OLD,
+        "revision": 2,
+        "component": {"type": "note_narration"},
+        "provenance": {"inputs": []},
+    },
+    "fact_summary": {
+        "changed": [],
+        "series": [],
+        "series_cut": 0,
+        "window": None,
+        "unit": None,
+        "change": None,
+        "source_refs": None,
+        "order": None,
+        "defaults": [],
+    },
+    "period_mode": "fixed",
+    "period_start": None,
+    "period_end": None,
+    "period_grain": None,
+    "latest_periods": None,
+}
+
+
 @pytest.fixture
 def legacy_card(monkeypatch):
-    """A store whose components each have an exact original drawing, which reads as its id
-    and saved record once the presentation transaction has closed."""
+    """A store whose components each have an exact original drawing, `_LEGACY_DRAWING`, drawn
+    once the presentation transaction has closed. `projected` lists the component id and saved
+    record of each drawing."""
     from dfo_apis.v2 import components
 
     store = Store()
@@ -545,13 +709,15 @@ def legacy_card(monkeypatch):
 
     def project(datasets, selected, record):
         assert not active
-        return {"id": selected.id, "record": record}
+        store.projected.append((selected.id, record))
+        return _LEGACY_DRAWING
 
     monkeypatch.setattr(store, "transaction", transaction)
     monkeypatch.setattr(components, "current_card_projection", lambda *_: True)
     monkeypatch.setattr(components, "read_legacy_card_record", lambda *_: "saved")
     monkeypatch.setattr(components, "legacy_card_projection", project)
     store.deadlines = deadlines
+    store.projected = []
     return store
 
 
@@ -563,7 +729,8 @@ def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy
     started = time.monotonic()
     response = client.get(path, headers=_FIRST_PARTY)
     assert response.status_code == 200, response.text
-    assert response.json() == {"id": NOTE, "record": "saved"}
+    assert response.json() == _LEGACY_DRAWING
+    assert legacy_card.projected == [(NOTE, "saved")]
     finished = time.monotonic()
     # Each presentation transaction borrows by the components timeout the read binds.
     timeout = components.PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
@@ -577,6 +744,7 @@ def test_the_legacy_drawing_serves_a_public_card_to_the_tokenless_website(legacy
         LEGACY_PATH.format(component_id=OLD), headers=_FIRST_PARTY, follow_redirects=False
     )
     assert (old.status_code, old.json()) == (200, response.json())
+    assert legacy_card.projected == [(NOTE, "saved")] * 2
     refused = client.get(path)
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
@@ -613,7 +781,64 @@ def test_an_owner_gets_a_withdrawal_validator_for_a_response_over_the_size_limit
     refused = client.get(path, headers=headers())
     assert refused.json()["code"] == "select_limit_exceeded"
     assert refused.headers["etag"] == refused.json()["current"]
+    # A read has no body, so its problem points into none.
+    assert "pointer" not in refused.json()
     assert "etag" not in client.get(path).headers
+
+
+@pytest.mark.parametrize("role", ["owner", "curator"])
+def test_a_writers_read_is_never_shared_and_its_problems_have_the_validator(
+    tmp_path, monkeypatch, role
+):
+    """The tag of a caller who may write the component names its stored state, so no form of
+    the read that has one is publicly cacheable, a 304 included. Every problem after the access
+    check has the validator, a connection borrow that times out included. An anonymous reader's
+    tag is the body digest alone, and their problems have none."""
+    from dfo_apis.stores.database.errors import PoolTimeoutError
+    from dfo_apis.v2 import components
+
+    mint = install_signer(tmp_path, monkeypatch)
+    writer = (
+        mint()
+        if role == "owner"
+        else mint(tier="first-party", sub="curator", scope="components listed")
+    )
+    client = _client(Store())
+    forms = [
+        f"/v2/components/{component}{query}"
+        for component, query in (
+            (NOTE, ""),
+            (NOTE, "?revision=1"),
+            (NOTE, "?format=png"),
+            (PAGE, "?expand=items"),
+        )
+    ]
+    states = {}
+    for form in forms:
+        shared, own = client.get(form), client.get(form, headers=writer)
+        assert shared.status_code == own.status_code == 200, own.text
+        assert "public" in shared.headers["cache-control"] and len(shared.headers["etag"]) == 66
+        states[form] = own.headers["etag"][: 1 + components.STATE_HEX] + '"'
+        again = client.get(form, headers={**writer, "If-None-Match": own.headers["etag"]})
+        assert again.status_code == 304
+        for response in (own, again):
+            assert len(response.headers["etag"]) == 82
+            assert response.headers["cache-control"] == "no-store, no-transform"
+
+    for error, reason in ((ProblemError, "binding_invalid"), (PoolTimeoutError, "none free")):
+
+        def fails(*_args, _error=error, _reason=reason, **_kwargs):
+            raise _error(_reason)
+
+        monkeypatch.setattr(components, "attach_drawing", fails)
+        for form in forms:
+            refused = client.get(form, headers=writer)
+            assert refused.status_code in (422, 503), refused.text
+            assert refused.headers["etag"] == refused.json()["current"] == states[form]
+            assert refused.headers["cache-control"] == "no-store, no-transform"
+            public = client.get(form)
+            assert public.status_code == refused.status_code
+            assert "etag" not in public.headers and "current" not in public.json()
 
 
 def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(monkeypatch):
@@ -623,8 +848,10 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
     draw = components.attach_drawing
     failure = "binding_invalid"
 
+    undrawable = {NOTE}
+
     def draw_item(body, component, **options):
-        if component.id == NOTE:
+        if component.id in undrawable:
             raise ProblemError(failure)
         return draw(body, component, **options)
 
@@ -640,6 +867,33 @@ def test_an_undrawable_page_item_remains_an_id_and_retryable_errors_propagate(mo
             first, second = response.json()["items"]
             assert first == NOTE and second["id"] == OTHER
             assert NOTE in response.headers["cache-tag"].split(",")
+
+    # Each item refused for its own bound was drawn in full, so a second one ends the read.
+    undrawable = {NOTE, OTHER}
+    for code, status in (("binding_invalid", 200), ("select_limit_exceeded", 422)):
+        failure = code
+        response = client.get(path)
+        assert response.status_code == status, response.text
+
+
+def test_an_expanded_page_stops_drawing_items_once_its_body_cannot_fit(monkeypatch):
+    """The first item alone passes the bound, so the read refuses the page without drawing
+    the second."""
+    from dfo_apis.v2 import components
+
+    draw = components.attach_drawing
+    drawn: list[str] = []
+
+    def spy(body, component, **options):
+        drawn.append(component.id)
+        return draw(body, component, **options)
+
+    monkeypatch.setattr(components, "attach_drawing", spy)
+    monkeypatch.setattr(components, "ROW_ENVELOPE_BYTES", 10)
+    response = _client(Store()).get(f"/v2/components/{PAGE}?expand=items")
+    assert (response.status_code, response.json()["code"]) == (422, "select_limit_exceeded")
+    assert "pointer" not in response.json()
+    assert drawn == [PAGE, NOTE]
 
 
 def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
@@ -657,7 +911,7 @@ def test_key_number_selects_the_latest_valued_period_from_parquet(monkeypatch):
         files=SimpleNamespace(open=lambda *_: nullcontext(parquet)),
     )
     version = SimpleNamespace(files={"parquet": 1})
-    payload = component_render.version_payload(runtime, version, kind="key_number", state={})
+    payload = component_render.stored_payload(runtime, version, kind="key_number", state={})
     assert payload == {"rows": [latest]}
 
 
@@ -692,8 +946,8 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     catalogue = object()
     store.heads[NOTE]["kind"] = "table"
     selected = {
-        1: [{"period": "2020", "value": 12, "label": "Kenya, all"}],
-        2: [{"period": "2024", "value": 27, "label": "Uganda"}],
+        1: [{"stat_var": "Amount_ODA", "time_period": "2020", "value": 12, "label": "Kenya, all"}],
+        2: [{"stat_var": "Amount_ODA", "time_period": "2024", "value": 27, "label": "Uganda"}],
     }
 
     def draw(body, component, *, runtime, legacy_frames, frozen_revision=False, preview=None):
@@ -720,6 +974,8 @@ def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
     ]
     assert response.headers["etag"] != current.headers["etag"]
     assert response.headers["cache-tag"] == NOTE + ",cv_" + "1" * 32
+    # Its rows carry labels read when served, so it is short-lived as the current read is.
+    assert response.headers["cache-control"] == current.headers["cache-control"]
     assert (
         client.get(
             path + "?revision=1&format=csv", headers={"If-None-Match": response.headers["etag"]}

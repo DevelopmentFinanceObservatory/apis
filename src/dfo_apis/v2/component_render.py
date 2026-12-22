@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-import io
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import pyarrow.parquet as pq
-
 from dfo_apis.citations import cite_as
 from dfo_apis.datasets.serving.builds.keeping import file_location
+from dfo_apis.presentation.components.row_projection import saved_card_rows, stored_rows
 from dfo_apis.presentation.components.selection import ROW_ENVELOPE_BYTES as ROW_ENVELOPE_BYTES
 from dfo_apis.presentation.components.selection import (
     SelectionRejected,
-    bounded_rows,
-    parquet_rows,
     read_rows,
 )
 from dfo_apis.presentation.components.selection import encoded as encoded
@@ -32,6 +28,7 @@ from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import Version, Withdrawal, get_version, withdrawals_of
+from dfo_apis.v2.frame_rows import served_rows
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -60,7 +57,7 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
-    export_component_data,
+    component_shown_rows,
 )
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -104,9 +101,32 @@ def version_payload(
     kind: str,
     state: Mapping[str, Any],
     revision: ComponentRevision | None = None,
-    stored_selection: bool = False,
 ) -> dict[str, Any]:
-    """Validate writes and render reads with the same bounded selector as live refresh."""
+    """Validate writes and render reads with the same bounded selector as live refresh. The
+    selector and a chart's drawing read the Parquet's rows as stored; the rows the payload
+    serves are route 11's JSON rows of them (`frame_rows.served_rows`, bounded on the projected rows), read once the frame
+    reader is free."""
+    payload = stored_payload(
+        runtime,
+        version,
+        kind=kind,
+        state=state,
+        revision=revision,
+    )
+    component = revision.id if revision is not None else None
+    return {**payload, "rows": served_rows(runtime, payload["rows"], component=component)}
+
+
+def stored_payload(
+    runtime: DatasetsRuntime,
+    version: Version,
+    *,
+    kind: str,
+    state: Mapping[str, Any],
+    revision: ComponentRevision | None = None,
+) -> dict[str, Any]:
+    """`version_payload` before its rows are projected: the selected rows, a chart's drawn rows
+    included (`row_projection.stored_rows`), as the Parquet stores them, which a write reads only to check that the selection draws a value."""
     select = state.get("select", {})
     if "parquet" not in version.files:
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
@@ -124,9 +144,9 @@ def version_payload(
                 intent=chart_intent(state),
                 datasets=runtime.store,
                 enrichment=runtime.enrichment if revision is not None else None,
-                stored_selection=revision is not None or stored_selection,
+                stored_selection=revision is not None,
             )
-            result: dict[str, Any] = {"rows": chart.rows}
+            result: dict[str, Any] = {"rows": stored_rows(chart.rows)}
             if revision is not None:
                 result["chart"] = chart.at_revision(
                     component_id=revision.id, revision=revision.revision
@@ -171,9 +191,11 @@ class LegacyFrames:
 
     store: FrameStore
     presentation: DatasetStore
-    site: PublicSiteSettings
 
     def rows(self, component: ComponentRevision, frame: FrameRef) -> list[dict[str, Any]]:
+        """The frame rows the saved card revision shows on `frame` (`component_shown_rows`),
+        in the card's order and in the Parquet's row form (`row_projection.stored_rows`), which
+        `attach_drawing` serves as route 11's rows (`frame_rows.served_rows`)."""
         from dfo_apis.presentation.store.revisions import MappedRevisionStore
 
         component_id = component.editing_state["legacy_component_id"]
@@ -189,14 +211,11 @@ class LegacyFrames:
                 if recorded != {"spec_id": frame.spec_id, "content_version": frame.content_version}
                 else None
             )
-            exported = export_component_data(
+            shown = component_shown_rows(
                 component_id=component_id,
                 revision=revision,
-                format="parquet",
-                bundle=False,
                 revision_store=revisions,
                 frame_store=self.store,
-                site_url=self.site.public_site_url,
                 target_frame=target,
                 release_registry=BakedReleaseRegistry(),
             )
@@ -233,7 +252,7 @@ class LegacyFrames:
                 "version_expired", detail="The exact rows of this saved card are unavailable."
             ) from None
         try:
-            return bounded_rows(parquet_rows(pq.ParquetFile(io.BytesIO(exported.data))))
+            return saved_card_rows(shown)
         except SelectionRejected as exc:
             raise _selection_problem(exc) from None
         except MemoryError:
@@ -246,17 +265,14 @@ def open_legacy_frames(*, presentation: DatasetStore) -> tuple[LegacyFrames, Ori
     """The `/v2` component routes' reader of saved legacy cards: a frame store over the datasets
     pool (`build_live_frame_store`) and `presentation`, each read through `RequestBoundStore`,
     with the graph client the frame store reads. Success registers one datasets pool borrow,
-    which the caller releases with the graph client. Both settings are read before the frame
+    which the caller releases with the graph client. The settings are read before the frame
     store is built, so a settings error opens neither the borrow nor the graph client."""
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
 
     settings = PresentationSettings.from_env()
-    site = PublicSiteSettings.from_env()
     live = build_live_frame_store(settings=settings, allowances=None, wrap_store=RequestBoundStore)
-    frames = LegacyFrames(
-        store=live.frame_store, presentation=RequestBoundStore(presentation), site=site
-    )
+    frames = LegacyFrames(store=live.frame_store, presentation=RequestBoundStore(presentation))
     return frames, live.graph
 
 
@@ -349,7 +365,8 @@ def attach_drawing(
                     "service_unavailable", detail="Saved legacy frames are unavailable."
                 )
             with _frame_reader(runtime):
-                body["payload"] = {"rows": legacy.rows(component, frame)}
+                rows = legacy.rows(component, frame)
+            body["payload"] = {"rows": served_rows(runtime, rows, component=component.id)}
     elif isinstance(version_id, str) and isinstance(source.get("dataset"), str):
         with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             version = _drawn_version(

@@ -235,13 +235,13 @@ def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
-    """A catalogue question, with the read that answers it: the members of the place it
-    named, else the release's counts and examples."""
+    """A catalogue question, with the read that answers it: the variables of the place it
+    named, else the sources the graph holds."""
     place = ((wire.get("scope") or {}).get("place") or {}).get("ref")
     if place:
         href = f"/v2/graph/node/members?id={quote(place, safe='')}&relation=variable"
     else:
-        href = "/v2"
+        href = "/v2/graph/node?kind=source"
     return {
         "code": "catalogue_question",
         "action": _action("catalogue_question"),

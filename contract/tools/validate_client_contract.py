@@ -1100,6 +1100,12 @@ def _check_route_tombstones(document: dict[str, Any], schema: Mapping[str, Any])
     """Check the website's pattern overlaps and the available recovery operations."""
     patterns = schema["x-segment-patterns"]
     v2 = _v2_recovery_routes(V2_OPENAPI_PATH.read_bytes()) if IN_APIS else None
+    if v2 is None:
+        print(
+            "route-tombstones.json: the v2 document is not in this checkout, so no next request "
+            "is checked against a v2 operation",
+            file=sys.stderr,
+        )
     problems: list[str] = []
     prior: list[tuple[dict[str, Any], tuple[str, ...]]] = []
     for row in document["routes"]:

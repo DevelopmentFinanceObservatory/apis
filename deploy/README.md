@@ -155,7 +155,7 @@ gcloud scheduler jobs pause "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --
 gcloud scheduler jobs describe "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID" --format='value(state)'
 ```
 
-Once the rollback has moved traffic, wait until the two execution listings in [Cited frames](#cited-frames) print nothing, then run the proof block there. It runs the job once on the image the service serves and compares the identity the run logs with the one `current.json` holds. When it prints `published:`, the run logged `origin_catalogue_job_noop`, `origin_catalogue_job_published` or `origin_catalogue_job_un_retry_failed` with its identity published, and the trigger can resume. When it prints `stop` because the run logged `origin_catalogue_job_refused` or failed, leave the trigger paused and roll forward: the build in the target's format root that the rollback's candidate step verified keeps serving. On any other `stop`, settle it as that section says and run the block again. Resume the trigger after the proof, or after the roll forward's deploy, and check that `describe` prints `ENABLED`:
+Once the rollback has moved traffic, wait until the two execution listings in [Cited frames](#cited-frames) print nothing, then run the proof block there. It runs the job once on the image the service serves and looks for the format root whose `current.json` holds the identity the run logs, the target's own root included. When it prints `published:`, the run logged `origin_catalogue_job_noop`, `origin_catalogue_job_published` or `origin_catalogue_job_un_retry_failed` with its identity published, and the trigger can resume. When it prints `stop` because the run logged `origin_catalogue_job_refused` or failed, leave the trigger paused and roll forward: the build in the target's format root that the rollback's candidate step verified keeps serving. On any other `stop`, settle it as that section says and run the block again. A rollback that fails or is refused before traffic moves leaves the scheduled job on the serving image, since the job moves only after the traffic move, so resume the trigger at once. Otherwise resume it after the proof, or after the roll forward's deploy. Check that `describe` prints `ENABLED`:
 
 ```sh
 gcloud scheduler jobs resume "$JOB_ORIGIN_CATALOGUE-tick" --location="$REGION" --project="$PROJECT_ID"
@@ -669,7 +669,7 @@ gcloud run jobs executions list --job="$JOB_ORIGIN_CATALOGUE" --region="$REGION"
   --limit=100 --format='value(name,status.completionTime)' | awk -F'\t' '$2 == ""'
 ```
 
-Then prove that `current.json` names the build the released image's job would make now. The deploy moves the scheduled job to the apis service's image after traffic moves, so the block first checks that the job runs the image the apis service serves. It reads that image with `.github/scripts/serving_image.sh`, the image of every revision `status.traffic` gives more than 0 percent, which exits 3 when those revisions run different images, and compares the job's image with it as `deploy_decide.sh` does. Run the block from a checkout of this repository. It then runs the job once and waits for the execution to end. A run whose identity `current.json` already holds logs `origin_catalogue_job_noop`, a run that builds logs `origin_catalogue_job_published` once `current.json` names its build, and a run that retries a carried-forward UN stage and fails logs `origin_catalogue_job_un_retry_failed` with its identity still published. Each of the three lines carries the run's `identity`, the hash the job computes over its inputs, its own code and the ISO week included. The block compares that identity with the `identity` in `current.json` at the newest format root of the job's bucket, `$JOB_ORIGIN_CATALOGUE-$PROJECT_ID` as `origin_catalogue.tf` names it. The identity hashes the format version too, so it can match only the pointer of the job's own format root. A run that skips (`origin_catalogue_job_skipped`, for a held ingestion lock, a held lease or an import that did not succeed), refuses (`origin_catalogue_job_refused`) or fails (`origin_catalogue_job_failed`) writes none of the three lines. The block reads what was published, so it stops on any of them whatever the execution's exit status.
+Then prove that `current.json` names the build the released image's job would make now. The deploy moves the scheduled job to the apis service's image after traffic moves, so the block first checks that the job runs the image the apis service serves. It reads that image with `.github/scripts/serving_image.sh`, the image of every revision `status.traffic` gives more than 0 percent, which exits 3 when those revisions run different images, and compares the job's image with it as `deploy_decide.sh` does. Run the block from a checkout of this repository. It then runs the job once and waits for the execution to end. A run whose identity `current.json` already holds logs `origin_catalogue_job_noop`, a run that builds logs `origin_catalogue_job_published` once `current.json` names its build, and a run that retries a carried-forward UN stage and fails logs `origin_catalogue_job_un_retry_failed` with its identity still published. Each of the three lines carries the run's `identity`, the hash the job computes over its inputs, its own code and the ISO week included. The block then reads the `current.json` of every format root, `format-<N>/` in the job's bucket `$JOB_ORIGIN_CATALOGUE-$PROJECT_ID` as `origin_catalogue.tf` names it, and passes when one holds that identity. Each image writes only its own format root, and the identity hashes the format version, so only the root of the job's own image can hold it, whether that image's format is the newest or, after a rollback, an older one. A run that skips (`origin_catalogue_job_skipped`, for a held ingestion lock, a held lease or an import that did not succeed), refuses (`origin_catalogue_job_refused`) or fails (`origin_catalogue_job_failed`) writes none of the three lines. The block reads what was published, so it stops on any of them whatever the execution's exit status.
 
 ```sh
 CATALOGUE_RUN=
@@ -683,9 +683,6 @@ fi
 if [ -n "$CATALOGUE_RUN" ]; then
   until [ -n "$(gcloud run jobs executions describe "$CATALOGUE_RUN" --region="$REGION" --project="$PROJECT_ID" \
     --format='value(status.completionTime)')" ]; do sleep 30; done
-  POINTER=$(gcloud storage ls "gs://$JOB_ORIGIN_CATALOGUE-$PROJECT_ID/format-*/current.json" |
-    awk -F/format- '{print $2 + 0, $0}' | sort -n | tail -1 | cut -d' ' -f2)
-  PUBLISHED=$(gcloud storage cat "$POINTER" | python3 -c 'import json, sys; print(json.load(sys.stdin)["identity"])')
   BUILT=
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
     BUILT=$(gcloud logging read "labels.\"run.googleapis.com/execution_name\"=\"$CATALOGUE_RUN\" AND jsonPayload.event=(\"origin_catalogue_job_noop\" OR \"origin_catalogue_job_published\" OR \"origin_catalogue_job_un_retry_failed\")" \
@@ -693,10 +690,17 @@ if [ -n "$CATALOGUE_RUN" ]; then
     [ -n "$BUILT" ] && break
     sleep 10
   done
-  if [ -n "$PUBLISHED" ] && [ "$BUILT" = "$PUBLISHED" ]; then
-    echo "published: $POINTER holds identity $PUBLISHED, which $CATALOGUE_RUN computed"
+  POINTERS=$(gcloud storage ls "gs://$JOB_ORIGIN_CATALOGUE-$PROJECT_ID/format-*/current.json")
+  POINTER=
+  while read -r CANDIDATE; do
+    [ -n "$BUILT" ] && [ -n "$CANDIDATE" ] || continue
+    HELD=$(gcloud storage cat "$CANDIDATE" </dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("identity", ""))')
+    [ "$HELD" = "$BUILT" ] && POINTER=$CANDIDATE
+  done <<< "$POINTERS"
+  if [ -n "$POINTER" ]; then
+    echo "published: $POINTER holds identity $BUILT, which $CATALOGUE_RUN computed"
   else
-    echo "stop: $CATALOGUE_RUN logged identity [$BUILT], $POINTER holds [$PUBLISHED]" >&2
+    echo "stop: $CATALOGUE_RUN logged identity [$BUILT], and no format root holds it" >&2
   fi
 else
   echo "stop: the job runs $CATALOGUE_IMAGE and $SERVICE_APIS serves [$SERVING_APIS], or the execution did not start" >&2
@@ -829,6 +833,20 @@ A rollback after the `/v2` revision has served takes the steps of dfo-ai's "Roll
    ```
 
 Before rolling forward again, put the triggers back with the same job on the `/v2` image, `--args=-m,harness.db.conversion_restore,--create-triggers` and then the same with `--apply`, since a start of the `/v2` image does not recreate them. A conversation's before-images are released with the plan-rewrite job's `--release-backup`, which refuses until seven days after its conversion. Never run `plan_rewrite --drop-backup` from the previous image, which drops every before-image with no check. The plan-rewrite job runs from the `/v2` image. dfo-ai's `deploy/README.md` gives the rest under "Rolling back from `/v2`" and "Conversion restore".
+
+### The component pass reads labels
+
+The component pass decides whether to switch a saved card from the rows its read will send, so it reads labels from the graph. On a synthetic set of 1,000 cards it sends 92 label lookups to the graph on a cold label cache and none on a warm one, and about 1.6 seconds of processing. One lookup is one or more graph requests, so 92 is a floor on requests; the graph time is the request count times the graph's latency at the time. Each run ends with one `component_pass_report` line that counts each outcome, the cards within a tenth of the 2 MiB bound (`near_bound`), the label reads (`label_reads`, which counts every lookup, those the cache answers included), the confirming reads, the reads that hung (`hung_reads`), and `graph=ok` or `graph=unavailable`.
+
+A label read ends one of three ways. A fault proven to be the card's own (a node the graph omits, a read that does not advance, a read past the byte cap, or a 400, 413 or 422) records the fallback `labels_unreadable` and the job completes. A deadline, a transport error, a failed ID-token mint, or a 401, 403, 408, 429 or 5xx makes the pass ask the graph directly: one small confirming read of our mixer under a 10-second deadline, whose answer is reused for 30 seconds within the run. When the confirming read fails too, the graph is down for the run: the pass logs `graph=unavailable`, holds every remaining card that needs labels without opening its file, and defers its own job, which the recovery cycle dispatches again without counting an attempt. When the confirming read answers, the fault belongs to that card's request or to the UN deployment: the pass holds that one card (`outcome=held reason=label_read_failed`, with "the graph answered the confirming read"), goes on to the next, and ends the attempt with an error. Anything else, a 404 included, holds its card the same way.
+
+A deferred pass repeats until the graph answers or a newer publication replaces its target, so nobody needs to start it again. `component_pass_graph_credential_refused` means the confirming read was refused with a 401 or 403, or no ID token could be minted (`status=mint_failed`); a line that repeats on the next cycle means the credential, and the fix is the credential; a single line can be one failed mint, which the minter remembers for 60 seconds. A label read stops at 40 seconds, so an outage costs at most about 50 seconds a run, or about 80 where the card is a saved v1 card whose frame load waits on the graph first. Cards already switched are skipped on each repeat, so only held cards are drawn.
+
+Three limits, each of which leaves the held cards on the version they draw until the next publication, or an edit of a card on the dataset, queues a new pass. When only the UN deployment is down, the cards that read UN labels are held and the job ends failed after its three attempts, while every other card switches. When our mixer is overloaded, so that the small confirming read answers while label reads time out, the same happens to every card that needs labels: `hung_reads` above zero with `graph=ok` on each attempt means load or a UN deployment that hangs; in the second case only cards with UN labels are held. Under load the pass needs a later publication or a quiet hour. And a run has room for about 150 hung reads of native cards, or about 35 of saved v1 cards, inside the 1,800-second dispatch deadline: after two reads hang in a run, later reads get 10 seconds, so a healthy card whose labels take longer than that is held. Each attempt visits the cards in the same order, so a card behind two that always hang can be held on all three attempts.
+
+Before component writes turn on in an environment, send the confirming read once by hand (`Class`, `->typeOf`, to the mixer) and confirm it answers within a second or two.
+
+Read the `near_bound` count of each run: those cards answer 422 `select_limit_exceeded` if a label later grows past the bound.
 
 ### recover and age-operations
 

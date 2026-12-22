@@ -14,6 +14,7 @@ from dfo_apis.search.retrieval.plans.coverage import CoverageForm
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
+from dfo_apis.stores.specs.definition_plan import definition_plan
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
@@ -144,8 +145,15 @@ def test_a_merge_of_answers_narrowed_to_their_own_elected_units_rebuilds_no_plan
         catalogue=current_catalogue(),
     )
 
+    identity = group[0].spec.definition.identity.model_dump(mode="json", exclude_none=True)
+
     counted = same_shape._merged_counts(
-        group, group[0].spec, window=None, diff_key=("how", "sector"), reads=reads
+        group,
+        group[0].spec,
+        window=None,
+        diff_key=("how", "sector"),
+        reads=reads,
+        definition=definition_plan(identity),
     )
 
     assert (counted is None) is units_elected

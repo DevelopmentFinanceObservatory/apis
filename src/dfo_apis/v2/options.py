@@ -40,15 +40,15 @@ from the caller's per-minute bucket and one more in its daily count, `429` past 
 in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in the `short`
 class none, since the edge can serve it to every caller.
 
-An axis the dataset does not take answers `400 request_invalid` at `/axis`, its detail
-listing the axes it takes. An entity role whose options the options door refuses answers that
-refusal's problem. A bound place its peers scope cannot anchor on is the exception, and lists
+An axis the dataset does not take answers `400 request_invalid` with `parameter` `axis`, its
+detail listing the axes it takes. An entity role whose options the options door refuses answers
+that refusal's problem. A bound place its peers scope cannot anchor on is the exception, and lists
 none. So does `currency` with any axis but `base_year`, `base_year` without `currency`, or a
 currency the part does not convert to.
 
 A page has at most `page_size` items. `page_token` names the next page of the same dataset,
-axis and currency. A token issued for another answers `400 request_invalid` at `/page_token`.
-The token is compared with the dataset once its id is resolved, so a token appended to an id
+axis and currency. A token issued for another answers `400 request_invalid` with `parameter`
+`page_token`. The token is compared with the dataset once its id is resolved, so a token appended to an id
 that moved answers `308`. A page is in the `short` cache class with an `ETag` and `partial`
 false. A page is `partial`, and `no-store`, when a read behind the part or behind an entity
 role's options was cut, which marks every page of the listing. It is also `partial` and
@@ -324,13 +324,13 @@ def _check_currency(role: str, currency: str | None) -> None:
         raise ProblemError(
             "request_invalid",
             detail="axis=base_year lists the base years of one currency, named by currency.",
-            pointer="/currency",
+            parameter="currency",
         )
     if role != "base_year" and currency is not None:
         raise ProblemError(
             "request_invalid",
             detail="currency goes with axis=base_year only.",
-            pointer="/currency",
+            parameter="currency",
         )
 
 
@@ -361,7 +361,7 @@ def _token_refused() -> ProblemError:
     return ProblemError(
         "request_invalid",
         detail="The page_token is not one this route issued for this dataset, axis and currency.",
-        pointer="/page_token",
+        parameter="page_token",
     )
 
 
@@ -386,8 +386,9 @@ async def entity_listing(
     only for the refusal that lists the roles the dataset takes.
 
     Raises:
-        ProblemError: `request_invalid` at `/axis` when the dataset's variables do not take a
-            `role`, listing the roles they take, and the options door's refusal otherwise.
+        ProblemError: `request_invalid` with `parameter` `axis` when the dataset's variables
+            do not take a `role`, listing the roles they take, and the options door's refusal
+            otherwise.
     """
     request = OptionsRequest(
         identity=described.identity,
@@ -454,8 +455,8 @@ def _lists_roles(exc: EngineInputError) -> bool:
 
 def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
     """The problem for the options door's refusal `exc` of an entity role of a dataset whose
-    constraint slots are `slots`. It is `request_invalid` at `/axis` listing the axes the dataset
-    takes for a role its variables do not declare (`option_target_invalid`, whose
+    constraint slots are `slots`. It is `request_invalid` with `parameter` `axis`, listing the
+    axes the dataset takes for a role its variables do not declare (`option_target_invalid`, whose
     alternatives are the declared role axes). A derive-step code answers `derive_step_invalid`
     with the code as its cause. Otherwise it is the refusal's code where the contract registers
     it, else `request_invalid`."""
@@ -470,12 +471,12 @@ def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
         return ProblemError(
             "request_invalid",
             detail=f"This dataset takes axis {', '.join(taken)}.",
-            pointer="/axis",
+            parameter="axis",
         )
     if exc.code in DERIVE_STEP_CODES:
-        return ProblemError(DERIVE_STEP, cause=exc.code, detail=str(exc), pointer="/axis")
+        return ProblemError(DERIVE_STEP, cause=exc.code, detail=str(exc), parameter="axis")
     code = exc.code if exc.code is not None and exc.code in code_rules() else "request_invalid"
-    return ProblemError(code, detail=str(exc), pointer="/axis")
+    return ProblemError(code, detail=str(exc), parameter="axis")
 
 
 def role_items(
@@ -555,7 +556,7 @@ def role_listing(
         raise ProblemError(
             "request_invalid",
             detail=f"This dataset takes axis {taken}.",
-            pointer="/axis",
+            parameter="axis",
         )
     assert resolved is not None  # a part with slots is definite
     options = [
@@ -637,7 +638,7 @@ def base_years(conversion: UnitConversion | None, code: str) -> list[int]:
                 f"This dataset does not convert to {code}. axis=currency lists the "
                 "currencies it converts to."
             ),
-            pointer="/currency",
+            parameter="currency",
         )
     if currency.base_year_min is None or currency.base_year_max is None:
         return []
@@ -716,8 +717,9 @@ def _constant(
 
 
 def _years(window: TimeWindow | None) -> dict[str, int] | None:
-    """`window` as a `ConversionPrices.coverage`, which states both years, or `None` where
-    `window` is absent or lacks either year, so the price basis it covers is not offered."""
+    """`window` as an `OptionCoverage`, which states both years, or `None` where `window` is
+    absent or lacks either year. An option then states no coverage, and a price basis is not
+    offered."""
     if window is None or window.start_year is None or window.end_year is None:
         return None
     return {"from": window.start_year, "to": window.end_year}
@@ -780,8 +782,8 @@ def _item(option: SlotOption, *, with_counts: bool) -> dict[str, Any]:
     assert ref is not None  # `_named` keeps only options with a node
     item: dict[str, Any] = {"id": ref.ref, "label": ref.label}
     window = option.coverage.window if option.coverage is not None else None
-    if window is not None:
-        item["coverage"] = _years(window)
+    if (years := _years(window)) is not None:
+        item["coverage"] = years
     if with_counts:
         if option.served_rows is not None:
             item["rows"] = option.served_rows

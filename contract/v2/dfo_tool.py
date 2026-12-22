@@ -244,6 +244,8 @@ def render_problem(api: Api, body: dict) -> str:
         lines.append(f"Cause: {body['cause']}.")
     if body.get("pointer") is not None:
         lines.append(f"Pointer: {body['pointer'] or '(the whole request)'}")
+    if body.get("parameter"):
+        lines.append(f"Parameter: {body['parameter']}")
     if body.get("current"):
         current = body["current"]
         rev = re.fullmatch(r'"r(\d+)"', current)
@@ -258,6 +260,8 @@ def render_problem(api: Api, body: dict) -> str:
         how = ", as the alternatives or Next show"
     elif body.get("pointer") is not None:
         how = " at the pointer"
+    elif body.get("parameter"):
+        how = " at the parameter"
     else:
         how = ""
     if body["code"] == "version_withdrawn":
@@ -280,10 +284,9 @@ def assumption_line(api: Api, a: dict, detail: bool) -> str:
     line = f"  - assumed {a.get('about', '?')}: {value} ({a['code']})"
     if detail and a.get("detail"):
         line += f". {a['detail']}"
-    if detail and a.get("edit"):
-        line += (
-            f" Clear: refine {compact({'dataset': a['edit']['base'], 'clear': a['edit']['clear']})}"
-        )
+    if detail and (edit := a.get("edit")):
+        change = {k: edit[k] for k in ("set", "clear") if k in edit}
+        line += f" Clear: refine {compact({'dataset': edit['base'], **change})}"
     return line
 
 
@@ -993,7 +996,22 @@ def tool_chart(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     image = api.request(
         "GET", f"/v2/components/{component['id']}?format=png&revision={component['revision']}"
     )
-    return component_text(api, component, image), component, None
+    page = component_page(component)
+    text = component_text(api, component, image)
+    shown, total = (len((c.get("payload") or {}).get("rows", [])) for c in (page, component))
+    if shown < total:
+        text += f"\nstructuredContent holds the first {shown} of the {total} rows drawn."
+    return text, page, None
+
+
+def component_page(component: dict) -> dict:
+    """The component as structuredContent, its payload rows cut from the end to the
+    6,000-character cap."""
+    page = copy.deepcopy(component)
+    rows = (page.get("payload") or {}).get("rows")
+    while rows and page_size(page) > STRUCTURED_LIMIT:
+        rows.pop()
+    return page
 
 
 def component_text(api: Api, component: dict, image: httpx.Response | None) -> str:
@@ -1075,8 +1093,10 @@ def tool_describe(api: Api, args: dict) -> tuple[str, Any, dict | None]:
         return render_problem(api, r.json()), r.json(), None
     n = r.json()
     lines = [LEGEND, f"{n['id']}: {fence(n['label'])}, a {n['kind']} (origin {n['origin']})."]
-    if n.get("documentation"):
-        lines.append(f"Documentation: {fence(n['documentation'])}")
+    if doc := n.get("documentation"):
+        # A source's catalogue entry describes it under source; a dataset's carries details.
+        text = (doc.get("source") or {}).get("description") or compact(doc.get("details") or doc)
+        lines.append(f"Documentation: {fence(text)}")
     if n.get("coverage"):
         lines.append(f"Coverage: {compact(n['coverage'])}")
     return "\n".join(lines), n, None

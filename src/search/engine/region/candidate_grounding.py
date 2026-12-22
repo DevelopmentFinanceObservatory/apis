@@ -78,6 +78,7 @@ from dfo_apis.search.retrieval.plans.read_plan import plan_probes
 from dfo_apis.search.retrieval.units.conversion import bound_prices, with_unit_conversion
 from dfo_apis.search.retrieval.units.unit_refs import unit_currency, unit_prices
 from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_apis.stores.specs.v2 import FamilyUnplaced
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.materialise.facets.selection import FacetSelection
@@ -1208,17 +1209,21 @@ class _GroundedCandidates:
     """The kept candidates' records (`_GroundedCandidate`) by `spec_id`, one per Spec, in
     candidate order. ``answer_t0`` excludes context preparation from answer timing.
     `failed` is the elected candidate grounding stops at with no record kept, so the part
-    refuses describing it. None otherwise. It fails in one of two ways: its facet
+    refuses describing it. Where the elected shape has no data and no candidate is kept, it is
+    the last one no dataset family holds. None otherwise. It fails in one of three ways: its facet
     filtering refused (`phase_shared.code_unit_unservable`), whose error is
     `failed_refusal` and which answers as the definite door does
-    (`phase_shared.national_currency_refusal`), or it was read within a composite's
-    population that no scope minting the composite states (`reading.decide_read_scope`),
-    with `failed_refusal` None, which fails closed (`phase_answer.failed_closed`)."""
+    (`phase_shared.national_currency_refusal`), it was read within a composite's
+    population that no scope minting the composite states (`reading.decide_read_scope`), or
+    no dataset family holds it (`FamilyUnplaced`). The last two leave `failed_refusal` None
+    and fail closed (`phase_answer.failed_closed`). `left_out` is whether an alternate no
+    dataset family holds was left out beside the kept ones."""
 
     entries: Mapping[str, _GroundedCandidate]
     answer_t0: int
     failed: _Candidate | None
     failed_refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None
+    left_out: bool = False
 
     def __getitem__(self, spec_id: str) -> _GroundedCandidate:
         return self.entries[spec_id]
@@ -1318,6 +1323,11 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     elected one stops grounding (`_GroundedCandidates.failed`), so the part fails closed as
     the definite answer does, since leaving it out would let another reading answer in its
     place. An alternate is left out, and the rest of the set stands.
+
+    A candidate no dataset family holds (`FamilyUnplaced`) has no id to answer under. It is
+    logged, and the elected one stops grounding and an alternate is left out in the same way.
+    Where the elected shape has no data and no candidate is kept, the last one left out so
+    stops grounding too, since its data stands and `no_observations` would deny it.
     """
     prep = _prepare_candidate_context(state, candidates)
     candidates = prep.candidates
@@ -1346,8 +1356,19 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     decided: dict[str, bool] = {}
     # Whether each candidate grounded, in candidate order, which decides whose reads warn.
     grounded: list[bool] = []
+    unplaced: _Candidate | None = None
     for cand_index, (cand, groundwork) in enumerate(zip(candidates, groundworks, strict=True)):
-        identity, facet_bindings = _candidate_identity(state, cand_index, cand, groundwork, prep)
+        try:
+            identity, facet_bindings = _candidate_identity(
+                state, cand_index, cand, groundwork, prep
+            )
+        except FamilyUnplaced as exc:
+            logger.warning("candidate %r placed in no dataset family: %s", cand.shape.shape_id, exc)
+            if _is_elected(state, cand_index):
+                return _GroundedCandidates(entries={}, answer_t0=answer_t0, failed=cand)
+            unplaced = cand
+            grounded.append(False)
+            continue
         # A candidate whose identity or Spec matches an earlier one contributes zero Specs or records: its
         # scope is not decided again, its composite not minted again, and its Spec not
         # assembled. It follows the candidate it repeats, so it is never the elected one.
@@ -1378,10 +1399,14 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
         entries[entry.spec_id] = entry
         if cand.mat.family_total_absent is not None:
             state.family_total_absent[entry.spec_id] = cand.mat.family_total_absent
+    if unplaced is not None and not entries:
+        return _GroundedCandidates(entries={}, answer_t0=answer_t0, failed=unplaced)
 
     restate_scope_warning(state, list(entries.values()))
     _warn_for_candidates(state, prep, groundworks, grounded)
-    return _GroundedCandidates(entries=entries, answer_t0=answer_t0, failed=None)
+    return _GroundedCandidates(
+        entries=entries, answer_t0=answer_t0, failed=None, left_out=unplaced is not None
+    )
 
 
 def _warn_for_candidates(

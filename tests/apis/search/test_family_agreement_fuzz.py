@@ -28,8 +28,10 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import random
 import sys
+import zlib
 from collections import defaultdict
 from typing import override
 
@@ -1144,11 +1146,25 @@ def _overlapping_sparse_index() -> CodeIndex:
 
 
 _GRID_INDEXES = {"fixture": get_index, "overlapping-sparse": _overlapping_sparse_index}
+_GRID_PARTS = 8
+"""The fixture grid runs as this many cases, each the identities whose hash falls in one part."""
 
 
-@pytest.mark.parametrize("name", _GRID_INDEXES)
+def _grid_part(identity: dict) -> int:
+    """The part of the fixture grid `identity` belongs to, by its content, so the parts cover
+    the grid whatever order each process draws it in. A value JSON cannot hold raises."""
+    return zlib.crc32(json.dumps(identity, sort_keys=True).encode()) % _GRID_PARTS
+
+
+@pytest.mark.parametrize(
+    ("name", "part"),
+    [
+        *(pytest.param("fixture", part, id=f"fixture-part{part}") for part in range(_GRID_PARTS)),
+        pytest.param("overlapping-sparse", None, id="overlapping-sparse"),
+    ],
+)
 def test_search_and_the_mint_answer_every_grid_identity_alike(
-    monkeypatch: pytest.MonkeyPatch, name: str
+    monkeypatch: pytest.MonkeyPatch, name: str, part: int | None
 ):
     index = _GRID_INDEXES[name]()
     packaged = shared_module.get_index
@@ -1159,6 +1175,8 @@ def test_search_and_the_mint_answer_every_grid_identity_alike(
     disagreements = []
 
     for identity in grid_identities(index):
+        if part is not None and _grid_part(identity) != part:
+            continue
         mint = _mint_answer(identity)
         answers["no row" if mint == ("index", frozenset()) else mint[0]] += 1
         if (search := _search_answer(identity)) != mint:

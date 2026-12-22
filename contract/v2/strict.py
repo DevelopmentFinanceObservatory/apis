@@ -7,9 +7,17 @@ new member or value unchanged. The strict form closes them again:
 - each object schema (`type: object`, or one built with `allOf`) with `properties` takes `additionalProperties: false`, or
   `unevaluatedProperties: false` where it also has `allOf`, so the members its parts state
   count as known;
-- a schema that another schema extends through `allOf`, and a condition (`if`, `then`, `else`,
-  `not`, `contains`), stay as written, since closing them would refuse what the extension adds;
+- a schema that another schema extends through `allOf` is closed where a response names it,
+  and each extension's `allOf` names its open form, `<name>Extensible`, instead, since closing
+  it there would refuse what the extension adds; the open form's properties are closed,
+  except each one an extension declares again with members of its own, which the extension
+  closes with what it adds;
+- a condition (`if`, `then`, `else`, `not`, `contains`) stays as written;
 - an open string, `anyOf: [<closed form>, {type: string}]`, becomes its closed form.
+
+Writing and `--check` both refuse an operation whose `x-cache-class` is neither a class name
+nor a list of rules, each with exactly `class` and `when` as text, so a YAML flow mapping
+whose unquoted `when` holds a comma cannot add keys with null values unseen.
 
     python contract/v2/strict.py          # write
     python contract/v2/strict.py --check  # fail if the file is stale
@@ -27,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "openapi.yaml"
 OUTPUT = HERE / "openapi.strict.json"
 PREFIX = "#/components/schemas/"
+EXTENSIBLE = "Extensible"
 _CONDITIONS = frozenset({"if", "then", "else", "not", "contains"})
 _SCHEMA = frozenset({"items", "additionalProperties", "unevaluatedItems", "propertyNames"})
 _LISTS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
@@ -81,15 +90,31 @@ def response_only(document: dict[str, Any]) -> set[str]:
     return _closure(schemas, responses) - _closure(schemas, requests)
 
 
-def _extended(schemas: dict[str, Any]) -> set[str]:
-    """The component schemas another schema names as an `allOf` member."""
-    found: set[str] = set()
+def _members(schema: object) -> set[str]:
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    return set(properties) if isinstance(properties, dict) else set()
+
+
+def _extended(schemas: dict[str, Any]) -> dict[str, set[str]]:
+    """The component schemas another schema names as an `allOf` member, each with the
+    properties an extension declares again with members of its own, such as a `payload`
+    that adds a `chart`."""
+    found: dict[str, set[str]] = {}
 
     def walk(value: object) -> None:
         if isinstance(value, dict):
-            for item in value.get("allOf", []) if isinstance(value.get("allOf"), list) else []:
+            members = value.get("allOf") if isinstance(value.get("allOf"), list) else []
+            properties = value.get("properties")
+            redeclared = properties if isinstance(properties, dict) else {}
+            for item in members:
                 if isinstance(item, dict) and isinstance(item.get("$ref"), str):
-                    found.update(_names({item["$ref"]}))
+                    for name in _names({item["$ref"]}):
+                        base = schemas[name].get("properties") or {}
+                        found.setdefault(name, set()).update(
+                            member
+                            for member, schema in redeclared.items()
+                            if member in base and _members(schema) - _members(base[member])
+                        )
             for item in value.values():
                 walk(item)
         elif isinstance(value, list):
@@ -142,20 +167,76 @@ def _close(schema: object) -> object:
     return closed
 
 
+CACHE_CLASSES = frozenset({"stored", "short", "no-store"})
+CACHE_RULE_KEYS = frozenset({"class", "when"})
+
+
+def cache_rule_faults(document: dict[str, Any]) -> list[str]:
+    """Each operation whose `x-cache-class` is not a class name or a list of rules with
+    exactly the keys `CACHE_RULE_KEYS`, a class from `CACHE_CLASSES` and a text `when`."""
+    faults = []
+    for path, methods in document["paths"].items():
+        for method, operation in methods.items():
+            if not isinstance(operation, dict) or "x-cache-class" not in operation:
+                continue
+            where = f"{method.upper()} {path}"
+            rules = operation["x-cache-class"]
+            if isinstance(rules, str):
+                if rules not in CACHE_CLASSES:
+                    faults.append(f"{where}: cache class {rules!r}")
+                continue
+            if not isinstance(rules, list) or not rules:
+                faults.append(f"{where}: x-cache-class is {rules!r}")
+                continue
+            for rule in rules:
+                if not isinstance(rule, dict) or set(rule) != CACHE_RULE_KEYS:
+                    keys = sorted(rule) if isinstance(rule, dict) else rule
+                    faults.append(f"{where}: cache rule keys {keys}")
+                elif rule["class"] not in CACHE_CLASSES or not isinstance(rule["when"], str):
+                    faults.append(f"{where}: cache rule {rule}")
+    return faults
+
+
+def _extend_open(value: object, names: set[str]) -> object:
+    """`value` with each `allOf` member that names one of `names` naming its open form."""
+    if isinstance(value, list):
+        return [_extend_open(item, names) for item in value]
+    if not isinstance(value, dict):
+        return value
+    found = {key: _extend_open(item, names) for key, item in value.items()}
+    if isinstance(found.get("allOf"), list):
+        found["allOf"] = [
+            {**item, "$ref": f"{item['$ref']}{EXTENSIBLE}"}
+            if isinstance(item, dict) and item.get("$ref", "").removeprefix(PREFIX) in names
+            else item
+            for item in found["allOf"]
+        ]
+    return found
+
+
 def render(source: str) -> str:
     """The text of `openapi.strict.json` for the YAML contract `source`."""
     document = yaml.safe_load(source)
+    if faults := cache_rule_faults(document):
+        raise SystemExit("x-cache-class: " + "; ".join(faults))
     strict = copy.deepcopy(document)
     schemas = strict["components"]["schemas"]
     extended = _extended(schemas)
-    for name in sorted(response_only(document) - extended):
+    for name in sorted(response_only(document) - extended.keys()):
         schemas[name] = _close(schemas[name])
-    for name in sorted(response_only(document) & extended):
+    bases = response_only(document) & extended.keys()
+    for name in sorted(bases):
+        if f"{name}{EXTENSIBLE}" in schemas:
+            raise SystemExit(f"{name}{EXTENSIBLE} is already a schema name")
         schema = schemas[name]
-        schemas[name] = {
-            key: {n: _close(v) for n, v in value.items()} if key == "properties" else value
+        schemas[f"{name}{EXTENSIBLE}"] = {
+            key: {n: v if n in extended[name] else _close(v) for n, v in value.items()}
+            if key == "properties"
+            else value
             for key, value in schema.items()
         }
+        schemas[name] = _close(schema)
+    strict = _extend_open(strict, bases)
     return json.dumps(strict, indent=1, ensure_ascii=False) + "\n"
 
 

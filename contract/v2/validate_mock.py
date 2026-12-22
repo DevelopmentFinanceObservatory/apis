@@ -1,8 +1,9 @@
-"""Drive every task world's golden path through dfo_tool.py and check the mock against openapi.yaml.
+"""Drive every task world's golden path through dfo_tool.py and check the mock against openapi.strict.json.
 
 Run: python validate_mock.py [--port 8799] [--only T03]
 
-Starts its own mock (with --capture-bodies) and stops it at the end. For each task T01 to
+Starts its own mock (with --capture-bodies) and stops it at the end. Responses are checked
+against openapi.strict.json, the closed form of openapi.yaml. For each task T01 to
 T16 it runs the fixture's `golden_path` in a fresh world, then each `extra_paths` entry in
 another fresh world, and checks:
 
@@ -14,6 +15,10 @@ another fresh world, and checks:
 - the golden path's texts reach the task's pass line (`pass_check`, regexes)
 - `cut_expected`: the cut rule fired on a text over 2,000 characters
 - `max_http_to`: at most that many HTTP calls name the id
+
+Then it calls every operation of the document once, with the request checks each route runs
+(`run_probes`), and fails when an operation went uncalled. It exits non-zero when no task ran
+or the strict document cannot be read.
 """
 
 from __future__ import annotations
@@ -26,15 +31,49 @@ import sys
 from pathlib import Path
 from secrets import token_urlsafe
 
+import httpx
 import jsonschema
 import trial_server
-import yaml
 from referencing import Registry, Resource
 
 HERE = Path(__file__).resolve().parent
 STRUCTURED_SERIES, STRUCTURED_CHARS = 5, 6000
 PY = sys.executable
-SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
+# The closed form of openapi.yaml (strict.py), so an unknown or removed member fails.
+STRICT = HERE / "openapi.strict.json"
+
+
+def load_spec() -> dict:
+    """The strict document. A missing or unreadable baseline stops the run."""
+    try:
+        spec = json.loads(STRICT.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot load the baseline {STRICT}: {exc}") from exc
+    if not spec.get("paths"):
+        raise SystemExit(f"the baseline {STRICT} declares no paths")
+    return spec
+
+
+SPEC = load_spec()
+# Headers a response that declares them always sends. The others (rate limits, Link,
+# Preference-Applied, Content-Location, Deprecation and Sunset) are conditional, and are
+# checked against their schema when sent. A 415 declares Accept-Post and Accept-Patch and
+# sends the one of its method (MEDIA_HEADER).
+ALWAYS_SENT = frozenset(
+    {
+        "cache-control",
+        "x-dfo-commit",
+        "x-dfo-trace-id",
+        "server-timing",
+        "location",
+        "etag",
+        "cache-tag",
+        "www-authenticate",
+        "retry-after",
+        "vary",
+    }
+)
+MEDIA_HEADER = {"POST": "accept-post", "PATCH": "accept-patch"}
 REGISTRY = Registry().with_resource(
     "urn:dfo",
     Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **SPEC}),
@@ -44,6 +83,7 @@ OPERATIONS = [
     for path, item in SPEC["paths"].items()
     for method, op in item.items()
 ]
+TEMPLATES = [path for path, item in SPEC["paths"].items() for _ in item]
 
 
 def absolute_refs(node: object) -> object:
@@ -67,8 +107,36 @@ def deref(node: dict) -> dict:
     return node
 
 
+# The component problems whose ETag only the owner's failed plain JSON read carries.
+VALIDATOR_AT_TIMES = tuple(
+    SPEC["components"]["responses"][name] for name in ("ComponentReadProblem", "ComponentReadRetry")
+)
+
+
+def header_errors(where: str, method: str, response: dict, headers: dict[str, str]) -> list[str]:
+    """Each declared header: present when it is always sent, and valid against its schema."""
+    errors = []
+    for name, declared in response.get("headers", {}).items():
+        schema = deref(deref(declared).get("schema", {}))
+        value = headers.get(name.lower())
+        always = name.lower() in ALWAYS_SENT or MEDIA_HEADER.get(method) == name.lower()
+        if name == "ETag" and response in VALIDATOR_AT_TIMES:
+            always = False
+        if value is None:
+            if always:
+                errors.append(f"{where}: no {name} header")
+            continue
+        typed: object = value
+        if schema.get("type") == "integer":
+            typed = int(value) if value.isdigit() else value
+        validator = jsonschema.Draft202012Validator(absolute_refs(schema), registry=REGISTRY)
+        if not validator.is_valid(typed):
+            errors.append(f"{where}: {name} {value!r} does not match {schema}")
+    return errors
+
+
 def check_http(record: dict) -> list[str]:
-    """Problems with one logged response against openapi.yaml."""
+    """Problems with one logged response against the strict document."""
     path = record["path"]
     if record.get("code") == "internal_error" or (
         record["status"] >= 500
@@ -111,18 +179,10 @@ def check_http(record: dict) -> list[str]:
             f"{record['method']} {path}: status {status} not declared (code {record.get('code')})"
         ]
     response = deref(responses[status])
-    errors = []
     headers = {k.lower(): v for k, v in record.get("response_headers", {}).items()}
-    cache_header = response.get("headers", {}).get("Cache-Control")
-    if cache_header:
-        const = deref(cache_header).get("schema", {}).get("const")
-        if const and headers.get("cache-control") != const:
-            errors.append(
-                f"{record['method']} {path} {status}: Cache-Control {headers.get('cache-control')!r}, "
-                f"declared {const!r}"
-            )
-    if "x-dfo-commit" in response.get("headers", {}) and "x-dfo-commit" not in headers:
-        errors.append(f"{record['method']} {path} {status}: no x-dfo-commit header")
+    errors = header_errors(
+        f"{record['method']} {path} {status}", record["method"], response, headers
+    )
     media = headers.get("content-type", "").split(";")[0]
     declared = response.get("content", {})
     content = declared.get(media)
@@ -233,6 +293,106 @@ def check_world(world: str, records: list[dict], fixture: dict, golden: bool) ->
     return errors
 
 
+TOKEN = {"Authorization": "Bearer eyJhbGciOiJFUzI1NiIs.trial"}
+JSON = {"Content-Type": "application/json"}
+
+
+def run_probes(base: str, world: str) -> None:
+    """Call every operation of the document once, in the journeys' world, beside the request
+    checks each route runs. check_http judges each response and `uncovered` the coverage."""
+    ids = json.loads((HERE / "fixtures" / "J.json").read_text())["ids"]
+    sid, cv, ds = ids["ke_ug"], ids["ke_ug_cv"], f"/v2/datasets/{ids['ke_ug']}"
+    with httpx.Client(base_url=f"{base}/{world}", timeout=30) as http:
+
+        def call(method: str, path: str, **kw: object) -> httpx.Response:
+            return http.request(method, path, **kw)
+
+        def create(body: dict, headers: dict = TOKEN) -> httpx.Response:
+            key = {"Idempotency-Key": token_urlsafe(18)}
+            return call("POST", "/v2/components", json=body, headers=headers | key)
+
+        call("GET", "/v2")
+        call("GET", "/v2", params={"view": "full"})
+        call("GET", "/v2/openapi.json")
+        question = {"question": "ODA from Germany to Kenya and Uganda by sector"}
+        call("POST", "/v2/search/resolve", content=json.dumps(question), headers={})
+        call("POST", "/v2/search/resolve", json=question, headers={"Origin": "https://x.example"})
+        call("POST", "/v2/search/resolve", json=question, headers={"X-API-Key": "k"})
+        call("POST", "/v2/datasets", content=b"{}", headers={"Content-Type": "text/plain"})
+        call("GET", ds)
+        call("GET", f"/v2/datasets/{ids['sector']}/options", params={"axis": "recipient"})
+        call("GET", f"/v2/datasets/{ids['sector']}/options", params={"axis": "nonesuch"})
+        call("POST", f"{ds}/versions", json={})
+        call("POST", f"{ds}/versions", json={}, params={"rebuild": cv})
+        call("GET", f"{ds}/versions")
+        call("GET", f"{ds}/versions/{cv}")
+        call("GET", f"{ds}/versions/{cv}", params={"view": "full"})
+        call("GET", f"{ds}/versions/{cv}/data", params={"format": "json"})
+        call("GET", f"{ds}/versions/{cv}/data", params={"format": "csv"})
+        job = call("POST", f"/v2/datasets/{ids['job202']}/versions", json={}, headers=TOKEN)
+        call("GET", f"/v2/jobs/{job.json()['id']}")
+        call("GET", "/v2/graph/node", params={"id": ["country/KEN", "country/NOWHERE"]})
+        call("GET", "/v2/graph/node", params={"name": "Kenya"})
+        call("GET", "/v2/graph/node", params={"kind": "place"})
+        call("GET", "/v2/graph/node/detail", params={"id": "country/KEN"})
+        call("GET", "/v2/graph/node/members", params={"id": "dc/g/DAC", "relation": "includes"})
+        made = create({"kind": "source", "source": {"dataset": sid, "version": cv}})
+        cid = made.json()["id"]
+        call("GET", "/v2/components", params={"owner": "me"}, headers=TOKEN)
+        etag = call("GET", f"/v2/components/{cid}", headers=TOKEN).headers["etag"]
+        call("GET", f"/v2/components/{cid}", params={"view": "full"}, headers=TOKEN)
+        patch = TOKEN | {"If-Match": etag}
+        call("PATCH", f"/v2/components/{cid}", json={"title": "x"}, headers=patch)
+        merge = patch | {"Content-Type": "application/merge-patch+json"}
+        call("PATCH", f"/v2/components/{cid}", content=b'{"title": "x"}', headers=merge)
+        cited = create({"kind": "citation", "source": {"dataset": sid, "version": cv}})
+        create({"kind": "citation", "source": {"dataset": sid, "version": cv}}, headers={})
+        citation = cited.json()["id"]
+        tag = call("GET", f"/v2/components/{citation}", headers=TOKEN).headers["etag"]
+        call(
+            "PATCH",
+            f"/v2/components/{citation}",
+            content=b'{"title": "x"}',
+            headers=TOKEN | {"If-Match": tag, "Content-Type": "application/merge-patch+json"},
+        )
+        now = call("GET", f"/v2/components/{cid}", headers=TOKEN).headers["etag"]
+        call("DELETE", f"/v2/components/{cid}", headers=TOKEN | {"If-Match": now})
+        call("POST", "/v2/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
+        call("POST", "/v2/mcp", json=[{"jsonrpc": "2.0", "id": 1, "method": "ping"}])
+        call("GET", "/v2/mcp")
+        call("GET", f"/v/{cv}", headers={"Accept": "text/html"})
+        call("GET", f"/v/{cv}")
+        call("GET", f"/v/{cv}/data", params={"format": "csv"})
+        call("GET", f"/v/{cv}/data", params={"format": "pdf"})
+        for path in (
+            "/internal/presentation/catalogue",
+            f"/internal/presentation/components/{cid}/drawing",
+            f"/internal/presentation/components/{cid}/legacy",
+            f"/internal/presentation/datasets/{sid}/versions/{cv}/drawing",
+            "/internal/graph/nodes?id=country/KEN",
+            "/internal/graph/names?name=Kenya",
+        ):
+            call("GET", path)
+
+
+def uncovered(stamp: str) -> list[str]:
+    """The document's operations no logged request of this run reached."""
+    hit: set[tuple[str, str]] = set()
+    for log in (HERE / "runs").glob(f"*{stamp}*/http.jsonl"):
+        for line in log.read_text().splitlines():
+            record = json.loads(line)
+            hit |= {
+                (template, method)
+                for template, (pattern, method, _) in zip(TEMPLATES, OPERATIONS, strict=True)
+                if method == record["method"] and pattern.match(record["path"])
+            }
+    return [
+        f"{method} {template}"
+        for template, (_, method, _) in zip(TEMPLATES, OPERATIONS, strict=True)
+        if (template, method) not in hit
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=0)
@@ -272,7 +432,24 @@ def main() -> int:
             for e in errors:
                 print("   ", e)
             failed += bool(errors)
+        world = f"J-validate{stamp}probes"
+        run_probes(base, world)
+        errors = []
+        for line in (HERE / "runs" / world / "http.jsonl").read_text().splitlines():
+            record = json.loads(line)
+            errors += check_http(record)
+            if record.get("code") == "mock_miss":
+                errors.append(f"mock_miss: {record['method']} {record['path']}?{record['query']}")
+        # A run of one task reaches only that task's routes.
+        errors += [f"no request reached {op}" for op in ([] if ns.only else uncovered(stamp))]
+        print(f"probes: {'ok' if not errors else 'FAIL'} (every operation of the document)")
+        for e in errors:
+            print("   ", e)
+        failed += bool(errors)
         print(json.dumps({**totals, "failed": failed}))
+        if not totals["tasks"]:
+            print("no task ran: --only names no fixture, or fixtures/ holds no T*.json")
+            return 1
         return 1 if failed else 0
     finally:
         server.terminate()

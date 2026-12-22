@@ -25,6 +25,16 @@ mapping is safe as a shared function default. Callers with `not_declared`
 properties must pass an explicit registry-backed mapping."""
 
 
+FIVE_TUPLE_MEMBERS: Final = (
+    "population_type",
+    "measured_property",
+    "stat_type",
+    "measurement_qualifier",
+    "measurement_denominator",
+)
+"""The `FiveTuple` fields that name a node, in label order."""
+
+
 @dataclass(frozen=True)
 class FiveTuple:
     population_type: str | None = None

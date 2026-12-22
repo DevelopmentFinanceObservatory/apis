@@ -469,6 +469,36 @@
     "v2_definition_rows": false
    },
    "why": "`_Settings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.v2.access.TokenSettings",
+   "base": "<absent>",
+   "head": {
+    "audience": "api.developmentfinance.org",
+    "issuer": "",
+    "keys_file": ""
+   },
+   "why": "`TokenSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.v2.limits.prices.SpendSettings",
+   "base": "<absent>",
+   "head": {
+    "anonymous_hourly_fraction": "0.1666666666666666666666666667",
+    "anonymous_share": "0.4",
+    "ceiling_usd": "10"
+   },
+   "why": "`SpendSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
+  },
+  {
+   "pointer": "/static/settings/dfo_apis.v2.runtime._IdleSettings",
+   "base": "<absent>",
+   "head": {
+    "v2_component_writes": false,
+    "v2_keeping": false,
+    "v2_live_slot_pass": false
+   },
+   "why": "`_IdleSettings` is a settings model new in the head, read here at its defaults; every replay leg answers as the base with it at those defaults."
   }
  ],
  "pending": []

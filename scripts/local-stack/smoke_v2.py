@@ -11,10 +11,10 @@ The journeys run over the seeded readings in `$LOCAL_STACK_SEEDED`:
 - routes 10 and 11 serve the version and its files: parquet and csv redirect at once and hash to
   the version's facts, xlsx and bundle answer 503 `file_pending` until the in-process file jobs
   finish and then redirect, and the bundle holds `README.md` and `data/codes.csv`;
-- a snapshot share of a card on the version keeps it: a component hold, `kept` true and no
-  `expires_at`;
-- an expired version answers 410 `version_expired`, and `rebuild=` with its `cv_` stores it
-  again under the same id with a later `built_at`;
+- a snapshot share of a card on the version keeps it: a component hold, `retention` `kept`
+  and no `expires_at`;
+- an expired version answers 410 `version_expired`, and a body `rebuild` with its `cv_` stores
+  it again under the same id with a later `built_at`;
 - `datasets-maintenance admin takedown` withdraws the kept version: routes 10 and 11 answer 410
   `version_withdrawn`, and every object under the version is zero bytes with `dfo-withdrawn`
   metadata.
@@ -160,15 +160,15 @@ def call(
 def create_version(
     client: httpx.Client, spec: str, *, expect: int | tuple[int, ...], rebuild: str | None = None
 ) -> tuple[httpx.Response, Any]:
-    """Route 8 with `Prefer: wait`, which builds the version or joins the build under way."""
+    """Route 8 with `Prefer: wait`, which builds the version or joins the build under way, or
+    with `rebuild` in the body rebuilds that version."""
     return call(
         client,
         "POST",
         f"/v2/datasets/{spec}/versions",
         expect=expect,
         headers=WAIT,
-        params={"rebuild": rebuild} if rebuild else None,
-        body={},
+        body={"rebuild": rebuild} if rebuild else {},
     )
 
 
@@ -323,17 +323,19 @@ def check_keep(client: httpx.Client, spec: str, version: str, stat_var: str) -> 
     if held != "component" or row != "t|t":
         raise SmokeFailure(f"the snapshot share left holds {held!r} and row {row!r} on {version}")
     _, listing = call(client, "GET", f"/v2/datasets/{spec}/versions", expect=200)
-    (item,) = [item for item in listing["items"] if item["version"] == version]
+    (item,) = [item for item in listing["items"] if item["id"] == version]
     body = create_version(client, spec, expect=200)[1]
-    if not (item["kept"] and body["kept"]) or "expires_at" in item or "expires_at" in body:
-        raise SmokeFailure(f"{version} is listed as {item} and read as kept={body['kept']}")
+    kept = item["retention"] == body["retention"] == "kept"
+    if not kept or "expires_at" in item or "expires_at" in body:
+        raise SmokeFailure(f"{version} is listed as {item} and read as {body['retention']}")
     return [
         f"2d keep: a snapshot share holds {version} as a component hold, kept with no expires_at"
     ]
 
 
 def check_expiry(client: httpx.Client, spec: str, version: str) -> list[str]:
-    """An expired version answers 410 `version_expired`, and `rebuild=` stores it again."""
+    """An expired version answers 410 `version_expired`, and a body `rebuild` stores it
+    again."""
     built_at = read_version(client, spec, version)["built_at"]
     _psql(
         f"UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = '{version}'"
@@ -354,7 +356,7 @@ def check_expiry(client: httpx.Client, spec: str, version: str) -> list[str]:
     response, _ = read_data(client, spec, version, "csv", expect=302)
     stored = download(client, response)
     return [
-        f"2e expiry: {version} answers 410 version_expired, then rebuild= answers 201 with built_at "
+        f"2e expiry: {version} answers 410 version_expired, then rebuild answers 201 with built_at "
         f"{built_at} moved to {rebuilt['built_at']}, csv {len(stored)} bytes"
     ]
 

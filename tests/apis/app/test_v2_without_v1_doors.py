@@ -51,6 +51,8 @@ _CHILD_DATABASE = "DFO_TEST_V2_WITHOUT_V1_DATABASE"
 _CHILD_TIMEOUT_SECONDS = 120
 _REFRESH = "refresh-secret"
 
+_RELEASE = "9f2c5e1a7b3d48e6a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3"
+
 
 def test_surface_factories_do_not_mount_legacy_paths(monkeypatch):
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "false")
@@ -235,9 +237,9 @@ def test_v2_without_v1_doors(tmp_path, serve_catalogue, monkeypatch, request):
                     principals=rig.runtime.principals, caller=rig.runtime.settings.caller
                 ),
                 ledger=lambda: allowance,
-                release_id=lambda: "release",
+                release_id=lambda: _RELEASE,
             ),
-            release_id=lambda: "release",
+            release_id=lambda: _RELEASE,
         ),
     )
     app = entry.create_app(with_doors=False)

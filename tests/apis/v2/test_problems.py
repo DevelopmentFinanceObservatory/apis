@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
@@ -21,6 +21,22 @@ from dfo_apis.v2.problems import (
     record_rate_headers,
 )
 from tests.apis.v2.support import contract
+
+# `_app()` builds its routes for these tests alone; the service serves none of these paths.
+pytestmark = pytest.mark.conformance_exempt(
+    "the routes are test-built, to carry the problem handlers",
+    paths=(
+        "/v2/things",
+        "/v2/typed",
+        "/v2/raise",
+        "/v2/fail",
+        "/v2/borrow",
+        "/v2/counted/problem",
+        "/v2/counted/validation",
+        "/v2/counted/borrow",
+        "/v2/counted/unhandled",
+    ),
+)
 
 
 def _registry() -> dict[str, dict]:
@@ -99,6 +115,13 @@ def _app() -> FastAPI:
     def borrow() -> Response:
         raise PoolTimeoutError("no connection")
 
+    def count(request: Request) -> None:
+        record_rate_headers(request, _COUNT)
+
+    @router.get("/v2/counted/validation", dependencies=[Depends(count)])
+    def counted_typed(limit: int) -> Response:
+        return Response("{}")
+
     @router.get("/v2/counted/{failure}")
     def counted(request: Request, failure: str) -> Response:
         record_rate_headers(request, _COUNT)
@@ -144,19 +167,21 @@ def test_an_unhandled_exception_is_a_retryable_internal_error() -> None:
 
 
 @pytest.mark.parametrize(
-    ("params", "body", "pointer"),
+    ("params", "body", "member", "named"),
     [
-        ({}, {"definition": {"rows": "many"}}, "/definition/rows"),
-        ({"limit": "x"}, {"definition": {"rows": 1}}, "/limit"),
+        ({}, {"definition": {"rows": "many"}}, "pointer", "/definition/rows"),
+        ({"limit": "x"}, {"definition": {"rows": 1}}, "parameter", "limit"),
     ],
+    ids=["body-member", "query-parameter"],
 )
-def test_a_validation_failure_points_at_the_field_the_caller_sent(
-    params: dict[str, str], body: dict, pointer: str
+def test_a_validation_failure_names_the_field_the_caller_sent(
+    params: dict[str, str], body: dict, member: str, named: str
 ) -> None:
     response = TestClient(_app()).post("/v2/typed", params=params, json=body)
     assert response.status_code == 400
-    assert response.json()["code"] == "request_invalid"
-    assert response.json()["pointer"] == pointer
+    problem = response.json()
+    assert (problem["code"], problem[member]) == ("request_invalid", named)
+    assert {"pointer", "parameter"} & problem.keys() == {member}
 
 
 def test_a_connection_borrow_that_times_out_is_a_retryable_service_unavailable() -> None:
@@ -169,7 +194,8 @@ def test_a_connection_borrow_that_times_out_is_a_retryable_service_unavailable()
 
 
 @pytest.mark.parametrize(
-    ("failure", "status"), [("problem", 400), ("borrow", 503), ("unhandled", 500)]
+    ("failure", "status"),
+    [("problem", 400), ("validation", 400), ("borrow", 503), ("unhandled", 500)],
 )
 def test_a_problem_answering_a_counted_request_has_the_count(failure: str, status: int) -> None:
     response = TestClient(_app(), raise_server_exceptions=False).get(f"/v2/counted/{failure}")

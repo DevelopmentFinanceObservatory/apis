@@ -53,15 +53,15 @@ def test_a_public_form_base_is_its_stored_definition(identity_version_2, stored)
     assert base_definition(stored) == json.loads(stored.identity_bytes)
 
 
-@pytest.mark.parametrize("role", ["provider", "source"])
+@pytest.mark.parametrize("axis", ["provider", "source"])
 @pytest.mark.parametrize("stored", PUBLIC_FORMS)
 def test_route_7_on_a_public_form_base_answers_404_the_engine_cannot_describe(
-    rig: Rig, identity_version_2, stored: StoredDefinition, role: str
+    rig: Rig, identity_version_2, stored: StoredDefinition, axis: str
 ):
     rig.datasets.stored[stored.spec_id] = stored
     rig.datasets.datasets.add(stored.spec_id)
     with rig.v2() as v2:
-        refused = v2.get(f"/v2/datasets/{stored.spec_id}/options", params={"role": role})
+        refused = v2.get(f"/v2/datasets/{stored.spec_id}/options", params={"axis": axis})
     assert (refused.status_code, refused.json()["code"]) == (404, "not_found"), refused.text
     assert "cannot read its definition" in refused.json()["detail"]
     assert rig.describes == []

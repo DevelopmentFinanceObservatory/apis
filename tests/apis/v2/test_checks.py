@@ -15,6 +15,9 @@ FIRST_PARTY = "https://developmentfinance.org"
 BOUNDS = contract()["x-input-bounds"]
 CAP = BOUNDS["body_kib"] * 1024
 DEPTH = BOUNDS["json_depth"]
+pytestmark = pytest.mark.conformance_exempt(
+    "the echo route is test-built, to carry the checks", paths=("/v2/echo",)
+)
 
 
 @pytest.fixture(scope="module")

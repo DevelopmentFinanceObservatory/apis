@@ -12,12 +12,14 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.operations.store import OperationState
 from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from dfo_apis.v2 import jobs
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import inline_builds_left
@@ -397,7 +399,7 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
         problem={"code": "version_expired", "detail": "Gone."} if status == "failed" else None,
     )
     built = SimpleNamespace(version_id=version_id)
-    files = {"csv": {"href": "/x", "state": "stored"}}
+    files = {"csv": {"href": "/x", "bytes": 1, "sha256": "0" * 64, "state": "stored"}}
 
     class _Store:
         def transaction(self, *, deadline=None):
@@ -426,3 +428,28 @@ def test_a_job_states_done_its_dataset_reference_and_a_typed_result_with_files(
             "href": f"/v2/datasets/{job.dataset}/versions/{version_id}",
             "files": files,
         }
+
+
+@pytest.mark.parametrize("prefer", [{}, {"Prefer": "wait=5"}], ids=["at-once", "with-wait"])
+@pytest.mark.parametrize(
+    ("sent", "parameter"),
+    [
+        ([("X-API-Key", "k")], "X-API-Key"),
+        ([("Authorization", "Bearer a"), ("Authorization", "Bearer b")], "Authorization"),
+    ],
+    ids=["x-api-key", "repeated-authorization"],
+)
+def test_a_job_read_refuses_a_misplaced_credential_before_it_reads_the_job(
+    monkeypatch: pytest.MonkeyPatch, sent: list[tuple[str, str]], parameter: str, prefer: dict
+):
+    async def read_job(*_args: object) -> Job:
+        raise AssertionError("the job was read")
+
+    monkeypatch.setattr(jobs, "read_job", read_job)
+    app = build_v2_app([RouteGroup.JOBS], datasets=SimpleNamespace())  # type: ignore[arg-type]
+
+    response = TestClient(app).get(f"/v2/jobs/job_{'0' * 26}", headers=[*sent, *prefer.items()])
+
+    problem = response.json()
+    assert (response.status_code, problem["code"]) == (400, "request_invalid")
+    assert problem["parameter"] == parameter

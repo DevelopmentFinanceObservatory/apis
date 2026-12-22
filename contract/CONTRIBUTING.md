@@ -37,7 +37,7 @@ During the migration, open contract pull requests against `v2`. CI runs when the
 
 ## What a pull request needs
 
-- A passing `ci` check. It is the check to require on `dev` and `main`, and it passes only when every job in `.github/workflows/ci.yml` passes: lint, tests, validators, the sharded `contract/tools/tests`, and workflow lint. A new push cancels the run on the previous commit, so that commit shows a failed `ci`, which is expected.
+- A passing `ci` check. It is the check to require on `dev` and `main`, and it passes only when every job in `.github/workflows/ci.yml` passes: lint, tests, validators, `contract/tools/tests`, and workflow lint. A new push cancels the run on the previous commit, so that commit shows a failed `ci`, which is expected.
 - Tests for new behaviour. A change to a contract updates its vectors in the same pull request.
 - Updated docs. A change to a package's public behaviour adds an entry under `Unreleased` in that package's `CHANGELOG.md`.
 - Compliance with [policies/](policies/README.md), which says which change to which artifact needs which version bump.

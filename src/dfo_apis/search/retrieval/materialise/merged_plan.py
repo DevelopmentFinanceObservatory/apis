@@ -24,6 +24,12 @@ come from the same functions used for a single answer. It does not make any grap
 The rows a conversion leaves out and the members a unit decision leaves out retain
 (`ReadPlan.omitting`, `ReadPlan.leaving_out`).
 
+A caller whose merged identity reads only some sources passes `admits_source`. Every member's
+candidates of another source are dropped before the merge elects, as a resolve of that identity
+never reads them. A standard merge that dropped one may tie on a variable's whole breadth where
+the members' facets did not. It reads that breadth as the resolve does, so its plan is the one
+the resolve builds, and that is the merge's one graph read.
+
 The plan is None where it cannot be rebuilt without a read the members did not make, or
 where the members' plans do not decide it:
 
@@ -46,7 +52,8 @@ where the members' plans do not decide it:
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import TYPE_CHECKING, NoReturn
 
@@ -59,6 +66,7 @@ from dfo_apis.search.retrieval.plans.plan_kinds import (
     plan_pairs,
 )
 from dfo_apis.search.retrieval.plans.plan_series import (
+    Admits,
     PlanRoles,
     PlanSeries,
     opt_in,
@@ -72,17 +80,37 @@ from dfo_apis.search.runtime.observation_settings import observation_settings
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 
 if TYPE_CHECKING:
+    from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
     from dfo_apis.search.retrieval.plans.facet_policy import DeclaredPolicies
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.materialise.facets.candidates import MemberProbe
 
 
 def merged_read_plan(
-    plans: Sequence[ReadPlan], *, coverage_index: CoverageIndex
+    plans: Sequence[ReadPlan],
+    *,
+    coverage_index: CoverageIndex,
+    admits_source: Callable[[str | None], bool] | None = None,
+    deadline: float | None = None,
 ) -> ReadPlan | None:
     """The read plan of the same-shape merge of the answers `plans` read, one plan each, or
-    None where the module docstring says it cannot be rebuilt. One plan is its merge."""
+    None where the module docstring says it cannot be rebuilt. One plan is its merge.
+    `admits_source` says whether the merged identity reads a facet of a provenance, and None
+    admits every one. An election without a facet it refuses reads the variable's whole
+    breadth by `deadline` if a tie needs it."""
+    dropped = False
+    if admits_source is not None:
+
+        def admits(_sv: str, candidate: Facet | RoleFacetCandidate) -> bool:
+            return admits_source(candidate.provenance_id)
+
+        dropped = not all(admits(sv, c) for plan in plans for sv, c in _candidates(plan))
+        if dropped:
+            if len(plans) == 1:
+                return plans[0].narrowed(admits)
+            plans = [_admitted(plan, admits) for plan in plans]
     first, *rest = plans
     if not rest:
         return first
@@ -97,7 +125,7 @@ def merged_read_plan(
         return _merged_bulk([plan for plan in plans if isinstance(plan, BulkPlan)])
     pairs = [plan for plan in plans if isinstance(plan, PairPlan)]
     merged = (
-        _merged_standard(pairs)
+        _merged_standard(pairs, reads_breadth=dropped, deadline=deadline)
         if first.roles is None
         else _merged_role_pairs(pairs, coverage_index=coverage_index)
     )
@@ -105,6 +133,38 @@ def merged_read_plan(
         return None
     return merged.omitting(frozenset().union(*(plan.omitted for plan in pairs))).leaving_out(
         frozenset().union(*(plan.left_out for plan in pairs))
+    )
+
+
+def _candidates(plan: ReadPlan) -> Iterable[tuple[str, Facet | RoleFacetCandidate]]:
+    """Every candidate `plan` holds, with its statistical variable."""
+    if isinstance(plan, BulkPlan):
+        for merged in plan.candidates.values():
+            for sv, candidates in merged.by_sv.items():
+                yield from ((sv, c) for c in candidates)
+        return
+    for s in plan.series:
+        yield from ((s.stat_var, c) for c in s.candidates)
+    for sv, probe in plan.probes.items():
+        yield from ((sv, c) for c in probe.candidates)
+
+
+def _admitted(plan: ReadPlan, admits: Admits) -> ReadPlan:
+    """`plan` with the candidates `admits` accepts alone, for the merge to elect over. A
+    per-observation-group plan keeps its elections, which the merge does not read, so none
+    runs here."""
+    if isinstance(plan, BulkPlan):
+        return plan.narrowed(admits)
+    return replace(
+        plan,
+        series=tuple(
+            replace(s, candidates=tuple(c for c in s.candidates if admits(s.stat_var, c)))
+            for s in plan.series
+        ),
+        probes={
+            sv: replace(probe, candidates=tuple(c for c in probe.candidates if admits(sv, c)))
+            for sv, probe in plan.probes.items()
+        },
     )
 
 
@@ -180,10 +240,13 @@ def _refuse_breadth(stat_vars: Sequence[str], *, deadline: float | None) -> NoRe
     raise _BreadthNeeded
 
 
-def _merged_standard(plans: Sequence[PairPlan]) -> PairPlan | None:
+def _merged_standard(
+    plans: Sequence[PairPlan], *, reads_breadth: bool, deadline: float | None
+) -> PairPlan | None:
     """The standard per-observation-group plan of the merge, built from the members' groups over the
     union of their places and elected over probes built from them. Each probe's whole breadth
-    refuses to read (`_refuse_breadth`), so an election that would read it does not leave any plan. The plan
+    refuses to read (`_refuse_breadth`), so an election that would read it does not leave any plan,
+    unless `reads_breadth`, when it is read by `deadline` through the request's reader. The plan
     states the merged answer's counts and is not elected again, so its probes have no
     breadth a later election could read."""
     first = plans[0]
@@ -199,14 +262,20 @@ def _merged_standard(plans: Sequence[PairPlan]) -> PairPlan | None:
         for s in plan.series:
             series.setdefault(s.key, s)
     try:
-        with bound_variable_breadth(_refuse_breadth, refuse_unread=False):
+        with (
+            nullcontext()
+            if reads_breadth
+            else bound_variable_breadth(_refuse_breadth, refuse_unread=False)
+        ):
             return plan_pairs(
                 list(series.values()),
                 members=_members(plans),
                 years=first.years,
                 scope=first.scope,
                 places=places,
-                probes=series_probes(list(series.values()), places=() if first.scope else places),
+                probes=series_probes(
+                    list(series.values()), places=() if first.scope else places, deadline=deadline
+                ),
                 index_sourced=all(plan.index_sourced for plan in plans),
                 declared=_declared(plans),
             )

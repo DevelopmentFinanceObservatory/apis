@@ -20,7 +20,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
     declared_composite_reads,
 )
-from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.indexes.statvar_members.types import FIVE_TUPLE_MEMBERS, FiveTuple
 
 NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
 
@@ -91,6 +91,16 @@ def row_five_tuple(row: StatVarRow) -> FiveTuple:
         measurement_qualifier=row.measurement_qualifier,
         measurement_denominator=row.measurement_denominator,
     )
+
+
+def five_tuple_values(five_tuples: Collection[FiveTuple]) -> dict[str, frozenset[str]]:
+    """The values `five_tuples` state for each `FiveTuple` member, by its field name."""
+    return {
+        field: frozenset(
+            value for five_tuple in five_tuples if (value := getattr(five_tuple, field)) is not None
+        )
+        for field in FIVE_TUPLE_MEMBERS
+    }
 
 
 # The sort key of a row with no code. It sorts above every code string, so a code the publisher

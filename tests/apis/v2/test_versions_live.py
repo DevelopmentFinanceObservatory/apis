@@ -555,7 +555,7 @@ def test_route_8_runs_the_request_checks(store, tmp_path, headers, body, code):
     [
         ("POST", "?rebuild=bad", "parameter", "rebuild"),
         ("POST", "?priority=background", "parameter", "priority"),
-        ("GET", "?page_size=501", "pointer", "/page_size"),
+        ("GET", "?page_size=501", "parameter", "page_size"),
     ],
     ids=["route-8-rebuild", "route-8-priority", "route-9-page-size"],
 )
@@ -1601,7 +1601,9 @@ def test_route_10_serves_route_8_s_facts_with_a_strong_etag_and_cache_tag(store,
 def test_route_10_pages_series_past_500_with_a_token_bound_to_the_version(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
-    series = [{"label": f"Series {n}"} for n in range(501)]
+    point = {"period": "2020", "value": 1.0}
+    points = dict.fromkeys(("first", "latest", "lowest", "highest"), point)
+    series = [{"label": f"Series {n}", **points} for n in range(501)]
     _sql(
         "UPDATE datasets.v2_version SET facts = facts || %s::jsonb WHERE id = %s",
         json.dumps({"series": series, "series_total": 501}),

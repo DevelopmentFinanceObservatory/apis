@@ -38,6 +38,7 @@ definition row and runs as it does without `/v2`.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import threading
 import time
@@ -57,6 +58,27 @@ KIND = "definition"
 _RENEWAL = "1 day"
 _RETENTION = "12 months"
 _EXPIRY = f"now() + interval '{_RETENTION}' + interval '{_RENEWAL}'"
+# Two-key advisory locks live apart from the one-key space and from the classes
+# `version_store`, `description_store` and `v2_versions` use.
+_DEFINITION_LOCK_CLASS = 0x4446_4446  # "DFDF" packed into an int4
+
+
+def lock_key(dataset_id: str) -> int:
+    """The second key of `dataset_id`'s advisory lock under `_DEFINITION_LOCK_CLASS`: the first
+    four bytes of the SHA-256 of the id, as a signed int4."""
+    return int.from_bytes(hashlib.sha256(dataset_id.encode()).digest()[:4], "big", signed=True)
+
+
+def _lock_ids(tx: Transaction, dataset_ids: Collection[str]) -> None:
+    """Take the advisory lock of each id of `dataset_ids` until `tx` ends, in one statement in
+    key order, so every writer of definition rows serialises on an id, stored or not, before
+    it locks or inserts the row, and two writers take shared keys in the same order."""
+    keys = sorted({lock_key(dataset_id) for dataset_id in dataset_ids})
+    if keys:
+        tx.execute(
+            "SELECT count(pg_advisory_xact_lock(%s, key)) FROM unnest(%s::int4[]) AS key",
+            (_DEFINITION_LOCK_CLASS, keys),
+        )
 
 
 class DeadlinePassed(TimeoutError):
@@ -97,7 +119,8 @@ def write_definition_rows(
 ) -> None:
     """Insert the rows by dataset id in one statement, or update the rows that exist.
 
-    Rows are inserted in id order, so two writers lock shared rows in the same order. A row
+    Each id's advisory lock is taken first (`_lock_ids`), and rows are inserted in id order,
+    so two writers serialise on a shared id, stored or not, in the same order. A row
     expiring within the retention, expired or not, is renewed, and a row whose payload differs
     from the written one takes the written payload and is renewed. A `spec_` id hashes exactly
     one canonical document, so replacing a payload leaves a good row as it was and repairs a row
@@ -112,6 +135,7 @@ def write_definition_rows(
     if not rows:
         return
     bound_statement(tx, deadline)
+    _lock_ids(tx, rows)
     payloads = {
         dataset_id: {"identity_version": row.identity_version, "definition": row.definition}
         for dataset_id, row in rows.items()
@@ -174,29 +198,29 @@ def confirm_definitions(
     `last_used_at` moved to now when it is `LAST_USED_THROTTLE` old or older, as route 8 moves
     it (`v2_versions.touch_dataset`).
 
-    The named rows are read without a lock. Only the rows that read due for renewal or for a
-    rewrite are locked, in id order as `write_definition_rows` locks them, and read again, and
+    The named rows are read without a lock. Every id that read does not confirm, fresh and
+    canonical, then takes its advisory lock as `write_definition_rows` takes it (`_lock_ids`),
+    its stored row, expired or not, is locked in one statement in id order and read again, and
     the locked read decides: a row another caller renewed or rewrote in between is left as it
-    is. A confirm that finds every named row fresh and canonical locks no row.
+    is. Those are the only ids the confirm writes, a missing row `_revive` inserts among them,
+    so every wait between two writers of a shared id is on its advisory lock, taken in key
+    order. A confirm that finds every named row fresh and canonical takes no lock.
     """
     if not dataset_ids:
         return set()
     ids = sorted(dataset_ids)
     confirmed: set[str] = set()
-    pending: set[str] = set()
     for key, payload, due, held in _named_rows(tx, ids, canonical=canonical, lock=False):
-        if held is None:
-            continue
-        if due or held != payload:
-            pending.add(key)
-        else:
+        if held is not None and not due and held == payload:
             confirmed.add(key)
     renewals: list[str] = []
     rewrites: dict[str, dict[str, Any]] = {}
-    if pending:
-        for key, payload, due, held in _named_rows(
-            tx, sorted(pending), canonical=canonical, lock=True
-        ):
+    # Every row the rest may write, a renewal, a rewrite or `_revive`'s write over a broken,
+    # expired or missing row, is locked here: each id's advisory lock first, as
+    # `write_definition_rows` takes it, then the stored rows in one id-ordered statement.
+    if locking := sorted(set(ids) - confirmed):
+        _lock_ids(tx, locking)
+        for key, payload, due, held in _named_rows(tx, locking, canonical=canonical, lock=True):
             if held is None:
                 continue
             confirmed.add(key)
@@ -232,22 +256,24 @@ def confirm_definitions(
 def _named_rows(
     tx: Transaction, ids: list[str], *, canonical: Canonical | None, lock: bool
 ) -> list[tuple[str, Any, bool, Any]]:
-    """Each unexpired row of `ids`, in id order, locked when `lock`: its key, its stored
-    definition, whether it is due for renewal, and the definition it should hold, its stored
-    one when `canonical` is `None` or the row is not identity version 2, else as `canonical`
-    reads it (`None` for a row that defines no dataset)."""
+    """Each unexpired row of `ids`, in id order: its key, its stored definition, whether it is
+    due for renewal, and the definition it should hold, its stored one when `canonical` is
+    `None` or the row is not identity version 2, else as `canonical` reads it (`None` for a
+    row that defines no dataset). With `lock`, every row of `ids`, expired ones included, is
+    locked in id order."""
     rows = tx.fetch_all(
         f"""
         SELECT key_hash, convert_from(payload, 'UTF8') AS payload,
-               expires_at < now() + interval '{_RETENTION}' AS due
+               expires_at < now() + interval '{_RETENTION}' AS due,
+               expires_at > now() AS live
           FROM datasets.memo
-         WHERE key_hash = ANY(%s) AND kind = %s AND expires_at > now()
+         WHERE key_hash = ANY(%s) AND kind = %s {"" if lock else "AND expires_at > now()"}
          ORDER BY key_hash {"FOR UPDATE" if lock else ""}
         """,
         (ids, KIND),
     )
     read = []
-    for row in rows:
+    for row in (row for row in rows if row["live"]):
         key = cast(str, row["key_hash"])
         payload = json.loads(cast(str, row["payload"]))
         definition = payload.get("definition")

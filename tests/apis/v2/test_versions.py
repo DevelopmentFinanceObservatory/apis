@@ -1,17 +1,21 @@
 """`versions.version_facts`: the one body routes 8 and 10 serve, with the members rendered at
-read from the version row, and the version request's body (`datasets.version_request`)."""
+read from the version row, the version request's body (`datasets.version_request`), and the
+citation links' refusals (`citation_links`)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from dfo_apis.citations import cite_as
 from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionSource
-from dfo_apis.v2.citation_links import prefers_html
+from dfo_apis.v2.citation_links import citation_router, prefers_html
 from dfo_apis.v2.datasets import version_request
-from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.problems import ProblemError, include_routes, install_problem_handlers
+from dfo_apis.v2.runtime import RuntimeCell
 from dfo_apis.v2.versions import StoredFactsError, rebuild_request, version_facts, version_ref
 
 _DATASET = "spec_" + "d" * 32
@@ -135,6 +139,9 @@ def test_a_version_request_body_states_rebuild_and_priority(body, expected):
         ({"format": "csv"}, "/format"),
         ({"rebuild": "cv_short"}, "/rebuild"),
         ({"priority": "foreground"}, "/priority"),
+        ({"rebuild": None}, "/rebuild"),
+        ({"priority": None}, "/priority"),
+        ({"a/b~c": 1}, "/a~1b~0c"),
     ],
 )
 def test_any_other_version_request_body_is_refused_at_its_member(body, pointer):
@@ -152,7 +159,31 @@ def test_any_other_version_request_body_is_refused_at_its_member(body, pointer):
         ("*/*", False),
         (None, False),
         ("application/json, text/html;q=0.5", False),
+        ("application/json, text/html", True),
     ],
 )
 def test_only_an_accept_preferring_html_gets_the_landing_page(accept, html):
     assert prefers_html(accept) is html
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "code", "parameter"),
+    [
+        ("/v/cv_short", 404, "not_found", None),
+        ("/v/cv_short/data", 404, "not_found", None),
+        (f"/v/{_CV}/data?format=pdf", 400, "request_invalid", "format"),
+    ],
+    ids=["landing", "data", "format"],
+)
+def test_a_citation_link_refusal_is_a_problem_naming_its_parameter(path, status, code, parameter):
+    app = FastAPI()
+    install_problem_handlers(app)
+    include_routes(app, citation_router(RuntimeCell(), site=_SITE))
+
+    response = TestClient(app).get(path, headers={"Accept": "text/html"})
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert response.json().get("parameter") == parameter
+    assert "pointer" not in response.json()
+    if status == 404:
+        assert response.headers["vary"] == "Accept"

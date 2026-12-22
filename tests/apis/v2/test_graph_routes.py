@@ -284,6 +284,7 @@ def test_typed_graph_batch_and_name_lookup(graph_client) -> None:
     names = lookup["items"]
     assert names[0]["node"] == {**_KENYA, "entity_kind": "country"}
     assert names[0]["resolution"]["entity"]["ref"] == "country/KEN"
+    assert names[0]["resolution"]["status"] == "found"
     assert names[1]["resolution"]["status"] == "not_found"
     assert names[1]["status"] == "not_held"
     assert isinstance(names[1]["near_matches"], list)
@@ -362,7 +363,7 @@ def test_graph_name_and_kind_have_distinct_shapes(graph_client) -> None:
     assert first["items"][0] not in continued.json()["items"]
     invalid = client.get(_PATH, params={"kind": "place", "page_token": first["next_page_token"]})
     assert invalid.status_code == 400
-    assert invalid.json()["pointer"] == "/page_token"
+    assert invalid.json()["parameter"] == "page_token"
 
 
 def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -> None:
@@ -386,15 +387,15 @@ def test_graph_includes_paginates_and_checks_date_and_projection(graph_client) -
         },
     )
     assert mismatched.status_code == 400
-    assert mismatched.json()["pointer"] == "/page_token"
+    assert mismatched.json()["parameter"] == "page_token"
     wrong = client.get(
         f"{_PATH}/members", params={**params, "relation": "code", "as_of": "2020-01-01"}
     )
     assert wrong.status_code == 400
-    assert wrong.json()["pointer"] == "/as_of"
+    assert wrong.json()["parameter"] == "as_of"
     invalid_date = client.get(f"{_PATH}/members", params={**params, "as_of": "0"})
     assert invalid_date.status_code == 400
-    assert invalid_date.json()["pointer"] == "/as_of"
+    assert invalid_date.json()["parameter"] == "as_of"
 
 
 def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client) -> None:
@@ -409,11 +410,13 @@ def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client)
     }
     missing = client.get(f"{_PATH}/detail", params={"id": "missing"})
     assert missing.status_code == 404
-    assert missing.json()["pointer"] == "/id"
+    assert missing.json()["parameter"] == "id"
 
     documentation = client.get(f"{_PATH}/detail", params={"id": WDI})
     assert documentation.status_code == 200, documentation.text
     assert documentation.json()["documentation"]["details"]
+    assert "licence" in documentation.json()["documentation"]
+    assert "license" not in documentation.json()["documentation"]
     roots = client.get(_PATH, params={"kind": "source"})
     assert roots.status_code == 200, roots.text
     source = next(item for item in roots.json()["items"] if item["label"] == "World Bank")

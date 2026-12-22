@@ -178,7 +178,7 @@ the next year before it starts.
 
 ## Pull requests
 
-CI runs the full comparison in the first test shard once the repository
+CI runs the full comparison in the `test-extras` job once the repository
 has both `SEARCH_BANK_URL` and `SEARCH_BANK_SHA256` configured. The first
 must be an HTTPS URL readable without credentials by all PR authors. The
 second must be the SHA-256 digest of a reviewed tar.gz archive containing
@@ -188,7 +188,7 @@ checkpoints and logs out. Never put a signed URL in these settings.
 The digest enables the check. While configured, CI ignores earlier
 passing trees because the bank can change independently of Git.
 Once set, a failed download, checksum
-mismatch, pilot manifest, missing read or changed answer fails the shard.
+mismatch, pilot manifest, missing read or changed answer fails the job.
 Keep the digest unset until distribution is approved. The prompt and
 schema checks run even without a distributed bank.
 

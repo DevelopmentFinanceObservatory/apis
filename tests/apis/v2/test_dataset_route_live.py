@@ -7,12 +7,15 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.admission.principals import Grant, Principals
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
@@ -20,6 +23,7 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
@@ -161,33 +165,55 @@ def test_a_cited_version_url_answers_after_its_dataset_moves_to_a_version_2_id(
     )
 
 
+_DRAWING = "/internal/presentation/datasets"
+_REFRESH = {"x-dfo-principal": "refresh-secret"}
+
+
+def _refresh_client(rig) -> TestClient:
+    """A client of `rig`'s routes whose runtime admits `_REFRESH` with the `refresh` grant,
+    as the first-party operations ask."""
+    runtime = replace(
+        rig.runtime,
+        principals=Principals(
+            header="x-dfo-principal", secrets=(("refresh-secret", Grant.refresh),)
+        ),
+    )
+    app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=runtime)
+    return TestClient(app, follow_redirects=False, headers=_REFRESH)
+
+
 @pytest.mark.parametrize(
-    "suffix",
-    ["", "/data?format=json&page_size=2"],
-    ids=["route-10", "route-11-json"],
+    ("prefix", "suffix", "cache"),
+    [
+        ("/v2/datasets", "", _SHORT),
+        ("/v2/datasets", "/data?format=json&page_size=2", _SHORT),
+        (_DRAWING, "/drawing", "no-store"),
+    ],
+    ids=["route-10", "route-11-json", "drawing"],
 )
 def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_dataset(
-    store, tmp_path: Path, suffix
+    store, tmp_path: Path, prefix, suffix, cache
 ):
     rig = _rig(store, tmp_path)
+    client = _refresh_client(rig)
     kept = _built(rig)["id"]
     old = "cv_" + "a" * 32
     with store.transaction() as tx:
         assert pinned_map.insert_pinned_mapping(
             tx, pinned_map.PinnedMapping(_MOVED_TO, old, rig.dataset, kept, "rows_equal")
         )
-    location = f"/v2/datasets/{rig.dataset}/versions/{kept}{suffix}"
+    location = f"{prefix}/{rig.dataset}/versions/{kept}{suffix}"
 
     # The v1 pair's dataset, and the dataset it moved to, both follow the pair.
     for path_dataset in (_MOVED_TO, rig.dataset):
-        response = rig.client.get(f"/v2/datasets/{path_dataset}/versions/{old}{suffix}")
+        response = client.get(f"{prefix}/{path_dataset}/versions/{old}{suffix}")
 
         assert response.status_code == 308, response.text
         assert response.headers["location"] == location
-        assert response.headers["cache-control"] == _SHORT
-    assert rig.client.get(location).status_code == 200
+        assert response.headers["cache-control"] == cache
+    assert client.get(location).status_code == 200
     # Another dataset with the same old `cv_` is not redirected to this pair's version.
-    assert rig.client.get(f"/v2/datasets/{'spec_' + 'f' * 32}/versions/{old}").status_code == 404
+    assert client.get(f"{prefix}/{'spec_' + 'f' * 32}/versions/{old}{suffix}").status_code == 404
 
 
 def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal(
@@ -268,6 +294,20 @@ def test_a_mapped_ops_id_answers_308_and_an_ocv_under_it_to_the_dataset_alone(
     assert response.status_code == 308, response.text
     assert response.headers["location"] == location.format(new=rig.dataset)
     assert rig.client.get(response.headers["location"]).status_code == 200
+
+
+def test_an_ocv_under_a_mapped_ops_id_has_no_drawing_and_names_the_new_dataset(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    _map(store, _OPS, rig.dataset, kind="ops")
+
+    response = _refresh_client(rig).get(f"{_DRAWING}/{_OPS}/versions/{_OCV}/drawing")
+
+    assert response.status_code == 404, response.text
+    problem = response.json()
+    assert problem["code"] == "not_found"
+    assert problem["next"] == [{"method": "GET", "href": f"/v2/datasets/{rig.dataset}"}]
 
 
 @pytest.mark.parametrize(

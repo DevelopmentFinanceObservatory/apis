@@ -34,7 +34,7 @@ from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.core.write_token import write_token_digest
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
-from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
@@ -47,6 +47,7 @@ from tests.apis.datasets.test_component_retention_live import (
     _holders,
 )
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
 from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.presentation.store import test_v2_component_map as map_fixtures
 from tests.apis.stores.database.live_database import (
@@ -55,6 +56,7 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import ComponentClient
+from tests.apis.v2.test_component_write_routes_live import SavedFrames
 from tests.apis.v2.test_versions_live import _rig
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.assembler.pipeline import test_export_component as exports
@@ -831,7 +833,7 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
                 [RouteGroup.COMPONENTS],
                 datasets=_rig(store, tmp_path).runtime,
                 component_store=presentation,
-                legacy_frames=LegacyFrames(frames, presentation, PublicSiteSettings.from_env()),
+                legacy_frames=LegacyFrames(frames, presentation),
             )
         )
         drawn = v2.get(f"/v2/components/{slot}")
@@ -844,7 +846,12 @@ def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_versi
         worker._legacy_frames = SimpleNamespace(frame_store=frames)
         outcome = component_pass.switch_component(
             deps=component_pass.PassDeps(
-                presentation, store, copies, {}, legacy_draw=worker._draw_legacy
+                presentation,
+                store,
+                copies,
+                {},
+                legacy_draw=worker._draw_legacy,
+                definition=PASS_LABELS,
             ),
             component_id=slot,
             dataset_id=_DATASET,
@@ -1046,7 +1053,7 @@ def _component_client(store, presentation, tmp_path):
             datasets=_rig(store, tmp_path).runtime,
             component_store=presentation,
             component_writes=True,
-            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+            legacy_frames=SavedFrames(),
         )
     )
 
