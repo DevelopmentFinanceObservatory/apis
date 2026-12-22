@@ -498,3 +498,27 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
     ).parts
     (role,) = read.entity_roles["Kenya"]
     assert role_contradicted(role, query=parsed_role_query(posted)) is contradicted
+
+
+@pytest.mark.parametrize(
+    ("query", "open_roles", "stated"),
+    [
+        ("government debt by creditor", [["origin"]], [["creditor"]]),
+        ("GDP by donor and recipient", [["destination", "origin"]], [["destination", "donor"]]),
+        ("GDP by country of origin", [["origin"]], [["origin"]]),
+        # A side the parser leaves closed stays so: "donor" would change what ODA answers.
+        ("donors' ODA", [None], [None]),
+        # The word can belong to either part.
+        (
+            "refugees by country of origin and GDP by donor",
+            [["origin"], ["origin"]],
+            [["origin"], ["origin"]],
+        ),
+    ],
+    ids=["creditor", "both-sides", "no-role-word", "closed", "two-parts"],
+)
+def test_a_lone_part_states_its_open_giving_side_by_the_word_asked(
+    query, open_roles, stated
+) -> None:
+    parts = [ParsedPart(variable_text="GDP", open_roles=roles) for roles in open_roles]
+    assert [part.open_roles for part in read_parser_query(parts, query=query).parts] == stated
