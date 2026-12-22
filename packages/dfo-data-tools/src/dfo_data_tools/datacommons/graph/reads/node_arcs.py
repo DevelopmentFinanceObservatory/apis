@@ -1072,7 +1072,8 @@ class NodeArcReads:
     ) -> dict:
         """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. A
         front-door refusal on any page reads the dcids again as two halves
-        (`read_refused_halves`)."""
+        (`read_refused_halves`), and a malformed page raises the read error
+        (`_checked_node_page`)."""
         merged: dict[str, dict] = {}
         token: str | None = None
         for _ in range(NODE_ARCS_MANY_MAX_PAGES):
@@ -1091,7 +1092,7 @@ class NodeArcReads:
                         part, properties=properties, deadline=deadline, max_bytes=max_bytes
                     ),
                 )
-            merge_node_arcs_page(merged, body.get("data", {}))
+            merge_node_arcs_page(merged, self._checked_node_page(body, dcids))
             next_token = body.get("nextToken")
             if next_token is not None and next_token == token:
                 stuck = GraphNotAdvancingError(

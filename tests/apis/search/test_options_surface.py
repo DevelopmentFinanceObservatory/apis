@@ -1399,18 +1399,25 @@ class _FailingFacetsGraphReader(FakeGraphReader):
 
 
 class TestFacetBoundMembershipFetchFailsClosed:
-    def test_binding_present_infra_error_surfaces_as_503_not_presence_only_options(self):
+    @pytest.mark.parametrize(
+        "lost",
+        [GraphReadError("transport"), GraphDeadlineExceededError("late")],
+        ids=["failed", "late"],
+    )
+    def test_binding_present_infra_error_surfaces_as_503_not_presence_only_options(self, lost):
         req = _unit_bound_request()
         graph = _place_graph(obs=_UNIT_BOUND_OBS)
+        reader = _FailingFacetsGraphReader(
+            arcs=_LIFE_EXPECTANCY_ARCS, subjects=_subjects_from_arcs(_LIFE_EXPECTANCY_ARCS)
+        )
+        reader.lost = lost
         client = TestClient(
             search_app(
                 graph=graph,
                 resolver=make_resolver(graph),
                 llm=FakeLLM(),
                 sdmx=FakeSdmxClient(observations={}),
-                materialise_graph=_FailingFacetsGraphReader(
-                    arcs=_LIFE_EXPECTANCY_ARCS, subjects=_subjects_from_arcs(_LIFE_EXPECTANCY_ARCS)
-                ),
+                materialise_graph=reader,
             ),
             raise_server_exceptions=False,
         )

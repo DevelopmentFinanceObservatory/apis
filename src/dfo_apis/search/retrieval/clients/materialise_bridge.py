@@ -119,7 +119,8 @@ def observation_facets_via_materialise(
     The absolute monotonic ``deadline``, narrowed by the bound request deadline
     (``bounded_deadline``), reaches every read and permit wait.
 
-    A ``GraphReadError`` becomes ``GraphInfraError`` with its upstream status.
+    A ``GraphDeadlineExceededError`` becomes ``GraphDeadlineFailure``, and any other
+    ``GraphReadError`` becomes ``GraphInfraError`` with its upstream status.
     Results return only after all chunks succeed. Failure cancels queued chunks
     and waits for running ones. Empty pairs map to ``[]``.
     """
