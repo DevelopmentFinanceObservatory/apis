@@ -54,6 +54,7 @@ from dfo_apis.search.retrieval.units.conversion import CountedConversion
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.kernels.row_masks import admitted_row_mask
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bounds
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
     FacetYears,
@@ -282,21 +283,25 @@ def coverage_cut(
     facet_metadata: Mapping[str, FacetMetadata],
     horizon: YearHorizon,
     stated_units: Mapping[str, str] = MappingProxyType({}),
-) -> np.ndarray | None:
+) -> tuple[np.ndarray, frozenset[str]]:
     """The years every coverage row of `found` keeps through the cut a build makes
     (`series_kept_masks`), as `(rows, words)` year masks on `horizon`, aligned with
-    `found.rows`. `None`, logged with the datasets it covers, where a facet of the rows has no
-    metadata or a period other than a year, since a year bit then stands for several cells. It is also `None`
-    where one variable's facets have more than one unit once `stated_units` fills the empty
-    ones, since a frame's unit cells may group them otherwise.
+    `found.rows`, and the variables coverage does not decide, whose rows keep their years.
+    Those are logged with the datasets they cover. Coverage does not decide a variable where
+    a facet of its rows has no metadata or a period other than a year, since a year bit then
+    stands for several cells, or where its facets have more than one unit once `stated_units`
+    fills the empty ones, since a frame's unit cells may group them otherwise.
+
+    One pass cuts every variable, since no observation group spans two of them.
 
     The rows pass through what a build applies to every row it reads. One SDMX-shaped row per
     (variable, facet) present, with the facet's unit, measurement method and provenance, goes
     through `fill_stated_units` and `columnar.dataset_cells`, which reads a member provenance
     as its declared dataset. It is then expanded to the coverage rows with its role columns under
     their graph role names (`role_columns`), a role the row has no party on null."""
+    kept = found.masks.copy()
     if not found.rows.num_rows:
-        return found.masks.copy()
+        return kept, frozenset()
     text = {
         name: pc.cast(found.rows.column(name), pa.string()).combine_chunks()
         for name in (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
@@ -306,43 +311,34 @@ def coverage_cut(
         encoded = cast("pa.DictionaryArray", pc.dictionary_encode(text[name]))
         codes.append(encoded.indices.to_numpy(zero_copy_only=False).astype(np.int64))
     # One row per distinct (variable, facet), and every coverage row's position among them.
-    _pairs, first, row_at = np.unique(
+    _pairs, first, pair_at = np.unique(
         codes[0] * (int(codes[1].max()) + 1) + codes[1], return_index=True, return_inverse=True
     )
-    row_at = row_at.reshape(-1)
+    pair_at = pair_at.reshape(-1)
     variables = cast("list[str]", text[VARIABLE_COLUMN].take(first).to_pylist())
     facets = cast("list[str]", text[FACET_COLUMN].take(first).to_pylist())
     metadata = [facet_metadata.get(facet) for facet in facets]
-    if missing := sorted({f for f, m in zip(facets, metadata, strict=True) if m is None}):
-        logger.info("party totals of coverage rows not cut: facets %s have no metadata", missing)
-        return None
-    known = cast("list[FacetMetadata]", metadata)
-    if periodic := sorted({str(m.provenance_id) for m in known if m.observation_period != _ANNUAL}):
-        logger.info("party totals of coverage rows of %s not cut: a facet is not annual", periodic)
-        return None
     batch = fill_stated_units(
         pa.record_batch(
             {
                 SDMX_VARIABLE_COLUMN: pa.array(variables, pa.string()),
-                UNIT_COLUMN: pa.array([m.unit for m in known], pa.string()),
-                METHOD_COLUMN: pa.array([m.measurement_method for m in known], pa.string()),
-                PROVENANCE_COLUMN: pa.array([m.provenance_id for m in known], pa.string()),
+                UNIT_COLUMN: pa.array([m and m.unit for m in metadata], pa.string()),
+                METHOD_COLUMN: pa.array(
+                    [m and m.measurement_method for m in metadata], pa.string()
+                ),
+                PROVENANCE_COLUMN: pa.array([m and m.provenance_id for m in metadata], pa.string()),
             }
         ),
         stated_units,
     )
-    units: dict[str, set[str | None]] = {}
-    for variable, unit in zip(variables, batch.column(UNIT_COLUMN).to_pylist(), strict=True):
-        units.setdefault(variable, set()).add(unit)
-    if mixed := sorted(variable for variable, held in units.items() if len(held) > 1):
-        logger.info(
-            "party totals of coverage rows of %s not cut: variables %s hold several units",
-            sorted({str(m.provenance_id) for m in known}),
-            mixed,
-        )
-        return None
-    batch = dataset_cells(batch)
-    taken = pa.Table.from_batches([batch]).take(pa.array(row_at, pa.int64()))
+    refused = _undecided_variables(
+        variables, facets, metadata, units=batch.column(UNIT_COLUMN).to_pylist()
+    )
+    decided = np.array([variable not in refused for variable in variables], dtype=bool)
+    rows = np.flatnonzero(decided[pair_at])
+    if not len(rows):
+        return kept, refused
+    taken = pa.Table.from_batches([dataset_cells(batch)]).take(pa.array(pair_at[rows], pa.int64()))
     series = {
         _STAT_VAR: taken.column(SDMX_VARIABLE_COLUMN),
         UNIT_COLUMN: taken.column(UNIT_COLUMN),
@@ -350,7 +346,7 @@ def coverage_cut(
         PROVENANCE_COLUMN: taken.column(PROVENANCE_COLUMN),
     }
     for role, name in role_columns.items():
-        column = text[RECIPIENT_COLUMN if role == "recipient" else DONOR_COLUMN]
+        column = text[RECIPIENT_COLUMN if role == "recipient" else DONOR_COLUMN].take(rows)
         series[name] = pc.if_else(
             pc.equal(column, pa.scalar(ABSENT_ENTITY)), pa.scalar(None, pa.string()), column
         )
@@ -360,13 +356,56 @@ def coverage_cut(
     # Imported on first use, since the search surface mounts without the datasets surface's modules.
     from dfo_apis.datasets.frames.party_totals import series_kept_masks
 
-    return series_kept_masks(
+    kept[rows] = series_kept_masks(
         pa.table(series),
-        found.masks,
+        found.masks[rows],
         periods=periods,
         roles=tuple(role for role in cut.roles if role in role_columns.values()),
         parties=cut.parties,
     )
+    return kept, refused
+
+
+def _undecided_variables(
+    variables: Sequence[str],
+    facets: Sequence[str],
+    metadata: Sequence[FacetMetadata | None],
+    *,
+    units: Sequence[str | None],
+) -> frozenset[str]:
+    """The variables whose cut coverage does not decide (`coverage_cut`), logged by reason.
+    The arguments align: one entry per (variable, facet) pair, with the facet's metadata and
+    its unit once stated units fill the empty ones."""
+    missing: dict[str, set[str]] = {}
+    periodic: dict[str, set[str]] = {}
+    held_units: dict[str, set[str | None]] = {}
+    datasets: dict[str, set[str]] = {}
+    for variable, facet, found, unit in zip(variables, facets, metadata, units, strict=True):
+        if found is None:
+            missing.setdefault(variable, set()).add(facet)
+            continue
+        datasets.setdefault(variable, set()).add(str(found.provenance_id))
+        held_units.setdefault(variable, set()).add(unit)
+        if found.observation_period != _ANNUAL:
+            periodic.setdefault(variable, set()).add(str(found.provenance_id))
+    mixed = {variable for variable, held in held_units.items() if len(held) > 1}
+    if missing:
+        logger.info(
+            "party totals of coverage rows not cut: facets %s have no metadata",
+            sorted(set().union(*missing.values())),
+        )
+    if periodic:
+        logger.info(
+            "party totals of coverage rows of %s not cut: a facet is not annual",
+            sorted(set().union(*periodic.values())),
+        )
+    if mixed:
+        logger.info(
+            "party totals of coverage rows of %s not cut: variables %s hold several units",
+            sorted(set().union(*(datasets[variable] for variable in mixed))),
+            sorted(mixed),
+        )
+    return frozenset({*missing, *periodic, *mixed})
 
 
 def key_masks(found: SeriesYears, kept: np.ndarray) -> np.ndarray:
@@ -398,11 +437,10 @@ SAMPLED_CUT_ROWS = 250_000
 
 @dataclass(frozen=True)
 class CoverageRead:
-    """One read of a sampled preview's population (`sampled_cut`): its `variables`, the
-    `facets` it serves them from, those of them that continue the served facets past their
-    last year (`continuing`), and its years."""
+    """How a sampled preview reads one variable of its population (`sampled_cut`): the
+    `facets` it serves the variable from, those of them that continue the served facets past
+    their last year (`continuing`), and its years."""
 
-    variables: tuple[str, ...]
     facets: frozenset[str]
     first_year: int | None
     last_year: int | None
@@ -561,50 +599,6 @@ def _popcount(masks: np.ndarray) -> int:
     return int(np.unpackbits(np.ascontiguousarray(masks).view(np.uint8)).sum())
 
 
-def cut_by_variable(
-    found: FacetYears,
-    *,
-    role_columns: Mapping[Role, str],
-    cut: TotalsCut,
-    facet_metadata: Mapping[str, FacetMetadata],
-    horizon: YearHorizon,
-    stated_units: Mapping[str, str] = MappingProxyType({}),
-) -> tuple[np.ndarray, frozenset[str]]:
-    """`found`'s masks with every variable's rows cut (`coverage_cut`), one variable at a time,
-    since no observation group spans two variables, and the variables coverage does not
-    decide, whose rows keep their years."""
-    kept = found.masks.copy()
-    if not found.rows.num_rows:
-        return kept, frozenset()
-    encoded = cast(
-        "pa.DictionaryArray",
-        pc.dictionary_encode(
-            pc.cast(found.rows.column(VARIABLE_COLUMN), pa.string()).combine_chunks()
-        ),
-    )
-    codes = encoded.indices.to_numpy(zero_copy_only=False)
-    variables = cast("list[str]", encoded.dictionary.to_pylist())
-    # Every variable's rows in their order, from one sort, with no scan per variable.
-    order = np.argsort(codes, kind="stable")
-    bounds = np.searchsorted(codes[order], np.arange(len(variables) + 1))
-    refused: set[str] = set()
-    for code, variable in enumerate(variables):
-        rows = order[bounds[code] : bounds[code + 1]]
-        decided = coverage_cut(
-            FacetYears(rows=found.rows.take(rows), masks=found.masks[rows], horizon=horizon),
-            role_columns=role_columns,
-            cut=cut,
-            facet_metadata=facet_metadata,
-            horizon=horizon,
-            stated_units=stated_units,
-        )
-        if decided is None:
-            refused.add(variable)
-        else:
-            kept[rows] = decided
-    return kept, frozenset(refused)
-
-
 def cut_groups(
     found: SeriesYears,
     *,
@@ -615,7 +609,7 @@ def cut_groups(
     converted: bool = False,
 ) -> tuple[np.ndarray, frozenset[str]] | None:
     """Every observation group of `found` with the years a build's cut keeps
-    (`cut_by_variable` over its coverage rows, `key_masks`), and the variables the cut does not
+    (`coverage_cut` over its coverage rows, `key_masks`), and the variables the cut does not
     decide. Those are the variables whose rows sit in more than one facet group and those coverage refuses.
     None where no variable is decided: under a unit conversion (`converted`), which a build
     applies before its cut, where `found` has no coverage rows (`SeriesYears.facets`, left
@@ -665,7 +659,7 @@ def cut_groups(
         dtype=bool,
     )
     masks = facets.masks.copy()
-    kept, refused = cut_by_variable(
+    kept, refused = coverage_cut(
         FacetYears(
             rows=facets.rows.filter(pa.array(keep)), masks=facets.masks[keep], horizon=horizon
         ),
@@ -839,7 +833,7 @@ def retained_rows(
 
 def sampled_cut(
     coverage: CoverageIndex,
-    reads: Sequence[CoverageRead],
+    reads: Mapping[str, CoverageRead],
     *,
     bound: BoundRoles,
     role_names: Mapping[Role, str],
@@ -848,21 +842,18 @@ def sampled_cut(
     estimated_rows: int | None = None,
 ) -> KeptYears | None:
     """The cut a build makes of the population `reads` stand for, for a read that serves a
-    sample of it. Every read's coverage rows come from `CoverageIndex.series_years`, the read
-    a count reads, with the withheld-period cut of `include`. A continuing facet keeps only the
-    years after its group's last served year (`_continued`), as a build's continuation does.
-    Every variable is then cut alone (`cut_by_variable`). None, logged with the datasets
-    it covers, where the roles do not decide it or the population has more than
-    `SAMPLED_CUT_ROWS` rows (`estimated_rows` before the read where given). The read then drops
-    every declared total of its sample (`without_party_totals`)."""
+    sample of it, by variable. The coverage rows come from `CoverageIndex.series_years`, the read
+    a count reads, with the withheld-period cut of `include`, once per distinct range of years.
+    A continuing facet keeps only the years after its group's last served year (`_continued`),
+    as a build's continuation does. The rows are then cut in one pass (`coverage_cut`).
+    None, logged with the datasets it covers, where the roles do not decide it or the population
+    has more than `SAMPLED_CUT_ROWS` rows (`estimated_rows` before the read where given). The read
+    then drops every declared total of its sample (`without_party_totals`)."""
     cut = left_out.cut([tuple((name, "") for name in role_names.values())])
     if cut is None or not reads:
         return None
     metadata = coverage.facet_metadata
-    facets_of: dict[str, set[str]] = {}
-    for read in reads:
-        for variable in read.variables:
-            facets_of.setdefault(variable, set()).update(read.facets)
+    facets_of = {variable: read.facets for variable, read in reads.items()}
     provenances = {
         facet: found.provenance_id if (found := metadata.get(facet)) is not None else None
         for facets in facets_of.values()
@@ -885,32 +876,37 @@ def sampled_cut(
         return None
     tables: list[pa.Table] = []
     masks: list[np.ndarray] = []
-    for read in reads:
+    windows: dict[tuple[int | None, int | None], list[str]] = {}
+    for variable, read in reads.items():
+        windows.setdefault((read.first_year, read.last_year), []).append(variable)
+    for (first_year, last_year), variables in windows.items():
         found = coverage.series_years(
-            variables=list(read.variables),
+            variables=variables,
             bound=bound,
-            admits=lambda _sv, facet, facets=read.facets: facet in facets,
-            first_year=read.first_year,
-            last_year=read.last_year,
+            admits=lambda sv, facet: facet in reads[sv].facets,
+            first_year=first_year,
+            last_year=last_year,
             include=include,
             with_facets=True,
         )
         if found is None or found.facets is None or not found.facets.rows.num_rows:
             continue
+        rows = found.facets.rows
         table = pa.table(
             {
-                name: pc.cast(found.facets.rows.column(name), pa.string())
+                name: pc.cast(rows.column(name), pa.string())
                 for name in (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
             }
         ).combine_chunks()
+        is_continuing = admitted_row_mask(rows, lambda sv, facet: facet in reads[sv].continuing)
         tables.append(table)
-        masks.append(_continued(table, found.facets.masks, read.continuing))
+        masks.append(_continued(table, found.facets.masks, is_continuing))
     if not tables or too_many(sum(table.num_rows for table in tables)):
         return None
     table = pa.concat_tables(tables).combine_chunks()
     held = np.concatenate(masks)
     horizon = coverage.horizon
-    kept, refused = cut_by_variable(
+    kept, refused = coverage_cut(
         FacetYears(rows=table, masks=held, horizon=horizon),
         role_columns=role_names,
         cut=cut,
@@ -930,7 +926,7 @@ def sampled_cut(
         held=held[order],
         kept=kept[order],
         codes=tuple(codes),
-        facets={variable: frozenset(found) for variable, found in facets_of.items()},
+        facets=facets_of,
         provenances=provenances,
         refused=refused,
         role_names=role_names,
@@ -939,20 +935,12 @@ def sampled_cut(
     )
 
 
-def _continued(table: pa.Table, masks: np.ndarray, continuing: frozenset[str]) -> np.ndarray:
-    """`masks` with every row of a `continuing` facet narrowed to the years after the last
-    year its (variable, recipient, `donor`) group has under the other facets. A build
+def _continued(table: pa.Table, masks: np.ndarray, is_continuing: np.ndarray) -> np.ndarray:
+    """`masks` with every row `is_continuing` marks, a continuing facet's, narrowed to the years
+    after the last year its (variable, recipient, `donor`) group has under the other facets. A build
     keeps a continuing method's rows only past the served method's last period
     (`dfo_data_tools.materialise.frames.columnar.continuation_mask`) in the same way. A group with no row
     under the other facets keeps its continuing rows whole."""
-    if not continuing or not len(masks):
-        return masks
-    is_continuing = np.asarray(
-        pc.is_in(table.column(FACET_COLUMN), value_set=pa.array(sorted(continuing))).to_numpy(
-            zero_copy_only=False
-        ),
-        dtype=bool,
-    )
     if not is_continuing.any():
         return masks
     group = np.zeros(table.num_rows, dtype=np.int64)
