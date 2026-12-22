@@ -52,7 +52,7 @@ to the prior revision to back out. No database migration is needed.
    `python -m scripts.nightly_trend ROOT` against private scheduled records.
    Never store raw traffic or an eval bank in Git. For the parallel registry
    check, run `python -m scripts.identity_pilot SNAPSHOT.json` in a private
-   directory using the snapshot format in the script. Its output is a
+   directory on the snapshot `scripts/identity_assemble.py` writes. Its output is a
    candidate classification only. It never writes to the registry.
 
 ## Reading the numbers
