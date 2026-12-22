@@ -297,8 +297,8 @@ def serve_current(
     (`head_freshness.build_blocked`) there is no repair and no confirmation, so a repair is due
     as soon as the block is lifted. The head's sources are then compared, once a recheck window
     for all callers of this process (`blocked_source_changed`): one that changed refuses with
-    `BuildBlocked`, as under a head with the full list, and otherwise, or when the comparison
-    fails, the head answers. A repair submitted as an operation leaves
+    `BuildBlocked`, as under a head with the full list, and otherwise the head answers. A
+    comparison that fails leaves the last one's result standing. A repair submitted as an operation leaves
     the head unconfirmed until the worker runs it, and a row that failed restarts no sooner
     than a recheck window after its last start. One caller at a time waits for its repair, and the others answer from the head at once. When the head
     cannot answer, the rebuild is an ordinary one, and its version is recorded and served even

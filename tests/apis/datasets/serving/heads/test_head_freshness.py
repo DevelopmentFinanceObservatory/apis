@@ -521,6 +521,38 @@ def test_a_blocked_short_head_whose_source_changed_refuses_as_a_full_one_does(ve
     assert rig.materialisation_runs() == 1
 
 
+def test_a_blocked_short_head_whose_source_is_known_to_have_changed_keeps_refusing(version_store):
+    """Neither a failed comparison, however long after the last, nor a caller whose deadline
+    passes while it waits for another's forgets the change."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    rig.shorten_head()
+    block_dataset(version_store, rig.stored.spec_id)
+    rig.clock.at += _RECHECK
+    _source_token_moved(rig)
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+    resolve, rig.resolve = rig.resolve, _graph_down
+    rig.clock.at += 3 * _RECHECK
+
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+    rig.resolve = resolve
+    with pytest.raises(BuildBlocked):
+        rig.serve()
+
+    rig.clock.at += _RECHECK
+    head = rig.deps.head_store.read_head(rig.stored.spec_id)
+    assert head is not None
+    rig.deps = replace(rig.deps, deadline=time.monotonic())
+    comparison = ("source_change", head.subject_id, head.content_version, head.confirmed_at)
+    with (
+        rig.deps.rebuilds.turn(comparison, deadline=None, wait_seconds=0),
+        pytest.raises(BuildBlocked),
+    ):
+        rig.serve()
+
+
 @pytest.mark.parametrize("changed", [False, True], ids=["same-source", "changed-source"])
 def test_callers_of_a_blocked_short_head_share_one_comparison_a_recheck_window(
     version_store, monkeypatch, changed

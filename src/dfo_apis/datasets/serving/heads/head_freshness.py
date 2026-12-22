@@ -350,9 +350,12 @@ def blocked_source_changed(
     """Whether the sources of `head`, whose dataset a takedown blocks, changed since its run
     (`source_change`). A blocked head is not confirmed, so the answer is kept for a recheck
     window in its place, and simultaneous callers share one comparison
-    (`RebuildFlights.kept`). A comparison that fails says nothing of the sources: it is logged
-    and kept as unchanged. So is a caller's wait for another's comparison that is refused,
-    which keeps nothing."""
+    (`RebuildFlights.kept`). A comparison that fails says nothing of the sources, so it is
+    logged and the last answer known for this head is kept for another window, unchanged when
+    there is none. A caller whose wait for another's comparison is refused, as at its deadline,
+    gets that last answer too, and keeps nothing."""
+    key = ("source_change", head.subject_id, head.content_version, head.confirmed_at)
+    last_known = functools.partial(deps.rebuilds.last_kept, key, False)
 
     def compare() -> bool:
         try:
@@ -368,12 +371,12 @@ def blocked_source_changed(
                 head.subject_id,
                 exc_info=True,
             )
-            return False
+            return last_known()
         return changed is not None
 
     try:
         return deps.rebuilds.kept(
-            ("source_change", head.subject_id, head.content_version, head.confirmed_at),
+            key,
             compare,
             now=deps.now,
             lasts=deps.head_recheck_interval,
@@ -381,7 +384,7 @@ def blocked_source_changed(
             wait_seconds=deps.settings.materialise_wait_seconds,
         )
     except MintBackpressure:
-        return False
+        return last_known()
 
 
 def judge_head(

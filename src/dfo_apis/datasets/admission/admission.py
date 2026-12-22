@@ -434,6 +434,11 @@ class _Kept:
     until: datetime
 
 
+# The answers `RebuildFlights.kept` holds per process, lapsed ones included. Past it the one
+# stored longest ago is dropped, and its work then runs again when asked.
+KEPT_ANSWERS_MAX = 1_000
+
+
 class RebuildRunning(Exception):
     """A rebuild of the subject runs, and the caller has an answer without it
     (`RebuildFlights.turn` with `joins` false)."""
@@ -487,22 +492,31 @@ class RebuildFlights:
         deadline: float | None,
         wait_seconds: float,
     ) -> T:
-        """What `work` answered for `key`, kept in this process until `lasts` after it ended.
+        """What `work` answered for `key`, served in this process until `lasts` after it ended.
 
         Callers that find no answer kept share one run in a turn (`turn`, whose refusals of a
         waiter this raises). Work that raises keeps nothing, and each waiter then runs its own.
-        Lapsed answers are dropped as another is stored."""
+        A lapsed answer stays readable (`last_kept`) until the next one for `key` replaces it or
+        `KEPT_ANSWERS_MAX` later ones push it out."""
         if (kept := self._answer_kept(key, now=now())) is not None:
             return kept.value
         with self.turn(key, deadline=deadline, wait_seconds=wait_seconds):
             if (kept := self._answer_kept(key, now=now())) is not None:
                 return kept.value
             value = work()
-            ended = now()
             with self._lock:
-                self._kept = {k: kept for k, kept in self._kept.items() if ended < kept.until}
-                self._kept[key] = _Kept(value=value, until=ended + lasts)
+                # Stored again at the end, so the first entry is the one stored longest ago.
+                self._kept.pop(key, None)
+                self._kept[key] = _Kept(value=value, until=now() + lasts)
+                if len(self._kept) > KEPT_ANSWERS_MAX:
+                    del self._kept[next(iter(self._kept))]
             return value
+
+    def last_kept[T](self, key: Hashable, default: T) -> T:
+        """The last answer kept for `key` (`kept`), lapsed or not, `default` when none is held."""
+        with self._lock:
+            kept = self._kept.get(key)
+        return default if kept is None else kept.value
 
     def _answer_kept(self, key: Hashable, *, now: datetime) -> _Kept | None:
         """The answer kept for `key` that has not lapsed at `now`."""
