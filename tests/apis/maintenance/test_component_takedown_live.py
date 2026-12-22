@@ -1478,10 +1478,12 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
     """The versions come from the recipe, from the record's inputs, or from both, at any depth.
     An analysis with neither is refused, for another cause than a withdrawal. A recorded sum among
     them is judged by the version it sums, so revoking the sum alone withdraws nothing, also when
-    the recipe names it by the id its dataset was posted under."""
-    posted = "spec_" + "9" * 32
+    the recipe names it by the id its dataset was posted under. That id can be bound to two
+    datasets that hold one sum with different bases, and revoking either base withdraws it."""
+    posted, second = "spec_" + "9" * 32, "spec_" + "8" * 32
     old = (_OLD_DATASET, _OLD_VERSION)
     summed = (_OLD_DATASET, "cv_" + "9" * 32)
+    base, standing, first_sum, second_sum = ("cv_" + c * 32 for c in "8765")
     frames = {
         name: ("ops_" + c * 32, "ocv_" + c * 32)
         for name, c in {
@@ -1495,6 +1497,9 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
             "sum listed": "1",
             "sum named": "2",
             "sum posted": "3",
+            "first base": "4",
+            "second base": "5",
+            "standing bases": "7",
         }.items()
     }
     with store.transaction() as tx:
@@ -1503,16 +1508,27 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
         _hold_v1_version(tx, *frames["sum listed"], inputs=[summed[1]])
         _hold_v1_version(tx, *frames["sum named"], roots=[summed])
         _hold_v1_version(tx, *frames["sum posted"], roots=[(posted, summed[1])])
-        for dataset in (posted, _OLD_DATASET):
+        for dataset in (_OLD_DATASET, second):
+            _hold_v1_version(tx, dataset, standing)
+        _hold_v1_version(tx, second, base)
+        _hold_v1_version(tx, _OLD_DATASET, first_sum, base=_OLD_VERSION)
+        _hold_v1_version(tx, second, first_sum, base=standing)
+        _hold_v1_version(tx, _OLD_DATASET, second_sum, base=standing)
+        _hold_v1_version(tx, second, second_sum, base=base)
+        _hold_v1_version(tx, *frames["first base"], roots=[(posted, first_sum)])
+        _hold_v1_version(tx, *frames["second base"], roots=[(posted, second_sum)])
+        _hold_v1_version(tx, *frames["standing bases"], roots=[(posted, standing)])
+        for dataset in (posted, _OLD_DATASET, second):
             tx.execute(
                 "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
                 "identity_digest) VALUES (%s, 'spec1', %s, '')",
                 (dataset, dataset.encode()),
             )
-        tx.execute(
-            "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
-            (posted, _OLD_DATASET),
-        )
+        for served in (_OLD_DATASET, second):
+            tx.execute(
+                "INSERT INTO datasets.spec_alias (posted_spec_id, served_spec_id) VALUES (%s, %s)",
+                (posted, served),
+            )
         _hold_v1_version(tx, *frames["listed"], inputs=[_OTHER, _DERIVED])
         _hold_v1_version(tx, *frames["listed old"], inputs=[_OLD_VERSION])
         _hold_v1_version(tx, *frames["over listed"], inputs=[frames["listed"][1]])
@@ -1546,7 +1562,10 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
     _takedown(store, copies, presentation)
     revoke(old)
     computed = ("listed", "listed old", "over listed", "sum listed", "sum named", "sum posted")
-    assert refusals() == unknown | dict.fromkeys(computed, "revoked")
+    refused = unknown | dict.fromkeys((*computed, "first base"), "revoked")
+    assert refusals() == refused
+    revoke((second, base))
+    assert refusals() == refused | {"second base": "revoked"}
 
 
 @pytest.mark.parametrize("cause", ["withdrawn", "revoked", "revoked two deep"])
@@ -3474,9 +3493,10 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
 ):
     """Four datasets have v1 records: the v2 dataset itself, with no row in a map, the id it was
     posted for, another one with equal rows whose record has no digest, and one whose recorded sum
-    has equal rows while the version it sums has others. An analysis of that sum shows them."""
+    has equal rows while the version it sums has others. An analysis of that sum shows them, and
+    one of the version it sums does not."""
     foreign, served, summing = (f"spec_{c * 32}" for c in "789")
-    analysis = ("ops_" + "c" * 32, "ocv_" + "c" * 32)
+    analysis, of_base = (("ops_" + c * 32, "ocv_" + c * 32) for c in "cd")
     own, old, cut = ("cv_" + c * 32 for c in "cde")
     twin = mint_content_version(frame_sha256="a" * 64)
     _record_rows(store, {_INPUT: "a", _DERIVED: "b", _OTHER: "c"})
@@ -3498,6 +3518,7 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
         _hold_v1_version(tx, summing, "cv_" + "f" * 32)
         _hold_v1_version(tx, summing, twin, base="cv_" + "f" * 32)
         _hold_v1_version(tx, *analysis, roots=[(summing, twin)])
+        _hold_v1_version(tx, *of_base, roots=[(summing, "cv_" + "f" * 32)])
         tx.execute(
             "UPDATE datasets.version_record SET frame_sha256 = %s WHERE content_version = ANY(%s)",
             ("9" * 64, [own, old, cut]),
@@ -3509,6 +3530,7 @@ def test_a_takedown_names_v1_versions_however_their_record_is_kept(
     with _shares_client(presentation, store, FakeFrameStore()) as client:
         shown = _create_share(client, _conversation(_chat_card("cut", (foreign, cut))))
         computed = _create_share(client, _conversation(_chat_card("computed", analysis)))
+        _create_share(client, _conversation(_chat_card("of base", of_base)))
         _create_share(client, _conversation(_chat_card("typed", (_DATASET, typed))))
 
     status, lines = run(dry_run=True)
