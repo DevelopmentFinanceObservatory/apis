@@ -15,9 +15,10 @@ goes through it: the conversation export, and the rehearsal report and snapshot 
 load-id-map` and `admin prove-ops` read (`bucket_reads` opens the bucket).
 
 `read_conversation_export` reads the export through `read_pinned_object` and also refuses it
-when when the header's `pairs` differs from
+when the header's `pairs` differs from
 the number of pair lines, when its `generated_at` is more than `EXPORT_MAX_AGE` before now, or
-when a line does not parse as the format states. Each pair's `roles` lists how conversations
+when a line does not parse as the format states (`malformed`, naming the line and the member at
+fault, and no value of the export). Each pair's `roles` lists how conversations
 name it (`Role`).
 """
 
@@ -30,6 +31,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
 from google.cloud import storage
 
@@ -155,16 +157,14 @@ def read_conversation_export(
     """
     data = read_pinned_object(reads, object_name, sha256=sha256)
     try:
-        header, *lines = [json.loads(line) for line in data.decode().splitlines() if line]
-        if header.get("export_version") != EXPORT_VERSION:
-            raise ValueError(f"export_version {header.get('export_version')!r}")
-        generated_at = datetime.fromisoformat(header["generated_at"])
-        if generated_at.tzinfo is None:
-            raise ValueError(f"generated_at {header['generated_at']!r} names no time zone")
-        declared = header["pairs"]
-        pairs = tuple(_pair(line) for line in lines)
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ExportRefused(Refusal.MALFORMED, failure_text(exc)) from None
+        text = data.decode()
+    except UnicodeDecodeError:
+        raise ExportRefused(Refusal.MALFORMED, "the export is not UTF-8") from None
+    lines = [(number, line) for number, line in enumerate(text.splitlines(), start=1) if line]
+    if not lines:
+        raise ExportRefused(Refusal.MALFORMED, "the export is empty")
+    generated_at, declared = _header(*lines[0])
+    pairs = tuple(_pair(number, line) for number, line in lines[1:])
     if declared != len(pairs):
         raise ExportRefused(
             Refusal.PAIR_COUNT_MISMATCH,
@@ -177,20 +177,66 @@ def read_conversation_export(
     return ConversationExport(object_name=object_name, generated_at=generated_at, pairs=pairs)
 
 
-def _pair(line: object) -> ExportedPair:
+def _malformed(number: int, fault: str) -> ExportRefused:
+    return ExportRefused(Refusal.MALFORMED, f"line {number}: {fault}")
+
+
+def _members(number: int, line: str, *names: str) -> dict[str, Any]:
+    """The JSON object on `line`, the export's line `number`, which has each of `names`.
+
+    Raises:
+        ExportRefused: The line is no JSON object or lacks one of `names`.
+    """
+    try:
+        members = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise _malformed(number, f"not JSON at column {exc.colno}") from None
+    if not isinstance(members, dict):
+        raise _malformed(number, f"a {type(members).__name__}, not an object")
+    if missing := [repr(name) for name in names if name not in members]:
+        raise _malformed(number, f"no {', '.join(missing)}")
+    return members
+
+
+def _header(number: int, line: str) -> tuple[datetime, int]:
+    """When the export was generated and how many pairs its header counts.
+
+    Raises:
+        ExportRefused: The version is another, or a member is missing or not of its type.
+    """
+    header = _members(number, line, "export_version", "generated_at", "pairs")
+    if header["export_version"] != EXPORT_VERSION:
+        raise _malformed(number, f"'export_version' is not {EXPORT_VERSION}")
+    try:
+        generated_at = datetime.fromisoformat(header["generated_at"])
+    except (TypeError, ValueError):
+        raise _malformed(number, "'generated_at' is not a date and time") from None
+    if generated_at.tzinfo is None:
+        raise _malformed(number, "'generated_at' names no time zone")
+    if not isinstance(header["pairs"], int):
+        raise _malformed(number, "'pairs' is not a whole number")
+    return generated_at, header["pairs"]
+
+
+def _pair(number: int, line: str) -> ExportedPair:
     """The pair of one export line.
 
     Raises:
-        ValueError: The line is not an object with two text members and known roles.
+        ExportRefused: A member is missing, the pair is not two strings, or its roles are not
+            known ones.
     """
-    if not isinstance(line, dict):
-        raise TypeError(f"a pair line is a {type(line).__name__}")
-    spec_id, content_version = line["spec_id"], line["content_version"]
+    pair = _members(number, line, "spec_id", "content_version", "roles")
+    spec_id, content_version, named = pair["spec_id"], pair["content_version"], pair["roles"]
     if not isinstance(spec_id, str) or not isinstance(content_version, str):
-        raise TypeError(f"pair ({spec_id!r}, {content_version!r}) is not two strings")
-    roles = frozenset(Role(role) for role in line["roles"])
-    if not roles:
-        raise ValueError(f"{spec_id}@{content_version} has no role")
+        raise _malformed(number, "'spec_id' and 'content_version' are not two strings")
+    if not isinstance(named, list):
+        raise _malformed(number, "'roles' is not a list")
+    if not named:
+        raise _malformed(number, "the pair has no role")
+    try:
+        roles = frozenset(Role(role) for role in named)
+    except ValueError:
+        raise _malformed(number, f"'roles' names one that is not {', '.join(Role)}") from None
     return ExportedPair(spec_id=spec_id, content_version=content_version, roles=roles)
 
 
