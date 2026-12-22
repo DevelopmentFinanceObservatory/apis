@@ -322,8 +322,6 @@
   why: EU institutions is one multilateral provider, and its budget support is CRS modality A or DAC1 aid type 1100; expanding to member states answers another question.
   reuse: panel/crs-034
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: casual}
-  # Known failure: search answers DAC1 budget support from each of the 27 EU member states, read from headline ODA.
-  known_failure: {issue: 759, checks: [entities]}
   expect:
     definite:
       measure: {family: [crs.budget_support, dac1.budget_support, dac1.headline_budget_support]}
@@ -457,7 +455,6 @@
       unit_text: in the recipient's currency
   why: The recipient's currency is the destination's, KES; the DAC table holds KES rates from 1980, so 2020 converts; DAC2a answers in net disbursements by convention.
   tags: {theme: aid, entity: country, direction: destination_only, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual}
-  known_failure: {issue: 0, checks: [materialisation]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -830,10 +827,8 @@
 
 - id: dq-crs-072
   query: Low income countries budget support from Germany 2020 to 2024
-  why: Germany is the donor, so the low income countries take the free side. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
+  why: Germany is the donor, so the low income countries take the free side. Budget support is CRS modality A.
   tier: core
-  # Known failure: search finds no budget support for Germany to the low-income countries and refuses no_data.
-  known_failure: {issue: 861, checks: [disposition]}
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
   expect:
     definite:

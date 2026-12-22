@@ -147,8 +147,6 @@
   why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
   intent: cat-climate
   tags: {theme: climate, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: [informed, novice]}
-  # Known failure: search resolves ONE Data's climate finance gross disbursements instead of a catalogue.
-  known_failure: {issue: 744, checks: [disposition]}
   expect: {kind: catalogue, scope_place: null}
 
 # cat-debt: which datasets hold external debt.
@@ -164,8 +162,6 @@
   why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
   intent: cat-debt
   tags: {theme: debt, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: [informed, novice]}
-  # Known failure: search resolves IDS external debt stocks for every debtor instead of a catalogue.
-  known_failure: {issue: 744, checks: [disposition]}
   expect: {kind: catalogue, scope_place: null}
 
 # ge-ldc: grant-equivalent ODA to the least developed countries.
@@ -176,8 +172,8 @@
   intent: ge-ldc
   intent_delta: The expert names DAC members as providers; the informed wording leaves the provider open.
   tags: {theme: aid, entity: [region_group, two_roles], direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, profile: expert, overlap: crs}
-  # Known failure: search serves DAC2a net disbursements and drops grant equivalent without a note.
-  known_failure: {issue: 778, checks: [measure, provenance]}
+  # Known failure: search answers DAC1 grant equivalents from DAC members and leaves out the LDCs.
+  known_failure: {issue: 778, checks: [entities, provenance]}
   expect:
     definite:
       measure: {family: crs.grant_equivalent}
@@ -215,8 +211,6 @@
   why: CRS purpose 12220 is basic health care, and the CRS records gross disbursements under it to Uganda.
   intent: basic-health-uganda
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical, dataset: named, profile: expert, probe: sector_binding}
-  # Known failure: search binds purpose 12220, then refuses "purpose code" as an unbound qualifier (qualifier_not_bound).
-  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
@@ -293,8 +287,6 @@
   why: IDA reports its flows to the CRS and DAC2a, so gross disbursements from either answer. IDS matches the CRS only as loans plus grants, so its overlapping and net series do not.
   intent: ida-ethiopia
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [crs, dac2a]}
-  # Known failure: search reads "IDA" as DAC1's contributions-to-IDA aid type and refuses qualifier_not_bound.
-  known_failure: {issue: 359, checks: [disposition]}
   expect:
     definite:
       measure: {family: [crs.disbursement_gross, dac2a.oda_gross_received]}
@@ -390,8 +382,6 @@
   intent: debt-projections
   intent_delta: The expert names PPG debt and a fixed window; the others leave both open.
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named, profile: expert, probe: ids_projection}
-  # Known failure: search reads "projections" as a forecast operation and serves 1970 to 2025 without the projected years.
-  known_failure: {issue: 739, checks: [request, operations]}
   expect:
     definite:
       measure: {family: ids.debt_service, bound: {guaranteeStatus: PublicOrPubliclyGuaranteed}}

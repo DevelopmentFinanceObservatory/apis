@@ -74,13 +74,11 @@
   query: aide multilatérale imputée au Kenya
   why: French for "imputed multilateral aid to Kenya", which DAC2a's imputed multilateral line answers.
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none, language: fr}
-  # Known failure: search answers ONE's DAC2a bilateral series from DAC multilaterals as origin, with no note that the imputed reading was dropped.
-  known_failure: {issue: 707, checks: [entities, measure, provenance]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
       provenance: {bound: false}
-      entities: [{dcid: country/KEN, role: destination}]
+      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
 - id: dataset-education-aid-kenya-including-imputed

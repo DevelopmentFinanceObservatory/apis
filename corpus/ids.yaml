@@ -36,8 +36,6 @@
   tier: core
   reuse: panel/ids-009
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
-  # Known failure: search reads "private creditors" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.debt_service, bound: {idsCreditorType: IDSCreditorTypePRVT}}
@@ -183,8 +181,8 @@
   tier: core
   reuse: panel/ids-028
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search reads the share as one ratio and refuses it (denominator_not_available uncached) instead of answering the two stocks.
-  known_failure: {issue: 742, checks: [disposition, parts]}
+  # Known failure: search answers the China part from the IDS currency composition series, with no share_of, in place of China's debt stock.
+  known_failure: {issue: 1089, checks: [measure, operations, parts]}
   expect:
     parts:
       - definite:
@@ -254,8 +252,8 @@
   tier: core
   reuse: panel/ids-038
   tags: {theme: debt, entity: two_countries, direction: destination_only, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search refuses both parts role_not_resolved, though Zambia and Ghana are both debtors.
-  known_failure: {issue: 758, checks: [disposition, parts]}
+  # Known failure: search answers one part that mixes interest payments with debt service, in place of a part for each.
+  known_failure: {issue: 758, checks: [measure, parts]}
   expect:
     parts:
       - definite:
@@ -266,6 +264,7 @@
           entities: [{dcid: country/ZMB, role: destination}, {dcid: country/GHA, role: destination}]
 
 - id: dq-ids-034
+  tier: core
   query: external debt of sub-saharan africa
   why: IDS publishes a Sub-Saharan Africa aggregate debtor, and that node answers in place of the member countries.
   reuse: panel/ids-039
