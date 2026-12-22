@@ -209,6 +209,12 @@ def test_no_data_phrase_variable_term_strips_surrounding_whitespace():
             None,
             id="a-narrowed-set-is-a-place-name",
         ),
+        pytest.param(
+            ["countries"],
+            'Could not use "countries" as a place for this query. Try a different place name.',
+            None,
+            id="a-noun-alone-is-a-place-name",
+        ),
     ],
 )
 def test_an_unresolved_whole_set_says_to_ask_for_its_role_in_open_roles(
