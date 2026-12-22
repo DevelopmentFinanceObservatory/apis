@@ -21,6 +21,7 @@ import logging
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Final
 
 from typesafe_sdk import NoulCriteria, NoulModel
@@ -362,12 +363,16 @@ def joined_texts(texts: Iterable[str]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class _Question:
-    """The words of a question; `fits`, which maps each to the currencies whose names hold it,
-    singular or plural, casefolded, in the families' order; and `places`, the words,
+    """The words of a question, once each; `tokens`, all of them in order, casefolded; `fits`,
+    which maps each word to the currencies whose names hold it, singular or plural,
+    casefolded, in the families' order; `pairs`, the neighbouring words of which one is in
+    some currency's name and the other in none, casefolded; and `places`, the words,
     casefolded, of each entity read from it."""
 
     words: tuple[str, ...]
+    tokens: tuple[str, ...]
     fits: Mapping[str, tuple[str, ...]]
+    pairs: tuple[tuple[str, str], ...]
     places: tuple[frozenset[str], ...]
 
 
@@ -383,7 +388,13 @@ def _question(query: str, families: CurrencyFamilies, places: Sequence[str]) -> 
         if word.isalnum()
     }
     entities = tuple(frozenset(_words(place.casefold())) for place in places)
-    return _Question(words=words, fits=fits, places=entities)
+    tokens = tuple(_words(query.casefold()))
+    pairs = dict.fromkeys(
+        (left, right)
+        for left, right in pairwise(tokens)
+        if left in fits and right in fits and bool(fits[left]) != bool(fits[right])
+    )
+    return _Question(words=words, tokens=tokens, fits=fits, pairs=tuple(pairs), places=entities)
 
 
 def currency_questions(
@@ -392,7 +403,7 @@ def currency_questions(
     """The nouls `read_currencies` asks first, by id: ``currency|CODE`` for each currency whose
     name shares a word with `query`, ``which|WORD`` for each word several of them share and the
     fixed currency does not, ``both`` and ``cross``, ``word|N`` for each word of `query`,
-    ``place|N`` for each of `places`, and ``phrase|N`` for each of `phrases`."""
+    ``joined|N`` for each of its `_Question.pairs`, ``place|N`` for each of `places`, and ``phrase|N`` for each of `phrases`."""
     question = _question(query, families, places)
     fixed = families.names[families.fixed]
     sharing = {code for codes in question.fits.values() for code in codes}
@@ -424,6 +435,12 @@ def currency_questions(
             true="It is a word of a currency's name, or a currency's symbol or code.",
             false="It says something else, such as the measure, a place or a period, or it "
             "joins two names.",
+        )
+    for position, (left, right) in enumerate(question.pairs):
+        questions[f"joined|{position}"] = _noul(
+            f"In `query`, are '{left}' and '{right}' parts of the name of one currency?",
+            true="Together they name one currency, as 'Swiss' and 'franc' do.",
+            false="They name two currencies, or one of them is no part of a currency's name.",
         )
     for position, place in enumerate(places):
         questions[f"place|{position}"] = _noul(
@@ -498,6 +515,26 @@ def _currency_words(question: _Question, nouls: Mapping[str, float]) -> list[str
     ]
 
 
+def _phrases(question: _Question, nouls: Mapping[str, float]) -> list[list[str]]:
+    """The currency words of `question`, casefolded, in runs of neighbours that name one
+    currency: "Japanese yen", and "shekel" and "dollar" apart in "shekel dollar". Two words
+    in some currency's name belong together where one name holds both, and the ``joined``
+    answers tell for any other pair."""
+    rated = {word.casefold() for word in _currency_words(question, nouls)}
+    joined = {pair for n, pair in enumerate(question.pairs) if nouls[f"joined|{n}"] >= NAMED_BAR}
+    phrases: list[list[str]] = []
+    last = ""
+    for token in question.tokens:
+        if token in rated:
+            one_name = set(question.fits.get(last, ())) & set(question.fits.get(token, ()))
+            if last in rated and (one_name or (last, token) in joined):
+                phrases[-1].append(token)
+            else:
+                phrases.append([token])
+        last = token
+    return phrases
+
+
 def _codes_named(families: CurrencyFamilies, nouls: Mapping[str, float]) -> list[str]:
     return [code for code in families.names if nouls.get(f"currency|{code}", 0) >= NAMED_BAR]
 
@@ -506,11 +543,21 @@ def _shared_names(
     question: _Question, families: CurrencyFamilies, nouls: Mapping[str, float]
 ) -> list[NamedCurrency]:
     """The currencies named by words that fit several and that the question does not settle.
-    The other words beside a shared one narrow it: "CFA franc" fits two of the ten francs."""
+    The other words beside a shared one narrow it: "CFA franc" fits two of the ten francs. A
+    shared word in the name of a currency the question does name is no name of its own, as
+    "South" is in "South African rand"."""
     rated = _currency_words(question, nouls)
+    certain = set(_codes_named(families, nouls))
+    spoken_for = {
+        word
+        for phrase in _phrases(question, nouls)
+        if any(certain.intersection(question.fits.get(word, ())) for word in phrase)
+        for word in phrase
+        if certain.isdisjoint(question.fits.get(word, ()))
+    }
     shared: dict[tuple[str, ...], NamedCurrency] = {}
     for word in (word.casefold() for word in rated):
-        if nouls.get(f"which|{word}", 1) >= NAMED_BAR:
+        if nouls.get(f"which|{word}", 1) >= NAMED_BAR or word in spoken_for:
             continue
         held = {
             code: [w for w in rated if code in question.fits.get(w.casefold(), ())]
@@ -531,14 +578,17 @@ def _shared_names(
 def _unanswered(
     question: _Question, families: CurrencyFamilies, nouls: Mapping[str, float]
 ) -> list[str]:
-    """The currency words of `question` that no currency it names holds."""
+    """The currency words of `question` that stand in a phrase (`_phrases`) of which no
+    currency it names holds a word. "Japanese" is answered in "Japanese yen", by the yen."""
     shared = _shared_names(question, families, nouls)
     named = {*_codes_named(families, nouls), *(code for name in shared for code in name.codes)}
-    return [
+    unanswered = {
         word
-        for word in _currency_words(question, nouls)
-        if named.isdisjoint(question.fits.get(word.casefold(), ()))
-    ]
+        for phrase in _phrases(question, nouls)
+        if all(named.isdisjoint(question.fits.get(word, ())) for word in phrase)
+        for word in phrase
+    }
+    return [word for word in _currency_words(question, nouls) if word.casefold() in unanswered]
 
 
 def currency_reading(
@@ -562,12 +612,12 @@ def currency_reading(
         for code in _codes_named(families, nouls)
     }
     named = [
-        *shared,
         *(
             NamedCurrency(text=" ".join(words or unanswered or rated), codes=(code,))
             for code, words in own.items()
             if code != families.fixed and code not in grouped
         ),
+        *shared,
     ]
     names_fixed = families.fixed in own
     unheld = nouls.get("unheld", 0) >= REFUSING_BAR
@@ -577,6 +627,14 @@ def currency_reading(
     answered = rated if spoken_for else [word for word in rated if word not in unanswered]
     words = frozenset(word.casefold() for word in answered)
     left = {word.casefold() for word in question.words} - words
+    phrases_read = [set(phrase) for phrase in _phrases(question, nouls)]
+
+    def stands_alone(place: set[str]) -> bool:
+        """Whether the question gives `place` by itself as well as in a currency's name, as
+        in "US dollar to euro exchange rate in the US"."""
+        return any(phrase <= place for phrase in phrases_read) and any(
+            phrase > place for phrase in phrases_read
+        )
 
     def only_names(kind: str, texts: Sequence[str]) -> list[str]:
         return [text for n, text in enumerate(texts) if nouls[f"{kind}|{n}"] >= NAMED_BAR]
@@ -591,7 +649,9 @@ def currency_reading(
         places=frozenset(
             place
             for place in only_names("place", places)
-            if known and left.isdisjoint(_words(place.casefold()))
+            if known
+            and left.isdisjoint(_words(place.casefold()))
+            and not stands_alone(set(_words(place.casefold())))
         ),
         phrases=frozenset(
             phrase

@@ -69,6 +69,11 @@ _NAMES = {
     "XAF": "CFA Franc BEAC (XAF)",
     "XOF": "CFA Franc BCEAO (XOF)",
     "CHF": "Swiss Franc (CHF)",
+    "AUD": "Australian Dollar (AUD)",
+    "UGX": "Uganda Shilling (UGX)",
+    "ZAR": "Rand (ZAR)",
+    "SSP": "South Sudanese Pound (SSP)",
+    "KRW": "South Korean Won (KRW)",
 }
 _FROM = SlotKeyDraft(axis="how", property_dcid="fromCurrency", label="from currency")
 _TO = SlotKeyDraft(axis="how", property_dcid="toCurrency", label="to currency")
@@ -127,12 +132,13 @@ def _draft(slot: SlotKeyDraft, value: str | None) -> SlotBindingDraft:
 @dataclasses.dataclass
 class _Model:
     """A decision model that names the currencies `named`, finds a currency's words in
-    `words`, and answers yes to the question ids in `yes` and no to every other. It keeps the
-    ids of each call and the text it read."""
+    `words`, joins the pairs of words in `joined`, and answers yes to the question ids in
+    `yes` and no to every other. It keeps the ids of each call and the text it read."""
 
     named: set[str]
     words: set[str]
     yes: set[str] = dataclasses.field(default_factory=set)
+    joined: set[str] = dataclasses.field(default_factory=set)
     calls: list[set[str]] = dataclasses.field(default_factory=list)
     texts: list[str] = dataclasses.field(default_factory=list)
 
@@ -147,6 +153,13 @@ class _Model:
                 return name in self.named
             if kind == "word":
                 return words[int(name)] in self.words
+            if kind == "joined":
+                return any(
+                    questions[qid]["instructions"].startswith(f"In `query`, are {pair} parts")
+                    for pair in (
+                        "'{}' and '{}'".format(*pair.casefold().split()) for pair in self.joined
+                    )
+                )
             return qid in self.yes
 
         nouls = {qid: 0.97 if holds(qid) else 0.03 for qid in questions}
@@ -421,7 +434,67 @@ def test_only_the_currencies_sharing_a_word_are_asked_about_first(monkeypatch) -
     # "shekel" is a currency's word that no name holds, so the rest are asked about too.
     spelt = _Model(named={"USD", "ILS"}, words={"shekel", "dollar"})
     _resolve(monkeypatch, "shekel to dollar", spelt)
-    assert asked(spelt) == [{"USD", "TWD"}, _NAMES.keys() - {"USD", "TWD"}]
+    dollars = {"USD", "TWD", "AUD"}
+    assert asked(spelt) == [dollars, _NAMES.keys() - dollars]
+
+
+@pytest.mark.parametrize(
+    ("query", "named", "words", "joined", "calls", "codes"),
+    [
+        ("Japanese yen rate", "JPY", "Japanese yen", {"Japanese yen"}, 1, "JPY"),
+        ("New Israeli shekel rate", "ILS", "New Israeli shekel", {"Israeli shekel"}, 1, "ILS"),
+        (
+            "Kenyan shilling to the Ugandan shilling",
+            "KES UGX",
+            "Kenyan shilling Ugandan",
+            {"Ugandan shilling"},
+            1,
+            "KES UGX",
+        ),
+        ("Australian dollar to the euro", "AUD EUR", "Australian dollar euro", set(), 1, "EUR AUD"),
+        # Two currencies side by side are two names, so the word no name holds is asked about.
+        ("shekel dollar rate", "USD ILS", "shekel dollar", set(), 2, "ILS"),
+        (
+            "Japanese yen to shekel",
+            "JPY ILS",
+            "Japanese yen shekel",
+            {"Japanese yen"},
+            2,
+            "JPY ILS",
+        ),
+    ],
+)
+def test_a_nationality_beside_a_named_currency_needs_no_second_call(
+    monkeypatch, query, named, words, joined, calls, codes
+) -> None:
+    model = _Model(
+        named=set(named.split()),
+        words=set(words.split()),
+        yes={"which|shilling", "cross"} if "shilling" in query else set(),
+        joined=joined,
+    )
+    state, _ = _resolve(monkeypatch, query, model)
+    assert len(model.calls) == calls
+    assert state.currency_reading is not None
+    assert set(state.currency_reading.targets) == set(codes.split())
+
+
+def test_a_word_of_a_named_currency_offers_no_other_currency_sharing_it(monkeypatch) -> None:
+    model = _Model(
+        named={"ZAR"},
+        words={"South", "African", "rand"},
+        joined={"South African", "African rand"},
+    )
+    state, _ = _resolve(monkeypatch, "South African rand rate", model)
+    assert state.currency_reading is not None
+    assert state.currency_reading.targets == ("ZAR",)
+
+
+def test_a_currency_named_outright_is_elected_before_a_shared_word(monkeypatch) -> None:
+    model = _Model(named={"EUR"}, words={"rupee", "euro"})
+    state, _ = _resolve(monkeypatch, "rupee and euro rates", model)
+    assert state.currency_reading is not None
+    assert state.currency_reading.targets == ("EUR", "INR", "PKR")
 
 
 @pytest.mark.parametrize("door", ["parsed", "raw_text"])
@@ -448,6 +521,8 @@ def test_the_reading_sees_the_qualifiers_of_a_part(monkeypatch, door) -> None:
         ("exchange rate from US dollar to euro", "USD EUR", "euro", False),
         ("Kenyan shilling exchange rate", "KES", "Kenya", False),
         ("Kenyan shilling to the US dollar in Kenya", "USD KES", "Kenya", True),
+        ("US dollar to euro exchange rate in the US", "USD EUR", "US", True),
+        ("US dollar to euro exchange rate", "USD EUR", "US", False),
         # The model names no currency, so nothing was read in the place's stead.
         ("euro exchange rate", "", "euro", True),
     ],

@@ -250,8 +250,10 @@
   },
   "exchange_rate_currency_unsettled": {
    "severity": "warn",
+   "params": [
+    "cause"
+   ],
    "optional-params": [
-    "cause",
     "words",
     "currencies",
     "currency_labels"
@@ -7157,6 +7159,38 @@
            "items": {
             "$ref": "#/components/schemas/LabelledNode"
            }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "code": {
+         "enum": [
+          "exchange_rate_currency_unsettled"
+         ]
+        }
+       },
+       "required": [
+        "code"
+       ]
+      },
+      "then": {
+       "required": [
+        "params"
+       ],
+       "properties": {
+        "params": {
+         "type": "object",
+         "required": [
+          "cause"
+         ],
+         "properties": {
+          "cause": {
+           "type": "string"
           }
          }
         }
