@@ -12,6 +12,7 @@ from typing import Any, cast
 import pyarrow as pa
 import pytest
 
+from dfo_analysis_engine.kernel.memberships import Memberships
 from dfo_analysis_engine.kernel.party_totals import PartyCells
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal, RefusalCode
 from dfo_analysis_engine.run.amounts import refuse_shared
@@ -26,6 +27,7 @@ from dfo_apis.datasets.doors.worker.step_refusals import step_refusal_detail
 from dfo_apis.datasets.doors.worker.v2_jobs import _labels
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.entity_resolution.pack.place_members import place_members
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.apis.datasets._frame_chunks import frame_of_rows
@@ -1237,3 +1239,40 @@ def test_a_stored_result_beside_the_dataset_it_was_made_from_counts_an_amount_on
     with pytest.raises(AnalysisRefused) as refused:
         _built(_THREE, steps=steps, lines=_BY_PLACE, derived={"c": ("a", _KENYA_SUM)})
     assert refused.value.refusal.fix["amounts_of"] == ["Earth", "country/KEN"]
+
+
+def test_many_untyped_places_beside_parts_of_many_countries_are_kept_once():
+    """Each country with parts is a kind for each level, which all overlap the untyped places."""
+    countries = sorted(place_members().countries)[:200]
+    parts = {
+        f"wikidataId/Q8{level}{at:03}": ((f"AdministrativeArea{level}",), (country,))
+        for level in (1, 2)
+        for at, country in enumerate(countries)
+    }
+    untyped = [f"wikidataId/Q9{number:05}" for number in range(5_000)]
+    graph = FakeMintGraphReader(
+        arcs={
+            ref: {"typeOf": types, "containedInPlace": containers}
+            for ref, (types, containers) in parts.items()
+        }
+    )
+    found = PlaceOverlaps(enrichment=EnrichmentLookup(cast(Any, graph)))
+    memberships = Memberships(parties=lambda _: None, places=found)
+    # Each place has a sector of its own, so no two may be one amount.
+    cells = pa.Table.from_pylist(
+        [
+            {**_amounts_of(place, number % 2, None), "stat_var_sector": f"s{number}"}
+            for number, place in enumerate([*untyped, *parts])
+        ]
+    )
+    list(found([*untyped, *parts]))
+
+    tracemalloc.start()
+    try:
+        refuse_shared(cells, memberships=memberships)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    # The two sets of places kept for each pair of kinds took 320 MB.
+    assert peak < 30_000_000

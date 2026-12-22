@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from itertools import combinations_with_replacement, product
+from itertools import chain, combinations_with_replacement, product
 
 from dfo_analysis_engine.kernel.memberships import PlaceOverlap
 from dfo_analysis_engine.vocabulary.place_type import PLACE_LEVELS, UNTYPED, at_one_level, levels_of
@@ -138,18 +138,28 @@ class PlaceOverlaps:
                 listed=ref not in inside,
             )
             kinds.setdefault(kind, []).append(ref)
-        for (kind, held), (beside, others) in combinations_with_replacement(kinds.items(), 2):
-            if not kind.may_overlap(beside):
-                if not beside.may_overlap(kind):
+        # Each kind with the kinds it may overlap and the first two places that may, so that no
+        # set of places is kept once for each two kinds.
+        beside: dict[_Kind, tuple[tuple[str, str], list[_Kind]]] = {}
+        for one, other in combinations_with_replacement(kinds, 2):
+            if not one.may_overlap(other):
+                if not other.may_overlap(one):
                     continue
                 # The first place of an overlap is the one whose members are not known.
-                held, others = others, held
-            apart = (pair for pair in product(held, others) if pair[0] != pair[1])
+                one, other = other, one
+            apart = (pair for pair in product(kinds[one], kinds[other]) if pair[0] != pair[1])
             pair = next((pair for pair in apart if tuple(sorted(pair)) not in met), None)
             if pair is not None:
-                yield PlaceOverlap(
-                    places=pair, shared=None, unsure=(frozenset(held), frozenset(others))
-                )
+                beside.setdefault(one, (pair, []))[1].append(other)
+        for kind, (pair, others) in beside.items():
+            yield PlaceOverlap(
+                places=pair,
+                shared=None,
+                unsure=(
+                    frozenset(kinds[kind]),
+                    frozenset(chain.from_iterable(kinds[other] for other in others)),
+                ),
+            )
         for ref in refs:
             for other in refs if ref in lists.may_lack else ():
                 if lists.apart(ref, other) or lists.outside(ref, other):
