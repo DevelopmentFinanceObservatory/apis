@@ -2030,6 +2030,15 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
     }, None
 
 
+def view_refusal(ctx: Ctx, kind: str, data: dict) -> Response | None:
+    """The refusal of a view on a kind other than line and bar."""
+    if data.get("view") is None or kind in {"line", "bar"}:
+        return None
+    return ctx.problem(
+        "request_invalid", "Only a line or bar component takes a view.", pointer="/view"
+    )
+
+
 def post_components(ctx: Ctx) -> Response:
     data, bad = ctx.body_json()
     if bad:
@@ -2038,6 +2047,8 @@ def post_components(ctx: Ctx) -> Response:
         return ctx.problem(
             "request_invalid", "The body does not match the component schema.", pointer=pointer
         )
+    if bad := view_refusal(ctx, data["kind"], data):
+        return bad
     owner = ctx.subject
     if refused := listed_refusal(ctx, data):
         return refused
@@ -2094,7 +2105,7 @@ def post_components(ctx: Ctx) -> Response:
         "id": cid,
         "kind": data["kind"],
         "revision": 1,
-        **{k: data[k] for k in ("title", "text", "source", "select", "items") if k in data},
+        **{k: data[k] for k in ("view", "title", "text", "source", "select", "items") if k in data},
         **drawn,
         "published": data.get("published", True),
         "listed": data.get("listed", False),
@@ -2418,6 +2429,8 @@ def patch_component(ctx: Ctx, id: str) -> Response:
         return ctx.problem(
             "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
         )
+    if bad := view_refusal(ctx, body["kind"], data):
+        return bad
     fix, strict = data.pop("fix", False), data.pop("require_snapshot", False)
     if fix:
         fix_source(body)
