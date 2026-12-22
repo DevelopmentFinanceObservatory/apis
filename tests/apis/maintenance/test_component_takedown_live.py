@@ -17,9 +17,18 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.render.renditions import frame_file_location
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.builds import component_retention, keeping
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.versions.storage.description_store import (
+    LiveDescriptionStore,
+    insert_description,
+)
+from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.components import component_pass, mapping, write
@@ -27,6 +36,7 @@ from dfo_apis.presentation.components.selection import SelectionRejected
 from dfo_apis.presentation.components.withdraw import withdraw_component, withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
 from dfo_apis.presentation.doors import components as components_door
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.reads import retention
 from dfo_apis.presentation.reads.withdrawn import refusing_withdrawn
 from dfo_apis.presentation.shares import door as shares_door
@@ -39,7 +49,9 @@ from dfo_apis.presentation.store.v2_component_reads import component_revision
 from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import same_data, v2_versions
-from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, NO_FACTS, LiveSnapshotReader
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.v2.component_render import LegacyFrames
 from dfo_apis.v2.component_writes import _merged, _visible_members
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -47,7 +59,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import write_token_digest
-from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     write_canonical_frame,
@@ -55,7 +67,13 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.job_output import key_digest
 from dfo_data_tools.platform.web.app import create_app
+from tests.apis.datasets import _analysis_doubles as analysis_doubles
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.analysis import test_derived as derived_fixtures
+from tests.apis.datasets.doors.computed import test_exports as exports_fixtures
+from tests.apis.datasets.doors.stored import test_description_route as description_fixtures
 from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.datasets.test_component_retention_live import (
     _DATASET,
@@ -67,6 +85,7 @@ from tests.apis.datasets.test_component_retention_live import (
 )
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
 from tests.apis.presentation.components.test_component_pass_live import PASS_LABELS
+from tests.apis.presentation.frames.test_frame_store import FakeGraphReader, FakeReferenceWriter
 from tests.apis.presentation.shares.test_shares_door import Allowances
 from tests.apis.presentation.store import test_v2_component_map as map_fixtures
 from tests.apis.stores.database.live_database import (
@@ -75,7 +94,10 @@ from tests.apis.stores.database.live_database import (
     live_database,  # noqa: F401 (fixture)
 )
 from tests.apis.v2.support import ComponentClient
-from tests.apis.v2.test_component_write_routes_live import SavedFrames
+from tests.apis.v2.test_component_write_routes_live import (
+    SavedFrames,
+    saved_card_reader,  # noqa: F401 (fixture)
+)
 from tests.apis.v2.test_versions_live import _rig
 from tests.apis.v2.token_support import install_signer
 from tests.data_tools.assembler.pipeline import test_export_component as exports
@@ -790,6 +812,7 @@ def _serve(presentation, version, minute):
 
 
 @pytest.mark.parametrize("mapped", ["before", "after", "edited"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_no_takedown_withdraws_a_live_slot_that_shows_clean_data_now(
     presentation, store, copies, tmp_path, monkeypatch, capsys, mapped
 ):
@@ -1077,6 +1100,7 @@ _FIGURE = "Aid rose to 812"
 
 
 @pytest.mark.parametrize("draws", [True, False, None], ids=["moved", "fell-back", "unscheduled"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_takedown_leaves_a_live_slot_to_the_component_pass_that_will_move_it(
     presentation, store, copies, tmp_path, monkeypatch, capsys, draws
 ):
@@ -1282,6 +1306,7 @@ def test_a_second_takedown_names_the_slot_that_waited_for_the_version_it_withdra
     assert [each.version for each in upkeep.unfinished_takedowns(store)] == [_INPUT]
 
 
+@pytest.mark.usefixtures("saved_card_reader")
 def test_slots_on_a_clean_revision_outlive_the_takedown_of_the_cards_first_version(
     presentation, store, copies, tmp_path, monkeypatch
 ):
@@ -1449,8 +1474,10 @@ _LISTED_ANALYSIS = ("ops_" + "9" * 32, "ocv_" + "9" * 32)
 
 def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copies, presentation):
     """The versions come from the recipe, from the record's inputs, or from both, at any depth.
-    An analysis with neither is refused, for another cause than a withdrawal."""
+    An analysis with neither is refused, for another cause than a withdrawal. A recorded sum among
+    them is judged by the version it sums, so revoking the sum alone withdraws nothing."""
     old = (_OLD_DATASET, _OLD_VERSION)
+    summed = (_OLD_DATASET, "cv_" + "9" * 32)
     frames = {
         name: ("ops_" + c * 32, "ocv_" + c * 32)
         for name, c in {
@@ -1461,10 +1488,15 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
             "untraced": "e",
             "over untraced": "f",
             "unnamed root": "0",
+            "sum listed": "1",
+            "sum named": "2",
         }.items()
     }
     with store.transaction() as tx:
         _hold_v1_version(tx, *old)
+        _hold_v1_version(tx, *summed, base=_OLD_VERSION)
+        _hold_v1_version(tx, *frames["sum listed"], inputs=[summed[1]])
+        _hold_v1_version(tx, *frames["sum named"], roots=[summed])
         _hold_v1_version(tx, *frames["listed"], inputs=[_OTHER, _DERIVED])
         _hold_v1_version(tx, *frames["listed old"], inputs=[_OLD_VERSION])
         _hold_v1_version(tx, *frames["over listed"], inputs=[frames["listed"][1]])
@@ -1484,15 +1516,173 @@ def test_an_analysis_is_judged_by_every_version_it_was_computed_from(store, copi
         return found
 
     unknown = dict.fromkeys(("untraced", "over untraced", "unnamed root"), "unknown")
+
+    def revoke(pair):
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+                "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
+                pair,
+            )
+
+    revoke(summed)
     assert refusals() == unknown
     _takedown(store, copies, presentation)
-    with store.transaction() as tx:
-        tx.execute(
-            "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
-            "revoked_at) VALUES (%s, %s, 'withdrawn', now())",
-            old,
+    revoke(old)
+    computed = ("listed", "listed old", "over listed", "sum listed", "sum named")
+    assert refusals() == unknown | dict.fromkeys(computed, "revoked")
+
+
+@pytest.mark.parametrize("cause", ["withdrawn", "revoked", "revoked two deep"])
+def test_an_analysis_frame_gives_nothing_at_its_own_addresses_after_a_takedown(
+    store, monkeypatch, cause
+):
+    """Each address of a stored analysis frame: its manifest, its files, its description, its
+    export and Presentation's frame. A frame computed from no withdrawn version still answers, one
+    with no record of its inputs never does, and a store that cannot be read refuses each address
+    for a retry."""
+    counted = _CountedStore(store)
+    stores = analysis_doubles.Stores(store)
+    stores.snapshot_reader = LiveSnapshotReader(store=counted, facts_stamp=EVERY_FACTS_ROW)
+    monkeypatch.setattr(
+        stores.artifact_store, "signed_location_url", lambda digest, **_: f"https://x.test/{digest}"
+    )
+    monkeypatch.setenv("DFO_CALLER_HMAC_KEY", "takedown-test-key")
+    for root in exports_fixtures._DERIVED_ROOTS:
+        exports_fixtures._store_root(store, *root)
+    member = derived_fixtures._stored(stores)
+    computed = (member["spec"]["spec_id"], member["content_version"])
+    unnamed = ("ops_" + "6" * 32, "ocv_" + "6" * 32)
+    frame = derived_fixtures._aid()
+    for (ops, ocv), inputs in (
+        (_LATER_ANALYSIS, [computed[1]]),
+        (_LISTED_ANALYSIS, [analysis_doubles.AID_V2]),
+        (unnamed, []),
+    ):
+        analysis_doubles.record_frame(
+            stores, spec_id=ops, content_version=ocv, frame=frame, inputs=inputs
         )
-    assert refusals() == unknown | dict.fromkeys(("listed", "listed old", "over listed"), "revoked")
+    with store.transaction() as tx:
+        for each in (computed, _LATER_ANALYSIS, _LISTED_ANALYSIS, unnamed):
+            insert_description(
+                tx,
+                description_fixtures._record(*each, dimensions=None),
+                recorded_at=description_fixtures._RECORDED,
+            )
+    withdrawn = _LATER_ANALYSIS if cause == "revoked two deep" else computed
+    datasets = make_client(
+        registry=LiveSpecRegistry(store=store),
+        spec_reader=LiveSpecReader(store=store),
+        settings=DatasetsBuildSettings.from_env(),
+        graph=FakeMintGraphReader(),
+        reference_writer=LiveArtifactReferenceWriter(store=store),
+        artifact_store=stores.artifact_store,
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        recipe_store=stores.recipe_store,
+        version_lister=LiveVersionLister(store=store),
+        export_store=LiveExportStore(store=store),
+        description_store=LiveDescriptionStore(store=store),
+        now=lambda: stores.now,
+    )
+    surface = presentation_surface(
+        frame_store=LiveFrameStore(
+            snapshots=stores.snapshot_reader,
+            artifacts=stores.artifact_store,
+            graph=FakeGraphReader(labels={}),
+            reference_writer=FakeReferenceWriter(),
+            allowances=None,
+            now=lambda: stores.now,
+        ),
+        revision_store=FakeRevisionStore(),
+        release_registry=BakedReleaseRegistry(),
+    )
+
+    def ask(pair, headers=None):
+        """The reply of each route that serves the frame `pair`, the exports only for a frame
+        with a recipe, which is what an export cites its sources from."""
+        ops, ocv = pair
+        links = LiveSnapshotReader(
+            store=store, facts_stamp=EVERY_FACTS_ROW
+        ).read_artifact_locations(ops, ocv)
+        digest = frame_file_location(links, site=stores.analysis().site).artifact_digest
+        derived = f"/api/datasets/derived/{ops}/{ocv}"
+        described = f"/api/datasets/{ops}/{ocv}/description"
+        replies = {
+            "manifest": datasets.get(derived),
+            "file": datasets.get(f"{derived}/file?format=csv&bundle=false"),
+            "file by digest": datasets.get(f"{derived}/files/{digest}", follow_redirects=False),
+            "description": datasets.get(described, headers=headers),
+            "frame": presentation.get(f"/api/presentation/frames/{ops}/{ocv}"),
+        }
+        if pair == computed:
+            body = {
+                "frame": {"spec_id": ops, "content_version": ocv},
+                "format": "csv",
+                "bundle": False,
+            }
+            caller = {"x-forwarded-for": "198.51.100.1, 203.0.113.7"}
+            replies["export"] = datasets.post("/api/datasets/exports", json=body, headers=caller)
+            if exported:
+                replies["export file"] = datasets.get(
+                    f"/api/datasets/exports/{exported[0]}", follow_redirects=False
+                )
+        return replies
+
+    def statuses(replies):
+        return {name: reply.status_code for name, reply in replies.items()}
+
+    exported = []
+    with (
+        datasets,
+        TestClient(create_app([surface]), raise_server_exceptions=False) as presentation,
+    ):
+        first = ask(computed)
+        exported.append(first["export"].json()["export_id"])
+        served = {"manifest": 200, "file": 200, "file by digest": 302, "description": 200}
+        served |= {"frame": 200}
+        for pair in (withdrawn, _LISTED_ANALYSIS):
+            before = ask(pair)
+            assert statuses(before) == served | (
+                {"export": 200, "export file": 302} if pair == computed else {}
+            ), {name: reply.text for name, reply in before.items()}
+        etag = {"if-none-match": ask(withdrawn)["description"].headers["etag"]}
+        assert ask(withdrawn, etag)["description"].status_code == 304
+
+        for name, reply in ask(unnamed).items():
+            code = "frame_unavailable" if name == "frame" else "snapshot_not_found"
+            assert (reply.status_code, reply.json()["code"]) == (404, code), (name, reply.text)
+            if name == "frame":
+                assert reply.json()["cause"]["code"] == "unknown"
+
+        counted.down = True
+        for name, reply in ask(withdrawn, etag).items():
+            assert (reply.status_code, reply.json()["code"], reply.json()["retryable"]) == (
+                503,
+                "service_unavailable",
+                True,
+            ), (name, reply.text)
+        counted.down = False
+
+        with store.transaction() as tx:
+            if cause == "withdrawn":
+                v2_versions.insert_withdrawal(
+                    tx, version_id=analysis_doubles.AID_V1, withdrawn_by="operator", reason="wrong"
+                )
+            else:
+                tx.execute(
+                    "INSERT INTO datasets.version_revocation "
+                    "(subject_id, content_version, reason, trace_id, revoked_at) "
+                    "VALUES (%s, %s, 'wrong', NULL, now())",
+                    (analysis_doubles.POPULATION, analysis_doubles.POPULATION_V1),
+                )
+        for name, reply in ask(withdrawn, etag).items():
+            expected = (404, "frame_unavailable") if name == "frame" else (410, "snapshot_revoked")
+            assert (reply.status_code, reply.json()["code"]) == expected, (name, reply.text)
+            assert reply.headers["cache-control"] == "no-store"
+            if name == "frame":
+                assert reply.json()["cause"]["code"] == "revoked"
+        assert statuses(ask(_LISTED_ANALYSIS)) == served
 
 
 @pytest.mark.parametrize(
@@ -2225,6 +2415,7 @@ def _component_client(store, presentation, tmp_path):
 @pytest.mark.parametrize("mode", ["snapshot", "live"])
 @pytest.mark.parametrize("gone", ["withdrawn", "expired", "input-expired"])
 @pytest.mark.parametrize("change", ["revision", "owner", "first-map"])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_share_with_an_unavailable_frame_maps_and_stays_editable(
     presentation, store, copies, tmp_path, monkeypatch, change, gone, mode
 ):
@@ -2328,6 +2519,7 @@ def test_an_owner_edits_a_component_whose_frame_outlives_an_input(
 
 
 @pytest.mark.parametrize("mapped_first", [True, False])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_a_page_maps_a_later_revision_of_a_withdrawn_card_as_its_id(
     presentation, store, copies, tmp_path, monkeypatch, mapped_first
 ):
@@ -2575,6 +2767,7 @@ def _edit_selection(presentation, component_id, version):
 
 
 @pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.usefixtures("saved_card_reader")
 def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     presentation, store, copies, tmp_path, monkeypatch, capsys, edited
 ):
@@ -2958,9 +3151,9 @@ def test_a_takedown_withholds_and_names_what_stored_payloads_show_of_its_version
         moved, steady = "liveOneA", "liveTwoA"
         # Its slot shows an analysis computed from a withdrawn version.
         analysed = "oldTwoAc"
-        with pytest.MonkeyPatch.context() as other:
-            other.setattr(map_fixtures, "_DATASET", computed[0])
-            map_fixtures._share(presentation, analysed, version=computed[1], kind="canvas")
+        map_fixtures._share(
+            presentation, analysed, dataset=computed[0], version=computed[1], kind="canvas"
+        )
         for share_id in (moved, steady):
             map_fixtures._share(presentation, share_id, version=_OTHER, mode="live", kind="canvas")
             _set_payload(presentation, share_id, _HELD)

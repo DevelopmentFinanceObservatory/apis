@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import datetime
 import functools
 import gzip
 import json
@@ -49,6 +50,7 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
+from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import find_source_hits
 from dfo_apis.search.render.heading import heading_for
@@ -64,7 +66,7 @@ from dfo_apis.search.retrieval.units.departures import (
     spec_departure_facts,
 )
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read, recording_degraded_reads
-from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, EngineInfraError
+from dfo_apis.search.runtime.errors import DefaultScopeIndexSourcedError, GraphInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope.sources import (
     SourceReference,
@@ -73,6 +75,7 @@ from dfo_apis.search.scope.sources import (
     match_source_words,
     source_label,
 )
+from dfo_apis.v2.answer.projection import project, projection_context
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,
@@ -1356,41 +1359,79 @@ def test_an_answer_whose_measure_values_are_unknown_leaves_the_crs_no_data(
     "listing",
 )
 @pytest.mark.parametrize(
-    ("failure", "degraded"),
+    ("failure", "nearby", "reason", "noted"),
     [
-        (EngineInfraError("graph read failed"), True),
-        (TimeoutError(), True),
-        (DefaultScopeIndexSourcedError("index-sourced shape under a default scope"), False),
-        (RuntimeError("defect"), False),
+        (GraphInfraError("graph down", upstream_status=503), False, "timed_out", "reads"),
+        (TimeoutError(), False, "timed_out", "reads"),
+        (TimeoutError(), True, "no_observations", "reads"),
+        (GraphInfraError("refused", upstream_status=403), False, "no_observations", "reads"),
+        (
+            DefaultScopeIndexSourcedError("index-sourced shape under a default scope"),
+            False,
+            "no_observations",
+            None,
+        ),
+        (RuntimeError("defect"), False, "no_observations", "cut"),
     ],
-    ids=["upstream", "timeout", "request-refusal", "defect"],
+    ids=[
+        "upstream",
+        "timeout",
+        "timeout-beside-a-nearby-reading",
+        "front-door-refusal",
+        "request-refusal",
+        "defect",
+    ],
 )
-def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
-    monkeypatch: pytest.MonkeyPatch, failure: Exception, degraded: bool
+def test_a_second_pass_that_fails_leaves_no_answer_of_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    nearby: bool,
+    reason: str,
+    noted: str | None,
 ):
-    """A second pass that fails upstream, refuses the whole request or fails on a defect
-    leaves the CRS's no-data answer to "disbursements to Kenya in 2026" standing, and the
-    request answers. An upstream failure marks the part degraded."""
+    """A second pass that fails leaves "disbursements to Kenya in 2026" without data, and the
+    request answers. A failure that may pass says that the search did not finish, and any
+    other leaves the CRS's reason. So does a reading with data nearby, whose refusal still
+    states the years the CRS series has. A failed read and a defect keep the part from every
+    cache, and `/v2` says of none that no other dataset serves it."""
     run_phases = pipeline_module._run_phases
-    lost: list[str] = []
+    spec = conjoin_spec(shape_five_tuple("FinancialFlow", "amount"), "disbursements")
+    reading = NearestRealSpec(
+        spec_id=spec.spec_id,
+        definition=spec.definition,
+        resolved=spec.resolved,
+        relaxation=Relaxation(axis="what", dropped_value_dcids=["Disbursements"]),
+    )
 
     async def failing(state: ResolveState):
         if state.scope is not None and state.scope.named:
             raise failure
-        return await run_phases(state)
+        first = await run_phases(state)
+        return dataclasses.replace(first, nearest_real=(reading,)) if nearby else first
 
     monkeypatch.setattr(pipeline_module, "_run_phases", failing)
-    monkeypatch.setattr(pipeline_module, "note_degraded_read", lost.append)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    response = resolve(
-        "disbursements to Kenya in 2026",
-        llm,
-        iati_graph("disbursements", CRS_DISBURSEMENTS, IATI_DISBURSEMENTS),
-    )
+    with recording_degraded_reads(detached=True) as lost:
+        response = resolve(
+            "disbursements to Kenya in 2026",
+            llm,
+            iati_graph("disbursements", CRS_DISBURSEMENTS, IATI_DISBURSEMENTS),
+        )
 
-    _no_defaulted(response)
-    assert lost == (["default-after-others pass"] if degraded else [])
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart) and part.no_data.reason == reason
+    assert "dataset_defaulted" not in [departure.code for departure in part.departures]
+    for kind in ("reads", "cut"):
+        assert getattr(lost, kind) == (["default-after-others pass"] if kind == noted else [])
+    stated = [departure.code for departure in part.departures]
+    assert ("year_unavailable" in stated) is (reason == "no_observations")
+    context = projection_context(
+        release="r", as_of=datetime.date(2026, 1, 1), question="disbursements to Kenya in 2026"
+    )
+    (projected,) = project(response, context=context)["parts"]
+    assert "No other dataset serves this." not in projected["refusal"]["detail"]
+    assert projected.get("partial", False) is (reason == "timed_out" or nearby)
 
 
 def _kenya_2026(**kwargs):
@@ -1645,6 +1686,8 @@ def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
     (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
     assert " outcome=skipped:party_withdrawn " in line
     _no_observations(response)
+    # Nobody searched the later dataset, so the answer may not say that none serves this.
+    assert response.parts[0].no_data.source_unsearched
 
 
 @pytest.mark.usefixtures(
@@ -2496,11 +2539,11 @@ def _kenya_2026_cached(cache: ResponseCache):
     "_extender_release",
     "listing",
 )
-def test_a_late_pass_the_deadline_prevents_leaves_the_no_data_uncached(
+def test_a_late_pass_the_deadline_prevents_says_the_search_did_not_finish(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """With less time left than the late pass needs, "disbursements to Kenya in 2026" keeps the
-    CRS's no data and notes a cut read, so no cache stores it; a request with the full budget
+    """With less time left than the late pass needs, "disbursements to Kenya in 2026" says that
+    its search did not finish and notes a cut read, so no cache stores it; a request with the full budget
     then answers from IATI."""
     cache = ResponseCache()
     monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
@@ -2508,7 +2551,8 @@ def test_a_late_pass_the_deadline_prevents_leaves_the_no_data_uncached(
         short.setattr(pipeline_module, "_UN_PASS_RESERVE_S", 1e9)
         with recording_degraded_reads(detached=True) as reads:
             response = _kenya_2026_cached(cache)
-    _no_observations(response)
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart) and part.no_data.reason == "timed_out"
     assert reads.cut == ["default-after-others pass"]
     assert cache.stats().entries == 0
 

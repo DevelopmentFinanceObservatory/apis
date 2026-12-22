@@ -31,9 +31,11 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.retrieval.clients.graph import (
+    UN_REFUSED,
     DetectedSV,
     Detection,
     EngineGraphClient,
+    UnResolve,
     cut_hits,
     settled_un,
     stand_candidates,
@@ -110,11 +112,11 @@ class Recall(BaseModel):
 
     candidates: list[DetectedSV]  # descending by score (detect_svs's contract)
     resolutions: dict[str, Resolution]  # surface name → Resolution (hit or miss)
-    # The UN System Data Commons' admitted candidates, None when its resolve failed. The
+    # The UN System Data Commons' admitted candidates, or its resolve's failure. The
     # resolve may still be running: the UN leg beside our shape derivation waits for it
     # (`settle_un`, region/phase_intake.py), and `un_candidates` and `un_unavailable` read
     # it once settled.
-    un_leg: Future[tuple[DetectedSV, ...] | None] = Field(default_factory=lambda: settled_un(()))
+    un_leg: Future[UnResolve] = Field(default_factory=lambda: settled_un(()))
     # Our resolve's hits under their dcids, above the recall floor (`Detection.hits`):
     # our pool's derivation confirms these. `None` reads as `candidates`.
     hits: list[DetectedSV] | None = None
@@ -128,13 +130,19 @@ class Recall(BaseModel):
         """The settled UN leg's candidates above the recall floor, descending by score.
         Raises `TimeoutError` while the resolve is running."""
         un = self.un_leg.result(timeout=0)
-        return [] if un is None else _above_recall_floor(un)
+        return _above_recall_floor(un) if isinstance(un, tuple) else []
 
     @property
     def un_unavailable(self) -> bool:
         """The settled UN resolve failed, so `un_candidates` is empty. Raises `TimeoutError`
         while the resolve is running."""
-        return self.un_leg.result(timeout=0) is None
+        return not isinstance(self.un_leg.result(timeout=0), tuple)
+
+    @property
+    def un_refused(self) -> bool:
+        """The settled UN resolve failed as it will each time the text is asked. Raises
+        `TimeoutError` while the resolve is running."""
+        return self.un_leg.result(timeout=0) is UN_REFUSED
 
     @property
     def candidate_svs(self) -> list[str]:

@@ -192,6 +192,7 @@ _DATASET_STORE = {
     "1023_v2_version_stored_facts.sql": "d1889db2bb9375eebe61b7f698670de6fdf6e3b6d90e3758a6d4ac08290289f4",
     "1024_v2_version_unmarked_facts.sql": "c65d939f834a72e68f30fafcd12f8da5566bfde383612154fbbfd0d5a4af03cf",
     "1025_v2_version_rows_digest.sql": "c1401a7e22c41df6f4879f6c25d24d557c529e26675207c35e11162771c30766",
+    "1028_reference_gate_pinned_map.sql": "2f98116e75208f50d83e66e87c82a6dc88cc3213660c75f6a605c2d143fcf0be",
 }
 
 _PRESENTATION_STORE = {
@@ -250,6 +251,7 @@ _PRESENTATION_STORE = {
     "1005_citation_kind.sql": "fcb8e2d9666742f3ec6f574941f44d787e79117bdc13ed2ba94a5bb449c52b39",
     "1006_citation_kind_cite_flags.sql": "bcc284884b1191d1fb6ae7aee6702e81dcca8e69296cba783c30278318c8755a",
     "1008_operator_withdrawal.sql": "3e4281db1a039f55a16d60c8c0106c06718fa64ac1b9f89d56e68545fa78cdf6",
+    "1009_component_intent_fill.sql": "b79e03f3d5fbfa6c636e44a3655babf904230a6b54872d860ba9ee4e64fbbd5d",
 }
 
 

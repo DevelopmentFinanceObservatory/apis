@@ -10,9 +10,10 @@ import json
 import re
 import sqlite3
 import threading
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime
+from typing import ClassVar
 
 from dfo_apis.datasets.versions.storage.version_lister import ROLE_COLUMNS_SQL
 from dfo_apis.datasets.wire.records.versions import MaterialisationRecord, Trigger
@@ -523,8 +524,112 @@ class _VersionRecordFakeTransaction:
         return rows[0]
 
     def fetch_all(self, sql: str, params: Sequence[object] = ()) -> list[Mapping[str, object]]:
+        for opening, answer in self._WITHDRAWAL_READS.items():
+            if sql.split()[: len(opening.split())] == opening.split():
+                return answer(self, *params)
         cursor = _run(self._conn, sql, params)
         return [_decode_row(row) for row in cursor.fetchall()]
+
+    # `ops_proofs.withdrawn_frame` reads arrays and JSON paths SQLite has no form of, so its four
+    # reads are answered here from the same tables. The map of pinned versions is not among
+    # them, so no pair is withdrawn through it.
+
+    def _inputs(self, dataset: str, version: str) -> tuple[list[tuple[object, object]], list[str]]:
+        """The roots the frame's recipe names, and the versions its record lists."""
+        recipe = self._conn.execute(
+            "SELECT recipe FROM datasets.frame_recipe WHERE subject_id = ? AND content_version = ?",
+            (dataset, version),
+        ).fetchone()
+        roots = json.loads(recipe[0]).get("roots") or [] if recipe else []
+        named = [root.get("dataset") or {} for root in roots if isinstance(root, dict)]
+        record = self._conn.execute(
+            "SELECT input_content_versions FROM datasets.version_record "
+            "WHERE subject_id = ? AND content_version = ?",
+            (dataset, version),
+        ).fetchone()
+        listed = json.loads(record[0]) if record and record[0] else []
+        return [(root.get("spec_id"), root.get("content_version")) for root in named], listed
+
+    def _recipe_roots(self, datasets: list[str], versions: list[str]) -> list[Mapping[str, object]]:
+        return [
+            {"frame_dataset": dataset, "frame_version": version, "dataset": d, "version": v}
+            for dataset, version in zip(datasets, versions, strict=True)
+            for d, v in self._roots_of_frame(dataset, version)
+        ]
+
+    def _roots_of_frame(self, dataset: str, version: str) -> set[tuple[str, str]]:
+        found, unread = {(dataset, version)}, [(dataset, version)]
+        while unread:
+            roots, listed = self._inputs(*unread.pop())
+            pairs = []
+            for d, v in roots:
+                base = self._conn.execute(
+                    "SELECT base_content_version FROM datasets.version_record "
+                    "WHERE subject_id = ? AND content_version = ?",
+                    (d, v),
+                ).fetchone()
+                if d is not None and v is not None:
+                    pairs.append((str(d), str(base[0] if base and base[0] else v)))
+            for each in listed:
+                holders = self._conn.execute(
+                    "SELECT subject_id, coalesce(base_content_version, content_version) "
+                    "FROM datasets.version_record WHERE content_version = ?",
+                    (each,),
+                ).fetchall()
+                pairs += [(holder[0], holder[1]) for holder in holders] or [("", each)]
+            unread += (new := set(pairs) - found)
+            found |= new
+        return found
+
+    def _without_inputs(
+        self, datasets: list[str], versions: list[str]
+    ) -> list[Mapping[str, object]]:
+        rows: list[Mapping[str, object]] = []
+        for dataset, version in zip(datasets, versions, strict=True):
+            roots, listed = self._inputs(dataset, version)
+            if not listed and (not roots or any(None in root for root in roots)):
+                rows.append({"dataset": dataset, "version": version})
+        return rows
+
+    def _withdrawn_versions(self, versions: list[str]) -> list[Mapping[str, object]]:
+        held = {row[0] for row in self._conn.execute("SELECT version_id FROM datasets.withdrawal")}
+        return [{"version_id": version} for version in versions if version in held]
+
+    def _revoked_pairs(
+        self, datasets: list[str], versions: list[str]
+    ) -> list[Mapping[str, object]]:
+        revoked = {
+            tuple(row)
+            for row in self._conn.execute(
+                "SELECT subject_id, content_version FROM datasets.version_revocation"
+            )
+        }
+        rows: list[Mapping[str, object]] = []
+        for dataset, version in zip(datasets, versions, strict=True):
+            served = self._conn.execute(
+                "SELECT served_spec_id FROM datasets.spec_alias WHERE posted_spec_id = ?",
+                (dataset,),
+            ).fetchall()
+            ids = [dataset, *(row[0] for row in served)]
+            held = {version}
+            for each in ids:
+                base = self._conn.execute(
+                    "SELECT base_content_version FROM datasets.version_record "
+                    "WHERE subject_id = ? AND content_version = ?",
+                    (each, version),
+                ).fetchone()
+                if base and base[0]:
+                    held.add(base[0])
+            if any((each, one) in revoked for each in ids for one in held):
+                rows.append({"dataset": dataset, "version": version})
+        return rows
+
+    _WITHDRAWAL_READS: ClassVar[Mapping[str, Callable[..., list[Mapping[str, object]]]]] = {
+        "WITH RECURSIVE root(frame_dataset, frame_version, dataset, version)": _recipe_roots,
+        "SELECT dataset, version FROM unnest(%s::text[], %s::text[]) AS": _without_inputs,
+        "SELECT version_id FROM datasets.withdrawal WHERE version_id = ANY(%s)": _withdrawn_versions,
+        "WITH frame AS (": _revoked_pairs,
+    }
 
 
 class FakeVersionRecordDatasetStore:
