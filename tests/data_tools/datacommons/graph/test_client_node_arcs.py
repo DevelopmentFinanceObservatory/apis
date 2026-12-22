@@ -511,6 +511,8 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
         {"arcs": ""},
         {"arcs": []},
         {"arcs": False},
+        {"arcs": {"name": []}},
+        {"arcs": {"name": {"nodes": None}}},
     ],
     ids=[
         "node-string",
@@ -523,6 +525,8 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
         "arcs-empty-string",
         "arcs-empty-list",
         "arcs-false",
+        "arc-list",
+        "nodes-null",
     ],
 )
 def test_exists_batch_rejects_malformed_singleton_arc_evidence(

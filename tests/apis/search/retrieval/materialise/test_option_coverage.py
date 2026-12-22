@@ -35,6 +35,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -976,19 +977,27 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
         )
 
 
-def test_real_materialise_transport_failure_degrades_through_the_real_translation(monkeypatch):
-    """A real `GraphReadError` becomes a coverage warning through the bridge."""
-    from dfo_data_tools.datacommons.graph.errors import GraphReadError
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (GraphReadError("simulated transport error"), "option_coverage_probe_failed"),
+        (GraphDeadlineExceededError("late"), "option_coverage_timed_out"),
+    ],
+    ids=["failed", "late"],
+)
+def test_a_lost_materialise_read_degrades_through_the_real_translation(error, code):
+    """A graph read's error becomes a coverage warning through the bridge, and a crossed
+    deadline is stated as one."""
     from search.engine.region.option_coverage import _maybe_enrich_slot_options
 
     class _RaisingGraphReader(FakeGraphReader):
         def observation_facets_batch(self, *, stat_var, entities, deadline: float | None = None):
-            raise GraphReadError("simulated transport error")
+            raise error
 
         def observation_facets_batch_many(
             self, *, stat_vars, entities, needs_dates: bool = False, deadline: float | None = None
         ):
-            raise GraphReadError("simulated transport error")
+            raise error
 
     enriched, warn = _maybe_enrich_slot_options(
         _gender_shape(),
@@ -1004,7 +1013,7 @@ def test_real_materialise_transport_failure_degrades_through_the_real_translatio
     )
     assert all(o.coverage is None for so in enriched for o in so.options)
     assert warn is not None
-    assert warn.code == "option_coverage_probe_failed"
+    assert warn.code == code
 
 
 def test_an_option_with_no_point_in_the_window_shows_no_data() -> None:
