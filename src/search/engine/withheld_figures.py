@@ -24,12 +24,13 @@ A part whose rebuilding fails goes out as one that states its definition alone (
 and the failure is logged at ERROR, so a fault here costs a part its words and not the request.
 
 `/api` answers pass through `withholding`, streamed and buffered alike. `/v2` calls `withhold`
-on the resolution it projects.
+on the resolution it projects. The two options routes, which list the options of a dataset with no
+answer beside them, call `withhold_options`.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from typing import Final, Protocol
@@ -52,8 +53,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.observations import SpecObservations, omitted_observations
+from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import MembersNotStated
 from dfo_apis.search.models.spec.spec import ResolvedSpec, Spec
+from dfo_apis.search.models.spec.spec_id import unrecorded_spec_id
 from dfo_apis.search.models.spec.trace import ResolutionTrace
 from dfo_apis.search.models.terms.grammar import (
     BindingUnbound,
@@ -62,6 +65,7 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     SlotValue,
 )
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import ResolvedStatVars, SentenceFacts
 from dfo_apis.search.models.terms.vocab import ObservationsOmissionReason
 from dfo_apis.search.render.heading import (
@@ -94,7 +98,7 @@ from search.engine.withheld_fields import (
     without_data,
     without_others,
 )
-from search.engine.withheld_options import MENU_EVENTS, Picks
+from search.engine.withheld_options import MENU_EVENTS, OptionAxis, Picks, states_figures
 
 _MESSAGES: Final[Mapping[ObservationsOmissionReason, str]] = {
     OBSERVATIONS_WITHDRAWN: (
@@ -114,6 +118,14 @@ _OPTIONS_FAULT: Final = (
     "our side."
 )
 """What a part says whose options' datasets could not be told."""
+
+_LIST_WITHDRAWN: Final = (
+    "The published figures of this dataset are withdrawn, so this list shows none of them."
+)
+_LIST_FAULT: Final = (
+    "Some options are shown without their rows and years because of a fault on our side."
+)
+"""The two texts of a list of options, which has no answer beside it."""
 
 
 class WithdrawnReader(Protocol):
@@ -429,9 +441,9 @@ def withhold_part(
     return replace(held, shown=held.shown.model_copy(update={"warnings": warnings}))
 
 
-def _options_fault() -> Warning:
+def _options_fault(message: str = _OPTIONS_FAULT) -> Warning:
     """The warning that names no dataset, since the part's own figures are not left out."""
-    return _omission_warning(WITHDRAWAL_CHECK_FAILED, None, _OPTIONS_FAULT)
+    return _omission_warning(WITHDRAWAL_CHECK_FAILED, None, message)
 
 
 def _without_total_years(part: Part, withdrawn: frozenset[str] | None, picks: Picks) -> Part:
@@ -605,6 +617,65 @@ def _clean_warnings(parts: Sequence[Part], withheld: frozenset[int]) -> list[War
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class WithheldOptions:
+    """The options of one axis of a dataset as they may be shown. `own` says whether the
+    dataset's own figures are left out, and `warnings` why any are."""
+
+    options: list[SlotOption]
+    own: bool = False
+    warnings: list[Warning] = field(default_factory=list)
+
+
+def withhold_options(
+    options: Sequence[SlotOption],
+    axis: OptionAxis | None,
+    *,
+    edited: Callable[[], BaseIdentity],
+    withdrawn: frozenset[str] | None,
+    dataset_id: str | None = None,
+) -> WithheldOptions:
+    """The `options` of `axis` of a dataset, listed without an answer, as an answer with that
+    dataset shows them. `edited` gives the identity a pick of one of them edits. One it cannot
+    give leaves every figure out as a fault does.
+
+    An option whose pick reads a dataset of `withdrawn` has no row count and no years, and so
+    has every option while the dataset itself is withdrawn or `withdrawn` is None. The dataset
+    is withdrawn under `dataset_id`, the id it was asked for by, or under the id that identity
+    mints. A caller that lists the dataset's own figures, and no options, gives no `axis`. Options
+    that state no figure pass unchanged, with no warning."""
+    if withdrawn == frozenset() or (axis is not None and not any(map(states_figures, options))):
+        return WithheldOptions(list(options))
+
+    with Picks() as picks:
+        bare = picks.shown_options(options, axis or ("slot", ""), "", None)
+        identity = minted = None
+        try:
+            identity = edited()
+            minted = unrecorded_spec_id(identity)
+        except Exception as exc:
+            log_failure(exc, "options_without_figures", options=len(options))
+        spec_id = dataset_id or minted
+        reason = (
+            WITHDRAWAL_CHECK_FAILED
+            if withdrawn is None
+            else OBSERVATIONS_WITHDRAWN
+            if not withdrawn.isdisjoint({dataset_id, minted} - {None})
+            else None
+        )
+        if reason is not None:
+            message = _LIST_WITHDRAWN if reason == OBSERVATIONS_WITHDRAWN else None
+            return WithheldOptions(bare, True, [_omission_warning(reason, spec_id, message)])
+        fault = _options_fault(_LIST_FAULT)
+        if identity is None or minted is None or spec_id is None:
+            return WithheldOptions(bare, True, [fault])
+        if axis is None:
+            return WithheldOptions(list(options))
+        picks.learn(spec_id, identity)
+        shown = picks.shown_options(options, axis, spec_id, withdrawn)
+        return WithheldOptions(shown, False, [fault] if picks.faulted() else [])
+
+
 def _sentences(response: ResolveResponse) -> list[SentenceEvent]:
     """The sentence events of `response`, and none when they cannot be built."""
     try:
@@ -728,10 +799,13 @@ async def withholding(
 
 
 __all__ = [
+    "OptionAxis",
     "WithdrawnReader",
     "Withheld",
+    "WithheldOptions",
     "withheld_observations",
     "withhold",
+    "withhold_options",
     "withhold_part",
     "withholding",
 ]

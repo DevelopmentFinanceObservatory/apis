@@ -1023,6 +1023,18 @@
    "why": "The capability version is the hash of the response schema, which has the omission reason `observations_withdrawn`."
   },
   {
+   "pointer": "/replay/search/options-untied-share-destination/0/headers/cache-control",
+   "base": "<absent>",
+   "head": "no-store",
+   "why": "A list of options leaves out the figures of withdrawn data, as an answer does. A cache would keep figures past a takedown, so every list that is checked says `no-store`."
+  },
+  {
+   "pointer": "/replay/search/options-untied-share-destination/1/headers/cache-control",
+   "base": "<absent>",
+   "head": "no-store",
+   "why": "A list of options leaves out the figures of withdrawn data, as an answer does. A cache would keep figures past a takedown, so every list that is checked says `no-store`."
+  },
+  {
    "pointer": "/replay/search/resolve-empty-body/0/body/capability_version",
    "base": "cap_a6ad8cf67663bd15",
    "head": "cap_374d1998a403b7bc",

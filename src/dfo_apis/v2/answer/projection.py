@@ -1438,6 +1438,12 @@ def _warnings(items: Iterable[Mapping[str, Any]] | None, spec_id: str | None) ->
     ]
 
 
+def dataset_warnings(items: Iterable[Mapping[str, Any]], dataset_id: str) -> list[dict]:
+    """The engine warnings `items` of a list served for the dataset `dataset_id`, as an answer
+    states them."""
+    return _warnings(items, dataset_id)
+
+
 def _severity(code: str) -> str:
     return contract.document()["x-warning-codes"][code]["severity"]
 
