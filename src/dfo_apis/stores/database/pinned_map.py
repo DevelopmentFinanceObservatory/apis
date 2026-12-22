@@ -156,29 +156,39 @@ def version_references(tx: Transaction, version_ids: Sequence[str]) -> set[Versi
     (`pinned_version_under`), and each v1 version that groups or cuts such a pair
     (`version_record.base_content_version`), whose own pair has no row in the map. A pair is also
     named under every posted id bound to its dataset (`datasets.spec_alias`)."""
-    if not version_ids:
-        return set()
+    return set().union(*references_by_version(tx, version_ids).values())
+
+
+def references_by_version(
+    tx: Transaction, version_ids: Sequence[str]
+) -> dict[str, set[VersionReference]]:
+    """The references of each of the v2 `version_ids`, as `version_references` reads them."""
+    found: dict[str, set[VersionReference]] = {version: {version} for version in version_ids}
+    if not found:
+        return found
     rows = tx.fetch_all(
         """
         WITH mapped AS (
-            SELECT old_dataset, dataset_id, old_version FROM datasets.pinned_version_map
-            WHERE new_version = ANY(%s)
+            SELECT new_version, old_dataset, dataset_id, old_version
+            FROM datasets.pinned_version_map WHERE new_version = ANY(%s)
         ), pair AS (
-            SELECT old_dataset AS dataset, old_version AS version FROM mapped
-            UNION SELECT dataset_id, old_version FROM mapped
-            UNION SELECT r.subject_id, r.content_version
+            SELECT new_version, old_dataset AS dataset, old_version AS version FROM mapped
+            UNION SELECT new_version, dataset_id, old_version FROM mapped
+            UNION SELECT m.new_version, r.subject_id, r.content_version
             FROM mapped m JOIN datasets.version_record r
                 ON r.subject_id = m.old_dataset AND r.base_content_version = m.old_version
         )
-        SELECT dataset, version FROM pair
-        UNION SELECT a.posted_spec_id, p.version
+        SELECT new_version, dataset, version FROM pair
+        UNION SELECT p.new_version, a.posted_spec_id, p.version
         FROM pair p JOIN datasets.spec_alias a ON a.served_spec_id = p.dataset
         """,
         (list(version_ids),),
     )
-    return set(version_ids) | {
-        (cast(str, row["dataset"]), cast(str, row["version"])) for row in rows
-    }
+    for row in rows:
+        found[cast(str, row["new_version"])].add(
+            (cast(str, row["dataset"]), cast(str, row["version"]))
+        )
+    return found
 
 
 def withdrawn_references(

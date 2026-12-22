@@ -48,7 +48,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _HTTP_TIMEOUT_S = 30.0
-_PAGE_LATENCY_S = 0.02
+_PAGE_LATENCY_S = 0.4
 
 
 @dataclass(frozen=True)
@@ -126,15 +126,16 @@ def _assert_bounded(sent: list[_Sent], *, started: float, bound: float) -> None:
 
 
 def test_a_paginated_reverse_query_sends_no_page_past_the_walks_bound(live_graph, transport):
-    """A 5 ms bound against pages that each take 20 ms: the first page carries a timeout
-    within the bound and no later page is sent, so the walk settles nothing."""
-    shape = debt_shape(TOTAL_GUARANTEED)
+    """A 200 ms bound against pages that each take 400 ms: the first page carries a timeout
+    within the bound and no later page is sent, so the walk settles nothing. A walk over the
+    double comes first, since the first walk of a process loads the group wordings, which can
+    outlast the bound."""
+    query = shape_query(debt_shape(TOTAL_GUARANTEED), [], ["destination"])
+    RoleClassWalks(_walk_reader()).family(query, (), deadline=time.monotonic() + 30.0)
     started = time.monotonic()
-    bound = started + 0.005
+    bound = started + 0.2
 
-    resolved = RoleClassWalks(live_graph).family(
-        shape_query(shape, [], ["destination"]), (), deadline=bound
-    )
+    resolved = RoleClassWalks(live_graph).family(query, (), deadline=bound)
 
     assert resolved.authority is MembershipAuthority.FAILED
     assert len(transport.sent) == 1
