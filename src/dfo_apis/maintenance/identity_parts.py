@@ -59,7 +59,8 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
 - `other_ids`: how many name anything else that is no `spec_` or `ops_` id, such as a damaged id.
   The collector writes no line and no value for either, since the value can be any text. The
   assembler refuses the snapshot until the operator accepts each source's count.
-- `absent`: each source whose table is gone, with the evidence. Its count is 0.
+- `absent`: each source whose table is gone, with the evidence. Its count is 0. `ai` states
+  `plan_rewrite_backup.row` so, where no rewrite made that table.
 - `identity_v2` and `rendered`: the number of those lines. The part of another store leaves both
   out.
 - `schemas`: every schema of the service's databases that has a table or a view, except
@@ -78,8 +79,8 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   - `ungranted`: the collector's role cannot read it, and the `reason` says what it holds. Either
     `has_column_privilege` is false for its `SELECT` or `has_schema_privilege` is false for its
     schema's `USAGE`. It is not searched. A column the role can read is never one of these. The
-    assembler knows the four of `UNGRANTED`, and refuses any other until the operator accepts it
-    by name.
+    assembler knows those of `UNGRANTED`, and refuses any other until the operator accepts it by
+    name.
   - `type`: its type cannot hold an id (`cannot_hold_id`), and is stated as the `reason`.
 - `text_ids`: for each `read` and each `unread` column, the ids `ID_IN_TEXT` finds in the text of
   the whole value: object keys, list items, nested strings and longer names such as
@@ -87,8 +88,22 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   `unextracted` lists the ids no line of the part names. Bytes are searched as the text they
   hold, in an array or a domain too. `SET LOCAL bytea_output = 'escape'` makes `::text` print any
   of them so. Compressed or encoded bytes are decoded first.
-- `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` then
-  leaves out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
+- `unextracted_versions`: each version the text of a searched column holds and no line names, in
+  the same search as the ids (`IN_TEXT`). It is required, and empty when there is none. A version
+  that follows its id in a link or a key is listed as `<id>@<version>`, unless a line has that id
+  with that version. Any other is listed alone, unless a line has that version. The assembler
+  refuses each one until a line of another part names it or the operator accepts it by value.
+- `definitions_withheld`: the ids whose definition the collector left out, each once, because the
+  document could hold something other than an identity. It is required, and empty when there is
+  none. The assembler lists them, and apart from them those no part defines.
+- `usage_log`: the ids and versions of the website's `event.props`, which records what an answer
+  showed and which nothing opens a dataset from. `references` counts the ids in its text, repeats
+  included, and `ids` and `versions` list those no line names. The column's own `unextracted` is
+  then empty, and its versions are not in `unextracted_versions`. The assembler reports them and
+  does not stop. An id that another column holds unnamed is in that column's `unextracted` too,
+  and stops it. The part of another store with this member is refused.
+- `cached_ids`: the same for the rows of a cache that expires (`CachedIds`), which `text_ids` and
+  `unextracted_versions` then leave out. The apis part alone has it, for `CACHED_COLUMNS`, and a part of another store with
   it is refused. An id found there and nowhere else
   does not stop the assembler, which counts it.
 - `objects`: for each bucket prefix, the objects `listed` and those `gone` before their read.
@@ -98,8 +113,8 @@ The last line is the trailer (`Trailer`), so a part cut short has none and is re
   databases and its interval says how far from them.
 
 The text search finds an id, not a reference. A pair stored under a key the extraction does not
-read shows only when no other line names its id. The id is rehearsed either way, and the version
-beside it is not.
+read shows by its id when no line names that, and by its version when no line has that. It does
+not show when the version stands apart from its id and another line has the same version.
 
 A part has no conversation text, title, account id, email, address, session, token or key hash.
 A line with a member its model does not name is refused. The members inside `definition` are not
@@ -110,6 +125,7 @@ line name an id, a column and a count, and quote no other stored value.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -165,6 +181,7 @@ SOURCES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "turn_cursors.inputs",
             "turn_cursors.state",
             "turn_cursors.error",
+            "plan_rewrite_backup.row",
         ),
         "website": ("share_ref", "conversation.data", "share.data"),
     }
@@ -178,10 +195,34 @@ OPTION_NAMES = ("columns", "groupby", "party_totals", "without_party_totals")
 """The rendering options a reference keeps: those that change what a frame's rows or columns are.
 A file's format and layout do not, so a reference made with them alone has no options."""
 
-ID_IN_TEXT = r"(spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})(?![0-9a-f])"
+_ID = "spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64}"
+_VERSION = "cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64}"
+_END = "(?![0-9a-f])"
+
+ID_IN_TEXT = f"({_ID}){_END}"
 """An id anywhere in a text, in the syntax Python and Postgres share. It has no condition on what
 comes before, so `source_spec_<hex>` and an id after an escaped newline match. A word that ends
 in `ops_` and six hex digits matches too, and an operator accepts it by name."""
+
+IN_TEXT = (
+    f"(?:{_ID}){_END}"
+    f"(?:(?:/versions/|[/@:,|]|[?&](?:v|version|content_version)=)(?:{_VERSION}){_END})?"
+    f"|(?:{_VERSION}){_END}"
+)
+"""An id, an id and the version that follows it, or a version alone, in the same syntax
+(`split_match`). It finds every id `ID_IN_TEXT` finds. It has no capturing group, since Postgres
+takes five times as long to fill three."""
+
+_ID_OR_VERSION = re.compile(f"{_ID}|{_VERSION}")
+
+
+def split_match(match: str) -> tuple[str | None, str | None]:
+    """The id and the version of a match of `IN_TEXT`."""
+    found = _ID_OR_VERSION.findall(match)
+    if not found[0].startswith(("spec_", "ops_")):
+        return None, found[0]
+    return found[0], found[1] if len(found) > 1 else None
+
 
 _IDLESS_TYPES = frozenset(
     {
@@ -208,16 +249,21 @@ def cannot_hold_id(type_name: str) -> bool:
     return type_name.removesuffix("[]") in _IDLESS_TYPES
 
 
-UNGRANTED = frozenset(
+UNGRANTED: Mapping[str, frozenset[str]] = MappingProxyType(
     {
-        "datasets.dataset_store_schema_migrations.version",
-        "datasets.dataset_store_schema_migrations.content_sha256",
-        "presentation.presentation_store_schema_migrations.version",
-        "presentation.presentation_store_schema_migrations.content_sha256",
+        "apis": frozenset(
+            {
+                "datasets.dataset_store_schema_migrations.version",
+                "datasets.dataset_store_schema_migrations.content_sha256",
+                "presentation.presentation_store_schema_migrations.version",
+                "presentation.presentation_store_schema_migrations.content_sha256",
+            }
+        ),
+        "website": frozenset({"public.__drizzle_migrations.hash"}),
     }
 )
-"""The columns of the apis databases that its runtime role can lack a grant on. They hold the names
-and checksums of migration files."""
+"""The columns, by store, that a collector's role can lack a grant on. They hold the names and
+checksums of migration files."""
 
 CACHED_COLUMNS = ("datasets.memo.payload", "datasets.memo.datasets")
 """The columns that hold a cached answer and the ids it names. A row expires 168 hours after it is
@@ -253,13 +299,18 @@ EXAMPLE = """\
 "public.conversation.title":{"found":0,"occurrences":0},\
 "public.share.data":{"found":1,"occurrences":1},\
 "public.share.write_token_sha256":{"found":0,"occurrences":0}},\
+"unextracted_versions":["spec_33333333333333333333333333333333@\
+cv_77777777777777777777777777777777"],"definitions_withheld":[],\
 "schemas":["public"],"objects":{},"read_at":{"website":["2026-01-05T09:00:00Z","2026-01-05T09:00:04Z"]}}
 """
 """A part of the website's store, with a few of its columns: three references, one row of
-`conversation.data` that names a retired collection, and one id its text holds under a key the
-extraction does not read. The collectors of `ai` and the website write this form."""
+`conversation.data` that names a retired collection, one id its text holds under a key the
+extraction does not read, and one version in a link of its text. The collectors of `ai` and the website write this form."""
 
 type SpecId = Annotated[str, Field(pattern=VERSION_ID_PATTERN)]
+type VersionInText = Annotated[str, Field(pattern=f"^(({_ID})@)?[a-z]+_[0-9a-f]{{6,64}}$")]
+"""A version found in a text, after its id and an `@` where the text gives it. The form of the
+version is open, since a store can write one this module does not know."""
 
 
 def _known_options(options: dict[str, Any]) -> dict[str, Any]:
@@ -356,19 +407,29 @@ class TextIds(_Line):
 
 
 class CachedIds(_Line):
-    """The ids found in one column of the rows of a cache, those no line names, and when the last
-    of the rows holding one of those expires."""
+    """The ids found in one column of the rows of a cache, the ids and versions no line names, and
+    when the last of the rows holding one of those expires."""
 
     found: int = Field(ge=0)
     occurrences: int = Field(ge=0)
     unextracted: tuple[SpecId, ...] = ()
+    unextracted_versions: tuple[VersionInText, ...] = ()
     latest_expiry: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def _dated(self) -> Self:
-        if bool(self.unextracted) != (self.latest_expiry is not None):
-            raise ValueError("ids no line names have an expiry, and no others do")
+        unnamed = self.unextracted or self.unextracted_versions
+        if bool(unnamed) != (self.latest_expiry is not None):
+            raise ValueError("ids and versions no line names have an expiry, and no others do")
         return self
+
+
+class UsageLog(_Line):
+    """The ids of a usage log, which nothing opens a dataset from."""
+
+    references: int = Field(ge=0)
+    ids: tuple[SpecId, ...]
+    versions: tuple[VersionInText, ...] = ()
 
 
 class Objects(_Line):
@@ -390,6 +451,9 @@ class Trailer(_Line):
     schemas: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
     columns: dict[str, Column]
     text_ids: dict[str, TextIds]
+    unextracted_versions: tuple[VersionInText, ...]
+    definitions_withheld: tuple[SpecId, ...]
+    usage_log: dict[Literal["event.props"], UsageLog] = Field(default_factory=dict)
     cached_ids: dict[str, CachedIds] = Field(default_factory=dict)
     objects: dict[str, Objects] = Field(default_factory=dict)
     read_at: dict[str, tuple[AwareDatetime, AwareDatetime]]
@@ -534,6 +598,8 @@ def _check_columns(part: Part, *, name: str) -> None:
         raise PartRefused(
             f"{name} must state the columns of exactly the schemas it lists: {sorted(differing)}"
         )
+    if trailer.usage_log and part.header.store != "website":
+        raise PartRefused(f"{name} states a usage log, which the website's part alone has")
     if trailer.cached_ids and part.header.store != "apis":
         raise PartRefused(f"{name} states cached ids, which the apis part alone has")
     if foreign := trailer.cached_ids.keys() - set(CACHED_COLUMNS):
@@ -559,6 +625,7 @@ __all__ = [
     "COLLECTION_ID_PATTERN",
     "EXAMPLE",
     "ID_IN_TEXT",
+    "IN_TEXT",
     "OPTION_NAMES",
     "PART_VERSION",
     "REQUIRED_SOURCES",
@@ -576,8 +643,10 @@ __all__ = [
     "RenderedLine",
     "TextIds",
     "Trailer",
+    "UsageLog",
     "cannot_hold_id",
     "encode",
     "options_of",
     "read_part",
+    "split_match",
 ]

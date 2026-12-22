@@ -131,7 +131,9 @@ def test_no_statement_names_a_personal_column_and_each_database_is_read_in_one_s
     for store in (datasets, presentation):
         assert "REPEATABLE READ, READ ONLY" in store.statements[0]
         assert "statement_timeout" in store.statements[1]
-        for sql in store.statements[2:]:
+        # `id` is a share's address, and here a version's.
+        versions = "SELECT id FROM datasets.v2_version"
+        for sql in (sql for sql in store.statements[2:] if not sql.endswith(versions)):
             # A selected column is a bare word: string literals hold JSON keys, and an alias
             # follows AS. A search returns the ids it matches and no other text.
             bare = re.sub(_SEARCHED, "", sql)
@@ -173,6 +175,8 @@ def test_bucket_records_of_every_layout_are_read_and_an_expired_object_is_not_co
     assert options == [None, None, *[{"groupby": {"by": ["time_period"]}}] * 2]
     assert part.trailer.text_ids["ai_bucket.mints/"].unextracted == (_NESTED,)
     assert part.trailer.text_ids["ai_bucket.frames/"].unextracted == (_OTHER,)
+    # Each other pair of the records is a line.
+    assert part.trailer.unextracted_versions == (f"{_OTHER}@{_CV}",)
 
 
 @pytest.mark.parametrize("data", [b"not json", b"[]", b'{"dataset":{}}'])

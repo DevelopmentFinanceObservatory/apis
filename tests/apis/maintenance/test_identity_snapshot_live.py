@@ -60,6 +60,8 @@ _ONLY_CACHED, _IN_DEFINITION = "spec_" + "7" * 32, "spec_" + "8" * 32
 _OPS = "ops_" + "5" * 12
 _CV, _FRAME, _OCV = "cv_" + "a" * 32, "cv_" + "b" * 32, "ocv_" + "c" * 12
 _DERIVED, _UNRECORDED = "cv_" + "d" * 32, "cv_" + "e" * 32
+_LINKED, _ALONE = "cv_" + "1" * 32, "ocv_" + "2" * 12
+_CV_V2, _CV_CACHED = "cv_" + "3" * 32, "cv_" + "4" * 32
 _DIGEST = "sha256:" + "f" * 64
 _GROUPBY = {"by": ["time_period"], "op": "sum"}
 _PAIR = {"spec_id": _OLD, "content_version": _CV}
@@ -119,11 +121,29 @@ def _fill_datasets(store: LiveDatasetStore) -> None:
             (
                 b"\xff\x00" + _ONLY_CACHED.encode(),
                 [_ONLY_CACHED, _OLD],
-                _ONLY_CACHED.encode(),
+                f"{_ONLY_CACHED}/{_CV_CACHED}".encode(),
             ),
         )
+        tx.execute(
+            "INSERT INTO datasets.v2_dataset (dataset_id, identity_version) VALUES (%s, '2')",
+            (_V2,),
+        )
+        tx.execute(
+            "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+            "release_read_at, facts, files) VALUES (%s, %s, now(), now(), 'r', now(), '{}', '{}')",
+            (_CV_V2, _V2),
+        )
         for subject, version, base, body in (
-            (_OLD, _CV, None, {"other": f"source_{_ONLY_IN_TEXT}"}),
+            (
+                _OLD,
+                _CV,
+                None,
+                {
+                    "other": f"source_{_ONLY_IN_TEXT}",
+                    # A line names the first pair, and the id of the second with other versions.
+                    "links": f"/{_OLD}/{_CV} /{_OLD}/{_LINKED} {_ALONE} {_CV_V2}",
+                },
+            ),
             (_OLD, _DERIVED, _CV, {}),
             (_OLD, _UNRECORDED, _CV, {}),
             (_V2, _CV, None, {}),
@@ -316,6 +336,9 @@ def test_the_part_lists_every_reference_and_no_private_text(
         "datasets.memo.payload": (_ONLY_CACHED,),
         "datasets.memo.datasets": (_ONLY_CACHED,),
     }
+    assert part.trailer.unextracted_versions == (_ALONE, f"{_OLD}@{_LINKED}")
+    assert part.trailer.definitions_withheld == ()
+    assert cached["datasets.memo.payload"].unextracted_versions == (f"{_ONLY_CACHED}@{_CV_CACHED}",)
     assert cached["datasets.memo.payload"].occurrences == 2
     assert cached["datasets.memo.payload"].latest_expiry == datetime(2026, 1, 2, tzinfo=UTC)
 
@@ -357,7 +380,7 @@ def test_every_declared_column_exists_and_anything_undeclared_stops_the_run(
         # With a grant, the column is searched as any other.
         _alter("GRANT SELECT ON datasets.dataset_store_schema_migrations TO PUBLIC")
         assert not {name for name in _ungranted(collect()) if name.startswith("datasets.")}
-    assert _ungranted(trailer) <= UNGRANTED
+    assert _ungranted(trailer) <= UNGRANTED["apis"]
 
     _alter("ALTER TABLE datasets.version_record ADD COLUMN snapcol_new jsonb")
     with pytest.raises(CollectionRefused, match=r"\['datasets\.version_record\.snapcol_new'\]"):

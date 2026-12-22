@@ -20,8 +20,8 @@ The run accounts for every column of both databases (`_treatments`). It lists th
 database's catalogue, and each one is read by a source (`TableSource.columns`), named in `UNREAD`
 with a reason, or of a type that cannot hold an id. Any other column stops the run, and so does a
 table outside the `datasets` and `presentation` schemas. Every read and unread column is then
-searched whole for ids, inside the database, which returns the ids alone (`search_sql`). The run
-leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
+searched whole for ids and versions, inside the database, which returns those alone (`search_sql`).
+The run leaves out only a column of `identity_parts.UNGRANTED` that its role has no grant on. The ids of
 cached answers are counted apart (`identity_parts.CACHED_COLUMNS`).
 """
 
@@ -49,7 +49,7 @@ from dfo_apis.datasets.render.recorded_rendering import ordered_mintings, record
 from dfo_apis.maintenance.identity_parts import (
     CACHED_COLUMNS,
     COLLECTION_ID_PATTERN,
-    ID_IN_TEXT,
+    IN_TEXT,
     UNGRANTED,
     CachedIds,
     Column,
@@ -64,6 +64,7 @@ from dfo_apis.maintenance.identity_parts import (
     cannot_hold_id,
     encode,
     options_of,
+    split_match,
 )
 from dfo_apis.maintenance.references import references_out, storage_client, upload_references
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing
@@ -77,9 +78,9 @@ from dfo_data_tools.platform.publication.jobs import emit
 FETCH_ROWS = 200
 """The rows one `FETCH` of a cursor reads."""
 
-SEARCH_ROWS = 50
-"""The rows one `FETCH` searches as text. Postgres takes about 20 microseconds for each id it
-finds, so 50 rows with 8,000 ids each take some 10 seconds."""
+SEARCH_ROWS = 20
+"""The rows one `FETCH` searches as text. Postgres takes about 50 microseconds for each id it
+finds, so 20 rows with 8,000 ids each take some 8 seconds."""
 
 BUCKET_READS = 16
 """The bucket objects read at a time."""
@@ -584,19 +585,28 @@ class RecordObjects(Protocol):
 
 @dataclass
 class _Found:
-    """The ids one column's text holds."""
+    """The ids and versions one column's text holds."""
 
     ids: set[str] = field(default_factory=set)
     occurrences: int = 0
-
+    versions: set[str] = field(default_factory=set)
+    """Each version, as `<id>@<version>` where it follows its id."""
     expires: dict[str, datetime] = field(default_factory=dict)
-    """When the last row holding each id expires, for the rows of a cache."""
+    """When the last row holding each id and version expires, for the rows of a cache."""
 
-    def add(self, ids: Sequence[str], *, expires: datetime | None = None) -> None:
-        self.ids.update(ids)
-        self.occurrences += len(ids)
-        if expires is not None:
-            self.expires |= {i: max(expires, self.expires.get(i, expires)) for i in ids}
+    def add(self, matches: Sequence[str], *, expires: datetime | None = None) -> None:
+        """Add matches of `IN_TEXT`."""
+        for match in matches:
+            spec_id, version = split_match(match)
+            named = [entry := "@".join(filter(None, (spec_id, version)))]
+            if version is not None:
+                self.versions.add(entry)
+            if spec_id is not None:
+                self.ids.add(spec_id)
+                self.occurrences += 1
+                named.append(spec_id)
+            if expires is not None:
+                self.expires |= {i: max(expires, self.expires.get(i, expires)) for i in named}
 
 
 @dataclass
@@ -609,7 +619,11 @@ class _Collected:
     other_ids: Counter[str] = field(default_factory=Counter)
     written: Counter[str] = field(default_factory=Counter)
     named: set[str] = field(default_factory=set)
+    """The ids lines name, the versions they name, and each id and version of one line as
+    `<id>@<version>`."""
     identity_v2: set[str] = field(default_factory=set)
+    v2_versions: set[str] = field(default_factory=set)
+    """The versions of identity version 2 datasets, which need no import."""
     rendered: int = 0
     schemas: set[str] = field(default_factory=set)
     columns: dict[str, Column] = field(default_factory=dict)
@@ -647,6 +661,9 @@ class _Collected:
         self.out.write(encode(line))
         self.written[source] += 1
         self.named.add(spec_id)
+        for version in (content_version, dataset_version):
+            if version is not None:
+                self.named |= {version, f"{spec_id}@{version}"}
 
     def note_v2(self, spec_id: str) -> None:
         if spec_id not in self.identity_v2:
@@ -662,6 +679,15 @@ class _Collected:
         started = datetime.now(UTC)
         yield
         self.read_at[store] = (started, datetime.now(UTC))
+
+    def unnamed_versions(self, found: _Found) -> list[str]:
+        """The versions of `found` that no line names, but for those of identity version 2."""
+        return sorted(
+            entry
+            for entry in found.versions - self.named
+            if entry.rpartition("@")[0] not in self.identity_v2
+            and entry.rpartition("@")[2] not in self.v2_versions
+        )
 
     def trailer(self) -> Trailer:
         accounted = self.named | self.identity_v2
@@ -682,12 +708,17 @@ class _Collected:
                 )
                 for column, found in self.found.items()
             },
+            unextracted_versions=tuple(
+                sorted({v for found in self.found.values() for v in self.unnamed_versions(found)})
+            ),
+            definitions_withheld=(),
             cached_ids={
                 column: CachedIds(
                     found=len(found.ids),
                     occurrences=found.occurrences,
-                    unextracted=tuple(left := sorted(found.ids - accounted)),
-                    latest_expiry=max((found.expires[i] for i in left), default=None),
+                    unextracted=tuple(ids := sorted(found.ids - accounted)),
+                    unextracted_versions=tuple(versions := self.unnamed_versions(found)),
+                    latest_expiry=max((found.expires[i] for i in ids + versions), default=None),
                 )
                 for column, found in self.cached.items()
             },
@@ -708,14 +739,14 @@ def _listed_sql(rows: str) -> str:
 
 
 def search_sql(table: str, columns: Sequence[str], *, also: Sequence[str] = ()) -> str:
-    """One row per row of `table`: for each of `columns`, the ids in the text of the whole value,
-    repeats included, as `c0`, `c1` and so on, then the columns `also` as they are. No other text
-    is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
+    """One row per row of `table`: for each of `columns`, the ids and versions in the text of the
+    whole value (`IN_TEXT`), repeats included, as `c0`, `c1` and so on,
+    then the columns `also` as they are. No other text is returned. `_snapshot` makes `::text` print the printable bytes of a `bytea` as they are,
     also inside an array, a domain or a row."""
     return (
         "SELECT "
         + ", ".join(
-            f"ARRAY(SELECT m[1] FROM regexp_matches(t.\"{name}\"::text, '{ID_IN_TEXT}', 'g') "
+            f"ARRAY(SELECT m[1] FROM regexp_matches(t.\"{name}\"::text, '{IN_TEXT}', 'g') "
             f"AS m) AS c{i}"
             for i, name in enumerate(columns)
         )
@@ -823,7 +854,7 @@ def _treatments(
             undeclared.append(name)
             continue
         if treated.searched and row["granted"] is not True:
-            if name not in UNGRANTED:
+            if name not in UNGRANTED["apis"]:
                 ungranted.append(name)
                 continue
             treated = Column(treatment="ungranted", reason=UNREAD[name])
@@ -869,7 +900,7 @@ def _collect_schema(
 
 
 def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequence[str]) -> None:
-    """Count the ids in the text of `columns`, those of cached answers apart."""
+    """Count the ids and versions in the text of `columns`, those of cached answers apart."""
     names = [f"{table}.{column}" for column in columns]
     found = [collected.found.setdefault(name, _Found()) for name in names]
     cached = [
@@ -880,11 +911,11 @@ def _search(tx: Transaction, collected: _Collected, table: str, columns: Sequenc
     for row in _stream(tx, search_sql(table, columns, also=also), rows=SEARCH_ROWS):
         expiring = row.get("kind") in _CACHED_KINDS
         for i, (kept, cache) in enumerate(zip(found, cached, strict=True)):
-            ids = cast("list[str]", row[f"c{i}"])
+            matches = cast("list[str]", row[f"c{i}"])
             if expiring and cache is not None:
-                cache.add(ids, expires=cast(datetime, row["expires_at"]))
+                cache.add(matches, expires=cast(datetime, row["expires_at"]))
             else:
-                kept.add(ids)
+                kept.add(matches)
 
 
 def _collect_rendered(tx: Transaction, collected: _Collected) -> None:
@@ -932,6 +963,8 @@ def collect_databases(
     with collected.timed("datasets"), _snapshot(datasets) as tx:
         for row in _stream(tx, _IDENTITY_V2_SQL, rows=FETCH_ROWS):
             collected.note_v2(cast(str, row["id"]))
+        for row in _stream(tx, "SELECT id FROM datasets.v2_version", rows=FETCH_ROWS):
+            collected.v2_versions.add(cast(str, row["id"]))
         _collect_schema(tx, collected, "datasets", DATASETS_SOURCES)
         _collect_rendered(tx, collected)
         collected.counts.update(dict.fromkeys(ABSENT, 0))
@@ -940,7 +973,7 @@ def collect_databases(
 _VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
 _COLLECTION_ID = re.compile(COLLECTION_ID_PATTERN)
-_ID_IN_TEXT = re.compile(ID_IN_TEXT)
+_IN_TEXT = re.compile(IN_TEXT)
 _NAMED_IN_RECORD = re.compile(rb'"spec_id"\s*:\s*"')
 
 
@@ -999,7 +1032,7 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
                     gone += 1
                     continue
                 record = _record(name, data)
-                found.add(_ID_IN_TEXT.findall(data.decode(errors="replace")))
+                found.add(_IN_TEXT.findall(data.decode(errors="replace")))
                 members += len(_NAMED_IN_RECORD.findall(data))
                 options: Options = None
                 pairs: Iterable[Mapping[str, object]] = _pairs(record)
@@ -1023,7 +1056,7 @@ def collect_records(collected: _Collected, objects: RecordObjects) -> None:
         collected.objects[_FRAMES] = Objects(listed=len(frames), gone=0)
         found = collected.found.setdefault(f"ai_bucket.{_FRAMES}", _Found())
         for name in frames:
-            found.add(_ID_IN_TEXT.findall(name))
+            found.add(_IN_TEXT.findall(name))
 
 
 def _read(objects: RecordObjects, name: str) -> bytes | None:
@@ -1089,7 +1122,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     """Write the part to the new local file or new `gs://` object `out`. The part is written to a
     scratch file first, so a failed run leaves nothing at `out`. It writes one
     `datasets_identity_references_collected` line with the counts, a `WARNING` when a column's
-    text holds an id no line names or a row's id is damaged, and exits 0. Any failure exits 1 with one
+    text holds an id or a version no line names or a row's id is damaged, and exits 0. Any failure exits 1 with one
     `datasets_maintenance_failed` line. Once the run reads, an error of the database or a parser
     can quote a stored value, so the line has the message of a
     `CollectionRefused` or a failed connection alone, and the SQLSTATE."""
@@ -1152,7 +1185,11 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
     emit(
         "datasets_identity_references_collected",
         sys.stderr,
-        severity="WARNING" if unextracted or trailer.other_ids else "INFO",
+        severity=(
+            "WARNING"
+            if unextracted or trailer.unextracted_versions or trailer.other_ids
+            else "INFO"
+        ),
         release=release,
         counts=trailer.counts,
         collections=trailer.collections,
@@ -1160,6 +1197,7 @@ def collect_identity_references_command(*, ai_bucket: str, out: str) -> int:
         objects={prefix: stated.model_dump() for prefix, stated in trailer.objects.items()},
         identity_v2=trailer.identity_v2,
         unextracted=unextracted,
+        unextracted_versions=len(trailer.unextracted_versions),
         cached_unextracted={
             column: len(ids.unextracted) for column, ids in trailer.cached_ids.items()
         },

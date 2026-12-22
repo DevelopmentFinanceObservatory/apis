@@ -21,9 +21,13 @@ whatever rewrites stored pairs must not treat the listed ones as plain. The snap
 versions. The summary also lists each id that gets no mapping because every reference to it is
 grouped, cut or of unknown options (`no_bare_reference`).
 
-An id that no reference names and that only cached answers hold does not stop the run. The answers
-expire within 168 hours, and the summary gives the count, the ids and the latest expiry
-(`cached_only`).
+An id or a version that no reference names and that only cached answers hold does not stop the run.
+The answers expire within 168 hours, and the summary gives the count, the ids, the versions and the
+latest expiry (`cached_only`). The website's usage log does not stop it either, and the summary
+gives its counts, ids and versions (`usage_log`).
+
+The summary lists the ids whose definition a collector withheld, and apart from them those that no
+part defines (`definitions_withheld`). The rehearsal holds the latter.
 
 A reference to an id recorded at identity version 2 is left out, since it needs no import, and
 the inventory counts what is left. The summary printed at the end counts what was left out, the
@@ -39,9 +43,12 @@ The run refuses, writes nothing and exits 1 when:
 - a column's text holds an id that no reference of any part names. Find the key it is stored
   under, and extend that collector. `--accept-unextracted ID` passes one id that is no
   reference, such as an example in a text,
-- an accepted id is in no column's text, or a reference names it,
-- a column is `ungranted` and is none of `identity_parts.UNGRANTED`, which hold the names of
-  migration files. `--accept-ungranted STORE.COLUMN` passes one, named as the refusal names it,
+- a column's text holds a version that no reference of any part names. It is given as
+  `<id>@<version>` where the text has the id before it, and a reference names it only when it has
+  both. `--accept-unextracted-version VALUE` passes one, by the value the refusal gives,
+- an accepted id or version is in no column's text, or a reference names it,
+- a column is `ungranted` and is none of `identity_parts.UNGRANTED`, which hold the names and
+  checksums of migration files. `--accept-ungranted STORE.COLUMN` passes one, named as the refusal names it,
 - a row names something that is no `spec_`, `ops_` or `col_` id. A part holds no such value, since
   it can be any text, so `--accept-other-ids SOURCE=COUNT` passes the count of one source,
 - a reference is `options_unknown`. `--accept-options-unknown COUNT` passes exactly that many.
@@ -53,6 +60,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -72,9 +80,11 @@ from dfo_apis.maintenance.identity_parts import (
     ReferenceLine,
     read_part,
 )
+from dfo_data_tools.description.records.stored import VERSION_ID_PATTERN
 from scripts.identity_pilot import Reference, Snapshot
 
 TAXONOMY_DIRECTORY = Path(identity_runtime.__file__).with_name("taxonomy")
+_VERSION_ID = re.compile(VERSION_ID_PATTERN)
 _MINTING = ("groupby", "without_party_totals")
 """The options that make another dataset version."""
 _DEFINITION_SOURCES = ("spec_definition", "definition_row")
@@ -91,6 +101,7 @@ def assemble(
     working_taxonomy: dict[str, Any],
     aliases: dict[str, str],
     accept_unextracted: Collection[str] = (),
+    accept_unextracted_versions: Collection[str] = (),
     accept_other_ids: Mapping[str, int] | None = None,
     accept_options_unknown: int = 0,
     accept_ungranted: Collection[str] = (),
@@ -109,6 +120,13 @@ def assemble(
     identity_v2 = frozenset().union(*(part.identity_v2 for part in parts))
     named = {line.spec_id for line in lines} | identity_v2
     accepted = _check_unextracted(parts, named=named, accepted=accept_unextracted)
+    named_versions = _named_versions(lines)
+    accepted_versions = _check_versions(
+        parts,
+        named=named_versions,
+        identity_v2=identity_v2,
+        accepted=accept_unextracted_versions,
+    )
     not_searched = _check_ungranted(parts, accepted=accept_ungranted)
 
     other_ids = {
@@ -204,7 +222,20 @@ def assemble(
         "no_bare_reference": _no_bare_reference(references),
         "versions_dropped": sum(line.version_dropped is True for line in kept),
         "accepted_unextracted": accepted,
-        "cached_only": _cached_only(parts, known=named | accepted.keys()),
+        "accepted_unextracted_versions": accepted_versions,
+        "cached_only": _cached_only(
+            parts, known=named | accepted.keys() | named_versions | accepted_versions.keys()
+        ),
+        "usage_log": {
+            column: {
+                "references": usage.references,
+                "ids": sorted(set(usage.ids) - named),
+                "versions": sorted(set(usage.versions) - named_versions),
+            }
+            for part in parts
+            for column, usage in part.trailer.usage_log.items()
+        },
+        "definitions_withheld": _withheld(parts, definitions, identity_v2=identity_v2),
         "objects": {
             f"{part.header.store}.{prefix}": stated.model_dump()
             for part in parts
@@ -296,6 +327,47 @@ def _check_unextracted(
     return {spec_id: sorted(unnamed[spec_id]) for spec_id in sorted(unnamed)}
 
 
+def _named_versions(lines: Iterable[ReferenceLine]) -> set[str]:
+    """Each version a line names, alone and as `<id>@<version>`."""
+    return {
+        entry
+        for line in lines
+        for version in (line.content_version, line.dataset_version)
+        if version is not None
+        for entry in (version, f"{line.spec_id}@{version}")
+    }
+
+
+def _check_versions(
+    parts: Sequence[Part],
+    *,
+    named: Collection[str],
+    identity_v2: Collection[str],
+    accepted: Collection[str],
+) -> dict[str, list[str]]:
+    """The stores each accepted version was found in, by its entry."""
+    unnamed: dict[str, list[str]] = {}
+    for part in parts:
+        for entry in set(part.trailer.unextracted_versions) - set(named):
+            if entry.rpartition("@")[0] not in identity_v2:
+                unnamed.setdefault(entry, []).append(part.header.store)
+    if left := {entry: sorted(unnamed[entry]) for entry in sorted(unnamed.keys() - set(accepted))}:
+        raise PartRefused(f"text holds versions no reference names: {left}")
+    if unused := sorted(set(accepted) - unnamed.keys()):
+        raise PartRefused(f"accepted versions that are named, or in no column's text: {unused}")
+    return {entry: sorted(stores) for entry, stores in sorted(unnamed.items())}
+
+
+def _withheld(
+    parts: Sequence[Part], definitions: Collection[str], *, identity_v2: Collection[str]
+) -> dict[str, list[str]]:
+    """The version 1 ids whose definition a collector withheld, and those of them no part defines.
+    A collector withholds every identity version 2 definition, which needs no import."""
+    ids = {spec_id for part in parts for spec_id in part.trailer.definitions_withheld}
+    ids -= set(identity_v2)
+    return {"ids": sorted(ids), "undefined": sorted(ids - set(definitions))}
+
+
 def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dict[str, str]:
     """The reason of each column a collector's role could not read, as `store.column`."""
     reasons = {
@@ -304,7 +376,9 @@ def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dic
         for column, stated in part.trailer.columns.items()
         if stated.treatment == "ungranted"
     }
-    asked = reasons.keys() - {f"apis.{column}" for column in UNGRANTED}
+    asked = reasons.keys() - {
+        f"{store}.{column}" for store, columns in UNGRANTED.items() for column in columns
+    }
     if left := {column: reasons[column] for column in sorted(asked - set(accepted))}:
         raise PartRefused(f"columns the collector had no grant to read: {left}")
     if unused := sorted(set(accepted) - asked):
@@ -313,18 +387,22 @@ def _check_ungranted(parts: Sequence[Part], *, accepted: Collection[str]) -> dic
 
 
 def _cached_only(parts: Sequence[Part], *, known: Collection[str]) -> dict[str, Any]:
-    """The ids that cached answers alone hold, and when the last of the answers expires."""
+    """The ids and versions that cached answers alone hold, and when the last of the answers
+    expires."""
     held = [
         (ids.latest_expiry, left)
         for part in parts
         for ids in part.trailer.cached_ids.values()
-        if ids.latest_expiry is not None and (left := set(ids.unextracted) - set(known))
+        if ids.latest_expiry is not None
+        and (left := {*ids.unextracted, *ids.unextracted_versions} - set(known))
     ]
-    ids = sorted({spec_id for _, left in held for spec_id in left})
+    found = {entry for _, left in held for entry in left}
+    ids = sorted(entry for entry in found if _VERSION_ID.fullmatch(entry))
     latest = max((expiry for expiry, _ in held), default=None)
     return {
         "count": len(ids),
         "ids": ids,
+        "versions": sorted(found - set(ids)),
         "latest_expiry": None if latest is None else latest.isoformat(),
     }
 
@@ -358,6 +436,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         metavar="ID",
         help="an id found in a column's text that is no reference; repeat per id",
+    )
+    parser.add_argument(
+        "--accept-unextracted-version",
+        action="append",
+        default=[],
+        metavar="VALUE",
+        help="a version found in a column's text that is no reference, as the refusal gives it; "
+        "repeat per version",
     )
     parser.add_argument(
         "--accept-other-ids",
@@ -394,6 +480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             working_taxonomy=_packaged(working),
             aliases=_packaged("aliases.json"),
             accept_unextracted=args.accept_unextracted,
+            accept_unextracted_versions=args.accept_unextracted_version,
             accept_other_ids=dict(args.accept_other_ids),
             accept_options_unknown=args.accept_options_unknown,
             accept_ungranted=args.accept_ungranted,
