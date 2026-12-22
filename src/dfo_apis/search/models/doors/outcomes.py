@@ -528,13 +528,24 @@ class NoData(StrictModel):
             "under the `ROW_IDENTITY_CONTEXT` serialisation context"
         ),
     )
+    source_unsearched: SkipJsonSchema[bool] = Field(
+        default=False,
+        exclude=True,
+        description=(
+            "whether a search of another dataset that might have answered the part failed, "
+            "set and dumped as search_unfinished is"
+        ),
+    )
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
         # Left unannotated for the reason `PartSource._serialize` gives.
         data = handler(self)
-        if self.search_unfinished and info.context and info.context.get(ROW_IDENTITY):
-            data["search_unfinished"] = True
+        if info.context and info.context.get(ROW_IDENTITY):
+            if self.search_unfinished:
+                data["search_unfinished"] = True
+            if self.source_unsearched:
+                data["source_unsearched"] = True
         return data
 
     @model_validator(mode="after")

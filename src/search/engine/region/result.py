@@ -272,6 +272,9 @@ class RegionResult:
     # failure that may pass (`errors.may_answer_later`). `pipeline.resolve_variable`
     # answers such a part through `unfinished_search_result`.
     search_unfinished: bool = False
+    # Whether the part has no data and a later pass that could have answered it failed,
+    # whatever the failure, so no answer may say that no other dataset serves the part.
+    source_unsearched: bool = False
     # Whether a `timed_out` refusal rests on a data source that did not answer
     # (`source_unanswered_result`), which its sentence says. False on a part the request's
     # own time limit cut short.
@@ -742,11 +745,16 @@ def offers_next_step(region: RegionResult) -> bool:
     )
 
 
-def unfinished_search_result(region: RegionResult) -> RegionResult:
+def unfinished_search_result(region: RegionResult, *, later_years: bool = False) -> RegionResult:
     """The answer of a part whose `no_data` answer `region` an unfinished pass might have
     filled (`RegionResult.search_unfinished`). A refusal the reader can act on
-    (`offers_next_step`) stands with its reason and warnings, marked `degraded`, and any other answers `source_unanswered_result`."""
-    if offers_next_step(region):
+    (`offers_next_step`) stands with its reason and warnings, marked `degraded`, and any
+    other answers `source_unanswered_result`. `later_years` says that the unfinished pass
+    was over datasets that publish the years the matched series lacks. The series' other
+    years are then no reason for the refusal to stand, and one that stands still states
+    them."""
+    offered = dataclasses.replace(region, window_gap_fact=None) if later_years else region
+    if offers_next_step(offered):
         return dataclasses.replace(region, degraded=True)
     return source_unanswered_result(region)
 

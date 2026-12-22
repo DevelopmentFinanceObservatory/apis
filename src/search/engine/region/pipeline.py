@@ -565,11 +565,15 @@ async def resolve_variable(
                                 ),
                                 started=default_pass,
                             )
-                        if default_pass.unfinished and result.no_data_reason == "no_observations":
-                            # The later datasets publish the years our series lacks, so its
-                            # last year is no answer to offer in place of theirs.
+                        if default_pass.failed and result.status == "no_data":
+                            unfinished = (
+                                default_pass.unfinished
+                                and result.no_data_reason == "no_observations"
+                            )
                             result = dataclasses.replace(
-                                result, search_unfinished=True, window_gap_fact=None
+                                result,
+                                source_unsearched=True,
+                                search_unfinished=result.search_unfinished or unfinished,
                             )
                     finally:
                         if state.un_leg is not None:
@@ -579,7 +583,8 @@ async def resolve_variable(
                 # part states that its search did not finish. It is stated after the
                 # default-after-others pass, which reads our refusal and may answer the part.
                 if party_words_off and result.search_unfinished:
-                    refusal, result = result, unfinished_search_result(result)
+                    refusal = result
+                    result = unfinished_search_result(result, later_years=default_pass.unfinished)
                     if result.source_unanswered:
                         await cancel_trailing_tasks([refusal])
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
@@ -1007,12 +1012,13 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
 class _DefaultPassStarted:
     """Whether a reading of the part started the pass `_default_after_others` runs, which
     runs once per part whatever readings resolve it, whether the part's party reading
-    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it, and whether the
-    pass did not finish and may answer when the question is asked again
-    (`errors.may_answer_later`)."""
+    was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it, whether the
+    pass or its plan failed, or had no time to start, and whether such a pass may answer when
+    the question is asked again (`errors.may_answer_later`)."""
 
     started: bool = False
     party_withdrawn: bool = False
+    failed: bool = False
     unfinished: bool = False
 
 
@@ -1151,7 +1157,8 @@ async def _default_after_others(
     start, or that fails upstream (`_UPSTREAM_FAILURES`), leaves `result` standing with a cut or
     degraded read noted, so no cache stores the part. Where the pass may answer when the
     question is asked again (`errors.may_answer_later`), it marks `started` unfinished, and
-    `resolve_variable` answers the part as one whose search did not finish. The pass marks
+    `resolve_variable` answers the part as one whose search did not finish. Whatever stopped
+    it, the part is marked `RegionResult.source_unsearched`. The pass marks
     `started` once it starts, whatever its answer, so a later reading of the part runs none. A
     part whose party reading was withdrawn runs none (`_DefaultPassStarted.party_withdrawn`):
     the reading without party words would answer for every party of the later dataset, dropping
@@ -1168,6 +1175,7 @@ async def _default_after_others(
     except Exception as exc:
         logger.exception("the default-after-others plan of part %d failed", first.variable_index)
         note_lost_read("default-after-others pass", exc, cut=True)
+        started.failed = True
         return result
     if isinstance(plan, str):
         _log_default_after_others(first, result, outcome=f"skipped:{plan}")
@@ -1181,7 +1189,7 @@ async def _default_after_others(
         note_lost_read(
             "default-after-others pass", TimeoutError("no time left for the pass"), cut=True
         )
-        started.unfinished = True
+        started.failed = started.unfinished = True
         return result
     started.started = True
     state = scoped_state(plan.scope, bound)
@@ -1197,6 +1205,7 @@ async def _default_after_others(
                     second = await _run_phases(state)
         facts, outcome = _defaulted_facts(second, first=first, state=state, plan=plan)
     except Exception as exc:
+        started.failed = True
         withdrawn = isinstance(exc, PartyReadingWithdrawn)
         outcome = "kept:party_reading_withdrawn" if withdrawn else f"error:{type(exc).__name__}"
         _log_default_after_others(first, result, outcome=outcome, ms=now_ms() - t0)
@@ -1419,9 +1428,9 @@ async def _fill_gap(
     the UN pass propagates, since each refuses the request on every door; a UN answer leaving
     terms unmet refuses `qualifier_not_bound` before any of them (`_run_phases`), and that
     refusal meets ours by the rules above. Any other failure is a defect, logged, and leaves
-    `result` standing with a cut read noted, so no cache stores it. Cancellation propagates. The
-    UN pass does not send any events: the frame, shape and step events on the stream describe
-    our pass.
+    `result` standing with a cut read noted, so no cache stores it, and a `no_data` one marked
+    `RegionResult.source_unsearched`. Cancellation propagates. The UN pass does not
+    send any events: the frame, shape and step events on the stream describe our pass.
     """
     bound = None if deadline is None else deadline - _UN_PASS_RESERVE_S
     merged = first.un_pool
@@ -1483,7 +1492,9 @@ async def _fill_gap(
             )
         logger.exception("the UN pass of part %d failed", first.variable_index)
         note_lost_read("UN pass", exc, cut=True)
-        return _unproven_no_measure(result)
+        return _unproven_no_measure(
+            dataclasses.replace(result, source_unsearched=result.status == "no_data")
+        )
     un_elected = state.shape_draft
     _log_gap_fill(
         first,

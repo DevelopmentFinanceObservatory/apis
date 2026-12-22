@@ -991,8 +991,9 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
     dataset, and is degraded, so no cache stores it. A refusal of ours that asks which side
     Kenya is on keeps its reason and is marked in the same way. A failure the same words meet
     each time, a front-door refusal or a size cap, keeps our reason beside its warning, and the
-    refusal says nothing of other datasets. A pass that ran and found nothing, one that could not have helped and a defect keep our reason, and no cache stores
-    the answer beside a defect."""
+    refusal says nothing of other datasets. Nor does it beside a defect, which keeps our reason
+    and which no cache stores. A pass that ran and found nothing and one that could not have
+    helped keep our reason."""
     entities, deadline = ("Kenya",), None
     if isinstance(un_pass, Exception):
         _failing_un_pass(monkeypatch, un_pass)
@@ -1044,7 +1045,7 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
     if replaced:
         assert part.no_data.flagged_match is None and part.no_data.elected_count is None
         assert part.no_data.message != NO_DATA_PHRASES["timed_out"]
-    if unfinished or refused:
+    if unfinished or refused or defect:
         assert "No other dataset serves this." not in projected["refusal"]["detail"]
     if un_pass == "no_time":
         assert not any(_named(llm, _UN))
@@ -1054,27 +1055,29 @@ def test_a_part_without_data_says_so_only_once_the_un_pass_has_finished(
 
 
 @pytest.mark.parametrize(
-    ("reason", "offer", "kept"),
+    ("reason", "offer", "later_years", "kept"),
     [
-        ("role_not_resolved", {"untold_groups": (("Kenya",),)}, True),
-        ("unit_not_resolved", {"unit_alternatives": (object(),)}, True),
-        ("denominator_not_available", {"held_instead": object()}, True),
-        ("no_observations", {"alternate_match": object()}, True),
-        ("no_observations", {"nearest_real": (object(),)}, True),
-        ("no_observations", {"window_gap_fact": object()}, True),
-        ("qualifier_not_bound", {"flagged_match": (object(),)}, True),
-        ("no_observations", {"flagged_match": (object(),)}, False),
-        ("no_matching_slice", {"flagged_match": (object(),)}, False),
-        ("variable_not_resolved", {}, False),
+        ("role_not_resolved", {"untold_groups": (("Kenya",),)}, False, True),
+        ("unit_not_resolved", {"unit_alternatives": (object(),)}, False, True),
+        ("denominator_not_available", {"held_instead": object()}, False, True),
+        ("no_observations", {"alternate_match": object()}, False, True),
+        ("no_observations", {"nearest_real": (object(),)}, False, True),
+        ("no_observations", {"window_gap_fact": object()}, False, True),
+        ("no_observations", {"window_gap_fact": object()}, True, False),
+        ("qualifier_not_bound", {"flagged_match": (object(),)}, False, True),
+        ("no_observations", {"flagged_match": (object(),)}, False, False),
+        ("no_matching_slice", {"flagged_match": (object(),)}, False, False),
+        ("variable_not_resolved", {}, False, False),
     ],
 )
 def test_a_refusal_the_reader_can_act_on_stands_after_an_unfinished_un_pass(
-    reason, offer, kept
+    reason, offer, later_years, kept
 ) -> None:
     """A refusal that offers a choice, a reading with data or a matched series keeps its reason.
-    One with a series that has no data, or with nothing, answers `timed_out`."""
+    One with a series that has no data, or with nothing, answers `timed_out`, and so does one
+    that offers only the series' other years where the unfinished pass had the years asked."""
     ours = dataclasses.replace(_gap_result("no_data", reason=reason), **offer)
-    answer = unfinished_search_result(ours)
+    answer = unfinished_search_result(ours, later_years=later_years)
     assert answer.no_data_reason == (reason if kept else "timed_out")
     assert answer.degraded
 

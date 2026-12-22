@@ -418,7 +418,11 @@ def _part(
         _put(out, "preview", _preview(res))
     alternatives, truncated = _alternatives(index, p, res, base_id, base, document)
     if status == "no_data":
-        unsearched = unfinished or any(not w.get("params") for w in _un_unavailable(p))
+        unsearched = (
+            unfinished
+            or bool(nd.get("source_unsearched"))
+            or any(not w.get("params") for w in _un_unavailable(p))
+        )
         out["refusal"] = _no_data_refusal(nd, alternatives, base, unsearched=unsearched)
     elif status == "unsupported":
         u = p.get("unsupported") or {}
@@ -1980,7 +1984,8 @@ def _no_data_refusal(
     (`_left_out`), which then says nothing of other datasets, since the choice may serve. So
     does a ratio refused for the party it divides by, whose alternatives ask what is held,
     and a part whose search left a data source out (`unsearched`), whether it did not finish
-    (`_unfinished`) or the UN System Data Commons refused it."""
+    (`_unfinished`), failed (`NoData.source_unsearched`) or the UN System Data Commons refused
+    it."""
     readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
     flagged = nd.get("flagged_match") or {}
     base_id = flagged.get("spec_id")
