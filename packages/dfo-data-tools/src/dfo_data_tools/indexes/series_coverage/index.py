@@ -1351,7 +1351,7 @@ class CoverageIndex:
         include: frozenset[str],
     ) -> tuple[pa.Table, np.ndarray] | None:
         """The rows `_series_read` groups, in one chunk, with their `(rows, mask_words)` year
-        masks after the held-back cut. None when no row has a year left."""
+        masks after the `excluded` cut. None when no row has a year left."""
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )

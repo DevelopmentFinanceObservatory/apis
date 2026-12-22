@@ -79,8 +79,8 @@ def word_tokens(text: str) -> tuple[Token, ...]:
 
 
 def words_of(text: str) -> list[str]:
-    """The texts of `word_tokens`, for a caller that keeps its own result and reads no
-    offsets: it builds no tokens and takes no room in the memo of `tokenize`."""
+    """The texts of `word_tokens`, for a caller that keeps the result and does not
+    read offsets. It skips building tokens and leaves the memo of `tokenize` alone."""
     return [_token_text(match) for match in _TOKEN_RE.finditer(text) if match.lastgroup == "word"]
 
 
