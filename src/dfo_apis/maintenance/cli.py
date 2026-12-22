@@ -1210,8 +1210,9 @@ def _pinned_input(parser: argparse.ArgumentParser, name: str) -> None:
     )
 
 
-@job_entry
-def main(argv: Sequence[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The command line of `datasets-maintenance`: each command's flags, and as its `run`
+    default the function it calls with them."""
     parser = argparse.ArgumentParser(prog="datasets-maintenance")
     tasks = parser.add_subparsers(dest="task", required=True)
     tasks.add_parser(
@@ -1594,7 +1595,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     take_down.add_argument("share_id")
     take_down.set_defaults(run=take_down_share)
-    args = parser.parse_args(argv)
+    return parser
+
+
+@job_entry
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     options = {key: value for key, value in vars(args).items() if key not in ("task", "run")}
     given = sys.argv[1:] if argv is None else argv
     with job_step(" ".join(given[: 2 if args.task == "admin" else 1])):

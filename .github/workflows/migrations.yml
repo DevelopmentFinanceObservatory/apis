@@ -354,6 +354,7 @@ jobs:
           uv run pytest -q -rs --splits ${{ strategy.job-total }} --group ${{ matrix.shard }} --splitting-algorithm least_duration \
             tests/apis/app/test_v2_without_v1_doors.py \
             tests/apis/datasets/test_component_retention_live.py \
+            tests/apis/maintenance/test_command_bindings_live.py \
             tests/apis/maintenance/test_component_takedown_live.py \
             tests/apis/presentation/components/test_accounts_live.py \
             tests/apis/presentation/components/test_component_pass_live.py \
