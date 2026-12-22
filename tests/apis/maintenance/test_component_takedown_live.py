@@ -53,8 +53,9 @@ from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, NO_FACTS, 
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.v2.component_render import LegacyFrames
-from dfo_apis.v2.component_writes import _merged
+from dfo_apis.v2.component_writes import _merged, _visible_members
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import write_token_digest
@@ -2764,7 +2765,8 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     )
     with presentation.transaction() as tx:
         tx.execute("UPDATE presentation.v2_component SET listed = true WHERE id = %s", (slot,))
-    headers = install_signer(tmp_path, monkeypatch)(sub="account")
+    mint = install_signer(tmp_path, monkeypatch)
+    headers = mint(sub="account")
     client = _component_client(store, presentation, tmp_path)
     before = client.get(f"/v2/components/{slot}")
     assert (before.status_code, before.json()["title"]) == (200, _FIGURE)
@@ -2773,6 +2775,9 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert (item["id"], item["title"]) == (slot, _FIGURE)
     if edited:
         _edit_selection(presentation, slot, _OTHER)
+    with presentation.transaction() as tx:
+        [member] = _visible_members(tx, None, [slot], component_id=page)
+    assert member.id == slot
 
     status, line, _ = _withdraw_lines(capsys, card)
     assert (status, {card, page, slot} <= set(line["purge_tags"])) == (0, True)
@@ -2786,16 +2791,66 @@ def test_withdrawing_a_card_closes_its_live_slot_under_v2(
     assert (shown.status_code, shown.json()["items"]) == (200, [slot])
     assert _FIGURE not in shown.text
     assert client.get("/v2/components", params={"listed": "true"}).json()["items"] == []
-    refused = client.patch(
-        f"/v2/components/{slot}",
-        json={"select": {"limit": 2}},
-        headers={
-            **headers,
-            "If-Match": before.headers["etag"],
-            "Content-Type": "application/merge-patch+json",
-        },
-    )
-    assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
+    with presentation.transaction() as tx, pytest.raises(ProblemError) as unavailable:
+        _visible_members(tx, None, [slot], component_id=page)
+    assert unavailable.value.code == "not_found"
+
+    def patch(component, change, caller, etag):
+        merge = {"If-Match": etag, "Content-Type": "application/merge-patch+json"}
+        return client.patch(f"/v2/components/{component}", json=change, headers={**caller, **merge})
+
+    curator = mint(tier="first-party", sub="curator", scope="components listed")
+    for component, change, caller, answer in (
+        (slot, {"select": {"limit": 2}}, headers, (404, "not_found")),
+        (card, {"listed": True}, curator, (410, "component_withdrawn")),
+    ):
+        refused = patch(component, change, caller, before.headers["etag"])
+        assert (refused.status_code, refused.json()["code"]) == answer
+    revision = writer_fixtures._component(presentation, slot)["current_revision"]
+    etag = client.get(f"/v2/components/{page}", headers=headers).headers["etag"]
+    fixed = patch(page, {"fix": True}, headers, etag)
+    assert fixed.status_code == 200, fixed.text
+    assert writer_fixtures._component(presentation, slot)["current_revision"] == revision
+
+
+def test_the_public_list_reads_as_often_for_many_canvas_pages_as_for_one(
+    presentation, store, copies, tmp_path, monkeypatch
+):
+    """The pages have titles no card gave them, so none of their shares is judged."""
+    map_fixtures._card_revision(presentation, 1, _DERIVED)
+    with monkeypatch.context() as patch:
+        patch.setattr(map_fixtures, "_CARD", _SECOND_CARD)
+        map_fixtures._card_revision(presentation, 1, _OTHER)
+    shares = ["liveOneA", "liveTwoA", "liveSixA"]
+    for share_id in shares:
+        _two_card_share(presentation, share_id, mode="live", owner="account")
+    with presentation.transaction() as tx:
+        tx.execute("UPDATE presentation.share SET title = 'Mine'")
+    assert map_fixtures._map(presentation, store, copies).deferred == 0
+    pages = [mapping.mapped_component_id(presentation, share_id) for share_id in shares]
+    client = _component_client(store, presentation, tmp_path)
+    opened = []
+    transaction = type(presentation).transaction
+
+    def counted(self, *args, **kwargs):
+        opened.append(self)
+        return transaction(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(presentation), "transaction", counted)
+
+    def reads(listed):
+        with presentation.transaction() as tx:
+            tx.execute(
+                "UPDATE presentation.v2_component SET listed = true WHERE id = ANY(%s)", (listed,)
+            )
+        opened.clear()
+        listing = client.get("/v2/components", params={"listed": "true"})
+        assert listing.status_code == 200, listing.text
+        shown = {item["id"]: item["title"] for item in listing.json()["items"]}
+        assert shown == dict.fromkeys(listed, "Mine")
+        return len(opened)
+
+    assert reads(pages[:1]) == reads(pages) > 0
 
 
 def test_a_slot_whose_selection_was_edited_loses_the_title_of_a_withdrawn_card(
