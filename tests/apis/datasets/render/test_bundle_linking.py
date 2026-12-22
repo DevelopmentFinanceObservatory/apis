@@ -8,7 +8,7 @@ import time
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 
 import pytest
@@ -622,6 +622,9 @@ class _RivalLinksAfterTheCollapsedInsert:
         self._delegate.write_inventory(
             entries, subject_id=subject_id, content_version=content_version
         )
+
+    def refuse_blocked(self, subject_id: str) -> datetime:
+        return self._delegate.refuse_blocked(subject_id)
 
     def write_version(self, write: VersionWrite, *, trace_id: str | None = None) -> WrittenVersion:
         return self._delegate.write_version(write, trace_id=trace_id)

@@ -43,6 +43,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    TAKEDOWN_TIME_LIMIT,
     NotBlocked,
     Reconciled,
     Takedown,
@@ -1925,7 +1926,11 @@ def _plan_takedown(
     try:
         closure = planned_closure(store, version_id=version, replaced_by=replaced_by)
         with store.transaction() as tx:
-            would_block = [] if source_corrected else dataset_blocks.would_block(tx, closure)
+            would_block = (
+                []
+                if source_corrected
+                else dataset_blocks.would_block(tx, dataset_blocks.v2_pairs(tx, closure))
+            )
         reached = _reached_versions(store, version, closure)
         artifacts, withdrawn = None, overlaps.WithdrawnRows()
         try:
@@ -2120,6 +2125,7 @@ def takedown_command(
     source_corrected: bool = False,
     accept_unnamed: int = 0,
     withdraw_live_slots: bool = False,
+    time_limit: int = int(TAKEDOWN_TIME_LIMIT.total_seconds()),
 ) -> int:
     """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
@@ -2145,9 +2151,9 @@ def takedown_command(
     (`_block_fields`). The line is at least a `WARNING` when a version names no dataset, since
     nothing could be blocked for it. With
     `dry_run` it writes nothing at all (`_plan_takedown`). A run the takedown refuses, or one
-    that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
-    `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
-    1, having written nothing. Every run counts and names the v1 cards that draw on the versions
+    whose transaction took longer than `time_limit` seconds, writes one
+    `datasets_maintenance_failed` line, the latter naming the last lock it asked for in
+    `waited_on`, and exits 1, having written nothing. Every run counts and names the v1 cards that draw on the versions
     and are not withdrawn (`_report_old_cards`), and exits 1 when they could not be read. A run
     that leaves anything undone, as every run with component takedown off does, writes
     `datasets_takedown_unfinished` last: what it did, what it did not, and the command to
@@ -2185,6 +2191,7 @@ def takedown_command(
             "source_corrected": source_corrected,
             "replaced_by": replaced_by,
             "accept_unnamed": accept_unnamed,
+            "time_limit": None if time_limit == TAKEDOWN_TIME_LIMIT.total_seconds() else time_limit,
         }
         if (
             components_on
@@ -2208,6 +2215,7 @@ def takedown_command(
             replaced_by=replaced_by,
             source_corrected=source_corrected,
             before_files=read_rows,
+            time_limit=timedelta(seconds=time_limit),
         )
         reached = _reached_versions(store, version, [*outcome.withdrawn, *outcome.already])
         aftermath_owed = False
@@ -2367,9 +2375,7 @@ def takedown_command(
                 version,
                 reason=reason,
                 by=by,
-                source_corrected=source_corrected,
-                replaced_by=replaced_by,
-                accept_unnamed=accept_unnamed,
+                **accepted,
                 withdraw_live_slots=withdraw_live_slots,
             ),
         )

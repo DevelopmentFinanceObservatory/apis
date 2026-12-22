@@ -64,6 +64,8 @@ from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
 
+pytestmark = pytest.mark.usefixtures("_related_reads_inline")
+
 PUBLISH = "publish-secret"
 PRINCIPAL_HEADER = "x-dfo-principal"
 SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
